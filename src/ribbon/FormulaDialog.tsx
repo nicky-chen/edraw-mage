@@ -1,3 +1,4 @@
+import { sharedModule } from "@/lib/sharedModule";
 import { useLocalAiJob } from "@/components/LocalAi";
 import { ScanText, X } from "lucide-react";
 import { fileToDataUrl } from "@/lib/imageAssets";
@@ -23,7 +24,7 @@ const field =
   "h-7 rounded-md border border-border bg-background px-2 text-menu outline-none focus:border-primary";
 const tool =
   "flex h-7 shrink-0 items-center justify-center gap-1 rounded-sm px-1.5 text-menu hover:bg-menu-hover aria-pressed:bg-accent aria-pressed:text-primary disabled:text-disabled";
-const engine = () => import("@/lib/renderFormula");
+const engine = sharedModule(() => import("@/lib/renderFormula"));
 
 const formulaSizes = [8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 60, 72, 96];
 type OutputFormat = "png" | "jpg" | "mml" | "tex" | "svg";

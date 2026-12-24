@@ -1,3 +1,4 @@
+import { chartRenderer } from "@/library/chartRenderer";
 import { preferences } from "@/preferences";
 import { templateChart } from "@/lib/chartSpec";
 import { ProjectContext, useProjectFiles } from "@/components/Projects";
@@ -353,7 +354,7 @@ export default function App() {
     async (template: string) => {
       // 文档标题按当前界面语言取模板名（引擎只存建文档时给它的那一份）
       const spec = templateChart(template, t);
-      const chart = spec && (await import("@/library/renderChart"))
+      const chart = spec && (await chartRenderer())
         .renderChart(spec, (index) => t("chartEdit.name", { index }));
       const next = await createFromTemplate({
         ...(chart ? { chart_svg: chart.data_url } : {}),

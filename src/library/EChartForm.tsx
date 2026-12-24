@@ -1,3 +1,4 @@
+import { chartRenderer } from "@/library/chartRenderer";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NumberField } from "@/components/ui/NumberField";
@@ -43,7 +44,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
     if (!ready || !valid || activeSeries === undefined) return;
     let alive = true;
     const timer = window.setTimeout(() => {
-      void import("./renderChart")
+      void chartRenderer()
         .then(({ renderChart }) => {
           if (!alive) return;
           const preview = renderChart(
@@ -68,7 +69,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
     let active = true;
     const timer = setTimeout(
       () => {
-        void import("./renderChart")
+        void chartRenderer()
           .then(({ renderChart }) => {
             if (!active) return;
             const image = renderChart(spec, (index) => t("chartEdit.name", { index }));

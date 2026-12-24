@@ -48,11 +48,13 @@ function dictionaries(): Plugin {
 function editorEntry(): Plugin {
   // 重试后的编辑器 URL 带参数。工具不能静态反向引用已被 WebKit 缓存为失败的原地址。
   const shared = new Set<string>();
+  const ribbon = new Set<string>();
   return {
     name: "editor-entry",
     apply: "build",
     buildEnd() {
       shared.clear();
+      ribbon.clear();
       const modules = [...this.getModuleIds()];
       const editor = modules.find((id) => id.endsWith("/editor/EditorView.tsx"));
       if (!editor) return;
@@ -65,8 +67,13 @@ function editorEntry(): Plugin {
       };
       const home = closure(modules.filter((id) => id.endsWith("/src/App.tsx") || id.endsWith("/src/main.tsx")));
       const tools = closure(this.getModuleInfo(editor)?.dynamicallyImportedIds ?? []);
-      for (const id of closure([editor])) {
-        if (!home.has(id) && tools.has(id)) shared.add(id);
+      const editing = closure([editor]);
+      // 功能区与面板只能向下依赖公共组件。保留首页与延迟工具共用的模块所在的分块。
+      const controls = closure([...editing].filter(id => /\/src\/(ribbon|panels)\//.test(id)));
+      for (const id of editing) {
+        if (home.has(id)) continue;
+        if (tools.has(id)) shared.add(id);
+        else if (controls.has(id)) ribbon.add(id);
       }
     },
     outputOptions(options) {
@@ -76,12 +83,20 @@ function editorEntry(): Plugin {
         manualChunks: (id) => {
           // 图标经公共入口按名导出，导入图里会包含未使用的图标，交给 Rollup 摇树。
           if (id.includes("/lucide-react/dist/esm/")) return "icons";
+          if (id.includes("/zrender/lib/")) return "chart-graphics";
+          // 字形表只含数据。保留按 Unicode 范围动态加载的扩展包。
+          if (!id.endsWith("/default.js") && !id.endsWith("/delimiters.js") &&
+              /\/mathjax-newcm-font\/mjs\/svg\/[^/]+\.js$/.test(id))
+            return id.endsWith("/normal.js") ? "formula-normal" : "formula-variants";
+          if (ribbon.has(id)) return "editor-controls";
           return shared.has(id) ? "editor-shared" : undefined;
         },
       };
     },
     renderDynamicImport({ moduleId, targetModuleId }) {
       if (!targetModuleId?.endsWith("/editor/EditorView.tsx") &&
+          !targetModuleId?.endsWith("/lib/renderFormula.ts") &&
+          !targetModuleId?.endsWith("/library/renderChart.ts") &&
           !(moduleId.endsWith("/editor/EditorView.tsx") && targetModuleId?.endsWith(".tsx"))) return null;
       return {
         left: "((url) => import(url).catch(() => import(url + '?retry=' + Date.now())))(",

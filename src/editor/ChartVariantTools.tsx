@@ -1,3 +1,4 @@
+import { chartRenderer } from "@/library/chartRenderer";
 import { useState, useEffect, useMemo, useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -26,7 +27,7 @@ function Compare({
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
-      void import("@/library/renderChart")
+      void chartRenderer()
         .then(({ renderChart }) => {
           if (!active) return;
           setImages(
