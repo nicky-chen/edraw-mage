@@ -2623,6 +2623,13 @@
     "hint": "Choose an XLSX up to 5 MB. Titles and matching columns on the first visible worksheet are used. Other columns are appended. Formatting and formulas are omitted."
   },
   "cards": {
+    "refresh": "Refresh data",
+    "reselect": "Last source was {{file}}. Choose the latest file. Columns can be in any order.",
+    "source": "Using {{file}}. Apply to remember the column mapping for this page.",
+    "forget": "Forget mapping",
+    "overwrite": "Overwrite mapped fields, including manual edits. Keep all other fields.",
+    "missing": "Missing columns {{columns}}. Choose another file or create a new mapping.",
+    "badKey": "The key column contains blank or duplicate values. Each row needs a unique key.",
     "photo": "Photo",
     "addPhoto": "Add photo",
     "changePhoto": "Replace photo",

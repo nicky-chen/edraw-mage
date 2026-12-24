@@ -1,3 +1,12 @@
+import {
+  buildMapping,
+  invalidKey,
+  mappingKey,
+  restoreColumns,
+  saveMapping,
+  type Column,
+  type TableMapping,
+} from "./tableMapping";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/ui/Modal";
@@ -9,25 +18,30 @@ import { readTableFile, type TableSource } from "@/lib/tableFiles";
 import { cardSheetText, readCards } from "@/lib/parseCardRows";
 
 const field = "min-w-0 h-7 border rounded-sm bg-background px-1";
-type Mode = "attribute" | "title" | "skip";
+type Mode = Column["mode"];
 
 export function CardMapping({
   scene,
   general = false,
+  refresh,
   apply,
   close,
 }: {
   scene: SceneDto;
   general?: boolean;
+  refresh?: TableMapping;
   apply: (action: ArrangeAction) => Promise<SceneDto | null>;
   close: () => void;
 }) {
   const { t } = useTranslation();
   const [book, setBook] = useState<TableSource | null>(null);
   const [source, setSource] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [missing, setMissing] = useState<string[]>([]);
+  const [overwrite, confirmOverwrite] = useState(false);
   const [key, choose] = useState(0);
   const [match, setMatch] = useState("");
-  const [columns, setColumns] = useState<{ mode: Mode; name: string }[]>([]);
+  const [columns, setColumns] = useState<Column[]>([]);
   const [busy, setBusy] = useState(false);
   const [failed, fail] = useState(false);
   const table = useMemo(() => readCards(source), [source]);
@@ -41,28 +55,48 @@ export function CardMapping({
     ],
     [scene.items],
   );
-  const load = (text: string) => {
+  const load = (text: string, file = "") => {
+    if (refresh && text) {
+      const input = readCards(text);
+      if (!input) throw Error("table");
+      const restored = restoreColumns(refresh, input.headers);
+      if (restored.missing.length) {
+        setMissing(restored.missing);
+        return;
+      }
+      setColumns(restored.columns);
+      choose(restored.key);
+      setMatch(refresh.match);
+    } else {
+      setColumns([]);
+      choose(0);
+    }
+    setFileName(file);
     setBook(null);
     setSource(text);
-    setColumns([]);
-    choose(0);
     fail(false);
   };
   const openFile = async (file: File | TableSource, index = 0) => {
     if (busy) return;
     setBusy(true);
     fail(false);
+    confirmOverwrite(false);
+    setMissing([]);
+    if (refresh) {
+      setSource("");
+      setFileName("");
+    }
     try {
       if (!("names" in file)) setBook(null);
       if ("names" in file || /\.xlsx$/i.test(file.name)) {
         const result = await readTableFile(file, index, { rows: 5001, cols: 129 });
         if ("book" in result) setBook(result.book);
-        else load(cardSheetText(result.values));
+        else load(cardSheetText(result.values), result.name);
       } else {
         if (file.size > 2_000_000) throw Error("table");
         const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
         if (!readCards(text)) throw Error("table");
-        load(text);
+        load(text, file.name);
       }
     } catch {
       fail(true);
@@ -76,8 +110,16 @@ export function CardMapping({
   const fields = mapped
     .filter((c) => c.mode === "attribute")
     .map((c) => c.name.trim().toLowerCase());
+  const badKey = useMemo(() => table && invalidKey(table.rows, key), [table, key]);
+  const mapping =
+    general && fileName && table ? buildMapping(fileName, table.headers, key, match, config) : null;
+  // 视图偏好的单值上限也适用于外部文件中超长的列名。
+  const oversized =
+    mapping && new TextEncoder().encode(JSON.stringify(mapping)).length > 512 * 1024;
   const invalid =
+    !!oversized ||
     !table ||
+    !!badKey ||
     !mapped.length ||
     fields.some((n) => !n) ||
     new Set(fields).size !== fields.length ||
@@ -87,7 +129,7 @@ export function CardMapping({
     fail(false);
   };
   const submit = async () => {
-    if (busy || book || !table || invalid) return;
+    if (busy || book || !table || invalid || (refresh && !overwrite)) return;
     setBusy(true);
     try {
       const rows = table.rows.map((row) => {
@@ -99,8 +141,12 @@ export function CardMapping({
         return { key: row[key], title: title === -1 ? null : row[title], fields };
       });
       const result = await apply({ kind: "map_cards", property: match || null, rows });
-      if (result) close();
-      else fail(true);
+      if (!result || result.page.id !== scene.page.id || result.doc.id !== scene.doc.id) {
+        fail(true);
+        return;
+      }
+      if (mapping) saveMapping(mappingKey(scene.doc.id, scene.page.id), mapping);
+      close();
     } catch {
       fail(true);
     } finally {
@@ -109,7 +155,7 @@ export function CardMapping({
   };
   return (
     <Modal
-      title={t("cards.map")}
+      title={t(refresh ? "cards.refresh" : "cards.map")}
       onClose={() => {
         if (!busy) close();
       }}
@@ -120,7 +166,11 @@ export function CardMapping({
         className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-4 text-xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span>{t(general ? "shapeData.mapHint" : "cards.hint")}</span>
+          <span className="min-w-0 flex-1 break-words">
+            {refresh
+              ? t("cards.reselect", { file: refresh.file })
+              : t(general ? "shapeData.mapHint" : "cards.hint")}
+          </span>
           <label className="cursor-pointer rounded-sm border px-2 py-1 hover:bg-menu-hover">
             {t("cards.choose")}
             <input
@@ -142,18 +192,26 @@ export function CardMapping({
             load={(index) => void openFile(book, index)}
             cancel={() => {
               setBook(null);
+              setMissing([]);
               fail(false);
             }}
           />
         )}
-        <textarea
-          aria-label={t("cards.input")}
-          value={source}
-          onChange={(e) => load(e.target.value)}
-          placeholder={t("cards.input")}
-          className="h-20 shrink-0 resize-none whitespace-pre rounded-sm border bg-background p-2"
-          maxLength={2000000}
-        />
+        {fileName && general && (
+          <p className="truncate" title={fileName}>
+            {t("cards.source", { file: fileName })}
+          </p>
+        )}
+        {!refresh && (
+          <textarea
+            aria-label={t("cards.input")}
+            value={source}
+            onChange={(e) => load(e.target.value)}
+            placeholder={t("cards.input")}
+            className="h-20 shrink-0 resize-none whitespace-pre rounded-sm border bg-background p-2"
+            maxLength={2000000}
+          />
+        )}
         {table && (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -161,6 +219,7 @@ export function CardMapping({
                 {t("cards.column")}{" "}
                 <select
                   className={field + " max-w-48"}
+                  disabled={!!refresh}
                   value={key}
                   onChange={(e) => choose(Number(e.target.value))}
                 >
@@ -175,10 +234,14 @@ export function CardMapping({
                 {t("cards.match")}{" "}
                 <select
                   className={field + " max-w-48"}
+                  disabled={!!refresh}
                   value={match}
                   onChange={(e) => setMatch(e.target.value)}
                 >
                   <option value="">{t(general ? "shapeData.shapeTitle" : "cards.title")}</option>
+                  {refresh && match && !names.includes(match) && (
+                    <option value={match}>{match}</option>
+                  )}
                   {names.map((n) => (
                     <option key={n} value={n}>
                       {n}
@@ -204,6 +267,7 @@ export function CardMapping({
                             <select
                               className={field + " w-full"}
                               aria-label={table.headers[i]}
+                              disabled={!!refresh}
                               value={c.mode}
                               onChange={(e) => update(i, e.target.value as Mode, c.name)}
                             >
@@ -219,6 +283,7 @@ export function CardMapping({
                               <input
                                 className={field + " mt-1 w-full"}
                                 aria-label={t("cards.attribute") + " " + table.headers[i]}
+                                readOnly={!!refresh}
                                 value={c.name}
                                 onChange={(e) => update(i, c.mode, e.target.value)}
                                 maxLength={256}
@@ -245,16 +310,31 @@ export function CardMapping({
             </div>
           </>
         )}
+        {refresh && table && !invalid && (
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={overwrite}
+              onChange={(e) => confirmOverwrite(e.target.checked)}
+            />
+            {t("cards.overwrite")}
+          </label>
+        )}
         <div className="mt-auto flex items-center justify-end gap-2">
-          {(failed || (source && invalid)) && (
-            <span className="mr-auto text-destructive" role="alert">
-              {t(failed ? "cards.failed" : "cards.invalid")}
+          {(failed || missing.length > 0 || (source && invalid)) && (
+            <span className="mr-auto min-w-0 break-words text-destructive" role="alert">
+              {missing.length
+                ? t("cards.missing", { columns: missing.join(", ") })
+                : t(failed ? "cards.failed" : badKey ? "cards.badKey" : "cards.invalid")}
             </span>
           )}
           <Button variant="outline" onClick={close}>
             {t("common.cancel")}
           </Button>
-          <Button onClick={() => void submit()} disabled={invalid || !!book}>
+          <Button
+            onClick={() => void submit()}
+            disabled={invalid || !!book || (!!refresh && !overwrite)}
+          >
             {t("common.apply")}
           </Button>
         </div>

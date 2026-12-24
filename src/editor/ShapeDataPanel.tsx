@@ -1,3 +1,4 @@
+import { mappingKey, readMapping, saveMapping } from "./tableMapping";
 import { ArrowDown, ArrowUp, Pencil, Trash2, CirclePlus } from "lucide-react";
 import { useState, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -388,7 +389,9 @@ export function ShapeDataPanel({
   const at = Math.max(0, Math.min(selected, fields.length - 1));
   const [editing, setEditing] = useState<ShapeProperty | null>(null);
   const options = useMemo(()=>ruleFields(scene.items,scene.selection?.ids ?? []),[scene.items,scene.selection]);
-  const [dialog, setDialog] = useState<number | "export" | "map" | "rule" | null>(null);
+  const [dialog, setDialog] = useState<number | "export" | "map" | "refresh" | "rule" | null>(null);
+  const sourceKey = mappingKey(scene.doc.id, scene.page.id);
+  const [source, setSource] = useState(() => readMapping(sourceKey));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const readonly = !item || item.locked || busy;
@@ -408,6 +411,7 @@ export function ShapeDataPanel({
   };
   const end = () => {
     if (!busy) {
+      if (dialog === "map" || dialog === "refresh") setSource(readMapping(sourceKey));
       setDialog(null);
       setError("");
     }
@@ -548,6 +552,19 @@ export function ShapeDataPanel({
           <Button variant="outline" size="sm" className="text-xs" disabled={busy} onClick={()=>setDialog("map")}>{t("cards.map")}</Button>
           <Button variant="outline" size="sm" className="text-xs" title={!options.names.length && !options.hasRule ? d("needFields") : undefined} disabled={busy || !options.names.length && !options.hasRule} onClick={()=>setDialog("rule")}>{d("rule")}</Button>
         </div>
+        {source && (
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="sm" className="min-w-0 flex-1 text-xs" disabled={busy}
+              title={source.file} onClick={() => setDialog("refresh")}>
+              {t("cards.refresh")}
+              <span className="truncate text-muted-foreground">{source.file}</span>
+            </Button>
+            <Button variant="ghost" size="sm" className="shrink-0 text-xs" disabled={busy}
+              onClick={() => {saveMapping(sourceKey,null); setSource(null);}}>
+              {t("cards.forget")}
+            </Button>
+          </div>
+        )}
         <Button className="w-full text-xs" disabled={busy} onClick={() => setDialog("export")}>
           {d("download")}
         </Button>
@@ -568,7 +585,10 @@ export function ShapeDataPanel({
       )}
       {dialog !== null &&
         createPortal(
-          dialog === "map" ? <CardMapping scene={scene} apply={apply} close={end} general/> :
+          dialog === "map" || dialog === "refresh" ? (
+            <CardMapping key={sourceKey} scene={scene} apply={apply} close={end} general
+              refresh={dialog === "refresh" && source ? source : undefined} />
+          ) :
           dialog === "rule" ? <DataRuleDialog options={options} apply={apply} close={end}/> :
           dialog === "export" ? (
             <PropertyExport scene={scene} display={display} close={end} />
