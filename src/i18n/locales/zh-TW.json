@@ -1079,6 +1079,8 @@
       "moveDown": "下移",
       "selectAll": "全選",
       "selectNone": "全不選",
+      "loop": "循環播放",
+      "fit": "符合檢視",
       "autoplay": "自動播放",
       "interval": "間隔",
       "intervalSeconds": "{{seconds}} 秒",

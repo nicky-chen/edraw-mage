@@ -1,3 +1,6 @@
+import { Maximize, Minus, Plus, Repeat, Download } from "lucide-react";
+import { exportSlides } from "@/lib/exportSlides";
+import { exportErrorMessage } from "@/lib/export";
 import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,6 +30,10 @@ const ESC_HINT_MS = 3000;
 /** 自动播放的间隔档位（秒）与默认档。 */
 const AUTOPLAY_INTERVALS = [1, 2, 3, 5, 10] as const;
 const DEFAULT_INTERVAL = 3;
+const MAGNIFICATIONS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const FIT = MAGNIFICATIONS.indexOf(1);
+const TOOL_BUTTON =
+  "flex size-7 shrink-0 items-center justify-center rounded-sm hover:bg-secondary hover:text-foreground disabled:opacity-40 aria-pressed:bg-primary aria-pressed:text-primary-foreground";
 
 /** 一次演示：`pages` 是要播放的页面下标（按给出的顺序）。 */
 export interface SlideshowState {
@@ -72,7 +79,7 @@ async function enterFullscreen(root: HTMLElement | null): Promise<(() => void) |
 export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClose: () => void }) {
   const { t } = useTranslation();
   const [previews, setPreviews] = useState<PagePreview[] | null>(null);
-  const [step, setStep] = useState(0);
+  const [step, changeStep] = useState(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 浮动工具条是否显示。 */
   const [chrome, setChrome] = useState(true);
@@ -80,6 +87,13 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
   const [escHint, setEscHint] = useState(true);
   /** 最后一页又往后翻了：显示「结束」提示，再按一次退出。 */
   const [ended, setEnded] = useState(false);
+  const [loop, setLoop] = useState(false);
+  const [level, setLevel] = useState(FIT);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
+  const moved = useRef(false);
   const [autoplay, setAutoplay] = useState(false);
   const [interval, setIntervalSeconds] = useState<number>(DEFAULT_INTERVAL);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -88,6 +102,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
   const restoreFullscreen = useRef<(() => void) | null>(null);
   /** 指针正停在工具条上：这时不计静止时间，工具条不会从指针底下消失。 */
   const hoveringToolbar = useRef(false);
+  const toolbarFocused = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -122,6 +137,16 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
   }, []);
 
   useLayoutEffect(() => {
+    const before = document.activeElement;
+    rootRef.current?.focus({ preventScroll: true });
+    return () => {
+      pending.current?.abort();
+      if (before instanceof HTMLElement && before.isConnected)
+        before.focus({ preventScroll: true });
+    };
+  }, []);
+
+  useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const update = () => setSize({ width: el.clientWidth, height: el.clientHeight });
@@ -136,9 +161,10 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
     setChrome(true);
     if (idleTimer.current !== null) window.clearTimeout(idleTimer.current);
     // 指针停在工具条上时不排隐藏：用户正要用它
-    idleTimer.current = hoveringToolbar.current
-      ? null
-      : window.setTimeout(() => setChrome(false), IDLE_HIDE_MS);
+    idleTimer.current =
+      hoveringToolbar.current || toolbarFocused.current
+        ? null
+        : window.setTimeout(() => setChrome(false), IDLE_HIDE_MS);
   }, []);
 
   // 进入时工具条与「按 Esc 退出」提示一起显示（初值就是显示），各停一会儿再收
@@ -158,6 +184,24 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       })
     : [];
   const last = deck.length - 1;
+  const setStep = useCallback((index: number) => {
+    setLevel(FIT);
+    drag.current = null;
+    changeStep(index);
+  }, []);
+
+  // WebKit 可先由浏览器处理 Esc，页面只收到离开全屏的事件。
+  useEffect(() => {
+    const root = rootRef.current;
+    const changed = () => {
+      if (!document.fullscreenElement && restoreFullscreen.current && !isTauri()) {
+        restoreFullscreen.current = null;
+        onClose();
+      }
+    };
+    root?.addEventListener("fullscreenchange", changed);
+    return () => root?.removeEventListener("fullscreenchange", changed);
+  }, [onClose]);
 
   /** 往后翻：最后一页再往后是「结束」，「结束」再按一次就退出。 */
   const next = useCallback(() => {
@@ -167,13 +211,19 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       onClose();
       return;
     }
+    if (last < 0) return;
+    if (step >= last && loop) {
+      setStep(0);
+      return;
+    }
     if (step >= last) {
       setAutoplay(false);
+      setLevel(FIT);
       setEnded(true);
       return;
     }
     setStep(step + 1);
-  }, [wake, ended, step, last, onClose]);
+  }, [wake, ended, step, last, loop, onClose, setStep]);
 
   /** 往前翻：「结束」提示里往前翻回到最后一页。 */
   const prev = useCallback(() => {
@@ -182,8 +232,8 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       setEnded(false);
       return;
     }
-    setStep(Math.max(0, step - 1));
-  }, [wake, ended, step]);
+    setStep(loop && step === 0 ? last : Math.max(0, step - 1));
+  }, [wake, ended, step, loop, last, setStep]);
 
   /** 跳到某一页（Home / End）。 */
   const goTo = useCallback(
@@ -192,7 +242,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       setEnded(false);
       setStep(Math.max(0, Math.min(last, index)));
     },
-    [wake, last],
+    [wake, last, setStep],
   );
 
   useEffect(() => {
@@ -204,11 +254,32 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
         onClose();
         return;
       }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        wake();
+        const controls = Array.from(
+          rootRef.current?.querySelectorAll<HTMLElement>(
+            "[data-slideshow-toolbar] :is(button,select):enabled",
+          ) ?? [],
+        );
+        const index = controls.indexOf(document.activeElement as HTMLElement);
+        const at = (index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        controls[index < 0 && event.shiftKey ? controls.length - 1 : at]?.focus();
+        return;
+      }
       // 焦点在工具条的控件上（间隔下拉、各个按钮）时按键归那个控件：方向键选间隔、
       // 回车 / 空格点按钮，不拿来翻页
       const target = event.target;
       if (target instanceof Element && target.closest("[data-slideshow-toolbar]")) return;
-      if (FORWARD_KEYS.includes(event.key)) {
+      if (["+", "=", "-", "0"].includes(event.key) && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        wake();
+        setLevel((old) =>
+          event.key === "0"
+            ? FIT
+            : Math.max(0, Math.min(MAGNIFICATIONS.length - 1, old + (event.key === "-" ? -1 : 1))),
+        );
+      } else if (FORWARD_KEYS.includes(event.key)) {
         event.preventDefault();
         next();
       } else if (BACK_KEYS.includes(event.key)) {
@@ -224,22 +295,23 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [next, prev, goTo, last, onClose]);
+  }, [next, prev, goTo, last, onClose, wake]);
 
-  // 自动播放：每隔 `interval` 秒往后翻一页；翻到最后一页就停（开关自己关掉）。
+  // 默认停在末页。开启循环时，末页同样停留一个完整间隔。
   useEffect(() => {
     if (!autoplay || ended) return;
     const timer = window.setTimeout(() => {
       if (step >= last) {
-        setAutoplay(false);
+        if (loop) setStep(0);
+        else setAutoplay(false);
         return;
       }
       setStep(step + 1);
       // 这一翻就到最后一页了：停
-      if (step + 1 >= last) setAutoplay(false);
+      if (!loop && step + 1 >= last) setAutoplay(false);
     }, interval * 1000);
     return () => window.clearTimeout(timer);
-  }, [autoplay, interval, step, last, ended]);
+  }, [autoplay, interval, step, last, ended, loop, setStep]);
 
   const slide = ended ? undefined : deck[Math.min(step, Math.max(0, deck.length - 1))];
   const current = slide?.page;
@@ -268,8 +340,46 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
     animation.setAttribute("to", viewBox);
     animation.beginElement?.();
   }, [current, viewBox]);
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el || !current || !size.width || level <= FIT) return;
+    el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+    el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+  }, [level, size, current]);
+
+  async function download() {
+    if (pending.current || !deck.length) return;
+    const job = new AbortController();
+    pending.current = job;
+    setExporting(true);
+    setAutoplay(false);
+    setError("");
+    try {
+      const title = t("editor.slideshow.title");
+      const plan = {
+        id: "",
+        name: title,
+        pages: deck.map((entry) => entry.page.index),
+        regions: deck.map((entry) => entry.region ?? null),
+      };
+      await exportSlides(
+        plan,
+        deck.find((entry) => entry.region)?.region?.wide ?? true,
+        title,
+        { untitled: title, filterName: () => t("slides.pptHint") },
+        job.signal,
+      );
+    } catch (cause) {
+      if (!job.signal.aborted) setError(exportErrorMessage(cause, (key) => t(key)));
+    } finally {
+      pending.current = null;
+      if (!job.signal.aborted) setExporting(false);
+    }
+  }
+
   const zoom = current
-    ? Math.max(
+    ? MAGNIFICATIONS[level] *
+      Math.max(
         0.01,
         Math.min(
           (size.width - 2 * SLIDE_PADDING) / box.width,
@@ -285,14 +395,51 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       aria-modal="true"
       aria-label={t("editor.slideshow.title")}
       data-slideshow
-      onClick={next}
+      tabIndex={-1}
+      onClick={(e) => {
+        if (!moved.current || e.detail === 0) next();
+        moved.current = false;
+      }}
       onPointerMove={wake}
       className={cn(
         "fixed inset-0 z-50 flex flex-col bg-foreground text-background",
         !chrome && "cursor-none",
       )}
     >
-      <div ref={stageRef} className="relative min-h-0 flex-1 overflow-hidden">
+      <div
+        ref={stageRef}
+        data-slideshow-stage
+        className={cn(
+          "relative flex min-h-0 flex-1 overflow-auto",
+          level > FIT && chrome && "cursor-grab active:cursor-grabbing",
+        )}
+        onPointerDown={(event) => {
+          moved.current = false;
+          if (event.button !== 0 || level <= FIT) return;
+          const el = event.currentTarget;
+          el.setPointerCapture(event.pointerId);
+          drag.current = {
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            left: el.scrollLeft,
+            top: el.scrollTop,
+          };
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current;
+          if (!start || start.id !== event.pointerId) return;
+          const dx = event.clientX - start.x,
+            dy = event.clientY - start.y;
+          if (!moved.current && Math.hypot(dx, dy) < 3) return;
+          moved.current = true;
+          event.currentTarget.scrollLeft = start.left - dx;
+          event.currentTarget.scrollTop = start.top - dy;
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+        }}
+      >
         {!previews && (
           <p className="absolute inset-x-0 top-1/2 text-center text-background/70">
             {t("editor.slideshow.loading")}
@@ -309,7 +456,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
             width={box.width * zoom}
             height={box.height * zoom}
             viewBox={viewBox}
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-canvas-paper shadow-md"
+            className="m-auto shrink-0 select-none bg-canvas-paper shadow-md"
             style={{ backgroundColor: current.background ?? undefined }}
           >
             <animate
@@ -351,11 +498,24 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
           </p>
         )}
       </div>
+      {(error || exporting) && (
+        <p role={error ? "alert" : "status"} className="absolute inset-x-4 top-10 text-center">
+          {error || t("slides.exporting")}
+        </p>
+      )}
       {chrome && (
         <div
           data-slideshow-toolbar
-          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-md border border-background/20 bg-background/10 px-3 py-1.5 text-sm"
+          className="absolute bottom-4 left-1/2 flex w-max max-w-full -translate-x-1/2 flex-wrap items-center justify-center gap-2 whitespace-nowrap rounded-md border border-background/20 bg-background/10 px-3 py-1.5 text-sm"
           onClick={(event) => event.stopPropagation()}
+          onFocus={(event) => {
+            toolbarFocused.current = event.target.matches(":focus-visible");
+            wake();
+          }}
+          onBlur={() => {
+            toolbarFocused.current = false;
+            wake();
+          }}
           onPointerEnter={() => {
             hoveringToolbar.current = true;
             wake();
@@ -368,14 +528,72 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
           <span data-slideshow-counter>
             {deck.length > 0 && !ended ? `${step + 1} / ${deck.length}` : ""}
           </span>
-          {current && <span className="text-background/70">{current.name}</span>}
+          {current && (
+            <span className="max-w-36 truncate text-background/70" title={current.name}>
+              {current.name}
+            </span>
+          )}
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={!current || level === 0}
+            title={t("status.zoomOut")}
+            aria-label={t("status.zoomOut")}
+            onClick={() => setLevel(level - 1)}
+          >
+            <Minus size={16} />
+          </button>
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={!current}
+            title={t("editor.slideshow.fit")}
+            aria-label={t("editor.slideshow.fit")}
+            onClick={() => setLevel(FIT)}
+          >
+            <Maximize size={16} />
+          </button>
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={!current || level === MAGNIFICATIONS.length - 1}
+            title={t("status.zoomIn")}
+            aria-label={t("status.zoomIn")}
+            onClick={() => setLevel(level + 1)}
+          >
+            <Plus size={16} />
+          </button>
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={deck.length <= 1 || ended}
+            title={t("editor.slideshow.loop")}
+            aria-label={t("editor.slideshow.loop")}
+            aria-pressed={loop}
+            onClick={() => setLoop(!loop)}
+          >
+            <Repeat size={16} />
+          </button>
+          <button
+            type="button"
+            className={TOOL_BUTTON}
+            disabled={!deck.length || exporting}
+            aria-label={t("slides.ppt")}
+            title={t("slides.pptHint")}
+            onClick={() => void download()}
+          >
+            <Download size={16} />
+          </button>
           <button
             type="button"
             aria-pressed={autoplay}
             aria-label={t("editor.slideshow.autoplay")}
             title={t("editor.slideshow.autoplay")}
-            disabled={deck.length <= 1}
-            onClick={() => setAutoplay(!autoplay)}
+            disabled={deck.length <= 1 || ended || exporting}
+            onClick={() => {
+              if (!autoplay && !loop && step === last) setStep(0);
+              setAutoplay(!autoplay);
+            }}
             className={cn(
               "flex items-center gap-1 rounded-sm border px-2 py-0.5 hover:bg-secondary hover:text-foreground disabled:opacity-40",
               autoplay && "border-primary bg-primary text-primary-foreground",
@@ -403,7 +621,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
           <button
             type="button"
             onClick={prev}
-            disabled={step === 0 && !ended}
+            disabled={step === 0 && !ended && !loop}
             className="rounded-sm px-2 py-0.5 hover:bg-secondary hover:text-foreground disabled:opacity-40"
           >
             {t("editor.slideshow.prev")}

@@ -348,4 +348,49 @@ describe("幻灯片演示", () => {
     expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
     view.unmount();
   });
+
+  it("循环到首页后继续播放，手动回退也能跨过首页", async () => {
+    const view = await show([2, 0]);
+    fireEvent.click(screen.getByRole("button", { name: "循环播放" }));
+    fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+    expect(counter()).toHaveTextContent("2 / 2");
+    fireEvent.click(screen.getByRole("button", { name: "自动播放" }));
+    await elapse(3000);
+    expect(counterAfterWake()).toHaveTextContent("1 / 2");
+    await elapse(3000);
+    expect(counterAfterWake()).toHaveTextContent("2 / 2");
+    expect(screen.getByRole("button", { name: "自动播放" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "循环播放" }));
+    await elapse(3000);
+    expect(counterAfterWake()).toHaveTextContent("2 / 2");
+    expect(screen.getByRole("button", { name: "自动播放" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    view.unmount();
+  });
+
+  it("预览未到时点击或翻页不提前结束，翻页还原适应比例", async () => {
+    let resolve!: (items: PagePreview[]) => void;
+    mocks.pagesRender.mockReturnValueOnce(
+      new Promise<PagePreview[]>((done) => {
+        resolve = done;
+      }),
+    );
+    const view = await show();
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.queryByText("结束")).toBeNull();
+    await act(async () => resolve(previews));
+    const width = () =>
+      Number(document.querySelector("[data-canvas=slide]")?.getAttribute("width"));
+    const fit = width();
+    fireEvent.click(screen.getByRole("button", { name: "放大" }));
+    expect(width()).toBeGreaterThan(fit);
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(width()).toBe(fit);
+    view.unmount();
+  });
 });

@@ -2,17 +2,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge } from "./bridge.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "em-slides-"));
 const db = join(dir, "slides.db");
 try {
   await withBridge(db, async (call, url) => {
-    const browser = await chromium.launch({
-      channel: process.env.EM_BROWSER ?? "chrome",
-      headless: true,
-    });
+    const browser = await launchSmokeBrowser();
     try {
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
       p.setDefaultTimeout(5000);
@@ -95,8 +92,24 @@ try {
         a.width,
       );
       await snap("slides-show");
+      const controls = p.locator("[data-slideshow-toolbar]");
+      const tool = (name) => controls.getByRole("button", { name, exact:true });
+      const width = (await slide.boundingBox()).width;
+      await tool("放大").click();
+      assert((await slide.boundingBox()).width > width);
+      await tool("适应视图").click();
+      await tool("循环播放").click();
+      await controls.getByRole("combobox", { name:"间隔" }).selectOption("1");
+      await tool("自动播放").click();
+      await controls.getByText("1 / " + (count + 2), { exact: true }).waitFor();
+      await tool("自动播放").click();
       await p.keyboard.press("Escape");
       await slide.waitFor({ state: "detached" });
+      const returned = await scene();
+      assert.deepEqual(returned.items, before.items);
+      assert.deepEqual(returned.selection, before.selection);
+      assert.deepEqual(returned.history, before.history);
+      assert.deepEqual(returned.page, before.page);
       const download = p.waitForEvent("download", { timeout: 15000 });
       await click("导出PPT");
       const file = await download;

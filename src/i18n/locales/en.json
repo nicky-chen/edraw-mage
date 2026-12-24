@@ -1079,6 +1079,8 @@
       "moveDown": "Move down",
       "selectAll": "Select all",
       "selectNone": "Select none",
+      "loop": "Loop",
+      "fit": "Fit to view",
       "autoplay": "Auto-play",
       "interval": "Every",
       "intervalSeconds": "{{seconds}} s",
