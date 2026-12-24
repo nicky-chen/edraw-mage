@@ -113,6 +113,7 @@ pub fn validated_link(link: Option<&str>) -> AppResult<Option<ElementLink>> {
     let url = check_common(trimmed, "链接", MAX_LINK_LENGTH, false)?;
     check_scheme(url, true)?;
     Ok(Some(ElementLink {
+        link_click: None,
         links: None,
         url: url.to_string(),
     }))
@@ -187,6 +188,7 @@ pub fn handle_element_link_set(
             base.link = link.clone();
             if let Some(active) = &mut base.link {
                 active.links = links.clone();
+                active.link_click = req.link_click;
             }
             seen.push(id);
             updated.push(element);
@@ -369,6 +371,7 @@ mod tests {
         let mut state = doc();
         rect(&mut state, 5., 5., 70., 35.);
         let request = |extra: &str| ElementLinkSetRequest {
+            link_click: None,
             ids: None,
             link: Some("https://example.com".into()),
             zoom: 1.,
@@ -383,10 +386,17 @@ mod tests {
             ),
         };
         assert!(handle_element_link_set(&mut state, request("javascript:bad")).is_err());
-        let applied = handle_element_link_set(&mut state, request("#draw?page=abc")).unwrap();
+        let mut mapped = request("#draw?page=abc");
+        mapped.link_click = Some(crate::engine::model::LinkClick::Shape);
+        let applied = handle_element_link_set(&mut state, mapped).unwrap();
+        assert_eq!(
+            applied.items[0].link_click,
+            Some(crate::engine::model::LinkClick::Shape)
+        );
         assert_eq!(applied.items[0].links.as_ref().unwrap().len(), 2);
         let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert!(undo.items[0].links.is_none());
+        assert!(undo.items[0].link_click.is_none());
         assert!(undo.items[0].link.is_none());
     }
 
@@ -423,6 +433,7 @@ mod tests {
         handle_element_link_set(
             state,
             ElementLinkSetRequest {
+                link_click: None,
                 links: None,
                 ids,
                 link: link.map(str::to_string),
@@ -491,6 +502,7 @@ mod tests {
         assert_eq!(
             link_of(&state, &id),
             Some(ElementLink {
+                link_click: None,
                 links: None,
                 url: "https://example.com/a?b=1".to_string()
             })
@@ -574,6 +586,7 @@ mod tests {
             let err = handle_element_link_set(
                 &mut state,
                 ElementLinkSetRequest {
+                    link_click: None,
                     links: None,
                     ids: None,
                     link: Some(bad.to_string()),
@@ -589,6 +602,7 @@ mod tests {
         let err = handle_element_link_set(
             &mut state,
             ElementLinkSetRequest {
+                link_click: None,
                 links: None,
                 ids: None,
                 link: Some(long),
@@ -609,6 +623,7 @@ mod tests {
         let err = handle_element_link_set(
             &mut state,
             ElementLinkSetRequest {
+                link_click: None,
                 links: None,
                 ids: Some(vec!["nope".to_string()]),
                 link: Some("https://example.com".to_string()),

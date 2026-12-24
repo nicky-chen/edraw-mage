@@ -1931,7 +1931,11 @@
     "local": "仅保存路径，无法从 WebUI 启动本地文件。",
     "missing": "链接目标已不存在",
     "unnamed": "超链接{{n}}",
-    "targets": "链接列表"
+    "targets": "链接列表",
+    "leftClick": "映射鼠标左键事件",
+    "action": "形状动作",
+    "shapeHint": "单击执行此对象的双击编辑操作。",
+    "clickHint": "单击打开默认链接，拖动仍移动对象。"
   },
   "note": {
     "title": "注释",

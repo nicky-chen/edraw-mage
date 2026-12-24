@@ -759,6 +759,7 @@ type Drag =
   /** 按下了还没拖起来：指针挪过拖动阈值才真正开手势，原地按下再松开只是一次点击。 */
   | {
       kind: "pending";
+      mapped?: { item: RenderItem; epoch: number };
       gesture: GestureKind;
       /** 拖出副本：按下时按着 Ctrl / Cmd（在元素上按下才算），开拖时带给引擎。 */
       copy: boolean;
@@ -1022,9 +1023,15 @@ export function CanvasStage({
   // 首次选择不等待。仅延后已选对象的再次单击，给原生 dblclick 让路。
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const repeatTimer = useRef<number | undefined>(undefined);
+  // 首次拾取会换场景，映射单击须等拾取完成再核对目标，不能由这次换场景取消。
+  const clickTimer = useRef<number | undefined>(undefined);
+  const clickEpoch = useRef(0);
+  const latestScene = useRef(session.scene);
   const doubled = useRef(false);
   const cycled = useRef<{ scene: SceneDto; at: Point } | null>(null);
   const cancelRepeat = useCallback(() => {
+    clickEpoch.current++;
+    window.clearTimeout(clickTimer.current);
     window.clearTimeout(repeatTimer.current);
     repeatTimer.current = undefined;
   }, []);
@@ -1040,7 +1047,9 @@ export function CanvasStage({
     };
   }, [cancelRepeat]);
   useLayoutEffect(() => {
-    if (repeatTimer.current !== undefined) cancelRepeat();
+    if (repeatTimer.current !== undefined || tool !== "select" || editingId ||
+        latestScene.current?.page.id !== session.scene?.page.id) cancelRepeat();
+    latestScene.current = session.scene;
     if (cycled.current?.scene !== session.scene || tool !== "select" || editingId) cycled.current = null;
   }, [cancelRepeat, session.scene, tool, editingId]);
   const engineHit = useRef(false);
@@ -1830,6 +1839,7 @@ export function CanvasStage({
     pressQueue.current = null;
     pressHit.current = null;
     doubled.current = false;
+    const epoch = clickEpoch.current;
     const localId = elementIdAt(target);
     // 轮选到底层后，上层仍挡着鼠标。原位继续按下时沿用引擎刚选中的对象。
     const previous = cycled.current;
@@ -1839,7 +1849,7 @@ export function CanvasStage({
       const at = toDoc(event);
       if (Math.hypot(at.x - previous.at.x, at.y - previous.at.y) * zoom < DRAG_THRESHOLD) {
         pressHit.current = Promise.resolve(focusId);
-        return dispatchPress(event, viewport, focusId);
+        return dispatchPress(event, viewport, focusId, epoch);
       }
     }
     cycled.current = null;
@@ -1852,7 +1862,7 @@ export function CanvasStage({
     const queuedPick = event.button === 0 && !spaceHeld && !editing && tool === "select" &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]") &&
       !(localId && scene?.selection?.ids.includes(localId));
-    if (!query && !queuedPick) return dispatchPress(event, viewport, localId);
+    if (!query && !queuedPick) return dispatchPress(event, viewport, localId, epoch);
     capturePointer(viewport, event.pointerId);
     pressTarget.current = target;
     const queue: PressQueue = {};
@@ -1863,7 +1873,7 @@ export function CanvasStage({
       pressHit.current = result;
       const id = result ? await result : localId;
       if (pressSeq.current !== token || pressQueue.current !== queue) return;
-      await dispatchPress(event, viewport, id);
+      await dispatchPress(event, viewport, id, epoch);
       if (pressQueue.current !== queue) return;
       pressQueue.current = null;
       if (queue.move) onPointerMove(queue.move, queue.keys);
@@ -1877,7 +1887,7 @@ export function CanvasStage({
     }
   };
 
-  const dispatchPress = async (event: ReactPointerEvent<HTMLDivElement>, viewport: HTMLDivElement, hitId: string | null) => {
+  const dispatchPress = async (event: ReactPointerEvent<HTMLDivElement>, viewport: HTMLDivElement, hitId: string | null, epoch: number) => {
     // 平移视口：按住空格拖、或按鼠标中键拖（优先于一切画布手势）
     if (event.button === 1 || (event.button === 0 && spaceHeld)) {
       event.preventDefault();
@@ -1947,8 +1957,11 @@ export function CanvasStage({
     pressInSelection.current = null;
     lastPointer.current = { x: point.x, y: point.y, mods: modsOf(sample) };
     const seq = ++pressSeq.current;
-    const pending = (gesture: GestureKind, selection: string[] = [], copy = false) => {
-      drag.current = { kind: "pending", gesture, copy, press: point, selection, ...sample };
+    const pending = (gesture: GestureKind, selection: string[] = [], copy = false, item?: RenderItem) => {
+      const mapped = item?.link_click && item.link && !item.locked && !item.protection?.select &&
+        gesture.kind === "move" && tool === "select" && epoch === clickEpoch.current &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? { item, epoch } : undefined;
+      drag.current = { kind: "pending", gesture, copy, mapped, press: point, selection, ...sample };
     };
     /** 等引擎往返回来：被新的按下 / 窗口失焦打断，或者这期间已经松开——这次按下只是点了一下。 */
     const waitOver = () => {
@@ -2148,6 +2161,7 @@ export function CanvasStage({
           kind,
           kind.kind === "move" ? (scene.selection?.ids ?? []) : [],
           duplicatePick(event),
+          focus,
         );
       } else {
         // 先拾取（选中它）；拖起来再开拖
@@ -2158,7 +2172,7 @@ export function CanvasStage({
         if (waitOver()) return;
         const ids = picked?.selection?.ids ?? [];
         const single = picked && ids.length === 1 && ids[0] === elementId ? sceneItem(picked.items, elementId) : undefined;
-        pending(routeGesture(single), ids, duplicatePick(event));
+        pending(routeGesture(single), ids, duplicatePick(event), single);
       }
       return;
     }
@@ -2278,6 +2292,13 @@ export function CanvasStage({
     });
   };
 
+  const editObject = (item: RenderItem) => {
+    if (item.locked || item.protection?.select) return;
+    if (item.kind === "image") {
+      if (!item.protection?.style) actions.editEmbeddedImage(item.id, item.href);
+    } else if (canEditText(item)) onEditingChange(item.id);
+  };
+
   /** 待拖的按下原地松开：只是一次点击，没拖动。按住加选键点已选中的元素 = 把它（所在的组）
    *  移出选择集；多选里点其中一个 = 选择收窄为它。空白处和未选中的元素在按下时已经选好了。 */
   const releaseClick = (pending: PendingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
@@ -2294,7 +2315,24 @@ export function CanvasStage({
       return;
     }
     if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee" && pending.gesture.kind !== "bend" && pending.gesture.kind !== "route_edit") return;
-    if (press === null || event.type === "pointercancel") return;
+    if (event.type === "pointercancel") return;
+    if (pending.mapped && pending.mapped.epoch !== clickEpoch.current) return;
+    const mapped = pending.mapped?.item;
+    if (mapped && !doubled.current && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+        Math.hypot(event.clientX - pending.clientX, event.clientY - pending.clientY) < DRAG_THRESHOLD) {
+      clickTimer.current = window.setTimeout(() => {
+        const current = latestScene.current;
+        if (!current || current.page.id !== scene?.page.id || current.selection?.ids.length !== 1 ||
+            current.selection.ids[0] !== mapped.id || doubled.current) return;
+        const item = sceneItem(current.items, mapped.id);
+        if (!item?.link || item.link !== mapped.link || item.link_click !== mapped.link_click ||
+            item.locked || item.protection?.select) return;
+        if (item.link_click === "hyperlink") actions.openLink(item.link);
+        else editObject(item);
+      }, REPEAT_CLICK_MS);
+      return;
+    }
+    if (press === null) return;
     const point = toDoc(event);
     if (additivePick(event)) {
       void pick(point.x, point.y, true);
@@ -2510,13 +2548,7 @@ export function CanvasStage({
     if (id === undefined || currentHit !== pressHit.current) return;
     if (id) {
       const item = sceneItem(scene.items, id);
-      if (item?.kind === "image") {
-        if (!item.locked && !item.protection?.select && !item.protection?.style)
-          actions.editEmbeddedImage(id, item.href);
-        return;
-      }
-      // 保护清单：锁了「编辑文本」的元素进不了文字编辑；「阻止选中」的对拾取而言等同于隐藏
-      if (item && canEditText(item) && !item.protection?.select) onEditingChange(id);
+      if (item) editObject(item);
       return;
     }
     const point = toDoc(event);

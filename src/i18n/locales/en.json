@@ -1930,7 +1930,11 @@
     "local": "Path only. Local files cannot be launched from WebUI.",
     "missing": "The linked page or shape is no longer available",
     "unnamed": "Link {{n}}",
-    "targets": "Links"
+    "targets": "Links",
+    "leftClick": "Left-click behavior",
+    "action": "Shape action",
+    "shapeHint": "Click once to edit as you would with a double-click.",
+    "clickHint": "Click to open the default link. Drag to move the object."
   },
   "note": {
     "title": "Note",

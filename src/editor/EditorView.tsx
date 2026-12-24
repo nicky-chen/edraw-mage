@@ -1,3 +1,4 @@
+import type { LinkClick } from "@/lib/types/bindings/LinkClick";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
 import { isTauri } from "@tauri-apps/api/core";
@@ -1405,9 +1406,9 @@ export function EditorView({
   const selectedChart = useMemo(() => readChart(selectedAsset?.data_url), [selectedAsset]);
   /** 应用链接（null 是去掉）：命令一步撤销，随后重取场景；失败原样抛出，原因留在对话框里。 */
   const applyLink = useCallback(
-    async (link: string | null, links?: LinkEntry[]) => {
+    async (link: string | null, links?: LinkEntry[], link_click?: LinkClick) => {
       // 不给 ids = 当前选择集；null 在契约里是「不带这个字段」，后端按去掉链接处理
-      await elementLinkSet({ link: link ?? undefined, zoom, ...(links ? {links} : {}) });
+      await elementLinkSet({ link: link ?? undefined, link_click, zoom, ...(links ? {links} : {}) });
       await session.loadScene(zoom);
     },
     [session, zoom],
@@ -1794,6 +1795,7 @@ export function EditorView({
         <LinkDialog
           initial={selectionFocus?.link ?? null}
           entries={selectionFocus?.links}
+          activation={selectionFocus?.link_click}
           mapping={linkDialogOpen==="mapping"}
           onApply={applyLink}
           onClose={() => setLinkDialogOpen(false)}

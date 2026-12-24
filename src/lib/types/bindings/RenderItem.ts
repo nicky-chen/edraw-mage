@@ -13,6 +13,7 @@ import type { FillTone } from "./FillTone";
 import type { FloorPlan } from "./FloorPlan";
 import type { LineCap } from "./LineCap";
 import type { LinearGradient } from "./LinearGradient";
+import type { LinkClick } from "./LinkClick";
 import type { LinkEntry } from "./LinkEntry";
 import type { MapPart } from "./MapPart";
 import type { NoteContent } from "./NoteContent";
@@ -186,4 +187,4 @@ arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, photo_rect?: [number, number, number, number], begin_arrow_scale?: number, end_arrow_scale?: number, timeline_field?: TimelineField, diagram_part?: DiagramPart, data_rule?: DataRule, segments?: Array<SegmentHandle>, sketch?: boolean, layer_locked?: boolean, map_part?: MapPart, floor?: FloorPlan, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, photo_rect?: [number, number, number, number], begin_arrow_scale?: number, end_arrow_scale?: number, timeline_field?: TimelineField, diagram_part?: DiagramPart, data_rule?: DataRule, segments?: Array<SegmentHandle>, sketch?: boolean, layer_locked?: boolean, map_part?: MapPart, floor?: FloorPlan, link_click?: LinkClick, };

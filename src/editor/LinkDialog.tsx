@@ -7,6 +7,7 @@ import { LINK_MAX_LENGTH, linkProblem, localPageLink, pageTarget } from "@/lib/l
 import { useEditorActions } from "@/lib/editorActions";
 import { pagesRender } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
+import type { LinkClick } from "@/lib/types/bindings/LinkClick";
 import type { LinkEntry } from "@/lib/types/bindings/LinkEntry";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { useModifier } from "./shortcuts";
@@ -29,12 +30,14 @@ export function LinkDialog({
   onApply,
   onClose,
   mapping = false,
+  activation,
 }: {
   initial: string | null;
   entries?: LinkEntry[];
-  onApply: (link: string | null, links?: LinkEntry[]) => Promise<void>;
+  onApply: (link: string | null, links?: LinkEntry[], click?: LinkClick) => Promise<void>;
   onClose: () => void;
   mapping?: boolean;
+  activation?: LinkClick;
 }) {
   const { t } = useTranslation();
   const { scene } = useEditorActions();
@@ -49,6 +52,7 @@ export function LinkDialog({
       list.findIndex((e) => e.url === initial),
     ),
   );
+  const [click, setClick] = useState(activation);
   const [main, selectMain] = useState(index);
   const [previews, load] = useState<PagePreview[]>();
   const [busy, setBusy] = useState(false);
@@ -132,8 +136,11 @@ export function LinkDialog({
             return;
           }
         }
-        if (links.length === 1 && links[0].description === fallback(0)) await onApply(links[0].url);
-        else await onApply(links[main].url, links);
+        const entries =
+          links.length === 1 && links[0].description === fallback(0) ? undefined : links;
+        if (click) await onApply(links[main].url, entries, click);
+        else if (entries) await onApply(links[main].url, entries);
+        else await onApply(links[0].url);
       }
       onClose();
     } catch (e) {
@@ -184,21 +191,57 @@ export function LinkDialog({
         }}
       >
         {mapping ? (
-          <fieldset className="mb-4 flex max-h-72 flex-col gap-2 overflow-auto">
-            <legend className="mb-3 text-secondary-foreground">{t("link.hint", { mod })}</legend>
-            {list.map((entry, i) => (
-              <label key={i} className="flex items-center gap-2 rounded-md p-2 hover:bg-menu-hover">
-                <input
-                  type="radio"
-                  className="accent-primary"
-                  name="primary"
-                  checked={main === i}
-                  onChange={() => selectMain(i)}
-                />
-                <span className="truncate">{entry.description}</span>
-              </label>
-            ))}
-          </fieldset>
+          <>
+            <fieldset disabled={busy} className="mb-4 border-b border-border py-3">
+              <legend className="font-medium">{t("link.leftClick")}</legend>
+              <div className="flex flex-wrap gap-3">
+                {([undefined, "hyperlink", "shape"] as const).map((value) => (
+                  <label
+                    className="flex cursor-pointer items-center gap-1 py-1"
+                    key={value ?? "default"}
+                  >
+                    <input
+                      type="radio"
+                      name="left-click"
+                      className="accent-primary"
+                      checked={click === value}
+                      onChange={() => setClick(value)}
+                    />
+                    {t(
+                      value === "hyperlink"
+                        ? "link.title"
+                        : value === "shape"
+                          ? "link.action"
+                          : "link.normal",
+                    )}
+                  </label>
+                ))}
+              </div>
+              {click && (
+                <p className="mt-1 text-muted-foreground">
+                  {t(click === "shape" ? "link.shapeHint" : "link.clickHint")}
+                </p>
+              )}
+            </fieldset>
+            <fieldset disabled={busy} className="mb-4 flex max-h-72 flex-col gap-2 overflow-auto">
+              <legend className="mb-3 text-secondary-foreground">{t("link.hint", { mod })}</legend>
+              {list.map((entry, i) => (
+                <label
+                  key={i}
+                  className="flex items-center gap-2 rounded-md p-2 hover:bg-menu-hover"
+                >
+                  <input
+                    type="radio"
+                    className="accent-primary"
+                    name="primary"
+                    checked={main === i}
+                    onChange={() => selectMain(i)}
+                  />
+                  <span className="truncate">{entry.description}</span>
+                </label>
+              ))}
+            </fieldset>
+          </>
         ) : (
           <div className="flex gap-6">
             <div className="flex w-link-nav shrink-0 flex-col gap-1">

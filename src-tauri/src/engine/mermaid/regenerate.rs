@@ -271,6 +271,7 @@ mod tests {
         let mut other = Page::new("links", doc.pages[0].size);
         other.elements = elements("graph TD\nJump");
         base_mut(&mut other.elements[0]).link = Some(ElementLink {
+            link_click: None,
             url: format!("#draw?page={}&shape={owner}", doc.pages[0].id),
             links: None,
         });

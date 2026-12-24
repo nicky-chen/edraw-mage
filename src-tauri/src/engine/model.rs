@@ -361,6 +361,15 @@ pub struct NotePicture {
     pub asset_id: String,
 }
 
+/// 未配置时保留普通选取及修饰键打开链接。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/LinkClick.ts")]
+pub enum LinkClick {
+    Hyperlink,
+    Shape,
+}
+
 /// 元素超链接：默认地址与可选清单，打开方式由界面决定（`link_open` 命令按平台交给系统浏览器）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ElementLink.ts")]
@@ -370,6 +379,9 @@ pub struct ElementLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub links: Option<Vec<LinkEntry>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link_click: Option<LinkClick>,
 }
 
 /// 可选的链接清单；默认点击目标仍记在 link，兼容单地址文档。
@@ -2707,6 +2719,7 @@ mod tests {
         let mut linked = element.clone();
         let linked_base = crate::engine::protection::base_mut(&mut linked);
         linked_base.link.replace(ElementLink {
+            link_click: None,
             links: None,
             url: "https://example.com/a?b=1".to_string(),
         });

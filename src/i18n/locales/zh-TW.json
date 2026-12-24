@@ -1930,7 +1930,11 @@
     "local": "僅儲存路徑，無法從 WebUI 啟動本機檔案。",
     "missing": "連結目標已不存在",
     "unnamed": "超連結{{n}}",
-    "targets": "連結清單"
+    "targets": "連結清單",
+    "leftClick": "對應滑鼠左鍵事件",
+    "action": "圖形動作",
+    "shapeHint": "按一下執行此物件的按兩下編輯操作。",
+    "clickHint": "按一下開啟預設連結，拖曳仍可移動物件。"
   },
   "note": {
     "title": "註解",

@@ -450,6 +450,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub floor: Option<Box<super::floor::FloorPlan>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link_click: Option<super::model::LinkClick>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -1131,6 +1134,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         lane_divider: None,
         topic_relation: None,
         paint_bounds: None,
+        link_click: base.link.as_ref().and_then(|link| link.link_click),
         links: base.link.as_ref().and_then(|link| link.links.clone()),
         line_cap: None,
         arrow_scale: None,
@@ -5394,6 +5398,7 @@ mod tests {
         assert!(json.get("note").is_none(), "{json}");
         if let Element::Shape(shape) = &mut element {
             shape.base.link = Some(crate::engine::model::ElementLink {
+                link_click: None,
                 links: None,
                 url: "https://example.com/docs".to_string(),
             });
