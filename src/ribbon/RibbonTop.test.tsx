@@ -6,6 +6,7 @@ import { EditorActionsContext, type RibbonTabId } from "@/lib/editorActions";
 import * as ipc from "@/lib/ipc";
 import { changeLanguage } from "@/i18n";
 
+import { readQuickAccess } from "./QuickAccess";
 import { Ribbon } from "./Ribbon";
 import { makeActions, testScene, type TestActions } from "./testActions";
 
@@ -70,6 +71,7 @@ const isCollapsed = () =>
 beforeEach(async () => {
   await changeLanguage("zh");
   window.localStorage.removeItem(COLLAPSED_KEY);
+  window.localStorage.removeItem("editor.quickAccess");
 });
 
 describe("功能区顶部 · 选项卡行", () => {
@@ -677,5 +679,42 @@ describe("功能区顶部 · 最小化", () => {
     fireEvent.click(screen.getByRole("button", { name: "展开功能区" }));
     expect(tabpanel()).toBeInTheDocument();
     expect(isCollapsed()).toBe(false);
+  });
+});
+
+describe("快速访问工具栏", () => {
+  it("损坏的偏好使用默认值，只恢复有定义的布尔开关", () => {
+    const defaults = readQuickAccess(null);
+    expect(readQuickAccess("{")).toEqual(defaults);
+    expect(readQuickAccess('{"undo":0,"extra":true,"find":true}')).toEqual({
+      ...defaults,
+      find: true,
+    });
+  });
+
+  it("隐藏全部默认命令后仍能增添命令，移到下方再恢复", () => {
+    const { actions } = renderRibbon();
+    const bar = () => within(screen.getByRole("group", { name: "快速访问工具栏" }));
+    const customize = () => bar().getByRole("button", { name: "自定义快速访问工具栏" });
+    const toggle = (name: string) => {
+      fireEvent.click(customize());
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name }));
+      expect(customize()).toHaveFocus();
+    };
+    for (const name of ["撤销", "重做", "保存"]) toggle(name);
+    expect(bar().getAllByRole("button")).toEqual([customize()]);
+    toggle("查找和替换");
+    toggle("从当前页开始");
+    toggle("在功能区下方显示");
+    fireEvent.click(bar().getByRole("button", { name: "查找和替换" }));
+    expect(actions.openFindReplace).toHaveBeenCalledOnce();
+    fireEvent.click(bar().getByRole("button", { name: "从当前页开始" }));
+    expect(actions.present).toHaveBeenCalledWith("current");
+    fireEvent.click(customize());
+    fireEvent.click(screen.getByRole("menuitem", { name: "恢复默认工具栏" }));
+    expect(customize()).toHaveFocus();
+    expect(bar().getByRole("button", { name: "撤销" })).toBeVisible();
+    expect(bar().queryByRole("button", { name: "查找和替换" })).toBeNull();
+    expect(window.localStorage.getItem("editor.quickAccess")).toBeNull();
   });
 });

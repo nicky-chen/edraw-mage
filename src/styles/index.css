@@ -597,7 +597,7 @@ body:has([data-present]),
   .command-keys { @apply inline rounded border bg-secondary px-1 font-sans; }
 }
 .command-list { max-width: calc(100vw - 2rem); }
-@media (max-width: 990px) {
+@media (max-width: 1099px) {
   .editor-commands { height: auto; flex-wrap: wrap; padding-top: .25rem; }
   .editor-commands > [role="tablist"] { order: 1; margin-left: 0; height: 2rem; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .editor-commands > [role="tablist"] > span { flex: 1 0 auto; justify-content: center; }

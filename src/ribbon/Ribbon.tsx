@@ -1,4 +1,5 @@
 import { preferences } from "@/preferences";
+import { useQuickAccess } from "./QuickAccess";
 import { HelpMenu } from "./HelpMenu";
 import { RibbonHint } from "./RibbonHint";
 import { ProjectContext } from "@/components/Projects";
@@ -330,6 +331,79 @@ export function Ribbon({
     );
   };
 
+  const quick = useQuickAccess();
+  const shortcuts = quick.render({
+    undo: historyControls(
+      "undo",
+      t("qat.undo"),
+      t("history.undoOptions"),
+      "undo",
+      canUndo,
+      onUndo,
+      onUndoTo,
+    ),
+    redo: historyControls(
+      "redo",
+      t("qat.redo"),
+      t("history.redoOptions"),
+      "redo",
+      canRedo,
+      onRedo,
+      onRedoTo,
+    ),
+    save: files ? (
+      <>
+        <QatButton icon="save" label={t("qat.save")} onClick={() => files.save()} />
+        <RibbonMenu
+          label={t("qat.moreSaveOptions")}
+          trigger={SaveOptionsTrigger}
+          items={[
+            { icon: "save", label: t("qat.fileMenu.saveAs"), onPick: () => files.save(true) },
+            { icon: "template", label: t("project.template"), onPick: () => files.manage(true) },
+            {
+              icon: "historyVersions",
+              label: t("project.versions"),
+              onPick: () => files.manage(false),
+            },
+          ]}
+        />
+      </>
+    ) : (
+      <>
+        <PlannedControl>
+          <QatButton icon="save" label={t("qat.save")} disabled />
+        </PlannedControl>
+        <PlannedControl>
+          <QatButton icon="caretDown" label={t("qat.moreSaveOptions")} disabled />
+        </PlannedControl>
+      </>
+    ),
+    open: (
+      <QatButton
+        icon="open"
+        label={t("qat.fileMenu.open")}
+        disabled={!actions.openDocument}
+        onClick={actions.openDocument ?? undefined}
+      />
+    ),
+    versions: (
+      <QatButton
+        icon="historyVersions"
+        label={t("ribbon.historyVersions")}
+        disabled={!files}
+        onClick={() => files?.manage(false)}
+      />
+    ),
+    find: <QatButton icon="find" label={t("ribbon.find")} onClick={actions.openFindReplace} />,
+    present: (
+      <QatButton
+        icon="slideshowCurrent"
+        label={t("ribbon.slideshowFromCurrent")}
+        onClick={() => actions.present("current")}
+      />
+    ),
+  });
+
   return (
     <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
       <RibbonHint host={rootRef} />
@@ -338,49 +412,7 @@ export function Ribbon({
         <RibbonMenu label={t("qat.file")} trigger={FileTrigger} popupClassName="p-0 text-menu">
           <FileMenu onOpenSettings={onOpenSettings} onBack={onBack} />
         </RibbonMenu>
-        <span className="mx-1 h-4 w-px bg-border" />
-        {historyControls(
-          "undo",
-          t("qat.undo"),
-          t("history.undoOptions"),
-          "undo",
-          canUndo,
-          onUndo,
-          onUndoTo,
-        )}
-        {historyControls(
-          "redo",
-          t("qat.redo"),
-          t("history.redoOptions"),
-          "redo",
-          canRedo,
-          onRedo,
-          onRedoTo,
-        )}
-        <span className="mx-1 h-4 w-px bg-border" />
-        {files ? (
-          <>
-            <QatButton icon="save" label={t("qat.save")} onClick={() => files.save()} />
-            <RibbonMenu
-              label={t("qat.moreSaveOptions")}
-              trigger={SaveOptionsTrigger}
-              items={[
-                { icon: "save", label: t("qat.fileMenu.saveAs"), onPick: () => files.save(true) },
-                { icon: "template", label: t("project.template"), onPick: () => files.manage(true) },
-                { icon: "historyVersions", label: t("project.versions"), onPick: () => files.manage(false) },
-              ]}
-            />
-          </>
-        ) : (
-          <>
-            <PlannedControl>
-              <QatButton icon="save" label={t("qat.save")} disabled />
-            </PlannedControl>
-            <PlannedControl>
-              <QatButton icon="caretDown" label={t("qat.moreSaveOptions")} disabled />
-            </PlannedControl>
-          </>
-        )}
+        {!quick.below && shortcuts}
 
         <div
           role="tablist"
@@ -546,6 +578,7 @@ export function Ribbon({
           </PinnedMenus.Provider>
         );
       })}
+      {quick.below && shortcuts}
     </div>
   );
 }
