@@ -253,3 +253,86 @@ fn unreadable_and_non_standalone_images_fall_back_without_losing_text() {
         assert_eq!(placeholder.text.as_ref().unwrap().content, "说明");
     }
 }
+
+#[test]
+fn offline_fallbacks_keep_flowchart_uml_and_logic_gate_semantics() {
+    let kinds = [
+        ("mxgraph.flowchart.Manual_Input", ShapeKind::ManualInput),
+        ("mxgraph.flowchart.multi-document", ShapeKind::MultiDocument),
+        (
+            "mxgraph.flowchart.off-page_reference",
+            ShapeKind::OffPageConnector,
+        ),
+        ("mxgraph.flowchart.decision", ShapeKind::Decision),
+        ("mxgraph.flowchart.process", ShapeKind::Process),
+        ("process", ShapeKind::PredefinedProcess),
+        ("manualInput", ShapeKind::ManualInput),
+        ("umlActor", ShapeKind::UmlActor),
+        ("component", ShapeKind::UmlComponent),
+        ("folder", ShapeKind::UmlPackage),
+        ("umlState", ShapeKind::UmlState),
+        ("cube", ShapeKind::UmlNode),
+        (
+            "mxgraph.electrical.logic_gates.logic_gate;operation=and",
+            ShapeKind::LogicAnd,
+        ),
+        (
+            "mxgraph.electrical.logic_gates.logic_gate;operation=and;negating=1",
+            ShapeKind::LogicNand,
+        ),
+        (
+            "mxgraph.electrical.logic_gates.logic_gate;operation=or",
+            ShapeKind::LogicOr,
+        ),
+        (
+            "mxgraph.electrical.logic_gates.logic_gate;operation=or;negating=1",
+            ShapeKind::LogicNor,
+        ),
+        (
+            "mxgraph.electrical.logic_gates.logic_gate;operation=xor",
+            ShapeKind::LogicXor,
+        ),
+        (
+            "mxgraph.electrical.logic_gates.logic_gate;operation=xor;negating=1",
+            ShapeKind::LogicXnor,
+        ),
+        (
+            "mxgraph.electrical.logic_gates.d_type_flip-flop",
+            ShapeKind::LogicDff,
+        ),
+    ];
+    let cells = kinds
+        .iter()
+        .enumerate()
+        .map(|(i, (kind, _))| {
+            format!(r#"<mxCell id="{i}" vertex="1" style="shape={kind};"><mxGeometry/></mxCell>"#)
+        })
+        .collect::<String>();
+    let (p, w) = decode(graph(&cells).as_bytes()).unwrap();
+    assert!(w.is_empty());
+    assert_eq!(p.doc.pages[0].elements.len(), kinds.len());
+    for (element, (name, kind)) in p.doc.pages[0].elements.iter().zip(kinds) {
+        let Element::Shape(shape) = element else {
+            panic!()
+        };
+        assert_eq!(shape.shape, kind, "{name}");
+    }
+}
+
+#[test]
+fn outside_label_rotates_with_owner_and_stays_in_its_group() {
+    let xml = graph(
+        r#"<mxCell id="a" vertex="1" value="用户" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;rotation=90;"><mxGeometry x="200" y="100" width="40" height="80"/></mxCell>"#,
+    );
+    let (p, w) = decode(xml.as_bytes()).unwrap();
+    assert!(w.is_empty());
+    let [Element::Shape(actor), Element::Text(label)] = p.doc.pages[0].elements.as_slice() else {
+        panic!()
+    };
+    assert!(actor.text.is_none() && actor.base.group_id.is_some());
+    assert_eq!(label.base.group_id, actor.base.group_id);
+    assert_eq!(label.text.content, "用户");
+    assert_eq!(label.base.rotation, 90.);
+    assert_eq!(label.base.x, actor.base.x - actor.base.height);
+    assert_eq!(label.base.y, actor.base.y);
+}

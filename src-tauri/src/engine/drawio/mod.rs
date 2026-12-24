@@ -1,6 +1,7 @@
 //! 离线导入 mxGraph。输入只读，整份解析通过后才交给工程导入事务。
 mod embedded;
 mod graph;
+mod symbols;
 #[cfg(test)]
 mod tests;
 use super::{

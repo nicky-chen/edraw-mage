@@ -367,7 +367,11 @@ impl<'a, 'i> Cell<'a, 'i> {
             warnings.insert("drawio:style".into());
         }
         let text = self.text(self.name, warnings)?;
-        let caption = if text.content.is_empty() {
+        Ok(Some((Element::Image(image), self.caption(frame, text))))
+    }
+
+    fn caption(&self, frame: &ElementBase, text: TextProps) -> Option<Element> {
+        if text.content.is_empty() {
             None
         } else {
             let mut base = frame.clone();
@@ -393,8 +397,7 @@ impl<'a, 'i> Cell<'a, 'i> {
                 text,
                 style: TextBoxStyle::default(),
             }))
-        };
-        Ok(Some((Element::Image(image), caption)))
+        }
     }
 
     fn vertex(&self, base: ElementBase, warnings: &mut Warnings) -> AppResult<Element> {
@@ -426,32 +429,19 @@ impl<'a, 'i> Cell<'a, 'i> {
                 style: TextBoxStyle { fill, stroke },
             }));
         }
-        use ShapeKind::*;
-        let shape = match self.shape {
-            "" | "rectangle" | "rect" => {
-                if self.style("rounded") == Some("1") {
-                    RoundedRectangle
-                } else {
-                    Rectangle
-                }
-            }
-            "ellipse" => Ellipse,
-            "rhombus" | "diamond" => Diamond,
-            "triangle" => Triangle,
-            "hexagon" => Hexagon,
-            "parallelogram" => Parallelogram,
-            "trapezoid" => Trapezoid,
-            "cloud" => Cloud,
-            "note" => Note,
-            "cylinder" | "cylinder3" => Cylinder,
-            "document" => Document,
-            "process" => PredefinedProcess,
-            "terminator" => Terminator,
-            _ => {
+        let stencil = super::symbols::installed(self.shape);
+        let shape = super::symbols::builtin(
+            self.shape,
+            self.style("rounded") == Some("1"),
+            self.style("operation"),
+            self.style("negating") == Some("1"),
+        )
+        .unwrap_or_else(|| {
+            if stencil.is_none() {
                 warnings.insert("drawio:shape".into());
-                Rectangle
             }
-        };
+            ShapeKind::Rectangle
+        });
         Ok(Element::Shape(ShapeElement {
             base,
             shape,
@@ -461,7 +451,7 @@ impl<'a, 'i> Cell<'a, 'i> {
                 stroke,
                 shadow: None,
             },
-            stencil: None,
+            stencil,
             ports: vec![],
             text_frame: None,
             outline: None,
@@ -699,7 +689,21 @@ pub(super) fn read(
                     if c.shape == "image" {
                         warnings.insert("drawio:style".into());
                     }
-                    item = Some(c.vertex(base, warnings)?);
+                    let mut vertex = c.vertex(base, warnings)?;
+                    if matches!(c.style("labelPosition"), Some("left" | "right"))
+                        || matches!(c.style("verticalLabelPosition"), Some("top" | "bottom"))
+                    {
+                        if let Element::Shape(shape) = &mut vertex {
+                            if let Some(label) = shape
+                                .text
+                                .take()
+                                .and_then(|text| c.caption(&shape.base, text))
+                            {
+                                captions.insert(c.id, label);
+                            }
+                        }
+                    }
+                    item = Some(vertex);
                 }
                 nodes.insert(c.id, c.native.clone());
             } else if let Some(parent) = c
