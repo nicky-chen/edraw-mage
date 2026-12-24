@@ -116,8 +116,52 @@ fn persist_library(state: &EngineState, pack: stencil::StencilPack) -> AppResult
 
 pub fn handle_library_edit(state: &mut EngineState, req: LibraryEdit) -> AppResult<String> {
     let pack = match req {
+        LibraryEdit::EditSymbol {
+            id,
+            symbol,
+            name,
+            width,
+            height,
+        } => {
+            let name = name.trim();
+            let mine = id == stencil::MY_LIBRARY_ID;
+            let pack = if mine {
+                stencil::my_library()
+            } else {
+                state.db.library_pack(&id)?
+            };
+            if name.is_empty()
+                || name.chars().count() > 100
+                || pack
+                    .stencils
+                    .iter()
+                    .any(|s| s.id != symbol && s.name == name)
+                || ![width, height].iter().all(|v| (0.01..=100000.).contains(v))
+            {
+                return Err(AppError::InvalidInput("请检查符号名称和尺寸".into()));
+            }
+            let at = pack
+                .stencils
+                .iter()
+                .position(|s| s.id == symbol)
+                .ok_or_else(|| AppError::NotFound(symbol.clone()))?;
+            // 直接修改文件表示，让连接点与更新后的定义一同读回。
+            let mut data = serde_json::to_value(&pack)?;
+            let item = &mut data["stencils"][at];
+            item["name"] = name.into();
+            item["width"] = width.into();
+            item["height"] = height.into();
+            let updated = stencil::StencilPack::parse(&data.to_string())
+                .map_err(|e| AppError::InvalidInput(e.to_string()))?;
+            if mine {
+                save_my_library(state, updated)?;
+            } else {
+                persist_library(state, updated)?;
+            }
+            return Ok(stencil::key_of(&id, &symbol));
+        }
         LibraryEdit::Export { id, symbol } => {
-            let mut pack = if id == "my_library" {
+            let mut pack = if id == stencil::MY_LIBRARY_ID {
                 stencil::my_library()
             } else {
                 state.db.library_pack(&id)?
@@ -188,7 +232,7 @@ pub fn library_edit(state: State<'_, SharedState>, req: LibraryEdit) -> AppResul
 /// 把画布上选中的一个图形存成「我的库」里的符号（`my_library/<符号>`）：轮廓与细节线归一到单位框
 /// （[`stencil::symbol_from_shape`]）→ 写进符号包目录下固定的包 `my-library.json`（配了目录的话）→
 /// 重新登记「我的库」。只认恰好一个图形（见 [`symbol_of_selection`]）；文字、连接点不取。
-/// 符号标识由名称决定，与「我的库」里已有的符号同名就是替换它。先落盘再登记：写不进去就什么都不改。
+/// 按当前名称替换，已改名的符号保留原标识。先落盘再登记：写不进去就什么都不改。
 pub fn handle_symbol_save(
     state: &mut EngineState,
     req: SymbolSaveRequest,
@@ -201,20 +245,34 @@ pub fn handle_symbol_save(
         let editor = super::editor_of_mut(state)?;
         symbol_of_selection(super::active_page(editor)?, &req.ids, name)?
     };
-    let symbol = def.id.clone();
-    if let Some(id) = req.library {
-        let mut pack = state.db.library_pack(&id)?;
-        let replaced = pack.upsert(def);
-        persist_library(state, pack)?;
-        return Ok(SymbolSaveReport {
-            id: stencil::key_of(&id, &symbol),
-            name: name.into(),
-            replaced,
-            persisted: true,
-        });
+    let mut pack = match &req.library {
+        Some(id) => state.db.library_pack(id)?,
+        None => stencil::my_library(),
+    };
+    let mut def = def;
+    // 改名后按现在的名称替换，重新使用旧名称时不能覆盖已改名的符号。
+    if let Some(existing) = pack.stencils.iter().find(|s| s.name == name) {
+        def.id = existing.id.clone();
+    } else if pack.stencils.iter().any(|s| s.id == def.id) {
+        def.id = format!("s_{}", crate::engine::model::new_id());
     }
-    let mut pack = stencil::my_library();
+    let symbol = stencil::key_of(&pack.source.id, &def.id);
     let replaced = pack.upsert(def);
+    let persisted = if req.library.is_some() {
+        persist_library(state, pack)?;
+        true
+    } else {
+        save_my_library(state, pack)?
+    };
+    Ok(SymbolSaveReport {
+        id: symbol,
+        name: name.into(),
+        replaced,
+        persisted,
+    })
+}
+
+fn save_my_library(state: &EngineState, pack: stencil::StencilPack) -> AppResult<bool> {
     let mut persisted = false;
     if let Some(dir) = &state.stencils_dir {
         let json = serde_json::to_string_pretty(&pack)?;
@@ -222,12 +280,7 @@ pub fn handle_symbol_save(
         persisted = true;
     }
     stencil::register(pack).map_err(|error| AppError::InvalidInput(error.to_string()))?;
-    Ok(SymbolSaveReport {
-        id: stencil::key_of(stencil::MY_LIBRARY_ID, &symbol),
-        name: name.to_string(),
-        replaced,
-        persisted,
-    })
+    Ok(persisted)
 }
 
 #[tauri::command]
@@ -752,6 +805,49 @@ mod tests {
             panic!("第 {index} 个元素应是文本框");
         };
         text.text.style.clone()
+    }
+
+    #[test]
+    fn renamed_symbol_keeps_its_key_when_the_original_name_is_reused() {
+        let _lock = my_library_guard();
+        let mut state = doc_state(None);
+        let library = handle_library_edit(
+            &mut state,
+            LibraryEdit::Create {
+                name: "名称核对".into(),
+            },
+        )
+        .unwrap();
+        let item = put_shape(&mut state, ShapeKind::Hexagon, 100., 80.);
+        let save = |name: &str| SymbolSaveRequest {
+            ids: vec![item.clone()],
+            name: name.into(),
+            library: Some(library.clone()),
+        };
+        let key = handle_symbol_save(&mut state, save("A")).unwrap().id;
+        let edit = |name: &str, width| LibraryEdit::EditSymbol {
+            id: library.clone(),
+            symbol: key.split_once('/').unwrap().1.into(),
+            name: name.into(),
+            width,
+            height: 45.,
+        };
+        assert!(handle_library_edit(&mut state, edit("B", 0.)).is_err());
+        assert_eq!(
+            handle_library_edit(&mut state, edit("B", 123.)).unwrap(),
+            key
+        );
+        let fresh = handle_symbol_save(&mut state, save("A")).unwrap();
+        assert!(!fresh.replaced);
+        assert_ne!(fresh.id, key);
+        assert!(handle_library_edit(&mut state, edit("A", 23.)).is_err());
+        assert_eq!(
+            state.db.library_pack(&library).unwrap().stencils[0].width,
+            123.
+        );
+        assert_eq!(handle_symbol_save(&mut state, save("B")).unwrap().id, key);
+        assert_eq!(state.db.library_pack(&library).unwrap().stencils.len(), 2);
+        stencil::unregister(&library);
     }
 
     #[test]

@@ -57,9 +57,40 @@ try {
       await group(id).getByRole("button",{name:pack.stencils[0].name, exact:true}).click({button:"right"});
       const single = await download(L.exportOne);
       assert.deepEqual(single.stencils, [copy.stencils[0]]);
+      const first = pack.stencils[0];
+      const icon = group(id).locator('[data-symbol-id="' + id + '/' + first.id + '"]');
+      const dialog = role("dialog", L.edit);
+      const name = dialog.getByRole("textbox");
+      const size = dialog.getByRole("spinbutton");
+      const confirm = dialog.getByRole("button", {name: t.common.confirm, exact: true});
+      const change = async () => {
+        await icon.click({button:"right"});
+        await item(L.edit).click();
+        await dialog.waitFor();
+        assert.equal(await name.inputValue(), first.name);
+        assert.equal(await size.first().inputValue(), String(first.width));
+      };
+      await change();
+      await name.fill(pack.stencils[1].name);
+      assert(await confirm.isDisabled());
+      await name.fill("Revised");
+      await size.first().fill("0");
+      assert(await confirm.isDisabled());
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden"});
+      await change();
+      await name.fill("Revised");
+      await size.first().fill("136.5");
+      await size.last().fill("45");
+      await confirm.click();
+      await dialog.waitFor({state:"hidden"});
+      assert.equal(await icon.getAttribute("aria-label"),"Revised");
+      const edited = JSON.parse(await edit("export",{id, symbol:first.id}));
+      assert.deepEqual(edited.stencils, [{...single.stencils[0], name:"Revised",width:136.5,height:45}]);
       await p.reload();
       await enter();
       await group(id).waitFor();
+      assert.equal(await icon.getAttribute("aria-label"),"Revised");
       assert.deepEqual(await ids(),sorted);
       await open("Alpha");
       assert.equal(await role("menuitemcheckbox",L.always).getAttribute("aria-checked"),"true");
@@ -77,7 +108,7 @@ try {
       assert.equal((await call("scene_get",{zoom:1})).history.undo.length,0);
       assert.deepEqual(errors,[]);
       await p.close();
-      console.log(lang,"空库禁用、排序、常开、批量关闭、移出、整库与单项导出和连接点回读通过");
+      console.log(lang,"空库禁用、排序、常开、批量关闭、移出、整库与单项导出、编辑取消、重名拦截、默认尺寸和连接点回读通过");
     });
   }
 } finally {

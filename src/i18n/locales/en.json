@@ -2484,6 +2484,10 @@
     "fixed": "Remove custom points and keep built-in points"
   },
   "localLibrary": {
+    "edit": "Edit symbol…",
+    "defaults": "New dimensions apply to future insertions. Existing shapes keep their size.",
+    "duplicateSymbol": "A symbol with this name already exists in this library.",
+    "sizeError": "Width and height must be between 0.01 and 100000 pt.",
     "replace": "Replace selected shapes",
     "matching": "Replace matching shapes on page…",
     "matchPrompt": "Replace ordinary shapes that use the selected symbol on this page with “{{name}}”? Hidden, locked, protected and grouped shapes will be skipped.",

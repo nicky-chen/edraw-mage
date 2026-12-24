@@ -81,6 +81,7 @@ import {
 } from "@/lib/symbolNames";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
 
+import { EditSymbolDialog } from "./EditSymbolDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DropdownMenu, MenuPopup, type MenuItem } from "./Menu";
 import { artwork } from "./vectorArt";
@@ -575,6 +576,7 @@ export function LibraryPane({
     }] : []),
   ];
 
+  const [editingSymbol, setEditingSymbol] = useState<SymbolSummary>();
   const [replacement, setReplacement] = useState<{ source: string; symbol: SymbolSummary }>();
   const source = scene?.selection?.match_symbol;
   const canReplace = menu && arrangeCaps(selectionCaps(scene)).replaceShape;
@@ -607,6 +609,11 @@ export function LibraryPane({
               },
             ]
           : [
+              {
+                id: "edit",
+                label: t("localLibrary.edit"),
+                onSelect: () => setEditingSymbol(menu.symbol),
+              },
               {
                 id: "export",
                 label: t("localLibrary.exportOne"),
@@ -1140,6 +1147,14 @@ export function LibraryPane({
           top={menu.top}
           onClose={() => setMenu(null)}
           returnFocusTo={menuTrigger}
+        />
+      )}
+      {editingSymbol && (
+        <EditSymbolDialog
+          item={editingSymbol}
+          siblings={symbols.find(g => g.category === "pack/" + editingSymbol.id.split("/")[0])?.symbols ?? []}
+          close={() => setEditingSymbol(undefined)}
+          refresh={refresh}
         />
       )}
       {replacement && (
