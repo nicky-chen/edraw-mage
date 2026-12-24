@@ -1,6 +1,9 @@
 import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
 import { type ReactNode, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { ContextMenu, useContextMenuAnchor } from "@/components/ui/ContextMenu";
+import { useEditorActions } from "@/lib/editorActions";
+import { buildPageMenu } from "./contextMenus";
 import { Icon } from "@/components/icons/Icon";
 import { pagesRender } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
@@ -94,6 +97,12 @@ export function PagePreviewStrip({
   const { t } = useTranslation();
   const { previews, failed } = usePagePreviews(scene);
   const active = useRef<HTMLButtonElement>(null);
+  const origin = useRef<HTMLButtonElement | null>(null);
+  const { page: act, transferPage } = useEditorActions();
+  const menu = useContextMenuAnchor();
+  const [context, setContext] = useState<string>();
+  const [renaming, rename] = useState<string>();
+  const current = scene.pages.find((p) => p.id === context);
   useEffect(() => {
     const card = active.current;
     if (card?.dataset.previewPage === scene.page.id) {
@@ -132,6 +141,35 @@ export function PagePreviewStrip({
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-contain px-2.5">
         {previews.map((page) => {
           const selected = page.id === scene.page.id;
+          if (renaming === page.id)
+            return (
+              <input
+                key={page.id}
+                autoFocus
+                className="w-preview-strip rounded border px-1 py-2 text-xs"
+                aria-label={t("menu.page.rename")}
+                defaultValue={page.name}
+                onFocus={(e) => e.target.select()}
+                onBlur={(e) => {
+                  if (
+                    e.target.dataset.cancel !== "yes" &&
+                    e.target.value.trim() &&
+                    e.target.value.trim() !== page.name
+                  )
+                    act({ kind: "rename", index: page.index, name: e.target.value.trim() });
+                  rename(undefined);
+                }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === "Escape") e.currentTarget.dataset.cancel = "yes";
+                  if (e.key === "Escape" || e.key === "Enter") {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+            );
           return (
             <button
               key={page.id}
@@ -144,6 +182,12 @@ export function PagePreviewStrip({
               )}
               aria-current={selected ? "page" : undefined}
               title={page.name}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                origin.current = e.currentTarget;
+                setContext(page.id);
+                menu.openAt({ x: e.clientX, y: e.clientY });
+              }}
               onClick={(event) => {
                 // WebKit 点击按钮后默认不聚焦，后续方向键和 Esc 仍应由预览处理。
                 event.currentTarget.focus({ preventScroll: true });
@@ -157,6 +201,24 @@ export function PagePreviewStrip({
             </button>
           );
         })}
+        {menu.anchor && current && (
+          <ContextMenu
+            label={t("menu.pageTab")}
+            anchor={menu.anchor}
+            items={buildPageMenu({
+              index: current.index,
+              pageCount: scene.pages.length,
+              t,
+              actions: {
+                page: act,
+                rename: () => rename(current.id),
+                transfer: () => transferPage(current.id),
+              },
+            })}
+            onClose={menu.close}
+            returnFocusTo={origin}
+          />
+        )}
         {failed && <span role="alert">{t("ribbon.previewError")}</span>}
       </div>
       <button

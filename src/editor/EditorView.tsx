@@ -178,6 +178,7 @@ const MapDialog = deferredDialog(() => import("@/ribbon/MapDialog").then((m) => 
 const TimelineDialog = deferredDialog(() => import("@/ribbon/TimelineDialog").then((m) => m.TimelineDialog));
 const TimelineEditor = deferredDialog(() => import("./TimelineEditor").then((m) => m.TimelineEditor));
 const ReplaceColorsDialog = deferredDialog(() => import("./ReplaceColorsDialog").then((m) => m.ReplaceColorsDialog));
+const TransferDialog = deferredDialog(() => import("./TransferDialog").then(m => m.TransferDialog));
 const ThemeStudio = deferredDialog(() => import("./ThemeStudio").then((m) => m.ThemeStudio));
 const LayoutDialog = deferredDialog(() => import("./LayoutDialog").then((m) => m.LayoutDialog));
 const SmartShapeDialog = deferredDialog(() => import("./SmartShapeDialog").then((m) => m.SmartShapeDialog));
@@ -419,6 +420,7 @@ export function EditorView({
   const [precision,setPrecision] = useState<{tool: PrecisionTool; at?: Point}>();
   const [mapOpen, setMapOpen] = useState<boolean | "data" | "floor">(false);
   const [replacingColors, setReplacingColors] = useState(false);
+  const [transferId, setTransferId] = useState<string>();
   const [themeStudio, setThemeStudio] = useState<false | "gallery" | "personal">(false);
   const [editTimeline, setEditTimeline] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -1707,6 +1709,7 @@ export function EditorView({
       setRailActive("outline");
       revealLeft();
     },
+    transferPage: setTransferId,
     openThemeStudio: (personal) => setThemeStudio(personal ? "personal" : "gallery"),
     openColorReplacement: () => setReplacingColors(true),
     searchLibrary: (query) => {
@@ -2117,6 +2120,14 @@ export function EditorView({
         )}
         {replacingColors && scene && (
           <ReplaceColorsDialog key={scene.page.id} scene={scene} close={() => setReplacingColors(false)} />
+        )}
+        {transferId && scene && (
+          <TransferDialog key={transferId} scene={scene} first={transferId} docs={session.docs}
+            close={() => setTransferId(undefined)} submit={async (action) => {
+              if (!await session.page(action, zoom)) return false;
+              await session.refreshDocs();
+              return true;
+            }} />
         )}
         {themeStudio && scene && themes.length > 0 && (
           <ThemeStudio personal={themeStudio === "personal"} key={scene.page.id} scene={scene} close={() => setThemeStudio(false)} />

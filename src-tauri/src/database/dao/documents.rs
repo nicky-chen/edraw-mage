@@ -426,6 +426,30 @@ impl Database {
         Ok(())
     }
 
+    /// 目标只追加新页，旧页及其附属数据不重写。撤销只恢复源文档。
+    pub(crate) fn transfer_pages(
+        &mut self,
+        source: Option<&Document>,
+        target: &Document,
+        start: Option<usize>,
+    ) -> AppResult<()> {
+        let opened = self.next_opened_at()?;
+        let tx = self.conn.transaction()?;
+        if let Some(source) = source {
+            replace_pages(&tx, source)?;
+        }
+        if let Some(start) = start {
+            update_header(&tx, target)?;
+            for (index, page) in target.pages.iter().enumerate().skip(start) {
+                insert_page(&tx, &target.id, index, page)?;
+            }
+        } else {
+            insert_rows(&tx, target, "blank", opened)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 最近打开着的文档（启动时恢复用）：开着的那几个里最后打开的一份。
     /// 标签都收起了的库返回 `None`。
     pub fn latest_open_document(&self) -> AppResult<Option<Document>> {
@@ -626,5 +650,33 @@ impl Database {
             )
             .map(|w| w.template),
         }))
+    }
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+
+    #[test]
+    fn transfer_pages_rolls_back_source_if_destination_write_fails() {
+        let mut db = Database::open_in_memory().unwrap();
+        let size = PageSize {
+            width: 600.,
+            height: 400.,
+        };
+        let mut source = Document::new("source", size);
+        source.pages.push(Page::new("second", size));
+        let mut target = Document::new("dest", size);
+        db.insert_document(&source, SOURCE_BLANK).unwrap();
+        db.insert_document(&target, SOURCE_BLANK).unwrap();
+        let mut remaining = source.clone();
+        target.pages.push(remaining.pages.pop().unwrap());
+        db.conn.execute_batch("CREATE TRIGGER fail_transfer BEFORE INSERT ON pages WHEN NEW.position = 1 BEGIN SELECT RAISE(ABORT,'write interrupted'); END;").unwrap();
+        assert!(db
+            .transfer_pages(Some(&remaining), &target, Some(1))
+            .is_err());
+        assert_eq!(db.load_document(&source.id).unwrap().unwrap(), source);
+        target.pages.pop();
+        assert_eq!(db.load_document(&target.id).unwrap().unwrap(), target);
     }
 }

@@ -1131,6 +1131,13 @@ pub struct TextCommitRequest {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/PageAction.ts")]
 pub enum PageAction {
+    Transfer {
+        source: String,
+        pages: Vec<String>,
+        target: Option<String>,
+        title: Option<String>,
+        keep: bool,
+    },
     /// 起点为空时新增，终点为空时删除。页与原坐标共同校验，避免迟到的拖动影响别的线。
     EditGuide {
         page_id: String,

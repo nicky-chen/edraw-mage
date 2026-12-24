@@ -364,6 +364,7 @@ const ACTION_NAMES: Record<string, true> = {
   openThemeStudio: true,
   openColorReplacement: true,
   openFloor: true,
+  transferPage: true,
   openPrecision: true,
 };
 

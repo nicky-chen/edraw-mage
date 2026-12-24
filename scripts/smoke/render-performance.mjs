@@ -251,6 +251,15 @@ with sqlite3.connect(sys.argv[1]) as db:
       await p.mouse.move(120, 120);
       if (!baseline) await p.locator('[data-canvas="hover-guides"]').waitFor({ state: "hidden" });
       await painted();
+      // 先等滚轮插值结束，再量图元的屏幕坐标。高刷屏上的两帧可能只过去 16 ms。
+      await p.waitForFunction(() => {
+        const page = document.querySelector('[data-canvas="page"]');
+        const { left, top } = page.getBoundingClientRect();
+        const prev = window.panSample;
+        const still = prev && left === prev.left && top === prev.top ? prev.still + 1 : 0;
+        window.panSample = { left, top, still };
+        return still >= 3;
+      });
       if (native) await ready();
       const gaps = await p.evaluate(() => window.finishPan());
       metrics.panFrames = gaps.length;

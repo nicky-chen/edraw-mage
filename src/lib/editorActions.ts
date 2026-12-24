@@ -450,6 +450,7 @@ export interface EditorActions {
   openThemeStudio: (personal?: boolean) => void;
   openColorReplacement: () => void;
   openFloor: () => void;
+  transferPage: (id: string) => void;
   openPrecision: (tool: PrecisionTool, at?: Point) => void;
 }
 
@@ -601,6 +602,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openThemeStudio: noop,
   openColorReplacement: noop,
   openFloor: noop,
+  transferPage: noop,
   openPrecision: noop,
 };
 

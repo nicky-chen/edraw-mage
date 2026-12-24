@@ -100,6 +100,7 @@ export interface PageMenuContext {
   pageCount: number;
   actions: {
     page: (action: PageAction) => void;
+    transfer?: () => void;
     /** 进入这个标签的内联重命名。 */
     rename: () => void;
   };
@@ -580,6 +581,13 @@ export function buildPageMenu({
       disabled: false,
       onPick: actions.rename,
     },
+    ...(actions.transfer ? [{
+      kind: "item" as const,
+      id: "page-transfer",
+      label: t("transfer.title"),
+      disabled: false,
+      onPick: actions.transfer,
+    }] : []),
     entry(
       "page-move-left",
       t("menu.page.moveLeft"),

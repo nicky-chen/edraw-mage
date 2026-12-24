@@ -116,7 +116,7 @@ function PageTab({
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const { page: pageAction } = useEditorActions();
+  const { page: pageAction, transferPage } = useEditorActions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(page.name);
   const composing = useRef(false);
@@ -144,7 +144,7 @@ function PageTab({
   const menuItems = buildPageMenu({
     index,
     pageCount,
-    actions: { page: pageAction, rename: enterRename },
+    actions: { page: pageAction, rename: enterRename, transfer: () => transferPage(page.id) },
     t,
   });
 

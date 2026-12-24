@@ -747,7 +747,10 @@ describe("buildPageMenu", () => {
       page: vi.fn((action: PageAction) => sent.push(action)),
       rename: vi.fn(),
     };
-    const menu = buildPageMenu({ index: 1, pageCount: 3, actions, t });
+    const transfer = vi.fn();
+    const menu = buildPageMenu({ index: 1, pageCount: 3, actions:{...actions,transfer}, t });
+    pick(menu,"page-transfer");
+    expect(transfer).toHaveBeenCalledTimes(1);
     expect(disabledIds(menu)).toEqual([]);
     pick(menu, "page-add");
     pick(menu, "page-duplicate");

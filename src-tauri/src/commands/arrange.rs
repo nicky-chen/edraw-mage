@@ -1421,6 +1421,116 @@ fn text_as_elements(measurer: &dyn TextMeasurer, text: &str, area: Bounds) -> Ve
     elements
 }
 
+fn transfer_pages(
+    state: &mut EngineState,
+    source: &str,
+    pages: &[String],
+    target: Option<&str>,
+    title: Option<&str>,
+    keep: bool,
+) -> AppResult<()> {
+    use crate::engine::{file_format::reidentify, model::Document};
+    let editor = editor_of_mut(state)?;
+    let doc = &editor.doc;
+    let ids: std::collections::HashSet<_> = pages.iter().collect();
+    let selected: Vec<_> = doc
+        .pages
+        .iter()
+        .filter(|p| ids.contains(&p.id))
+        .cloned()
+        .collect();
+    if doc.id != source
+        || target == Some(source)
+        || pages.is_empty()
+        || ids.len() != pages.len()
+        || selected.len() != pages.len()
+        || (!keep && selected.len() == doc.pages.len())
+    {
+        return Err(AppError::InvalidInput(
+            "请重新选择要移动的页面，原文件至少保留一页".into(),
+        ));
+    }
+    let mut copy = Document {
+        id: String::new(),
+        pages: selected,
+        active_page: 0,
+        title: String::new(),
+        theme: doc.theme.clone(),
+        template: doc.template.clone(),
+    };
+    let mut change = ops::ChangeSet::default();
+    let remaining = if keep {
+        None
+    } else {
+        for page in &copy.pages {
+            change.pages.extend(ops::delete_page(doc, &page.id)?.pages);
+        }
+        let mut after = doc.clone();
+        change.apply(&mut after)?;
+        let current = active_page(editor)?;
+        after.active_page = after
+            .pages
+            .iter()
+            .position(|p| p.id == current.id)
+            .unwrap_or_else(|| {
+                doc.pages[..doc.active_page]
+                    .iter()
+                    .filter(|p| !ids.contains(&p.id))
+                    .count()
+                    .saturating_sub(1)
+            });
+        Some(after)
+    };
+    // 同一批的页面一起换标识，跨页链接和图层归属才会一起更新。
+    reidentify(&mut copy, &mut []);
+    let (target, start) = if let Some(id) = target {
+        if !state
+            .db
+            .list_documents()?
+            .iter()
+            .any(|d| d.open && d.id == id)
+        {
+            return Err(AppError::InvalidInput("目标文件已关闭".into()));
+        }
+        let mut dest = state
+            .db
+            .load_document(id)?
+            .ok_or_else(|| AppError::NotFound("目标文件不存在".into()))?;
+        let start = dest.pages.len();
+        for mut page in copy.pages {
+            let base = page.name.clone();
+            let mut suffix = 2;
+            while dest.pages.iter().any(|other| other.name == page.name) {
+                page.name = format!("{base} ({suffix})");
+                suffix += 1;
+            }
+            dest.pages.push(page);
+        }
+        (dest, Some(start))
+    } else {
+        let name = title.unwrap_or_default().trim();
+        if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
+            return Err(AppError::InvalidInput("文件名无效".into()));
+        }
+        copy.title = name.to_owned();
+        (copy, None)
+    };
+    // 相同 change 已在副本上完整执行过。事务失败时内存、选区和撤销栈均不动。
+    state
+        .db
+        .transfer_pages(remaining.as_ref(), &target, start)?;
+    if let Some(after) = remaining {
+        let editor = editor_of_mut(state)?;
+        commit_change_as(editor, change, None, HistoryKind::PageDelete)?;
+        editor.doc.active_page = after.active_page;
+        after_structural_change(editor);
+        editor.scene_base.get_mut().take();
+        editor.history.revision = None;
+        editor.dirty = false;
+    }
+    Ok(())
+}
+
 pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     let page_defaults = state.settings.page.clone();
@@ -1428,6 +1538,23 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
         match req.action {
+            PageAction::Transfer {
+                source,
+                pages,
+                target,
+                title,
+                keep,
+            } => {
+                transfer_pages(
+                    state,
+                    &source,
+                    &pages,
+                    target.as_deref(),
+                    title.as_deref(),
+                    keep,
+                )?;
+                return scene_snapshot(state, zoom);
+            }
             PageAction::EditGuide {
                 page_id,
                 axis,
@@ -2429,6 +2556,66 @@ mod tests {
 
     fn page(state: &mut EngineState, action: PageAction) -> SceneDto {
         handle_page(state, PageRequest { action, zoom: 1.0 }).expect("页面操作")
+    }
+
+    #[test]
+    fn transfer_pages_checks_ids_and_preserves_both_documents_on_failure() {
+        let mut state = state_with_rects(1);
+        page(&mut state, PageAction::Add);
+        let original = state.editor.as_ref().unwrap().doc.clone();
+        let ids: Vec<_> = original.pages.iter().map(|p| p.id.clone()).collect();
+        for (list, target) in [
+            (vec![], None),
+            (ids.clone(), None),
+            (vec![ids[0].clone(); 2], None),
+            (vec![ids[0].clone()], Some("missing")),
+            (vec![ids[0].clone()], Some(original.id.as_str())),
+        ] {
+            assert!(
+                transfer_pages(&mut state, &original.id, &list, target, Some("new"), false)
+                    .is_err()
+            );
+            assert_eq!(state.editor.as_ref().unwrap().doc, original);
+            assert_eq!(
+                state.db.load_document(&original.id).unwrap().unwrap(),
+                original
+            );
+            assert_eq!(state.db.list_documents().unwrap().len(), 1);
+        }
+        transfer_pages(
+            &mut state,
+            &original.id,
+            &ids[..1],
+            None,
+            Some("copy"),
+            false,
+        )
+        .unwrap();
+        let documents = state.db.list_documents().unwrap();
+        assert_eq!(documents.len(), 2);
+        let other = documents.iter().find(|d| d.id != original.id).unwrap();
+        let dest = state.db.load_document(&other.id).unwrap().unwrap();
+        assert_ne!(dest.pages[0].id, original.pages[0].id);
+        assert_ne!(
+            dest.pages[0].elements[0].base().id,
+            original.pages[0].elements[0].base().id
+        );
+        assert_eq!(
+            state
+                .db
+                .load_document(&original.id)
+                .unwrap()
+                .unwrap()
+                .pages
+                .len(),
+            1
+        );
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(
+            state.db.load_document(&original.id).unwrap().unwrap().pages,
+            original.pages
+        );
+        assert_eq!(state.db.load_document(&dest.id).unwrap().unwrap(), dest);
     }
 
     #[test]
