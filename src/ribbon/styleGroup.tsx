@@ -1,3 +1,4 @@
+import { selectedQuickStyle } from "@/lib/styleSelection";
 import { Check, Plus, X } from "lucide-react";
 import { savedStyles } from "@/lib/ipc";
 import { useTileCatalog } from "@/lib/fillTiles";
@@ -10,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import { styleChange, useEditorActions } from "@/lib/editorActions";
 import { quickStyleKind, selectionCaps, styleCaps } from "@/lib/selectionCaps";
-import { dashArray, matchQuickStyle, strokePatchOf } from "@/lib/styleOptions";
+import { dashArray, strokePatchOf } from "@/lib/styleOptions";
 import type { QuickStyle } from "@/lib/types/bindings/QuickStyle";
 import { cn } from "@/lib/utils";
 
@@ -239,7 +240,7 @@ function ExpandedStyles({ kind, presets, current, disabled, onPick }: GalleryPro
     }
   };
   const saved = library?.[kind] ?? [];
-  const active = matchQuickStyle(saved, sel.focus);
+  const active = selectedQuickStyle(saved, sel);
   const grid = (items: readonly QuickStyle[], mine: boolean) => {
     const title = t(mine ? "ribbon.stylesMine" : "ribbon.stylesRecommended");
     if (mine && editing)
@@ -557,7 +558,7 @@ export function StyleGroup() {
   const caps = styleCaps(sel);
   const kind = quickStyleKind(sel);
   const presets = actions.quickStyles?.[kind] ?? [];
-  const current = caps.quickStyle ? matchQuickStyle(presets, sel.focus) : null;
+  const current = caps.quickStyle ? selectedQuickStyle(presets, sel) : null;
   const apply = (preset: QuickStyle) => {
     const stroke = strokePatchOf(preset.stroke);
     // 预设的缺省值也要覆盖选区里已自定义的线端。

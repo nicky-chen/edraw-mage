@@ -1,3 +1,4 @@
+import { styleSelection } from "@/lib/styleSelection";
 import type { SelectionCaps } from "./selectionCaps";
 import documentColors from "@/lib/documentColors.json";
 import { SHADOW_PRESETS } from "@/lib/shadowPresets";
@@ -70,7 +71,7 @@ export const sameShadow = (a: Shadow | null, b: Shadow | null) =>
       Math.abs(a.offset_y - b.offset_y) < 1e-6;
 
 export function selectedShadow(sel: SelectionCaps) {
-  const targets = sel.items.filter((item) => item.kind === "shape" || item.kind === "image");
+  const targets = styleSelection(sel).shadows;
   const focus = targets.at(-1);
   const shadow = focus?.shadow ?? null;
   return {

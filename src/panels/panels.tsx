@@ -1,3 +1,4 @@
+import { styleSelection } from "@/lib/styleSelection";
 import {WorkspaceGuide} from "./WorkspaceGuide";
 import type {ChartSpec} from "@/lib/chartSpec";
 import { PropertyColor, PropertyPercent } from "@/components/PropertyFields";
@@ -41,12 +42,9 @@ import { selectionCaps, styleCaps } from "@/lib/selectionCaps";
 import { SHADOW_PRESETS, shadowPresetPatch } from "@/lib/shadowPresets";
 import {
   LINE_WIDTHS,
-  NO_FILL,
   STANDARD_COLORS,
-  fillOf,
   mergeStroke,
   round2,
-  strokeOf,
   toOpacity,
   toTransparency,
 } from "@/lib/styleOptions";
@@ -333,7 +331,7 @@ function usePanelStyle() {
     /** 只改几个字段：下发的只有改动的字段，「上次使用的线条」记的是回显对象改完的整套。 */
     patchStroke: (patch: Partial<StrokePatch>) => {
       setStyle(styleChange({ stroke: strokePatch(patch) }));
-      const current = strokeOf(sel.focus);
+      const current = styleSelection(sel).stroke;
       if (current.width !== null) rememberLastUsed({ stroke: mergeStroke(current, patch) });
     },
     fallbackColor: lastUsed.fill?.color ?? themeFills[0] ?? "",
@@ -349,8 +347,9 @@ function usePanelStyle() {
 function FillTab() {
   const { t } = useTranslation();
   const { sel, caps, setFill, themeColors, fallbackColor, fallbackForeground } = usePanelStyle();
-  const { replaceImage } = useEditorActions();
-  const focus = sel.focus;
+  const { replaceImage, setStyle } = useEditorActions();
+  const summary = styleSelection(sel);
+  const focus = summary.fillItem ?? sel.focus;
   // 图片的像素尺寸（显示用）：取画布已经在用的那份资源
   const imageAsset = useImageAsset(focus?.kind === "image" ? focus.href : null);
   if (focus?.kind === "image") {
@@ -373,8 +372,12 @@ function FillTab() {
   }
   return (
     <FillEditor
-      key={sel.focus?.id}
-      value={caps.fill ? (fillOf(sel.focus) ?? NO_FILL) : null}
+      key={focus?.id}
+      value={caps.fill ? summary.fill : null}
+      mixed={summary.mixedFill}
+      mixedOpacity={summary.fillOpacityMixed}
+      hasFill={summary.hasFill}
+      onOpacity={sel.count > 1 ? fill_opacity => setStyle(styleChange({ fill_opacity })) : undefined}
       fallbackColor={fallbackColor}
       fallbackForeground={fallbackForeground}
       themeColors={themeColors}
@@ -399,19 +402,20 @@ function LineTab() {
       ? (scene?.custom_ports ?? []).filter((dot) => dot.element === focus.id).length
       : 0;
   const { setStyle } = useEditorActions();
+  const { arrows, connectorKind, stroke, mixed } = styleSelection(sel);
   const kindSection =
-    focus?.kind === "connector" ? (
+    arrows ? (
       <Section title={t("panel.lineKind")}>
         <div role="radiogroup" aria-label={t("panel.lineKind")} className="flex flex-col items-start gap-0.5">
           {(["straight", "curved", "orthogonal", "freehand", "bezier"] as const).map((kind) => (
             <button
               key={kind}
               type="button"
-              aria-pressed={focus.connector_kind === kind}
+              aria-pressed={connectorKind === kind}
               onClick={() => setStyle(styleChange({ connector_kind: kind }))}
               className={cn(
                 "h-6 w-full rounded-sm px-2 text-left text-xs",
-                focus.connector_kind === kind
+                connectorKind === kind
                   ? "bg-accent text-primary"
                   : "text-foreground hover:bg-secondary",
               )}
@@ -422,17 +426,12 @@ function LineTab() {
         </div>
       </Section>
     ) : null;
-  const arrows =
-    sel.connectorCount === 0
-      ? undefined
-      : focus?.kind === "connector"
-        ? { begin: focus.begin_arrow, end: focus.end_arrow }
-        : null;
   return (
     <>
       <LineEditor
         panel key={focus?.id}
-        value={caps.line ? strokeOf(focus) : null}
+        value={caps.line ? stroke : null}
+        mixed={mixed}
       fallbackColor={fallbackLineColor}
       fallbackWidth={fallbackWidth}
       themeColors={themeColors}

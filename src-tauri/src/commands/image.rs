@@ -789,6 +789,7 @@ mod tests {
             state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: Some(Fill {
                     kind: FillKind::Solid,
                     color: Some("#ff0000".to_string()),

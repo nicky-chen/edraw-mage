@@ -1,3 +1,4 @@
+import { styleSelection } from "@/lib/styleSelection";
 import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { StylePalette } from "./StylePalette";
 import { ColorPickerDialog } from "@/components/ColorPickerDialog";
@@ -19,13 +20,9 @@ import { selectionCaps, styleCaps, type SelectionCaps, type StyleCaps } from "@/
 import {
   LINE_WIDTHS,
   solidFill,
-  fillOf,
-  hasVisibleStroke,
   NO_FILL,
-  isVisibleFill,
   lastUsedOrTheme,
   mergeStroke,
-  strokeOf,
 } from "@/lib/styleOptions";
 import type { Fill } from "@/lib/types/bindings/Fill";
 import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
@@ -288,7 +285,7 @@ export function DistributeIcon({
 
 // ---- 选择集与样式动作 ----
 
-/** 当前选择集与改样式的动作：回显取选择集末尾的元素，每次改动都记成「上次使用的值」。 */
+/** 当前选择集与改样式的动作：按可编辑的属性分别回显，每次改动都记成「上次使用的值」。 */
 export interface StyleSelection {
   sel: SelectionCaps;
   caps: StyleCaps;
@@ -307,11 +304,11 @@ export interface StyleSelection {
 function useStyleSelection(): StyleSelection {
   const actions = useEditorActions();
   const sel = selectionCaps(actions.scene);
-  const stroke = strokeOf(sel.focus);
+  const { stroke, fill } = styleSelection(sel);
   return {
     sel,
     caps: styleCaps(sel),
-    fill: fillOf(sel.focus) ?? NO_FILL,
+    fill,
     stroke,
     setFill: (fill) => {
       actions.setStyle(styleChange({ fill }));
@@ -340,9 +337,9 @@ function defaultLastUsed(actions: EditorActions) {
 
 /** 色条的颜色：选中对象当前在画面上看得见的填充 / 线条颜色；没有就是 null（画「无」）。 */
 const fillIndicator = (sel: SelectionCaps) =>
-  sel.focus && isVisibleFill(sel.focus) ? sel.focus.fill : null;
+  styleSelection(sel).fillColor;
 const lineIndicator = (sel: SelectionCaps) =>
-  sel.focus && hasVisibleStroke(sel.focus) ? sel.focus.stroke : null;
+  styleSelection(sel).lineColor;
 
 // ---- 弹层骨架 ----
 
@@ -459,8 +456,8 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
       else
         patchStroke({
           color,
-          ...(!stroke.width ? { width: defaults.stroke.width || LINE_WIDTHS[1] } : {}),
-          ...(stroke.opacity === 0 ? { opacity: 1 } : {}),
+          ...(!stroke.width && !styleSelection(sel).mixed.width ? { width: defaults.stroke.width || LINE_WIDTHS[1] } : {}),
+          ...(stroke.opacity === 0 && !styleSelection(sel).mixed.opacity ? { opacity: 1 } : {}),
         });
     } else {
       setFill(

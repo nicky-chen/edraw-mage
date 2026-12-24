@@ -298,6 +298,7 @@ fn text_color(state: &EngineState, id: &str) -> Option<String> {
 fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> StyleRequest {
     StyleRequest {
         replace_colors: None,
+        fill_opacity: None,
         fill: fill.map(Fill::solid),
         stroke: stroke.map(|color| StrokePatch {
             line_cap: None,
@@ -1894,4 +1895,83 @@ fn protection_actions_parse_from_json_with_and_without_on() {
         "清单共 18 项（第 19 项「取消所有保护」是动作）"
     );
     assert_eq!(Protection::default(), Protection::default());
+}
+
+#[test]
+fn format_brush_preserves_protected_labels_but_applies_unprotected_channels() {
+    let mut state = doc();
+    let a = rect(&mut state, 10., 20., 80., 50.);
+    let b = rect(&mut state, 130., 20., 80., 50.);
+    let c = text_box(&mut state, 20., 100., 130., 24., "文字");
+    let d = line(&mut state, Point::new(10., 170.), Point::new(250., 170.));
+    commit_text(&mut state, &a, "原节点");
+    commit_text(&mut state, &d, "原标注");
+    select(&mut state, &[&a, &b, &c, &d]);
+    protect(&mut state, ProtectionAspect::Text, true);
+    let source = text_box(&mut state, 20., 220., 100., 24., "来源");
+    handle_text_style_set(&mut state, text_style(Some(true), Some(22.))).unwrap();
+    set_style(&mut state, style(Some(RED), Some(BLUE), Some(GREEN)));
+    let before = scene(&state);
+    let brush = |ids: &[&str]| StyleCopyRequest {
+        source: source.clone(),
+        targets: ids.iter().map(|id| id.to_string()).collect(),
+        zoom: 1.,
+    };
+    let unchanged = handle_style_copy(&mut state, brush(&[&a, &b, &d])).unwrap();
+    assert_eq!(unchanged.history, before.history);
+    assert_eq!(unchanged.items, before.items);
+    let applied = handle_style_copy(&mut state, brush(&[&a, &b, &c, &d])).unwrap();
+    assert_eq!(
+        applied.history.unwrap().undo.len(),
+        before.history.unwrap().undo.len() + 1
+    );
+    assert_eq!(fill_of(&state, &c).as_deref(), Some(RED));
+    assert_eq!(stroke_of(&state, &c), BLUE);
+    assert_eq!(bold(&state, &c), Some(false));
+    assert_eq!(bold(&state, &b), None);
+    for id in [&a, &b, &c, &d] {
+        assert_ne!(text_color(&state, id).as_deref(), Some(GREEN));
+    }
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+    assert_eq!(undone.items, before.items);
+}
+
+#[test]
+fn format_brush_changes_connector_kind_using_the_target_route() {
+    let mut state = doc();
+    let a = line(&mut state, Point::new(20., 20.), Point::new(230., 160.));
+    let b = line(&mut state, Point::new(20., 220.), Point::new(230., 240.));
+    let stroke = |kind| StyleRequest {
+        connector_kind: Some(kind),
+        ..style(None, None, None)
+    };
+    let brush = |source: &str| StyleCopyRequest {
+        source: source.into(),
+        targets: vec![a.clone()],
+        zoom: 1.,
+    };
+    let endpoints = ends_of(&state, &a);
+    set_style(&mut state, stroke(ConnectorKind::Bezier));
+    handle_style_copy(&mut state, brush(&b)).unwrap();
+    let Element::Connector(curve) = element(&state, &a) else {
+        panic!()
+    };
+    assert_eq!(curve.waypoints.len(), 2);
+    assert_eq!(ends_of(&state, &a), endpoints);
+    select(&mut state, &[&b]);
+    set_style(&mut state, stroke(ConnectorKind::Freehand));
+    handle_style_copy(&mut state, brush(&b)).unwrap();
+    let Element::Connector(free) = element(&state, &a) else {
+        panic!()
+    };
+    assert!(free.waypoints.is_empty());
+    assert!(!free.samples.is_empty());
+    select(&mut state, &[&b]);
+    set_style(&mut state, stroke(ConnectorKind::Straight));
+    handle_style_copy(&mut state, brush(&b)).unwrap();
+    let Element::Connector(straight) = element(&state, &a) else {
+        panic!()
+    };
+    assert!(straight.samples.is_empty() && straight.waypoints.is_empty());
+    assert_eq!(ends_of(&state, &a), endpoints);
 }

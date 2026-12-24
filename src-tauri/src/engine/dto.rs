@@ -971,6 +971,10 @@ pub struct StyleRequest {
     #[serde(default)]
     #[ts(optional)]
     pub replace_colors: Option<ColorReplacement>,
+    // 只调整现有填充的不透明度，保留每个图形或文本框自己的颜色和渐变。
+    #[serde(default)]
+    #[ts(optional)]
+    pub fill_opacity: Option<f64>,
 }
 
 /// 阴影补丁：`None` 是外层「不改」，这里的 `none` 是「去掉阴影」。

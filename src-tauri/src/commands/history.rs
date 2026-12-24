@@ -299,6 +299,7 @@ mod tests {
     fn style_request(fill: Option<Fill>, stroke: Option<StrokePatch>) -> StyleRequest {
         StyleRequest {
             replace_colors: None,
+            fill_opacity: None,
             fill,
             stroke,
             begin_arrow: None,

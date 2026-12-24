@@ -291,6 +291,7 @@ pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> A
                 let request = if fill_blocked(element.base(), many) {
                     StyleRequest {
                         fill: None,
+                        fill_opacity: None,
                         ..req.clone()
                     }
                 } else {
@@ -369,14 +370,23 @@ fn normalize_fill(mut fill: Fill) -> Fill {
     fill
 }
 
+fn patch_fill(fill: &mut Fill, req: &StyleRequest) {
+    if let Some(next) = &req.fill {
+        *fill = normalize_fill(next.clone());
+    }
+    if let Some(opacity) = req.fill_opacity {
+        if fill.kind != FillKind::None {
+            fill.opacity = opacity.clamp(0.0, 1.0);
+        }
+    }
+}
+
 /// 给选中的元素套样式补丁。`page` 是它所在的页：换连接线线型时按现有路线重新采样 / 布线要用。
 fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
     let mut element = element.clone();
     match &mut element {
         Element::Shape(shape) => {
-            if let Some(fill) = &req.fill {
-                shape.style.fill = normalize_fill(fill.clone());
-            }
+            patch_fill(&mut shape.style.fill, req);
             if let Some(patch) = &req.stroke {
                 patch_stroke(&mut shape.style.stroke, patch);
                 if let Some(on) = patch.sketch {
@@ -397,9 +407,7 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
         }
         // 文本框的底与边框：与图形共用同一套填充 / 线条
         Element::Text(text) => {
-            if let Some(fill) = &req.fill {
-                text.style.fill = normalize_fill(fill.clone());
-            }
+            patch_fill(&mut text.style.fill, req);
             if let Some(patch) = &req.stroke {
                 patch_stroke(&mut text.style.stroke, patch);
             }
@@ -842,7 +850,7 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
                 layers::allows_edit(page, element) && !style_blocked(element.base(), many)
             })
             .filter_map(|element| {
-                let mut styled = copy_style(element, &source);
+                let mut styled = copy_style(page, element, &source);
                 if fill_blocked(element.base(), many) {
                     restore_fill(&mut styled, element);
                 }
@@ -860,40 +868,6 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
-}
-
-/// 跨类型的规则（同类之间各套各的，不在这里）：
-/// - 图形 → 连接线：线条的颜色 / 宽度 / 虚线，加上文字样式（连接线有标注才套）；
-/// - 连接线 → 图形：线条的颜色 / 宽度 / 虚线（箭头、线型对图形没有意义）；
-/// - 文本框 → 图形：文字样式（图形还没有文字就先备好，之后输入就用它）；
-/// - 文本框 → 连接线：文字样式（连接线有标注才套）。
-fn copy_style_across(element: &mut Element, source: &Element) {
-    match (element, source) {
-        (Element::Connector(connector), Element::Shape(src)) => {
-            connector.style = stroke_to_line(&src.style.stroke, &connector.style);
-            if let (Some(text), Some(src_text)) = (&mut connector.text, &src.text) {
-                text.style = src_text.style.clone();
-            }
-        }
-        (Element::Shape(shape), Element::Connector(src)) => {
-            shape.style.stroke = line_to_stroke(&src.style);
-        }
-        (Element::Shape(shape), Element::Text(src)) => {
-            let style = src.text.style.clone();
-            match &mut shape.text {
-                Some(text) => text.style = style,
-                None => {
-                    shape.text = Some(TextProps::new(String::new(), style));
-                }
-            }
-        }
-        (Element::Connector(connector), Element::Text(src)) => {
-            if let Some(text) = &mut connector.text {
-                text.style = src.text.style.clone();
-            }
-        }
-        _ => {}
-    }
 }
 
 /// 图形的描边 → 连接线的线条（箭头不变）。
@@ -928,36 +902,53 @@ fn line_to_stroke(line: &LineStyle) -> Stroke {
     }
 }
 
-/// 格式刷的一步：同类之间整套套用，类型不同套对得上号的部分（见 [`copy_style_across`]）。
-fn copy_style(element: &Element, source: &Element) -> Element {
-    let mut element = element.clone();
-    match (&mut element, source) {
-        (Element::Shape(shape), Element::Shape(src)) => {
-            shape.style = src.style.clone();
-            match (&mut shape.text, &src.text) {
-                (Some(text), Some(src_text)) => text.style = src_text.style.clone(),
-                // 源图形带文字样式：目标还没有文字，先备好样式，之后输入就用它
-                (text @ None, Some(src_text)) => {
-                    *text = Some(TextProps::new(String::new(), src_text.style.clone()))
-                }
-                _ => {}
-            }
-        }
+/// 格式刷只修改目标支持的属性。连接线的控制点来自目标的路线，不能照搬源线的几何。
+fn copy_style(page: &Page, element: &Element, source: &Element) -> Element {
+    let mut styled = element.clone();
+    match (&mut styled, source) {
+        (Element::Shape(shape), Element::Shape(src)) => shape.style = src.style.clone(),
         (Element::Connector(connector), Element::Connector(src)) => {
+            crate::engine::freehand::change_kind(page, connector, src.connector);
             connector.style = src.style.clone();
-            connector.connector = src.connector;
-            if let (Some(text), Some(src_text)) = (&mut connector.text, &src.text) {
-                text.style = src_text.style.clone();
-            }
         }
-        (Element::Text(text), Element::Text(src)) => {
-            text.text.style = src.text.style.clone();
-            text.style = src.style.clone();
-        }
+        (Element::Text(text), Element::Text(src)) => text.style = src.style.clone(),
         (Element::Image(image), Element::Image(src)) => image.style = src.style.clone(),
-        _ => copy_style_across(&mut element, source),
+        (Element::Connector(connector), Element::Shape(src)) => {
+            connector.style = stroke_to_line(&src.style.stroke, &connector.style);
+        }
+        (Element::Shape(shape), Element::Connector(src)) => {
+            shape.style.stroke = line_to_stroke(&src.style);
+        }
+        _ => {}
     }
-    element
+    if element.base().protects(ProtectionAspect::Text) {
+        return styled;
+    }
+    let source_text = match source {
+        Element::Shape(s) => s.text.as_ref(),
+        Element::Connector(c) => c.text.as_ref(),
+        Element::Text(t) => Some(&t.text),
+        Element::Image(_) => None,
+    };
+    if let Some(text) = source_text {
+        match &mut styled {
+            // 图形可以预设后续输入的文字样式，连接线只修改已有标注。
+            Element::Shape(s) if !matches!(source, Element::Connector(_)) => match &mut s.text {
+                Some(label) => label.style = text.style.clone(),
+                None => s.text = Some(TextProps::new(String::new(), text.style.clone())),
+            },
+            Element::Connector(c) => {
+                if let Some(label) = &mut c.text {
+                    label.style = text.style.clone();
+                }
+            }
+            Element::Text(t) if matches!(source, Element::Text(_)) => {
+                t.text.style = text.style.clone()
+            }
+            _ => {}
+        }
+    }
+    styled
 }
 
 /// 提交文字内容（双击编辑后）。内容原样保存：编辑框里看到的空格、空行都算内容，
@@ -1278,6 +1269,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: Some(Fill {
                     kind: FillKind::None,
                     color: None,
@@ -1326,6 +1318,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: None,
                 stroke: None,
                 begin_arrow: None,
@@ -1344,6 +1337,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: Some(Fill {
                     kind: FillKind::None,
                     color: None,
@@ -1400,6 +1394,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: None,
                 stroke: Some(StrokePatch {
                     line_cap: None,
@@ -1791,6 +1786,7 @@ mod tests {
         let mut state = state_with_shape();
         let none = || StyleRequest {
             replace_colors: None,
+            fill_opacity: None,
             fill: None,
             stroke: None,
             begin_arrow: None,
@@ -1876,6 +1872,7 @@ mod tests {
         .expect("选中源");
         let mut red = StyleRequest {
             replace_colors: None,
+            fill_opacity: None,
             fill: Some(Fill {
                 kind: FillKind::Solid,
                 color: Some("#ff0000".to_string()),
@@ -2347,6 +2344,7 @@ mod tests {
     fn fill_only(fill: Fill) -> StyleRequest {
         StyleRequest {
             replace_colors: None,
+            fill_opacity: None,
             fill: Some(fill),
             stroke: None,
             begin_arrow: None,
@@ -2495,6 +2493,7 @@ mod tests {
     fn none_fill_request() -> StyleRequest {
         StyleRequest {
             replace_colors: None,
+            fill_opacity: None,
             fill: Some(Fill {
                 kind: FillKind::None,
                 color: None,
@@ -2573,6 +2572,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: Some(Fill {
                     kind: FillKind::Solid,
                     color: Some("#017fff".to_string()),
@@ -2706,6 +2706,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: Some(Fill {
                     kind: FillKind::Solid,
                     color: Some("#d9ecff".to_string()),
@@ -3116,6 +3117,7 @@ mod tests {
     fn style_with(avoid: Option<bool>) -> StyleRequest {
         StyleRequest {
             replace_colors: None,
+            fill_opacity: None,
             fill: None,
             stroke: None,
             begin_arrow: None,
@@ -3312,6 +3314,7 @@ mod tests {
             state,
             StyleRequest {
                 replace_colors: None,
+                fill_opacity: None,
                 fill: None,
                 stroke: None,
                 begin_arrow: None,

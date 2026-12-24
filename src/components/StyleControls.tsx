@@ -1,3 +1,4 @@
+import type { styleSelection } from "@/lib/styleSelection";
 import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { PropertyColor, PropertyPercent } from "./PropertyFields";
 import { useState, type ReactNode } from "react";
@@ -621,6 +622,7 @@ export function FillEditor({
   standardColors,
   disabled = false,
   compact = false,
+  mixed, mixedOpacity, hasFill, onOpacity,
   kindControl = "radio",
   onChange,
 }: {
@@ -635,6 +637,10 @@ export function FillEditor({
   disabled?: boolean;
   compact?: boolean;
   /** 面板只在填充生效时显示详细属性。 */
+  mixed?: boolean;
+  mixedOpacity?: boolean;
+  hasFill?: boolean;
+  onOpacity?: (opacity: number) => void;
   kindControl?: "radio" | "segments";
   onChange: (fill: Fill) => void;
 }) {
@@ -757,11 +763,22 @@ export function FillEditor({
     <div className={cn("flex flex-col gap-2", off && "opacity-60")}>
       <FillKindChoices
         panel={kindControl === "segments"}
-        value={mono ? "mono" : (value?.kind ?? (kindControl === "segments" ? "none" : null))}
+        value={mixed ? null : mono ? "mono" : (value?.kind ?? (kindControl === "segments" ? "none" : null))}
         onPick={pickKind}
         disabled={off}
       />
-      {(kindControl !== "segments" || (!off && value?.kind !== "none")) && (
+      {mixed && (
+        <div className="px-1 text-xs text-tertiary">
+          {t("ribbon.style.mixedValues")}
+          {hasFill && onOpacity && <PropertyPercent
+            label={t("ribbon.style.transparency")}
+            mixed={mixedOpacity}
+            value={toTransparency(value?.opacity ?? 1)}
+            onCommit={percent => onOpacity(toOpacity(percent))}
+          />}
+        </div>
+      )}
+      {!mixed && (kindControl !== "segments" || (!off && value?.kind !== "none")) && (
         <>
           {tiled && (
             <>
@@ -811,7 +828,7 @@ export function FillEditor({
                 label={t("ribbon.style.transparency")}
                 value={toTransparency(value?.opacity ?? 1)}
                 onCommit={(percent) =>
-                  value && onChange(fillWithOpacity(value, toOpacity(percent)))
+                  onOpacity ? onOpacity(toOpacity(percent)) : value && onChange(fillWithOpacity(value, toOpacity(percent)))
                 }
               />
             </div>
@@ -840,7 +857,7 @@ export function FillEditor({
                 label={t("ribbon.style.transparency")}
                 value={toTransparency(value?.opacity ?? 1)}
                 onCommit={(percent) =>
-                  value && onChange(fillWithOpacity(value, toOpacity(percent)))
+                  onOpacity ? onOpacity(toOpacity(percent)) : value && onChange(fillWithOpacity(value, toOpacity(percent)))
                 }
                 disabled={off || value?.kind === "none"}
               />
@@ -881,12 +898,14 @@ export function FillEditor({
 
 /** 选择集里连接线两端的箭头（给线条编辑回显与高亮）。 */
 export interface ArrowValues {
+  scales?: { begin: number | null; end: number | null };
   begin: Arrowhead | null;
   end: Arrowhead | null;
 }
 
 /** 选择作用端只改变本地显示，点倍率时才发对应字段的补丁。 */
-export function ArrowSizePicker({ value, onPick, disabled }: {
+export function ArrowSizePicker({ value, scales, onPick, disabled }: {
+  scales?: ArrowValues["scales"];
   value: StrokePatch | null;
   onPick: (patch: Partial<StrokePatch>) => void;
   disabled?: boolean;
@@ -894,9 +913,9 @@ export function ArrowSizePicker({ value, onPick, disabled }: {
   const { t } = useTranslation();
   const after = useAfterPick();
   const [scope, setScope] = useState<"arrow_scale" | "begin_arrow_scale" | "end_arrow_scale">("arrow_scale");
-  const start = value?.begin_arrow_scale ?? value?.arrow_scale ?? 1;
-  const end = value?.end_arrow_scale ?? value?.arrow_scale ?? 1;
-  const active = !value ? null : scope === "begin_arrow_scale" ? start
+  const start = scales ? scales.begin : value?.begin_arrow_scale ?? value?.arrow_scale ?? 1;
+  const end = scales ? scales.end : value?.end_arrow_scale ?? value?.arrow_scale ?? 1;
+  const active = !value && !scales ? null : scope === "begin_arrow_scale" ? start
     : scope === "end_arrow_scale" ? end : start === end ? start : null;
   return (
     <div role="group" aria-label={t("ribbon.style.arrowSize")} className="space-y-1.5">
@@ -954,6 +973,7 @@ export function LineEditor({
   compact = false,
   panel = false,
   arrows,
+  mixed,
   onChange,
   onArrowChange,
 }: {
@@ -969,6 +989,7 @@ export function LineEditor({
   /** 给了就显示起点 / 终点箭头（选择集里有连接线时）；值为 null 表示没有可回显的（回显对象不是连接线），不高亮。 */
   panel?: boolean;
   arrows?: ArrowValues | null;
+  mixed?: ReturnType<typeof styleSelection>["mixed"];
   /** 只带改动的字段（其余为 null = 不改）。 */
   onChange: (patch: Partial<StrokePatch>) => void;
   onArrowChange?: (end: "begin" | "end", arrow: Arrowhead) => void;
@@ -976,7 +997,7 @@ export function LineEditor({
   const { t } = useTranslation();
   const off = disabled || value === null;
   const width = value?.width ?? 0;
-  const on = value !== null && width > 0;
+  const on = value !== null && (width > 0 || !!mixed?.on);
   const stroke = (patch: Partial<StrokePatch>) => onChange(patch);
   /** 把线找回来：用上次用过的粗细，没颜色时连颜色一起给。 */
   const turnOn = (extra: Partial<StrokePatch> = {}) => ({
@@ -987,7 +1008,7 @@ export function LineEditor({
   const pickColor = (color: string) => {
     if (!value) return;
     // 原本没有线（线宽 0）时取色要顺手把线找回来
-    const next = { color, ...(value.opacity === 0 ? { opacity: 1 } : {}) };
+    const next = { color, ...(value.opacity === 0 && !mixed?.opacity ? { opacity: 1 } : {}) };
     stroke(on ? next : turnOn(next));
   };
   const dashChoices = LINE_DASHES.map((dash) => ({
@@ -1013,13 +1034,14 @@ export function LineEditor({
           { value: "none", label: t("ribbon.menu.noLine") },
           { value: "line", label: t("ribbon.style.lineOn") },
         ]}
-        value={value === null ? null : on ? "line" : "none"}
+        value={value === null || mixed?.on ? null : on ? "line" : "none"}
         onPick={setLine}
         disabled={off}
       />
       {panel ? (
         <fieldset disabled={off} className="min-w-0 px-1">
           <PropertyColor
+            mixed={mixed?.color}
             color={value?.color ?? fallbackColor}
             themeColors={themeColors}
             onPick={pickColor}
@@ -1028,6 +1050,7 @@ export function LineEditor({
             <PropertyPercent
               label={t("ribbon.style.transparency")}
               value={toTransparency(value?.opacity ?? 1)}
+              mixed={mixed?.opacity}
               onCommit={(percent) => stroke({ opacity: toOpacity(percent) })}
             />
           </fieldset>
@@ -1056,12 +1079,13 @@ export function LineEditor({
           label: `${preset} pt`,
           icon: <WidthGlyph width={preset} />,
         }))}
-        value={on && LINE_WIDTHS.includes(width) ? width : null}
+        value={on && !mixed?.width && LINE_WIDTHS.includes(width) ? width : null}
         onPick={(next) => stroke({ width: next })}
         disabled={off}
       />
       <NumberField
         label={t("ribbon.style.widthCustom")}
+        mixed={mixed?.width}
         value={round2(width)}
         min={LINE_WIDTH_MIN}
         max={LINE_WIDTH_MAX}
@@ -1074,7 +1098,7 @@ export function LineEditor({
       <ChoiceGroup
         label={t("ribbon.style.dash")}
         choices={dashChoices}
-        value={on ? (value?.dash ?? "solid") : null}
+        value={on && !mixed?.dash ? (value?.dash ?? "solid") : null}
         onPick={(dash) => stroke({ dash })}
         disabled={off}
       />
@@ -1099,7 +1123,7 @@ export function LineEditor({
             </svg>
           ),
         }))}
-        value={off ? null : (value.line_cap ?? "round")}
+        value={off || mixed?.cap ? null : (value.line_cap ?? "round")}
         onPick={(line_cap) => stroke({ line_cap })}
         disabled={off}
       />
@@ -1122,14 +1146,14 @@ export function LineEditor({
             disabled={off}
           />
           <Caption>{t("ribbon.style.arrowSize")}</Caption>
-          <ArrowSizePicker value={arrows ? value : null} onPick={stroke} disabled={off} />
+          <ArrowSizePicker scales={arrows?.scales} value={arrows ? value : null} onPick={stroke} disabled={off} />
         </>
       )}
       <Caption>{t("ribbon.style.compound")}</Caption>
       <ChoiceGroup
         label={t("ribbon.style.compound")}
         disabled={off || !on}
-        value={on ? (value.compound ?? "single") : null}
+        value={on && !mixed?.compound ? (value.compound ?? "single") : null}
         choices={COMPOUND_LINES.map((kind, index) => ({
           value: kind,
           label: [
@@ -1152,7 +1176,7 @@ export function LineEditor({
       <ChoiceGroup
         label={t("ribbon.style.gradientLine")}
         disabled={off || !on}
-        value={!on ? null : value.line_gradient ? "gradient" : "solid"}
+        value={!on || mixed?.gradient ? null : value.line_gradient ? "gradient" : "solid"}
         choices={[
           { value: "solid", label: t("ribbon.style.solidLine") },
           { value: "gradient", label: t("ribbon.style.gradientLine") },

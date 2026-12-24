@@ -1,3 +1,4 @@
+import { styleSelection } from "@/lib/styleSelection";
 import { RibbonBranch } from "./RibbonBranch";
 import type { FillTone } from "@/lib/types/bindings/FillTone";
 import { useState, useRef, useEffect, type ReactNode } from "react";
@@ -32,6 +33,7 @@ function Cascade({
   const { setStyle } = useEditorActions();
   const close = useCloseRibbonMenu();
   const { stroke, sel, patchStroke } = selection;
+  const { mixed, arrows } = styleSelection(sel);
   const option = (name: string, icon: ReactNode, selected: boolean, onPick: () => void) => (
     <button
       key={name}
@@ -54,13 +56,14 @@ function Cascade({
       {family === "width" && (
         <>
           {LINE_WIDTHS.map((width) =>
-            option(width + " pt", <WidthGlyph width={width} />, stroke.width === width, () =>
+            option(width + " pt", <WidthGlyph width={width} />, !mixed.width && stroke.width === width, () =>
               patchStroke({ width }),
             ),
           )}
           <NumberField
             label={t("ribbon.style.widthCustom")}
             value={stroke.width ?? 1}
+            mixed={mixed.width}
             min={LINE_WIDTH_MIN}
             max={LINE_WIDTH_MAX}
             step={0.5}
@@ -74,7 +77,7 @@ function Cascade({
           option(
             t(`panel.option.dash${id}`),
             <DashGlyph dash={value} />,
-            stroke.dash === value,
+            !mixed.dash && stroke.dash === value,
             () => patchStroke({ dash: value }),
           ),
         )}
@@ -89,7 +92,7 @@ function Cascade({
                 option(
                   t(`panel.option.arrow.${id}`),
                   <ArrowGlyph kind={value} end={end} />,
-                  sel.focus?.kind === "connector" && sel.focus[field] === value,
+                  arrows?.[end] === value,
                   () => setStyle(styleChange({ [field]: value })),
                 ),
               )}
@@ -100,7 +103,7 @@ function Cascade({
         <div className="px-1 pb-1">
           <p className="px-1 py-1 text-tertiary">{t("ribbon.style.arrowSize")}</p>
           <ArrowSizePicker
-            value={sel.focus?.kind === "connector" ? stroke : null}
+            value={null} scales={arrows?.scales}
             onPick={patch => {
               patchStroke(patch);
               dismiss();
@@ -198,11 +201,8 @@ export function StylePalette({
   const close = useCloseRibbonMenu();
   const line = kind === "line";
   const disabled = line ? !selection.caps.line : !selection.caps.fill;
-  const current = line
-    ? selection.stroke.width
-      ? selection.stroke.color
-      : null
-    : selection.fill.color;
+  const { lineColor, fillColor } = styleSelection(selection.sel);
+  const current = line ? lineColor : fillColor;
   return (
     <PaletteGrid
       themeColors={theme === null ? [] : themeColors}

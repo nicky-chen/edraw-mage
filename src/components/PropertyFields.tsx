@@ -9,11 +9,13 @@ import { NumberField } from "./ui/NumberField";
 export function PropertyColor({
   label: customLabel,
   color,
+  mixed,
   themeColors,
   onPick,
 }: {
   label?: string;
   color: string;
+  mixed?: boolean;
   themeColors: readonly string[];
   onPick: (color: string, tone?: FillTone) => void;
 }) {
@@ -94,16 +96,16 @@ export function PropertyColor({
         ref={trigger}
         type="button"
         aria-label={label}
-        title={color}
+        title={mixed ? t("ribbon.style.mixedValues") : color}
         aria-expanded={open === "grid"}
         aria-haspopup="menu"
         className="h-6 w-16 rounded-md border border-border p-0.5 hover:border-primary"
         onClick={() => setOpen(open ? null : "grid")}
       >
-        <span
+        {mixed ? "—" : <span
           className="block h-full rounded-sm border border-border"
           style={{ backgroundColor: color }}
-        />
+        />}
       </button>
       {open === "grid" &&
         createPortal(
@@ -114,7 +116,7 @@ export function PropertyColor({
             className="fixed z-50 w-gallery overflow-auto rounded-md bg-background pb-2 text-menu shadow-md ring-1 ring-border/50"
           >
             <PaletteGrid
-              current={color}
+              current={mixed ? null : color}
               themeColors={themeColors}
               onColor={pick}
               onMore={() => setOpen("dialog")}
@@ -138,15 +140,34 @@ export function PropertyColor({
 export function PropertyPercent({
   label,
   value,
+  mixed,
   min = 0,
   onCommit,
 }: {
   label: string;
   value: number;
+  mixed?: boolean;
   min?: number;
   onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
+  // 原生滑块自己跟踪鼠标。显式捕获会让 WebKit 仅发送按下时的 input。
+  const slider = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (draft === null) return;
+    const cancel = () => setDraft(null);
+    const releaseOutside = (event: PointerEvent) => {
+      if (event.target === slider.current) return;
+      if (draft !== value) onCommit(draft);
+      cancel();
+    };
+    window.addEventListener("pointerup", releaseOutside);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("pointerup", releaseOutside);
+      window.removeEventListener("blur", cancel);
+    };
+  }, [draft, onCommit, value]);
   const shown = draft ?? value;
   const progress = ((shown - min) / (100 - min)) * 100 + "%";
   return (
@@ -154,6 +175,7 @@ export function PropertyPercent({
       <span>{label}</span>
       <div className="flex items-center justify-between gap-2">
         <input
+          ref={slider}
           type="range"
           aria-label={label}
           aria-valuetext={shown + " %"}
@@ -171,7 +193,6 @@ export function PropertyPercent({
           }}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
-            if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
             setDraft(value);
           }}
           onChange={(e) => {
@@ -189,6 +210,7 @@ export function PropertyPercent({
         />
         <NumberField
           percent
+          mixed={mixed && draft === null}
           label={label}
           hideLabel
           value={shown}

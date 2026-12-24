@@ -704,7 +704,20 @@ describe("线条弹层", () => {
     fireEvent.click(menuItem("线条选项…"));
     expect(actions.openStyleTab).toHaveBeenCalledWith("line");
   });
-  it("只选图形 / 文本框：没有箭头这一节；选了连接线但回显对象是图形时列出箭头、不高亮", () => {
+  it("不同的端点、倍率和粗细独立回显，锁定对象不参与比较", () => {
+    setup([connector({ begin_arrow_scale: 1.5 }), connector({ id: "c2", end_arrow: "none", stroke_width: 2 }),
+      connector({ id: "c3", locked: true, begin_arrow: "triangle", end_arrow_scale: 2 })]);
+    fireEvent.click(button("线条：更多选项"));
+    fireEvent.click(menuItem("粗细"));
+    expect(screen.getByRole("textbox", {name: "自定义粗细"})).toHaveValue("");
+    fireEvent.click(menuItem("箭头"));
+    expect(inGroup("起点箭头", "无")).toHaveAttribute("aria-pressed","true");
+    expect(screen.getByRole("group",{name:"终点箭头"}).querySelector('[aria-pressed=true]')).toBeNull();
+    expect(button("100%")).toHaveAttribute("aria-pressed","false");
+    fireEvent.click(button("终点"));
+    expect(button("100%")).toHaveAttribute("aria-pressed","true");
+  });
+  it("没有连接线时隐藏箭头，图形在末尾仍按连接线高亮", () => {
     const first = setup([textBox()]);
     fireEvent.click(button("线条：更多选项"));
     expect(screen.queryByRole("group", { name: "起点箭头" })).not.toBeInTheDocument();
@@ -715,11 +728,8 @@ describe("线条弹层", () => {
     fireEvent.click(menuItem("箭头"));
     const end = screen.getByRole("group", { name: "终点箭头" });
     expect(end).toBeInTheDocument();
-    expect(
-      within(end)
-        .getAllByRole("button")
-        .filter((node) => node.getAttribute("aria-pressed") === "true"),
-    ).toHaveLength(0);
+    expect(inGroup("起点箭头", "无")).toHaveAttribute("aria-pressed","true");
+    expect(inGroup("终点箭头", "三角")).toHaveAttribute("aria-pressed","true");
     fireEvent.click(within(end).getByRole("button", { name: "圆形" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });

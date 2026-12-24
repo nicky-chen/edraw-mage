@@ -411,6 +411,7 @@
       "arrowBoth": "Both",
       "arrowStart": "Start",
       "arrowEnd": "End",
+      "mixedValues": "Mixed values",
       "arrowSize": "Arrow size",
       "shadowOn": "Outer shadow",
       "shadowInner": "Inner shadow",
