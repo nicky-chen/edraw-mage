@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { isMacPlatform } from "./shortcuts";
 import { useTranslation } from "react-i18next";
 import { loadImageAsset } from "@/lib/imageSources";
 import { PageDecorations } from "./Decorations";
@@ -20,9 +22,8 @@ import { PageBackground } from "./PageBackground";
  *   对应的页容器挂 `page: <名字>`，一页一张纸；页与页之间再强制分页一次。
  * - 屏幕上这一层不显示（`@media screen` 藏掉），只在打印时出现；打印时把 `body` 下
  *   其余的全部藏掉（应用壳的 `overflow: hidden` / `height: 100%` 也放开），纸上只有页面内容。
- * - 页面就绪（渲染项到手、字体加载完）才调 `window.print()`；`afterprint` 或 `print()`
- *   返回后收掉这一层。Safari 的 WKWebView 里 `print()` 可能立刻返回、`afterprint` 不一定
- *   触发，两者取先到者（这条行为要靠真机确认，jsdom 验不了）。
+ * - macOS 桌面端的 window.print 返回 Promise，只表示系统已收到请求。
+ *   保留打印树直到 afterprint 或用户回到编辑器，防止预览和实际输出只有空白。
  */
 export function PrintSheet({
   onClose,
@@ -88,10 +89,18 @@ export function PrintSheet({
     };
     window.addEventListener("afterprint", finish, { once: true });
     void Promise.resolve(document.fonts?.ready)
-      .then(() => {
+      .then(async () => {
         if (closed) return;
-        window.print();
-        if (!closed) timer = window.setTimeout(finish, 100);
+        // Tauri 在 macOS 注入的实现与 DOM 的 void 类型不同。拒绝时也必须收起并显示错误。
+        const opened: unknown = window.print();
+        if (opened === undefined) {
+          if (!closed) timer = window.setTimeout(finish, 100);
+          return;
+        }
+        await opened;
+        if (closed) return;
+        window.addEventListener("pointerdown", finish, true);
+        window.addEventListener("keydown", finish, true);
       })
       .catch((error: unknown) => {
         if (closed) return;
@@ -102,19 +111,30 @@ export function PrintSheet({
       closed = true;
       window.clearTimeout(timer);
       window.removeEventListener("afterprint", finish);
+      window.removeEventListener("pointerdown", finish, true);
+      window.removeEventListener("keydown", finish, true);
     };
   }, [pages]);
 
   if (!pages) return null;
 
+  // WKWebView 的系统面板只提供一种纸张。按纸面等比居中，减去一个 CSS 像素，
+  // 否则 A4 的 842pt 在换算到整数像素时会溢出，在每一页后面插入空白页。
+  const systemPaper = isTauri() && isMacPlatform();
   // 命名 @page：第 i 页用第 i 个纸张尺寸；margin: 0 让页面自己撑满纸面
-  const pageRules = pages
-    .map(
-      (page, index) =>
-        `@page printpg${index} { size: ${page.width}pt ${page.height}pt; margin: 0; }\n` +
-        `[data-print-index="${index}"] { page: printpg${index}; }`,
-    )
-    .join("\n");
+  const pageRules = systemPaper
+    ? `@media print {
+      html, body, [data-print-root] { height: 100% !important; }
+      [data-print-page] { position: relative; overflow: hidden; }
+      [data-print-page] > svg { position: absolute; inset: 0; }
+    }`
+    : pages
+        .map(
+          (page, index) =>
+            `@page printpg${index} { size: ${page.width}pt ${page.height}pt; margin: 0; }\n` +
+            `[data-print-index="${index}"] { page: printpg${index}; }`,
+        )
+        .join("\n");
 
   return createPortal(
     <div data-print-root>
@@ -138,7 +158,11 @@ ${pageRules}
           key={page.id}
           data-print-page
           data-print-index={index}
-          style={{ width: `${page.width}pt`, height: `${page.height}pt` }}
+          style={
+            systemPaper
+              ? { width: "100%", height: "calc(100% - 1px)" }
+              : { width: `${page.width}pt`, height: `${page.height}pt` }
+          }
         >
           <svg
             width="100%"
@@ -146,7 +170,7 @@ ${pageRules}
             viewBox={`0 0 ${page.width} ${page.height}`}
             style={{
               display: "block",
-              backgroundColor: page.background ?? undefined,
+              backgroundColor: systemPaper ? undefined : (page.background ?? undefined),
             }}
           >
             <defs>
@@ -154,6 +178,9 @@ ${pageRules}
                 <ItemDefs key={item.id} item={item} />
               ))}
             </defs>
+            {systemPaper && page.background && (
+              <rect width={page.width} height={page.height} fill={page.background} />
+            )}
             <PageBackground image={page.background_image} width={page.width} height={page.height} />
             <PageDecorations decorations={page.decorations ?? []} />
             {page.items.map((item) => (

@@ -130,6 +130,27 @@ describe("打印视图", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("系统打印面板异步打开，保留打印树到返回编辑器", async () => {
+    printSpy.mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    render(<PrintSheet onClose={onClose} />);
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(document.body);
+    fireEvent(window, new Event("afterprint"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("系统拒绝打印时报告原因并允许重试", async () => {
+    printSpy.mockRejectedValue(new Error("打印面板不可用"));
+    const onClose = vi.fn();
+    const onError = vi.fn();
+    render(<PrintSheet onClose={onClose} onError={onError} />);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onError).toHaveBeenCalledWith("打印面板不可用");
+  });
+
   it("取页面失败：消息报给界面并收起，不开打印对话框", async () => {
     pagesRenderMock.mockRejectedValue(new Error("尚未打开文档"));
     const onClose = vi.fn();

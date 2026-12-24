@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "macos-print",
+  "description": "macOS 主窗口的 window.print 由 Tauri 转发给系统打印面板。",
+  "platforms": ["macOS"],
+  "windows": ["main"],
+  "permissions": ["core:webview:allow-print"]
+}
