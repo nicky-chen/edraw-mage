@@ -2,10 +2,10 @@
 //! 消息按出现顺序自上而下排，钉在两条生命线的比例点上（拖生命线，上面的消息跟着走）。
 //!
 //! 支持：`participant` / `actor`（含 `as` 别名，消息里第一次出现的名字也会补建）、
-//! `autonumber` / `activate` / `deactivate`（认得，不画）、`title`（画成标题文字）、
+//! `autonumber`、`activate` / `deactivate`（认得，不画）、`title`（画成标题文字）、
 //! 消息 `A->>B` / `A-->>B` / `A-xB` / `A--xB`（文字是连线标注，`x` 端点画成圆点）、
 //! `Note over A,B: 文字`（跨参与者的便签框；`left of` / `right of` 也认）、
-//! `loop` / `alt` / `opt`（`else` 分段）与 `end` 框。认不出的行报成带行号的问题并跳过。
+//! `loop`、`alt/else`、`opt`、`par/and`、`critical/option`、`break` 与 `end` 框。认不出的行报成带行号的问题并跳过。
 //!
 //! 生命线是一根细长的矩形（模板里坐标轴的做法）——引擎没有独立的「线」元素；消息钉在生命线的
 //! 比例点上，拖生命线消息跟着走（拖参与者只动它自己的框）。
@@ -51,14 +51,30 @@ struct Message {
     head: Head,
 }
 
+#[derive(Clone, Copy)]
+enum Placement {
+    Over,
+    Left,
+    Right,
+}
+
 struct Note {
+    placement: Placement,
     /// 跨到的参与者（下标，含两端）。
     from: usize,
     to: usize,
     text: String,
 }
 
+struct OpenFrame {
+    branch: &'static str,
+    label: String,
+    first: usize,
+    line: u32,
+}
+
 struct Frame {
+    depth: usize,
     label: String,
     /// 覆盖的行范围（rows 的下标，含两端）。
     first: usize,
@@ -78,8 +94,8 @@ struct Builder<'a> {
     by_name: Vec<String>,
     rows: Vec<Row>,
     frames: Vec<Frame>,
-    /// 打开着还没 `end` 的框：(标签, 起始行)。
-    stack: Vec<(String, usize)>,
+    stack: Vec<OpenFrame>,
+    number: Option<usize>,
     title: Option<String>,
     style: &'a MermaidStyle,
     issues: &'a mut Vec<MermaidIssue>,
@@ -106,6 +122,7 @@ pub(super) fn compile(
         rows: Vec::new(),
         frames: Vec::new(),
         stack: Vec::new(),
+        number: None,
         title: None,
         style,
         issues,
@@ -123,15 +140,23 @@ impl Builder<'_> {
     }
 
     fn run(mut self, statements: &[Statement<'_>], measurer: &dyn TextMeasurer) -> Vec<Element> {
-        let last_line = statements.last().map_or(1, |(line, _)| *line);
         for &(line, text) in statements {
             self.line = line;
+            if self.rows.len() >= 800 || self.participants.len() >= 400 || self.stack.len() >= 32 {
+                self.report("时序图过大，请减少行数、参与者或嵌套层数".into());
+                return Vec::new();
+            }
             self.statement(text, measurer);
+            if self.issues.len() >= 50 {
+                return Vec::new();
+            }
         }
-        while let Some((label, first)) = self.stack.pop() {
-            self.line = last_line;
-            self.report(format!("「{label}」没有对应的 end"));
-            self.close_frame(label, first, self.rows.len().saturating_sub(1));
+        while let Some(frame) = self.stack.pop() {
+            self.line = frame.line;
+            self.report(format!("「{}」没有对应的 end", frame.label));
+            if frame.first < self.rows.len() {
+                self.close_frame(frame);
+            }
         }
         if self.participants.is_empty() {
             if self.issues.is_empty() {
@@ -155,26 +180,48 @@ impl Builder<'_> {
                     self.declare(id, alias, measurer);
                 }
             }
-            // 认得，不画
-            "autonumber" | "activate" | "deactivate" => {}
+            "autonumber" => match rest {
+                "" => self.number = Some(1),
+                "off" => self.number = None,
+                _ => self.report("此处支持 autonumber 或 autonumber off".into()),
+            },
+            "activate" | "deactivate" => {}
             "title" => self.title = Some(rest.to_string()),
             "note" => self.note(rest, measurer),
-            "loop" | "alt" | "opt" => {
-                self.stack.push((format!("{word} {rest}"), self.rows.len()));
+            "loop" | "alt" | "opt" | "par" | "critical" | "break" => {
+                let branch = match lower.as_str() {
+                    "alt" => "else",
+                    "par" => "and",
+                    "critical" => "option",
+                    _ => "",
+                };
+                self.stack.push(OpenFrame {
+                    branch,
+                    label: source::label(text),
+                    first: self.rows.len(),
+                    line: self.line,
+                });
             }
-            "else" => {
-                if let Some((label, first)) = self.stack.pop() {
-                    self.close_frame(label, first, self.rows.len().saturating_sub(1));
-                    self.stack.push((format!("else {rest}"), self.rows.len()));
+            "else" | "and" | "option" => {
+                if self.stack.last().is_some_and(|frame| frame.branch == lower) {
+                    let previous = self.stack.pop().unwrap();
+                    let branch = previous.branch;
+                    self.close_frame(previous);
+                    self.stack.push(OpenFrame {
+                        branch,
+                        label: source::label(text),
+                        first: self.rows.len(),
+                        line: self.line,
+                    });
                 } else {
-                    self.report("多余的 else：前面没有对应的 alt / opt / loop".to_string());
+                    self.report(format!("「{word}」与当前分支不匹配"));
                 }
             }
             "end" => {
-                if let Some((label, first)) = self.stack.pop() {
-                    self.close_frame(label, first, self.rows.len().saturating_sub(1));
+                if let Some(frame) = self.stack.pop() {
+                    self.close_frame(frame);
                 } else {
-                    self.report("多余的 end：前面没有对应的 loop / alt / opt".to_string());
+                    self.report("多余的 end：前面没有对应的时序区块".to_string());
                 }
             }
             _ => self.message(text, measurer),
@@ -226,6 +273,13 @@ impl Builder<'_> {
         };
         let from = self.index_of(&from, measurer);
         let to = self.index_of(&to, measurer);
+        let label = if let Some(n) = &mut self.number {
+            let value = format!("{n}. {label}");
+            *n += 1;
+            value
+        } else {
+            label
+        };
         self.rows.push(Row::Message(Message {
             from,
             to,
@@ -244,43 +298,57 @@ impl Builder<'_> {
                 return;
             }
         };
-        let names: Vec<&str> = names.split(',').map(str::trim).collect();
-        if names.is_empty() || names.iter().any(|name| name.is_empty()) {
-            self.report("Note 后面的参与者写法不对（Note over A,B: 文字）".to_string());
-            return;
-        }
-        let span = match kind.to_ascii_lowercase().as_str() {
-            "over" => (
-                self.index_of(names[0], measurer),
-                names
-                    .get(1)
-                    .map_or(self.index_of(names[0], measurer), |name| {
-                        self.index_of(name, measurer)
-                    }),
-            ),
-            "left" | "right" => {
-                self.report(format!(
-                    "暂不支持 Note {kind} of：目前支持 Note over A,B: 文字"
-                ));
-                return;
-            }
+        let placement = match kind.to_ascii_lowercase().as_str() {
+            "over" => Placement::Over,
+            "left" => Placement::Left,
+            "right" => Placement::Right,
             _ => {
                 self.report(format!("无法识别的 Note 写法「{kind}」"));
                 return;
             }
         };
+        let span = match placement {
+            Placement::Over => {
+                let (first, last) = split_once(names, ',').unwrap_or((names, names));
+                if first.is_empty() || last.is_empty() || last.contains(',') {
+                    self.report("Note over 需要一到两个参与者".into());
+                    return;
+                }
+                (
+                    self.index_of(first, measurer),
+                    self.index_of(last, measurer),
+                )
+            }
+            _ => {
+                let (of, id) = source::split_word(names);
+                if !of.eq_ignore_ascii_case("of") || id.is_empty() || id.contains(',') {
+                    self.report(format!("Note {kind} of 需要一个参与者"));
+                    return;
+                }
+                let i = self.index_of(id, measurer);
+                (i, i)
+            }
+        };
         self.rows.push(Row::Note(Note {
+            placement,
             from: span.0.min(span.1),
             to: span.0.max(span.1),
             text: source::label(text),
         }));
     }
 
-    /// 关上一个框：行范围是 `first..=last`；参与者范围取这些行里摸到的参与者（一条都没有就全算上）。
-    fn close_frame(&mut self, label: String, first: usize, last: usize) {
-        if last < first {
+    fn close_frame(&mut self, frame: OpenFrame) {
+        let OpenFrame {
+            first, label, line, ..
+        } = frame;
+        if first >= self.rows.len() {
+            self.issues.push(MermaidIssue {
+                line,
+                message: format!("「{label}」中需要一条消息或便签"),
+            });
             return;
         }
+        let last = self.rows.len() - 1;
         let mut touched: Option<(usize, usize)> = None;
         for row in &self.rows[first..=last] {
             let span = match row {
@@ -294,8 +362,9 @@ impl Builder<'_> {
                 Some((lo, hi)) => (lo.min(span.0), hi.max(span.1)),
             });
         }
-        let (lane_from, lane_to) = touched.unwrap_or((0, self.participants.len() - 1));
+        let (lane_from, lane_to) = touched.expect("非空区块中至少有一行");
         self.frames.push(Frame {
+            depth: self.stack.len(),
             label,
             first,
             last,
@@ -323,6 +392,17 @@ impl Builder<'_> {
                 }
             }
         }
+        for row in &self.rows {
+            let Row::Note(note) = row else { continue };
+            let adjacent = match note.placement {
+                Placement::Left => note.from.checked_sub(1),
+                Placement::Right => Some(note.to),
+                Placement::Over => None,
+            };
+            if let Some(gap) = adjacent.and_then(|i| gaps.get_mut(i)) {
+                *gap = gap.max(text_extent(measurer, &self.style.text, &note.text).0 + 56.);
+            }
+        }
         let mut x = 0.0;
         for (index, participant) in self.participants.iter_mut().enumerate() {
             if index > 0 {
@@ -343,6 +423,27 @@ impl Builder<'_> {
         let head_top = title_h;
         let body_top = head_top + head_h + 26.0;
 
+        // 便签外接框与绘制位置共用这份结果，边缘的旁注也要留在分支框内。
+        let notes: Vec<_> = self
+            .rows
+            .iter()
+            .map(|row| {
+                let Row::Note(note) = row else {
+                    return None;
+                };
+                let first = &self.participants[note.from];
+                let last = &self.participants[note.to];
+                let (w, h) = text_extent(measurer, &self.style.text, &note.text);
+                let width = (w + 28.).max(60.);
+                let x = match note.placement {
+                    Placement::Over => (first.x + last.x + last.width - width) / 2.,
+                    Placement::Left => first.x + first.width / 2. - 14. - width,
+                    Placement::Right => last.x + last.width / 2. + 14.,
+                };
+                Some((x, width, h + 14.))
+            })
+            .collect();
+
         // 行高与行的纵向位置
         let mut heights: Vec<f64> = Vec::with_capacity(self.rows.len());
         for row in &self.rows {
@@ -353,11 +454,35 @@ impl Builder<'_> {
             let (_, text_h) = text_extent(measurer, &self.style.text, label);
             heights.push((text_h + 18.0).max(ROW_MIN_HEIGHT));
         }
-        let mut row_y: Vec<f64> = Vec::with_capacity(self.rows.len());
+        // 同一行开始的框由外向内留出标题，结束时由内向外留出边距。
+        let mut frames = std::mem::take(&mut self.frames);
+        frames.sort_by_key(|frame| (frame.first, frame.depth));
+        let mut starts = vec![Vec::new(); heights.len()];
+        let mut ends = starts.clone();
+        for (i, frame) in frames.iter().enumerate() {
+            starts[frame.first].push(i);
+            ends[frame.last].push(i);
+        }
+        let mut titles = Vec::with_capacity(frames.len());
+        let mut bounds = vec![(0., 0.); frames.len()];
+        let mut row_y = Vec::with_capacity(self.rows.len());
         let mut y = body_top;
-        for height in &heights {
+        for (row, height) in heights.iter().enumerate() {
+            for &i in &starts[row] {
+                bounds[i].0 = y;
+                let label = &frames[i].label;
+                let extent = text_extent(measurer, &title_style(&self.style.text), label);
+                let mut title = text_box(0., y + 5., label, extent, &title_style(&self.style.text));
+                title.style.fill = Fill::solid(self.style.fill_color.clone());
+                y += title.base.height + FRAME_PAD;
+                titles.push(title);
+            }
             row_y.push(y);
             y += height;
+            for &i in ends[row].iter().rev() {
+                bounds[i].1 = y;
+                y += FRAME_PAD;
+            }
         }
         let body_bottom = y;
 
@@ -366,16 +491,36 @@ impl Builder<'_> {
         let tinted =
             theme::tint_shade(&stroke, 0.88).unwrap_or_else(|| self.style.fill_color.clone());
 
-        // 框（loop / alt / opt）：画在最低层
-        let mut frames = std::mem::take(&mut self.frames);
-        frames.sort_by_key(|frame| frame.first);
-        for frame in &frames {
-            let left = self.participants[frame.lane_from].x - FRAME_PAD;
-            let right = self.participants[frame.lane_to].x
-                + self.participants[frame.lane_to].width
-                + FRAME_PAD;
-            let top = row_y[frame.first] - FRAME_PAD;
-            let bottom = row_y[frame.last] + heights[frame.last] - 6.0 + FRAME_PAD;
+        // 子框在父框之内。长标题或跨泳道便签也应完整包含。
+        let mut spans = Vec::with_capacity(frames.len());
+        for (frame, title) in frames.iter().zip(&titles) {
+            let mut left = self.participants[frame.lane_from].x - FRAME_PAD;
+            let lane = &self.participants[frame.lane_to];
+            let mut right = lane.x + lane.width + FRAME_PAD;
+            for (x, w, _) in notes[frame.first..=frame.last].iter().flatten() {
+                left = left.min(x - FRAME_PAD);
+                right = right.max(x + w + FRAME_PAD);
+            }
+            right = right.max(left + title.base.width + 2. * FRAME_PAD);
+            spans.push((left, right));
+        }
+        let mut parents = Vec::<usize>::new();
+        let mut parent = Vec::new();
+        for (i, frame) in frames.iter().enumerate() {
+            parents.truncate(frame.depth);
+            parent.push(parents.last().copied());
+            parents.push(i);
+        }
+        for (i, &owner) in parent.iter().enumerate().rev() {
+            if let Some(j) = owner {
+                spans[j].0 = spans[j].0.min(spans[i].0 - FRAME_PAD);
+                spans[j].1 = spans[j].1.max(spans[i].1 + FRAME_PAD);
+            }
+        }
+        for (i, title) in titles.iter_mut().enumerate() {
+            let (left, right) = spans[i];
+            title.base.x = left + FRAME_PAD;
+            let (top, bottom) = bounds[i];
             let mut rect = ShapeElement::new(
                 left,
                 top,
@@ -395,14 +540,6 @@ impl Builder<'_> {
             rect.style.stroke.color = stroke.clone();
             rect.style.stroke.dash = DashStyle::Dash;
             elements.push(Element::Shape(rect));
-            let (width, height) = text_extent(measurer, &self.style.text, &frame.label);
-            elements.push(Element::Text(text_box(
-                left + FRAME_PAD,
-                top + FRAME_PAD,
-                &frame.label,
-                (width, height),
-                &title_style(&self.style.text),
-            )));
         }
 
         // 生命线：参与者的框底下到消息区末尾
@@ -424,6 +561,8 @@ impl Builder<'_> {
             lifeline_ids.push(line.base.id.clone());
             elements.push(Element::Shape(line));
         }
+
+        elements.extend(titles.into_iter().map(Element::Text));
 
         // 标题
         if let Some(title) = self.title.clone() {
@@ -463,25 +602,13 @@ impl Builder<'_> {
             let Row::Note(note) = row else {
                 continue;
             };
-            let left = self.participants[note.from].x;
-            let right = self.participants[note.to].x + self.participants[note.to].width;
-            let (_, text_h) = text_extent(measurer, &self.style.text, &note.text);
-            let height = text_h + 14.0;
-            let mut rect = ShapeElement::new(
-                (left + right) / 2.0 - 40.0,
-                row_y[index],
-                80.0,
-                height,
-                ShapeKind::Rectangle,
-            );
+            let (left, width, height) = notes[index].expect("已经量过便签");
+            let mut rect =
+                ShapeElement::new(left, row_y[index], width, height, ShapeKind::Rectangle);
             rect.style.fill.color = Some(tinted.clone());
             rect.style.stroke.color = stroke.clone();
             if !note.text.is_empty() {
                 rect.text = Some(TextProps::new(note.text.clone(), self.style.text.clone()));
-                // 文字排得下就行：宽度按标注放宽
-                let (width, _) = text_extent(measurer, &self.style.text, &note.text);
-                rect.base.width = (width + 28.0).max(60.0);
-                rect.base.x = (left + right) / 2.0 - rect.base.width / 2.0;
             }
             elements.push(Element::Shape(rect));
         }
@@ -574,6 +701,7 @@ fn split_once(text: &str, sep: char) -> Option<(&str, &str)> {
 }
 
 fn parse_message(text: &str) -> Option<(String, Head, String, bool, String)> {
+    let (text, label) = split_once(text, ':')?;
     for (token, dashed, head) in [
         ("-->>", true, Head::Arrow),
         ("--x", true, Head::Cross),
@@ -586,10 +714,13 @@ fn parse_message(text: &str) -> Option<(String, Head, String, bool, String)> {
             continue;
         };
         let (from, rest) = (text[..at].trim(), text[at + token.len()..].trim());
-        let (to, label) = split_once(rest, ':')?;
+        let to = rest;
         // 激活标记：名字旁边的 + / -
         fn clean(name: &str) -> &str {
             name.trim().trim_matches(['+', '-']).trim()
+        }
+        if clean(from).is_empty() || clean(to).is_empty() {
+            return None;
         }
         return Some((
             clean(from).to_string(),
@@ -784,6 +915,83 @@ mod tests {
         assert!(shapes(&elements)
             .iter()
             .any(|shape| shape.shape == ShapeKind::Terminator));
+    }
+
+    #[test]
+    fn notes_sit_beside_the_lifeline_and_missing_names_are_errors() {
+        let (elements, issues) = compile_code(
+            "sequenceDiagram\nA->>B: A -->> B\nNote left of A: start\nNote right of B: end",
+        );
+        assert!(issues.is_empty());
+        let boxes = shapes(&elements);
+        let lanes: Vec<_> = boxes
+            .iter()
+            .filter(|e| e.base.width == LIFELINE_WIDTH)
+            .collect();
+        assert_eq!(lanes.len(), 2);
+        let note = |label: &str| {
+            &boxes
+                .iter()
+                .find(|s| s.text.as_ref().is_some_and(|t| t.content == label))
+                .unwrap()
+                .base
+        };
+        assert!(note("start").x + note("start").width < lanes[0].base.x);
+        assert!(note("end").x > lanes[1].base.x);
+        for bad in ["->>B: missing", "A->>+: missing", "Note right of : missing"] {
+            let (_, issues) = compile_code(&format!("sequenceDiagram\n{bad}"));
+            assert_eq!(issues[0].line, 2);
+        }
+    }
+
+    #[test]
+    fn empty_and_mismatched_sequence_blocks_report_source_lines() {
+        for (code, at) in [
+            ("sequenceDiagram\nloop retry\nend", 2),
+            (
+                "sequenceDiagram\nparticipant A\nalt ok\nelse skip\nA->>B: ok\nend",
+                3,
+            ),
+            ("sequenceDiagram\nloop retry\nA->>B: msg\nelse skip\nend", 4),
+            ("sequenceDiagram\npar jobs\nA->>B: run\noption stop\nend", 4),
+            ("sequenceDiagram\ncritical lock\nA->>B: run", 2),
+        ] {
+            let (_, errors) = compile_code(code);
+            assert_eq!(errors[0].line, at, "{code}");
+        }
+    }
+
+    #[test]
+    fn parallel_and_critical_frames_reserve_separate_headers_and_number_only_messages() {
+        let (elements, issues) = compile_code("sequenceDiagram\nautonumber\npar work\ncritical lock\nA->>B: save\noption retry\nNote over A,B: busy\nB-->>A: retry\nend\nand notify\nbreak stop\nA->>B: cancel\nend\nend");
+        assert!(issues.is_empty(), "{issues:?}");
+        let labels = elements
+            .iter()
+            .filter_map(|e| {
+                if let Element::Text(t) = e {
+                    Some(t)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(labels.len(), 5);
+        for (i, label) in labels.iter().enumerate() {
+            for next in labels.iter().skip(i + 1) {
+                assert!(
+                    next.base.y >= label.base.y + label.base.height
+                        || label.base.y >= next.base.y + next.base.height
+                );
+            }
+        }
+        let messages = connectors(&elements);
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| m.text.as_ref().unwrap().content.as_str())
+                .collect::<Vec<_>>(),
+            ["1. save", "2. retry", "3. cancel"]
+        );
     }
 
     #[test]

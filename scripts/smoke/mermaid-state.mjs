@@ -57,6 +57,57 @@ try {
         const dialog = p.getByRole("dialog");
         const input = dialog.locator("textarea");
         const insert = dialog.getByRole("button", { name: t.mermaid.insert, exact: true });
+        await dialog.getByRole("combobox").selectOption("1");
+        for (const invalid of ["sequenceDiagram\nloop retry\nend", "sequenceDiagram\n->>B: bad"]) {
+          const rejected = await fire("mermaid_parse", () => input.fill(invalid));
+          assert.equal(rejected.issues[0].line, 2);
+          await dialog.getByRole("alert").waitFor();
+          assert(await insert.isDisabled());
+          await assert.rejects(call("mermaid_insert", { code: invalid, zoom: 1 }));
+          const unchanged = await call("scene_get", { zoom: 1 });
+          assert.deepEqual(unchanged.history, doc.history);
+          assert.deepEqual(unchanged.items, []);
+        }
+        const branches = `sequenceDiagram
+autonumber
+par reserve
+  critical stock
+    A->>B: save
+  option retry
+    Note left of A: wait
+    B-->>A: again
+  end
+and cancel
+  break timeout
+    Note right of B: timeout
+    A->>B: cancel
+  end
+end`;
+        const sequence = await fire("mermaid_parse", () => input.fill(branches));
+        assert.deepEqual(sequence.issues, []);
+        const valid = await fire("mermaid_insert", () => insert.click());
+        await dialog.waitFor({ state: "hidden" });
+        const messageText = (s) =>
+          s.items.filter((i) => i.kind === "connector").map((i) => i.raw_text);
+        assert.deepEqual(messageText(sequence.preview), ["1. save", "2. again", "3. cancel"]);
+        assert.deepEqual(messageText(valid), messageText(sequence.preview));
+        const headers = valid.items.filter((i) => i.kind === "text");
+        assert.equal(headers.length, 5);
+        for (const header of headers) {
+          assert.equal(header.text.length, 1, header.raw_text);
+          for (const other of headers)
+            if (other.id !== header.id)
+              assert(header.y + header.height <= other.y || other.y + other.height <= header.y);
+        }
+        assert((await call("export_svg", {})).includes("3. cancel"));
+        const undone = await key(mod + "+z", "undo");
+        assert.equal(undone.items.length, 0);
+        assert.equal(undone.history.redo.length, 1);
+        // 再次预览（含语法错误）不得清掉刚插入时序图的重做。
+        await p
+          .getByRole("button", { name: /Mermaid/ })
+          .first()
+          .click();
         await dialog.getByRole("combobox").selectOption("3");
         await dialog.getByRole("img", { name: t.mermaid.preview }).waitFor();
         assert.equal(await input.inputValue(), t.mermaid.statesSample);
@@ -71,10 +122,11 @@ try {
         const parsed = await fire("mermaid_parse", () => input.fill(code));
         assert.deepEqual(parsed.issues, []);
         assert.equal(parsed.preview.items.length, 17);
-        assert.deepEqual((await call("scene_get", { zoom: 1 })).history, doc.history);
+        assert.deepEqual((await call("scene_get", { zoom: 1 })).history, undone.history);
         const inserted = await fire("mermaid_insert", () => insert.click());
         await dialog.waitFor({ state: "hidden" });
         assert.equal(inserted.history.undo.length, 1);
+        assert.equal(inserted.history.redo.length, 0);
         const [outer, inner] = inserted.items.filter((i) => i.shape === "container");
         const byId = (s, id) => s.items.find((i) => i.id === id);
         assert(outer && inner);
