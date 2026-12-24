@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { loadImageAsset } from "@/lib/imageSources";
+import { PageDecorations } from "./Decorations";
 import { createPortal } from "react-dom";
 
 import { pagesRender } from "@/lib/ipc";
@@ -32,43 +35,75 @@ export function PrintSheet({
 }) {
   const [pages, setPages] = useState<PagePreview[] | null>(null);
 
+  const { t } = useTranslation();
+  // 编辑器重绘会传入新的内联回调。打印任务按本次挂载启动一次。
+  const callbacks = useRef({ onClose, onError, t });
+  useLayoutEffect(() => {
+    callbacks.current = { onClose, onError, t };
+  }, [onClose, onError, t]);
+
   useEffect(() => {
     let alive = true;
-    pagesRender()
-      .then((all) => {
-        if (alive) setPages(all);
-      })
-      .catch((error: unknown) => {
+    async function prepare() {
+      const all = await pagesRender();
+      if (!alive) return;
+      const images = new Set<string>();
+      for (const page of all) {
+        if (page.background_image?.href) images.add(page.background_image.href);
+        for (const item of page.items) if (item.href) images.add(item.href);
+      }
+      // 打印树在屏幕媒体下不可见，不能借用 DOM 中图片的加载时机。
+      for (const href of images) {
         if (!alive) return;
-        onError?.(error instanceof Error ? error.message : String(error));
-        onClose();
-      });
+        const asset = await loadImageAsset(href);
+        if (!asset?.data_url) throw new Error(callbacks.current.t("image.loadFailed"));
+        const image = new Image();
+        image.src = asset.data_url;
+        try {
+          await image.decode();
+        } catch {
+          throw new Error(callbacks.current.t("image.loadFailed"));
+        }
+      }
+      if (alive) setPages(all);
+    }
+    void prepare().catch((error: unknown) => {
+      if (!alive) return;
+      callbacks.current.onError?.(error instanceof Error ? error.message : String(error));
+      callbacks.current.onClose();
+    });
     return () => {
       alive = false;
     };
-  }, [onClose, onError]);
+  }, []);
 
-  // 页面到手后开打印对话框。字体就绪再开：SVG 里的 <text> 用系统字体，趁加载没完就开
-  // 对话框的话，预览里可能还是回退字体。
   useEffect(() => {
     if (!pages) return;
     let closed = false;
+    let timer: number | undefined;
     const finish = () => {
       if (closed) return;
       closed = true;
-      onClose();
+      callbacks.current.onClose();
     };
     window.addEventListener("afterprint", finish, { once: true });
-    const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
-    void (fonts?.ready ?? Promise.resolve()).then(() => {
-      // 多数引擎里 print() 会等到打印对话框关闭才返回；立即返回的引擎交给 afterprint 兜底
-      window.print();
-      window.setTimeout(finish, 100);
-    });
+    void Promise.resolve(document.fonts?.ready)
+      .then(() => {
+        if (closed) return;
+        window.print();
+        if (!closed) timer = window.setTimeout(finish, 100);
+      })
+      .catch((error: unknown) => {
+        if (closed) return;
+        callbacks.current.onError?.(error instanceof Error ? error.message : String(error));
+        finish();
+      });
     return () => {
+      closed = true;
+      window.clearTimeout(timer);
       window.removeEventListener("afterprint", finish);
     };
-  }, [pages, onClose]);
+  }, [pages]);
 
   if (!pages) return null;
 
@@ -106,8 +141,8 @@ ${pageRules}
           style={{ width: `${page.width}pt`, height: `${page.height}pt` }}
         >
           <svg
-            width={page.width}
-            height={page.height}
+            width="100%"
+            height="100%"
             viewBox={`0 0 ${page.width} ${page.height}`}
             style={{
               display: "block",
@@ -119,11 +154,8 @@ ${pageRules}
                 <ItemDefs key={item.id} item={item} />
               ))}
             </defs>
-            <PageBackground
-              image={page.background_image}
-              width={page.width}
-              height={page.height}
-            />
+            <PageBackground image={page.background_image} width={page.width} height={page.height} />
+            <PageDecorations decorations={page.decorations ?? []} />
             {page.items.map((item) => (
               <ItemNode key={item.id} item={item} zoom={1} hideText={false} />
             ))}

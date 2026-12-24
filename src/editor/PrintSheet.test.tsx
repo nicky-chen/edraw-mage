@@ -1,9 +1,12 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { pagesRenderMock } = vi.hoisted(() => ({ pagesRenderMock: vi.fn() }));
 
-vi.mock("@/lib/ipc", () => ({ pagesRender: pagesRenderMock }));
+vi.mock("@/lib/ipc", () => ({
+  pagesRender: pagesRenderMock,
+  assetGet: vi.fn().mockRejectedValue(new Error("missing")),
+}));
 
 import { PrintSheet } from "./PrintSheet";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
@@ -84,10 +87,12 @@ describe("打印视图", () => {
     // 两页各一个 <svg>，尺寸分别是页面尺寸
     const svgs = Array.from(document.querySelectorAll("[data-print-root] svg"));
     expect(svgs).toHaveLength(2);
-    expect(svgs[0]).toHaveAttribute("width", "842");
-    expect(svgs[0]).toHaveAttribute("height", "595");
-    expect(svgs[1]).toHaveAttribute("width", "595");
-    expect(svgs[1]).toHaveAttribute("height", "842");
+    for (const svg of svgs) {
+      expect(svg).toHaveAttribute("width", "100%");
+      expect(svg).toHaveAttribute("height", "100%");
+    }
+    expect(svgs[0]).toHaveAttribute("viewBox", "0 0 842 595");
+    expect(svgs[1]).toHaveAttribute("viewBox", "0 0 595 842");
 
     // 命名 @page：第 i 页用第 i 个纸张尺寸、零页边距；页容器挂上对应的名字
     const style = document.querySelector("[data-print-root] style")?.textContent ?? "";
@@ -133,6 +138,70 @@ describe("打印视图", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(onError).toHaveBeenCalledWith("尚未打开文档");
     expect(printSpy).not.toHaveBeenCalled();
+  });
+
+  it("父组件重绘不会重复打印，打印层保留装饰并按页面顺序绘制", async () => {
+    const pages = previews(1);
+    pages[0].decorations.push({
+      kind: "frame",
+      path: "M0 0H50",
+      stroke: "#112233",
+      stroke_width: 1,
+      stroke_opacity: 1,
+      stroke_dasharray: null,
+    });
+    pagesRenderMock.mockResolvedValue(pages);
+    const first = vi.fn(),
+      last = vi.fn();
+    const view = render(<PrintSheet onClose={first} />);
+    view.rerender(<PrintSheet onClose={last} />);
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    expect(pagesRenderMock).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-print-page] [data-decoration="frame"]')).toHaveAttribute(
+      "d",
+      "M0 0H50",
+    );
+    fireEvent(window, new Event("afterprint"));
+    expect(last).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("缺失图片时提示错误并中止，不输出空框", async () => {
+    const pages = previews(1);
+    pages[0].items[0].href = "asset:missing";
+    pagesRenderMock.mockResolvedValue(pages);
+    const onClose = vi.fn(),
+      onError = vi.fn();
+    render(<PrintSheet onClose={onClose} onError={onError} />);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(printSpy).not.toHaveBeenCalled();
+  });
+
+  it("取页面时离开编辑器，迟到的结果不会触发打印", async () => {
+    let finish!: (pages: PagePreview[]) => void;
+    pagesRenderMock.mockReturnValue(
+      new Promise<PagePreview[]>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const onClose = vi.fn();
+    const view = render(<PrintSheet onClose={onClose} />);
+    view.unmount();
+    await act(async () => finish(previews()));
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("系统打印异常结束时收起并报告错误", async () => {
+    const onClose = vi.fn(),
+      onError = vi.fn();
+    printSpy.mockImplementationOnce(() => {
+      throw new Error("print failed");
+    });
+    render(<PrintSheet onClose={onClose} onError={onError} />);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(onError).toHaveBeenCalledWith("print failed");
   });
 
   it("五页的文档就是五张纸", async () => {
