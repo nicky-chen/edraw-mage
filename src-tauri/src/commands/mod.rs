@@ -700,6 +700,14 @@ fn scene_frame(
             _ => None,
         };
         Some(SelectionBox {
+            match_symbol: match selected.as_slice() {
+                [element]
+                    if editor.gesture.is_none() && arrange::can_match_symbol(page, element) =>
+                {
+                    Some(element.base().id.clone())
+                }
+                _ => None,
+            },
             mermaid_source: if editor.gesture.is_none() {
                 crate::engine::mermaid::selected_source(page, &selected)
             } else {

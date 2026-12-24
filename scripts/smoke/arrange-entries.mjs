@@ -156,8 +156,44 @@ try {
         assert.equal(changed.history.undo.length, original.history.undo.length + 1);
         assert.deepEqual((await act("undo", keys("z"))).items, original.items);
         assert.deepEqual((await act("redo", keys("Shift+z"))).items, changed.items);
+        const chooseTarget = async (name) => {
+          await p.locator('[data-symbol-id="diamond"]').first().click({ button: "right" });
+          await p.getByRole("menuitem", {name, exact:true}).click();
+        };
+        const pick = async () => {
+          const active = (await run("scene_get")).selection;
+          if (active?.ids.length) {
+            await act("selection_set", async () => {
+              await canvas.focus();
+              await p.keyboard.press("Escape");
+            });
+          }
+          const selected = await act("selection_pick", () => clickMiddle());
+          assert.deepEqual(selected.selection.ids, [original.items[1].id]);
+        };
+        await pick();
+        const single = await act("arrange", () => chooseTarget(t.localLibrary.replace));
+        assert.deepEqual(single.items.map((item) => item.shape), ["rectangle","diamond","rectangle"]);
+        await act("undo", keys("z"));
+        const before = await act("undo", keys("z"));
+        assert.deepEqual(before.items, original.items);
+        await pick();
+        await chooseTarget(t.localLibrary.matching);
+        const prompt = p.getByRole("dialog", {name:t.localLibrary.matching});
+        await prompt.waitFor();
+        await p.keyboard.press("Escape");
+        await prompt.waitFor({state:"hidden"});
+        assert.deepEqual((await run("scene_get")).history, before.history);
+        await chooseTarget(t.localLibrary.matching);
+        const batch = await act("arrange", () => button(t.common.confirm, prompt).click());
+        assert(batch.items.every((item) => item.shape === "diamond"));
+        assert.deepEqual(batch.items.map((item) => item.id), original.items.map((item) => item.id));
+        assert.deepEqual(batch.selection.ids, [original.items[1].id]);
+        assert.equal(batch.history.undo.length, before.history.undo.length + 1);
+        assert.deepEqual((await act("undo", keys("z"))).items, original.items);
+        assert.deepEqual((await act("redo", keys("Shift+z"))).items, batch.items);
         assert.deepEqual(errors, []);
-        console.log(lang, gpu ? "GPU" : "SVG", "五入口对齐、单组禁用、折叠选形和撤销重做通过");
+        console.log(lang, gpu ? "GPU" : "SVG", "五入口对齐、单组禁用、折叠选形、图库单选换形、同类替换与撤销重做通过");
         await p.close();
       });
   }

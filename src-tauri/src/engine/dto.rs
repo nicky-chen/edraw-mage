@@ -421,6 +421,10 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mermaid_source: Option<(String, String)>,
+    // 可用于按符号批量换形的单选样本。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub match_symbol: Option<String>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -720,6 +724,13 @@ pub enum ArrangeAction {
     ReplaceShape {
         shape: ShapeKind,
         /// 换成符号包里的符号时给 `包/符号`；内置形状为 `None`。
+        #[serde(default)]
+        stencil: Option<String>,
+    },
+    /// 用当前单选的普通图形为样本，在本页替换所有同类图形。
+    ReplaceMatching {
+        source: String,
+        shape: ShapeKind,
         #[serde(default)]
         stencil: Option<String>,
     },

@@ -675,6 +675,29 @@ fn units_allowing(elements: &[Element], aspect: ProtectionAspect) -> Vec<&str> {
         .collect()
 }
 
+pub(super) fn can_match_symbol(page: &Page, element: &Element) -> bool {
+    let Element::Shape(s) = element else {
+        return false;
+    };
+    !layers::is_hidden(page, element)
+        && !layers::is_locked(page, element)
+        && !s.base.protects(ProtectionAspect::Style)
+        && !s.base.protects(ProtectionAspect::Select)
+        && s.base.group_id.is_none()
+        && s.outline.is_none()
+        && s.part.is_none()
+        && s.smart.is_none()
+        && s.task.is_none()
+        && s.table_cell.is_none()
+        && s.gantt_header.is_none()
+        && s.vertical_lane.is_none()
+        && s.map_part.is_none()
+        && s.floor.is_none()
+        && s.sheet_formulas.is_none()
+        && s.photo.is_none()
+        && s.auto_members.is_none()
+}
+
 /// 算出排列操作的变更；第二个返回值是撤销合并键（连续微调并成一步）。
 fn plan_arrange(
     editor: &Editor,
@@ -682,10 +705,29 @@ fn plan_arrange(
     action: ArrangeAction,
 ) -> AppResult<(ops::ChangeSet, Option<String>)> {
     // 微调与拖动一样尊重组内选区。其余排列命令按整组执行。
-    let selected = if matches!(action, ArrangeAction::Nudge { .. }) {
-        editor.selection.clone()
-    } else {
-        expanded_selection(page, editor)
+    let selected = match &action {
+        ArrangeAction::Nudge { .. } => editor.selection.clone(),
+        ArrangeAction::ReplaceMatching { source, .. } => {
+            let sample = page
+                .elements
+                .iter()
+                .find(|e| e.base().id == *source && can_match_symbol(page, e));
+            let Some(Element::Shape(sample)) =
+                sample.filter(|_| editor.selection.as_slice() == std::slice::from_ref(source))
+            else {
+                return Ok((ops::ChangeSet::default(), None));
+            };
+            page.elements
+                .iter()
+                .filter(|e| {
+                    can_match_symbol(page, e)
+                        && matches!(e, Element::Shape(s)
+                if s.shape == sample.shape && s.stencil == sample.stencil)
+                })
+                .map(|e| e.base().id.clone())
+                .collect()
+        }
+        _ => expanded_selection(page, editor),
     };
     let all_ids: HashSet<&str> = selected.iter().map(String::as_str).collect();
     let movable = if matches!(action, ArrangeAction::Nudge { .. }) {
@@ -1066,7 +1108,12 @@ fn plan_arrange(
                 ops::distribute_with(page, &moving, axis, basis, span)?
             }
         }
-        ArrangeAction::ReplaceShape {
+        ArrangeAction::ReplaceMatching {
+            ref shape,
+            ref stencil,
+            ..
+        }
+        | ArrangeAction::ReplaceShape {
             ref shape,
             ref stencil,
         } => {
@@ -3931,6 +3978,45 @@ mod tests {
             Element::Connector(connector) => connector.clone(),
             _ => panic!("下标 {index} 应是连接线"),
         }
+    }
+
+    #[test]
+    fn replace_matching_preserves_the_sample_selection_and_skips_unrelated_shapes() {
+        let mut state = state_with_rects(6);
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        page.layers.push(crate::engine::model::Layer {
+            id: "hidden".into(),
+            name: "Hidden".into(),
+            visible: false,
+            locked: false,
+        });
+        let elems = &mut page.elements;
+        base_mut(&mut elems[2]).locked = true;
+        base_mut(&mut elems[3]).group_id = Some("group".into());
+        base_mut(&mut elems[5]).layer_id = Some("hidden".into());
+        if let Element::Shape(s) = &mut elems[4] {
+            s.shape = ShapeKind::Diamond;
+        }
+        let before = elems.clone();
+        let source = elems[0].base().id.clone();
+        let action = || ArrangeAction::ReplaceMatching {
+            source: source.clone(),
+            shape: ShapeKind::Ellipse,
+            stencil: None,
+        };
+        select(&mut state, &[1]);
+        arrange(&mut state, action());
+        assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
+        select(&mut state, &[0]);
+        let result = arrange(&mut state, action());
+        assert_eq!(result.selection.unwrap().ids, [source]);
+        let after = &state.editor.as_ref().unwrap().doc.pages[0].elements;
+        assert!(after[..2]
+            .iter()
+            .all(|e| matches!(e,Element::Shape(s) if s.shape==ShapeKind::Ellipse)));
+        assert_eq!(after[2..], before[2..]);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
     }
 
     #[test]

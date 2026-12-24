@@ -2484,6 +2484,10 @@
     "fixed": "Remove custom points and keep built-in points"
   },
   "localLibrary": {
+    "replace": "Replace selected shapes",
+    "matching": "Replace matching shapes on page…",
+    "matchPrompt": "Replace ordinary shapes that use the selected symbol on this page with “{{name}}”? Hidden, locked, protected and grouped shapes will be skipped.",
+    "stale": "The selection changed. Select the shape again.",
     "always": "Always open this library",
     "up": "Move up",
     "down": "Move down",

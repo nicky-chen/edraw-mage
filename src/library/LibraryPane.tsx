@@ -55,7 +55,7 @@ import {
 import { workspaceLibrary } from "@/lib/templateWorkspace";
 import { createFileSink, fileStem } from "@/lib/export";
 import { libraryEdit } from "@/lib/ipc";
-import { canSaveSymbol } from "@/lib/selectionCaps";
+import { arrangeCaps, canSaveSymbol, selectionCaps } from "@/lib/selectionCaps";
 import { AiContext } from "@/components/LocalAi";
 import {
   useContext,
@@ -76,6 +76,7 @@ import {
   isMyLibrary,
   isNamedLibrary,
   MY_LIBRARY_CATEGORY,
+  splitSymbolId,
   symbolName,
 } from "@/lib/symbolNames";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
@@ -212,6 +213,7 @@ export function LibraryPane({
     setLibraryCategories,
     newLibrary,
     insertSymbol,
+    arrange,
     importSymbolPack,
     saveSelectionAsSymbol,
     removeLibrarySymbol,
@@ -573,6 +575,9 @@ export function LibraryPane({
     }] : []),
   ];
 
+  const [replacement, setReplacement] = useState<{ source: string; symbol: SymbolSummary }>();
+  const source = scene?.selection?.match_symbol;
+  const canReplace = menu && arrangeCaps(selectionCaps(scene)).replaceShape;
   const personal = menu && /^(my_library|userlib_[^/]+)\//.test(menu.symbol.id);
   const symbolMenu: MenuItem[] | null = menu
     ? [
@@ -582,6 +587,16 @@ export function LibraryPane({
           icon: "plus",
           onSelect: () => insertSymbol(menu.symbol.id),
         },
+        ...(canReplace ? [{
+          id: "replace",
+          label: t("localLibrary.replace"),
+          onSelect: () => arrange({ kind: "replace_shape", ...splitSymbolId(menu.symbol.id) }),
+        }] : []),
+        ...(canReplace && source ? [{
+          id: "replaceMatching",
+          label: t("localLibrary.matching"),
+          onSelect: () => setReplacement({ source, symbol: menu.symbol }),
+        }] : []),
         ...(!personal
           ? [
               { id: "preview", label: t("explore.detail"), onSelect: () => setDetail(menu.target) },
@@ -1125,6 +1140,18 @@ export function LibraryPane({
           top={menu.top}
           onClose={() => setMenu(null)}
           returnFocusTo={menuTrigger}
+        />
+      )}
+      {replacement && (
+        <ConfirmDialog
+          title={t("localLibrary.matching")}
+          message={t("localLibrary.matchPrompt", { name: symbolName(t, replacement.symbol) })}
+          confirmLabel={t("common.confirm")}
+          onClose={() => setReplacement(undefined)}
+          onConfirm={() => {
+            if (source !== replacement.source) throw new Error(t("localLibrary.stale"));
+            arrange({ kind: "replace_matching", source, ...splitSymbolId(replacement.symbol.id) });
+          }}
         />
       )}
       {emptyToDelete && (
