@@ -13,6 +13,6 @@ shift: boolean,
  */
 alt?: boolean, 
 /**
- * 这一帧要不要吸附：关掉了参考线显示、或按住修饰键临时关闭吸附时为假；不传就是吸附。
+ * 这一帧要不要吸附：关闭粘附或按住修饰键时为假；不传就是吸附。
  */
-snap?: boolean, };
+snap?: boolean, hide_ruler_guides?: boolean, };

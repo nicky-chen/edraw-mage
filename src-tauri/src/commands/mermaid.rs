@@ -68,6 +68,7 @@ fn preview_of(state: &EngineState, elements: &[Element], width: f64, height: f64
     };
     let page = Page {
         expansion_offset: None,
+        ruler_guides: None,
         id: new_id(),
         name: String::new(),
         size,
@@ -179,6 +180,7 @@ pub(super) fn insert_diagram(
 fn elements_center(elements: &[Element]) -> Option<Point> {
     let page = Page {
         expansion_offset: None,
+        ruler_guides: None,
         id: String::new(),
         name: String::new(),
         size: PageSize {

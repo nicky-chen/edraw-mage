@@ -191,6 +191,7 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
 fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
     let page = Page {
         expansion_offset: None,
+        ruler_guides: None,
         id: String::new(),
         name: String::new(),
         size: PageSize {

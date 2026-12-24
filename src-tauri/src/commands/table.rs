@@ -809,6 +809,7 @@ mod tests {
                 zoom: 1.,
                 alt: None,
                 snap: Some(false),
+                hide_ruler_guides: None,
             },
         )
         .unwrap();

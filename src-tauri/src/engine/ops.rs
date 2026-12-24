@@ -905,8 +905,8 @@ pub fn content_bounds(page: &Page) -> Option<Bounds> {
 pub fn fit_page_to_content(page: &Page) -> Option<Page> {
     let content = content_bounds(page)?;
     let mut after = page.clone();
-    after.elements = translate_page_elements(
-        page,
+    translate_page_content(
+        &mut after,
         CONTENT_MARGIN - content.min_x,
         CONTENT_MARGIN - content.min_y,
     );
@@ -928,7 +928,7 @@ pub fn expand_page_to_content(page: &Page) -> Option<Page> {
     let mut after = page.clone();
     let shift = Point::new(-bounds.min_x, -bounds.min_y);
     if shift != Point::ZERO {
-        after.elements = translate_page_elements(page, shift.x, shift.y);
+        translate_page_content(&mut after, shift.x, shift.y);
     }
     after.expansion_offset = Some(page.expansion_offset.unwrap_or(Point::ZERO).add(shift));
     after.size = PageSize {
@@ -961,11 +961,16 @@ pub fn expansion_bounds(page: &Page, content: Bounds) -> Option<Bounds> {
         })
 }
 
-fn translate_page_elements(page: &Page, dx: f64, dy: f64) -> Vec<Element> {
-    page.elements
-        .iter()
-        .map(|element| translate_element(element, dx, dy))
-        .collect()
+fn translate_page_content(page: &mut Page, dx: f64, dy: f64) {
+    for element in &mut page.elements {
+        *element = translate_element(element, dx, dy);
+    }
+    for guide in page.ruler_guides.iter_mut().flatten() {
+        guide.at += match guide.axis {
+            super::snap::Axis::X => dx,
+            super::snap::Axis::Y => dy,
+        };
+    }
 }
 
 /// 开关页面的「自动扩展」。

@@ -100,6 +100,7 @@ import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import type { TextHit } from "@/lib/types/bindings/TextHit";
 import type { SurfaceStatus } from "@/rendering/SceneSurface";
 import { CanvasQuickTools } from "./CanvasQuickTools";
+import { GuideDialog } from "./GuideDialog";
 import { CanvasStage } from "./CanvasStage";
 import { useImageActions } from "./imageActions";
 import { CustomSlideshow } from "./CustomSlideshow";
@@ -522,6 +523,7 @@ export function EditorView({
   /** 新画的连接线自动避障（没选中连接线时的默认值）。 */
   const [avoidObstacles, setAvoidObstacles] = useState(true);
   const [selectByKindOpen, setSelectByKindOpen] = useState(false);
+  const [guidePage, setGuidePage] = useState<string|null>(null);
   const [pasteSpecial, setPasteSpecial] = useState<PasteSpecialState | null>(null);
   /** 复制 / 粘贴的最新入口（含系统剪贴板互通）：按键处理经它拿，不必把整段键盘处理挪到后面。 */
   const clipboardActions = useRef<{
@@ -1823,6 +1825,7 @@ export function EditorView({
         onOpenSettings={onOpenSettings}
         rulerUnit={rulerUnit}
         onRulerUnitChange={setRulerUnit}
+        onManageGuides={()=>setGuidePage(scene.page.id)}
         onSymbolDrop={(payload, point) => {
           // `包/符号` 是符号包里的符号（形状给替身矩形）；其余是内置形状
           const shape = splitSymbolId(payload.symbol).shape;
@@ -2105,9 +2108,21 @@ export function EditorView({
           parse={mermaidParse}
           insert={insertMermaid}
         />
+        {scene && guidePage === scene.page.id && (
+          <GuideDialog page={scene.page} unit={rulerUnit} close={()=>setGuidePage(null)}
+            apply={action=>{
+              if(action.kind==="edit_guide" && action.to!==null) setView({guides:true});
+              actions.page(action);
+              setGuidePage(null);
+            }}/>
+        )}
         {selectByKindOpen && (
           <SelectByKindDialog
             layers={actions.layers}
+            onManageGuides={()=>{
+              setSelectByKindOpen(false);
+              setGuidePage(scene?.page.id??null);
+            }}
             onConfirm={(kinds,layers) => {
               setSelectByKindOpen(false);
               actions.selectByKind(kinds,layers);

@@ -108,6 +108,9 @@ pub struct PageSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expansion_offset: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ruler_guides: Option<Vec<super::snap::GuideLine>>,
 }
 
 /// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
@@ -587,10 +590,14 @@ pub struct GesturePoint {
     #[serde(default)]
     #[ts(optional)]
     pub alt: Option<bool>,
-    /// 这一帧要不要吸附：关掉了参考线显示、或按住修饰键临时关闭吸附时为假；不传就是吸附。
+    /// 这一帧要不要吸附：关闭粘附或按住修饰键时为假；不传就是吸附。
     #[serde(default)]
     #[ts(optional)]
     pub snap: Option<bool>,
+    // 隐藏标尺线时不吸附到它们，其他图形仍按粘附开关处理。
+    #[serde(default)]
+    #[ts(optional)]
+    pub hide_ruler_guides: Option<bool>,
 }
 
 /// `scene_get` / `undo` / `redo` 的入参：视口缩放（选中框手柄的间距按屏幕像素保持恒定）。
@@ -1083,6 +1090,13 @@ pub struct TextCommitRequest {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/PageAction.ts")]
 pub enum PageAction {
+    /// 起点为空时新增，终点为空时删除。页与原坐标共同校验，避免迟到的拖动影响别的线。
+    EditGuide {
+        page_id: String,
+        axis: super::snap::Axis,
+        from: Option<f64>,
+        to: Option<f64>,
+    },
     /// 在当前页之后插入新页并切过去。
     Add,
     Switch {

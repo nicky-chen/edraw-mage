@@ -299,6 +299,7 @@ mod tests {
             shift: false,
             alt: None,
             snap: None,
+            hide_ruler_guides: None,
         }
     }
 

@@ -1914,6 +1914,7 @@ struct Modifiers {
     shift: bool,
     alt: bool,
     snapping: bool,
+    hide_ruler_guides: bool,
 }
 
 impl Modifiers {
@@ -1922,9 +1923,16 @@ impl Modifiers {
             shift: req.shift,
             alt: req.alt.unwrap_or(false),
             snapping: req.snap.unwrap_or(true),
+            hide_ruler_guides: req.hide_ruler_guides.unwrap_or(false),
         }
     }
 
+    fn ruler_guides(self, editor: &Editor) -> std::borrow::Cow<'_, [snap::GuideLine]> {
+        if self.hide_ruler_guides || !self.snap_allowed() {
+            return Default::default();
+        }
+        snap::visible_guides(&editor.doc.pages[editor.doc.active_page])
+    }
     /// 这一帧做不做吸附：开关开着、也没按 Alt 才吸。
     fn snap_allowed(&self) -> bool {
         self.snapping && !self.alt
@@ -2005,6 +2013,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                 bounds.translate(delta),
                 &stationary,
                 tolerance,
+                &modifiers.ruler_guides(editor),
             );
             let snap_result = snap::constrain_move(
                 snap_result,
@@ -2065,6 +2074,7 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
                         stationary: &stationary,
                         page: page_bounds,
                         threshold: SNAP_TOLERANCE_SCREEN / zoom.max(f64::MIN_POSITIVE),
+                        ruler: &modifiers.ruler_guides(editor),
                     },
                 )
             };
@@ -2732,6 +2742,7 @@ mod tests {
             shift: false,
             alt: None,
             snap: None,
+            hide_ruler_guides: None,
         }
     }
 
@@ -3872,6 +3883,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("移动");
@@ -3893,6 +3905,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("结束");
@@ -3958,6 +3971,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: Some(false),
+                hide_ruler_guides: None,
             };
             let preview = handle_gesture_update(&mut state, point.clone()).unwrap();
             assert_eq!(preview.paper_preview.is_some(), enabled);
@@ -4047,6 +4061,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("移动");
@@ -4137,6 +4152,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("缩放");
@@ -4149,6 +4165,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("结束");
@@ -4170,6 +4187,7 @@ mod tests {
             shift: false,
             alt: None,
             snap: None,
+            hide_ruler_guides: None,
         };
         let scene = handle_gesture_begin(
             &mut state,
@@ -4222,6 +4240,7 @@ mod tests {
                 shift: true,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("旋转");
@@ -4252,6 +4271,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("旋转");
@@ -4273,6 +4293,7 @@ mod tests {
             shift: false,
             alt: None,
             snap: None,
+            hide_ruler_guides: None,
         };
         handle_gesture_begin(
             &mut state,
@@ -4341,6 +4362,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("拉框");
@@ -4359,6 +4381,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("结束");
@@ -4418,6 +4441,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("结束");
@@ -4461,6 +4485,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("迟到的收尾");
@@ -4515,6 +4540,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("忽略");
@@ -4599,6 +4625,7 @@ mod tests {
             shift,
             alt,
             snap,
+            hide_ruler_guides: None,
         }
     }
 

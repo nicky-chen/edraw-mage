@@ -283,7 +283,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await openEditor();
     await pick("选择","更多选择");
     const dialog=within(screen.getByRole("dialog",{name:"按类型选择"}));
-    for (const name of ["形状","图片","文本框","连接线","参考线"]) {
+    for (const name of ["形状","图片","文本框","连接线"]) {
       expect(dialog.getByRole("checkbox",{name})).not.toBeChecked();
     }
     fireEvent.click(dialog.getByRole("checkbox",{name:"连接线"}));
@@ -292,6 +292,26 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await waitFor(()=>expect(mocks.selectByKind).toHaveBeenCalledWith({kinds:["image","connector"],zoom:1}));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mocks.getScene).toHaveBeenCalled();
+  });
+
+  it("更多选择单独管理标尺参考线，精确定位不改变图形选区", async () => {
+    await openEditor();
+    await pick("选择", "更多选择");
+    fireEvent.click(screen.getByRole("button", { name: "管理参考线" }));
+    const dialog = within(screen.getByRole("dialog", { name: "管理参考线" }));
+    fireEvent.click(dialog.getByRole("radio", { name: "垂直参考线" }));
+    const input = dialog.getByRole("spinbutton", { name: "位置" });
+    const confirm = dialog.getByRole("button", { name: "确定" });
+    fireEvent.change(input, { target: { value: "-1" } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(input, { target: { value: "25.4" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mocks.pageAction).toHaveBeenCalledWith({
+      action: { kind: "edit_guide", page_id: "p1", axis: "x", from: null, to: expect.closeTo(72, 5) },
+      zoom: 1,
+    }));
+    expect(mocks.selectByKind).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("嵌套选择也适用于按类型选择", async () => {

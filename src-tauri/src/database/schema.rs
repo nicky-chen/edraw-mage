@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS pages (
     line_jump   TEXT,
     setup       TEXT,
     fields      TEXT,
+    ruler_guides TEXT,
     frame       TEXT,
     watermark   TEXT,
     background_image TEXT,
@@ -167,6 +168,7 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(conn, "pages", "line_jump", "TEXT")?;
     ensure_column(conn, "pages", "setup", "TEXT")?;
     ensure_column(conn, "pages", "fields", "TEXT")?;
+    ensure_column(conn, "pages", "ruler_guides", "TEXT")?;
     // 页面装饰（边框和标题 / 水印）：整份设置的 JSON，结构与引擎的 serde 契约一致
     ensure_column(conn, "pages", "frame", "TEXT")?;
     ensure_column(conn, "pages", "watermark", "TEXT")?;

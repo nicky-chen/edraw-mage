@@ -4,9 +4,10 @@ import type { LineJumpStyle } from "./LineJumpStyle";
 import type { PageFields } from "./PageFields";
 import type { PageFrame } from "./PageFrame";
 import type { PageSetup } from "./PageSetup";
+import type { Axis } from "./SnapAxis";
 import type { Watermark } from "./Watermark";
 
 /**
  * 页面操作（`page`）。
  */
-export type PageAction = { "kind": "add" } | { "kind": "switch", index: number, } | { "kind": "rename", index: number, name: string, } | { "kind": "delete", index: number, } | { "kind": "resize", width: number, height: number, } | { "kind": "background", color: string | null, } | { "kind": "set_auto_expand", enabled: boolean, } | { "kind": "fit_to_drawing" } | { "kind": "duplicate", index: number, } | { "kind": "move", index: number, to: number, } | { "kind": "set_line_jump", style: LineJumpStyle | null, } | { "kind": "set_frame", frame: PageFrame | null, session?: string, } | { "kind": "set_watermark", watermark: Watermark | null, session?: string, } | { "kind": "set_background_image", image: BackgroundImage | null, } | { "kind": "set_page_fields", fields: PageFields, } | { "kind": "setup", width: number, height: number, auto_expand: boolean, setup: PageSetup, line_jump: LineJumpStyle | null, all: boolean, };
+export type PageAction = { "kind": "edit_guide", page_id: string, axis: Axis, from: number | null, to: number | null, } | { "kind": "add" } | { "kind": "switch", index: number, } | { "kind": "rename", index: number, name: string, } | { "kind": "delete", index: number, } | { "kind": "resize", width: number, height: number, } | { "kind": "background", color: string | null, } | { "kind": "set_auto_expand", enabled: boolean, } | { "kind": "fit_to_drawing" } | { "kind": "duplicate", index: number, } | { "kind": "move", index: number, to: number, } | { "kind": "set_line_jump", style: LineJumpStyle | null, } | { "kind": "set_frame", frame: PageFrame | null, session?: string, } | { "kind": "set_watermark", watermark: Watermark | null, session?: string, } | { "kind": "set_background_image", image: BackgroundImage | null, } | { "kind": "set_page_fields", fields: PageFields, } | { "kind": "setup", width: number, height: number, auto_expand: boolean, setup: PageSetup, line_jump: LineJumpStyle | null, all: boolean, };

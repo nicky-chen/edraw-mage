@@ -1464,7 +1464,18 @@
       "cm": "公分",
       "in": "英吋",
       "pt": "點"
-    }
+    },
+    "dragVertical": "向右拖出垂直參考線",
+    "dragHorizontal": "向下拖出水平參考線",
+    "vertical": "垂直參考線",
+    "horizontal": "水平參考線",
+    "guideKeys": "方向鍵移動，Delete 刪除，Esc 取消",
+    "removeGuide": "放開刪除參考線",
+    "manage": "管理參考線",
+    "newGuide": "新增參考線",
+    "position": "位置",
+    "duplicate": "此位置已有參考線",
+    "hint": "從標尺拖出參考線，也可以輸入精確位置。"
   },
   "colorBand": {
     "scope": "套用範圍",
@@ -1547,7 +1558,8 @@
       "duplicate": "複製頁面",
       "move": "移動頁面",
       "setup": "頁面設定",
-      "fields": "設定頁碼和日期"
+      "fields": "設定頁碼和日期",
+      "guide": "編輯參考線"
     },
     "shape_data": "設定圖形資料"
   },

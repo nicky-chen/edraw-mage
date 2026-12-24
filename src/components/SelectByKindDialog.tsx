@@ -14,11 +14,13 @@ const toggle = <T,>(values: T[], key: T) =>
 export function SelectByKindDialog({
   layers,
   onConfirm,
+  onManageGuides,
   onClose,
 }: {
   layers: readonly LayerSummary[];
   onConfirm: (kinds: ElementKind[], layerIds?: (string | null)[]) => void;
   onClose: () => void;
+  onManageGuides: () => void;
 }) {
   const { t } = useTranslation();
   const [byLayer, setByLayer] = useState(false);
@@ -70,10 +72,9 @@ export function SelectByKindDialog({
                 {label(kind)}
               </label>
             ))}
-            <label className="flex items-center gap-2 text-disabled">
-              <input type="checkbox" className="size-3.5" disabled />
-              {t("ribbon.guides")}
-            </label>
+            <Button type="button" size="sm" variant="link" className="col-span-2 justify-start px-0" onClick={onManageGuides}>
+              {t("ruler.manage")}
+            </Button>
           </fieldset>
           <div className="py-1.5">{radio(true)}</div>
           <fieldset

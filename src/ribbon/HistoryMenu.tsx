@@ -53,6 +53,7 @@ const UNCOUNTED: ReadonlySet<HistoryKind> = new Set<HistoryKind>([
   "page.rename",
   "page.setup",
   "page.fields",
+  "page.guide",
   "page.resize",
   "page.background",
   "page.auto_expand",

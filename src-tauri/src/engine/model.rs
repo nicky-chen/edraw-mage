@@ -156,6 +156,9 @@ pub struct Page {
     #[serde(skip)]
     #[ts(skip)]
     pub expansion_offset: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ruler_guides: Option<Vec<super::snap::GuideLine>>,
 }
 
 impl Page {
@@ -177,6 +180,7 @@ impl Page {
             watermark: None,
             background_image: None,
             expansion_offset: None,
+            ruler_guides: None,
         }
     }
 }

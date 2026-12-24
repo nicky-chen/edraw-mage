@@ -1464,7 +1464,18 @@
       "cm": "Centimeters",
       "in": "Inches",
       "pt": "Points"
-    }
+    },
+    "dragVertical": "Drag right to create a vertical guide",
+    "dragHorizontal": "Drag down to create a horizontal guide",
+    "vertical": "Vertical guide",
+    "horizontal": "Horizontal guide",
+    "guideKeys": "Arrow keys to move, Delete to remove, Esc to cancel",
+    "removeGuide": "Release to remove guide",
+    "manage": "Manage guides",
+    "newGuide": "New guide",
+    "position": "Position",
+    "duplicate": "A guide already exists at this position",
+    "hint": "Drag a guide from a ruler or enter a precise position."
   },
   "colorBand": {
     "scope": "Applies to",
@@ -1547,7 +1558,8 @@
       "duplicate": "Duplicate page",
       "move": "Move page",
       "setup": "Page setup",
-      "fields": "Set page numbers and dates"
+      "fields": "Set page numbers and dates",
+      "guide": "Edit guide"
     },
     "shape_data": "Set shape data"
   },

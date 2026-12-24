@@ -108,6 +108,7 @@ history_kinds! {
  PageSetup => "page.setup",
     ShapeData => "shape_data",
     PageFields => "page.fields",
+    PageGuide => "page.guide",
     PageBackground => "page.background",
     PageAutoExpand => "page.auto_expand",
     /// 页面适应到绘图（页面尺寸与内容位置一起动）。

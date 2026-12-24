@@ -394,6 +394,7 @@ const ALL_KINDS = {
   "page.rename": true,
   "page.setup": true,
   "page.fields": true,
+  "page.guide": true,
   "page.resize": true,
   "page.background": true,
   "page.auto_expand": true,

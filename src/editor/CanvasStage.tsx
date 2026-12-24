@@ -1,3 +1,4 @@
+import { useRulerGuides } from "./RulerGuides";
 import { useWheelPan } from "./useWheelPan";
 import {ChartPoints} from "./ChartPoints";
 import {useLibraryDrop} from "./useLibraryDrop";
@@ -228,13 +229,15 @@ function ColorStrip({
 }
 
 /** 标尺刻度：单位刻度随缩放自适应；页面原点为 0，向左 / 上为负。 */
-function Ruler({ length, origin, zoom, unit, vertical = false }: {
+function Ruler({ length, origin, zoom, unit, vertical = false, onPress }: {
+  onPress:(e:ReactPointerEvent<SVGSVGElement>)=>void;
   length: number;
   origin: number;
   zoom: number;
   unit: RulerUnit;
   vertical?: boolean;
 }) {
+  const {t}=useTranslation();
   const { minor, label } = rulerScale(unit, zoom);
   const step = fromRulerUnit(minor, unit);
   const divisions = Math.round(label / minor);
@@ -242,9 +245,11 @@ function Ruler({ length, origin, zoom, unit, vertical = false }: {
     <svg
       width={vertical ? 17 : length}
       height={vertical ? length : 17}
-      className="block shrink-0 bg-background"
+      className={`block shrink-0 touch-none select-none bg-background ${vertical?"cursor-ew-resize":"cursor-ns-resize"}`}
+      onPointerDown={onPress}
       aria-hidden="true"
     >
+      <title>{t(vertical?"ruler.dragVertical":"ruler.dragHorizontal")}</title>
       {rulerTicks(length, origin, zoom, step).map((value) => {
         const index = Math.round(value / step);
         const main = index % divisions === 0;
@@ -941,6 +946,7 @@ export interface CanvasStageProps {
   /** 标尺单位（mm / cm / in / pt）：只是看图的习惯，状态在编辑器里（设计 → 页面设置的「单位」也能改）。 */
   rulerUnit: RulerUnit;
   onRulerUnitChange: (unit: RulerUnit) => void;
+  onManageGuides: () => void;
 }
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带 + 右键菜单。 */
@@ -969,9 +975,10 @@ export function CanvasStage({
   onOpenSettings,
   rulerUnit,
   onRulerUnitChange,
+  onManageGuides,
 }: CanvasStageProps) {
   const { t } = useTranslation();
-  // 「粘附」的开关管吸不吸附；「参考线」只管吸附命中时画不画对齐线（见 `Overlays`）
+  // 隐藏参考线不影响图形之间的粘附。
   const snap = view.snap;
   /** 功能区 / 状态栏共用的那套动作：右键菜单里的剪贴板、排列、显示开关都走它。 */
   const {open:openAi}=useContext(AiContext);
@@ -1125,6 +1132,7 @@ export function CanvasStage({
     shift: sample.shift,
     alt: sample.alt,
     snap,
+    hideRulerGuides: !view.guides && !!session.scene?.page.ruler_guides?.length,
   });
 
   // 会话里身份稳定的两个函数（预览与收尾的回调靠它们保持引用稳定）
@@ -1382,6 +1390,9 @@ export function CanvasStage({
   const editedItem = scene && editingId ? sceneItem(scene.items, editingId) : undefined;
   // 被编辑的元素没了（删除 / 撤销）：编辑态自然结束
   const editing = editedItem ? editingId : null;
+  const rulerGuides = useRulerGuides(scene?.page, viewportRef, toDoc,
+    action => void session.page(action,zoom), () => actions.setView({guides:true}),
+    view.guides, tool==="select" && !spaceHeld && !editing && !view.background, zoom, rulerUnit);
   const focus = scene && focusId ? sceneItem(scene.items, focusId) : undefined;
   const connecting = !!connectionId && focusId === connectionId && tool === "select" && !editing && !scene?.gesture_token;
   if (connectionId && !connecting) setConnectionId(null);
@@ -1838,6 +1849,7 @@ export function CanvasStage({
     }
     if (!scene) return;
     const target = event.target as Element;
+    if (event.button === 0 && !hitId && rulerGuides.press(event)) return;
     if (event.button === 0 && target.closest('[data-badge="attachment"]')) {
       const owner = contextElementId(target);
       if (owner) {
@@ -2149,6 +2161,7 @@ export function CanvasStage({
       pressQueue.current.up = event;
       return;
     }
+    if (rulerGuides.track(event,true)) return;
     // 右键松开：按下时挂起的菜单现在弹，位置在松开处；按住挪出过拖动阈值的那次不弹
     if (event.button === 2) {
       const press = rightPress.current;
@@ -2299,6 +2312,7 @@ export function CanvasStage({
       }
       return;
     }
+    if (rulerGuides.track(event)) return;
     if (drag.current.kind === "starting" && event.buttons === 1) {
       startingMove.current = sampleOf(event);
       return;
@@ -2563,24 +2577,26 @@ export function CanvasStage({
               <ContextMenu
                 label={t("ruler.unitMenu")}
                 anchor={unitMenu.anchor}
-                items={RULER_UNITS.map((unit) => ({
+                items={[...RULER_UNITS.map((unit): ContextMenuEntry => ({
                   kind: "checkbox",
                   id: `ruler-unit-${unit}`,
                   label: t(`ruler.unit.${unit}`),
                   checked: unit === rulerUnit,
                   onPick: () => onRulerUnitChange(unit),
-                }))}
+                })), {kind:"separator"}, {
+                  kind:"item", id:"ruler-guides", label:t("ruler.manage"), onPick:onManageGuides,
+                }]}
                 onClose={unitMenu.close}
                 returnFocusTo={unitButton}
               />
             )}
-            <Ruler vertical length={size.height} origin={origin.y} zoom={zoom / scale} unit={rulerUnit} />
+            <Ruler onPress={e=>rulerGuides.start(e,"x",null)} vertical length={size.height} origin={origin.y} zoom={zoom / scale} unit={rulerUnit} />
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {view.ruler && (
             <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border bg-background">
-              <Ruler length={size.width} origin={origin.x} zoom={zoom / scale} unit={rulerUnit} />
+              <Ruler onPress={e=>rulerGuides.start(e,"y",null)} length={size.width} origin={origin.x} zoom={zoom / scale} unit={rulerUnit} />
             </div>
           )}
           <div className="flex min-h-0 flex-1">
@@ -2711,6 +2727,7 @@ export function CanvasStage({
                 )}
                 {/* 页面装饰（水印 → 边框与标题）：背景与网格之上、元素之下；不是元素，不响应指针 */}
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
+                {rulerGuides.lines}
                 <SceneSurface key={String(!!view.nativeCanvas)} frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
                   size={size} origin={origin} enabled={!!view.nativeCanvas} frozen={!!original}
                   direct={!scene?.page.background_image && !scene?.page.decorations?.length && !frame.dimmed &&
@@ -2830,9 +2847,11 @@ export function CanvasStage({
                       if(tool==="penTool" && !repeatTool)onToolChange("select");
                     }}/>
                 )}
+                {rulerGuides.ghost}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
                 {libraryDrop.ghost && <g data-canvas="library-drop" pointerEvents="none"><PreviewOverlay library ghost={libraryDrop.ghost}/></g>}
               </svg>
+              {rulerGuides.hint}
               {scene?.gesture_token && !editing && !focus?.task && measuring && (
                 <GestureReadout scene={scene} kind={measuring} item={focus} unit={rulerUnit}
                   scale={scale} snap={snap} alt={gestureAlt} showHints={size.width >= 450}/>

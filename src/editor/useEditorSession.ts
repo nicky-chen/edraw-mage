@@ -86,6 +86,7 @@ export interface GestureModifiers {
   shift: boolean;
   alt: boolean;
   snap: boolean;
+  hideRulerGuides?: boolean;
 }
 
 /**
@@ -103,6 +104,7 @@ function gestureFrame(x: number, y: number, zoom: number, mods: GestureModifiers
     shift: mods.shift,
     ...(mods.alt ? { alt: true } : {}),
     ...(mods.snap ? {} : { snap: false }),
+    ...(mods.hideRulerGuides ? { hide_ruler_guides: true } : {}),
   };
 }
 

@@ -1284,6 +1284,21 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
         match req.action {
+            PageAction::EditGuide {
+                page_id,
+                axis,
+                from,
+                to,
+            } => {
+                let original = active_page(editor)?;
+                if original.id == page_id {
+                    if let Some(after) = crate::engine::snap::edit_guide(original, axis, from, to)?
+                    {
+                        let changes = ops::update_page(&editor.doc, after)?;
+                        commit_change_as(editor, changes, None, HistoryKind::PageGuide)?;
+                    }
+                }
+            }
             PageAction::SetPageFields { fields } => {
                 if fields.format >= 18 {
                     return Err(AppError::InvalidInput("未知日期格式".into()));
@@ -3472,6 +3487,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("移动");
@@ -3484,6 +3500,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("结束");
@@ -3510,6 +3527,7 @@ mod tests {
                 shift: false,
                 alt: None,
                 snap: None,
+                hide_ruler_guides: None,
             },
         )
         .expect("结束");
@@ -5196,6 +5214,78 @@ mod tests {
                     format: 18,
                     ..fields
                 })
+            }
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn ruler_guides_follow_left_expansion_but_do_not_expand_shrunken_paper() {
+        use crate::engine::snap::{visible_guides, Axis};
+        let mut state = state_with_rects(0);
+        let id = state.editor.as_ref().unwrap().doc.pages[0].id.clone();
+        page(
+            &mut state,
+            PageAction::EditGuide {
+                page_id: id,
+                axis: Axis::X,
+                from: None,
+                to: Some(500.),
+            },
+        );
+        insert_rect(&mut state, -60., 60., 40., 40.);
+        let active = || &state.editor.as_ref().unwrap().doc.pages[0];
+        assert_eq!(visible_guides(active())[0].at, 580.);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let shrunk = page(
+            &mut state,
+            PageAction::Resize {
+                width: 300.,
+                height: 300.,
+            },
+        );
+        assert_eq!(shrunk.page.ruler_guides.unwrap()[0].at, 500.);
+        assert!(visible_guides(&state.editor.as_ref().unwrap().doc.pages[0]).is_empty());
+    }
+
+    #[test]
+    fn ruler_guides_follow_the_page_and_ignore_stale_edits() {
+        use crate::engine::snap::Axis;
+        let mut state = state_with_rects(1);
+        let id = active_page(state.editor.as_ref().unwrap())
+            .unwrap()
+            .id
+            .clone();
+        let edit = |from, to| PageAction::EditGuide {
+            page_id: id.clone(),
+            axis: Axis::X,
+            from,
+            to,
+        };
+        let first = page(&mut state, edit(None, Some(20.)));
+        assert_eq!(first.page.ruler_guides.as_ref().unwrap()[0].at, 20.);
+        let duplicate = page(&mut state, edit(None, Some(20.)));
+        assert_eq!(duplicate.history, first.history);
+        let moved = page(&mut state, edit(Some(20.), Some(45.)));
+        let stale = page(&mut state, edit(Some(20.), None));
+        assert_eq!(stale.history, moved.history);
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.page.ruler_guides, first.page.ruler_guides);
+        let copy = page(&mut state, PageAction::Duplicate { index: 0 });
+        assert_eq!(copy.page.ruler_guides, first.page.ruler_guides);
+        let other = page(&mut state, edit(Some(20.), None));
+        assert_eq!(other.history, copy.history);
+        let fit = page(&mut state, PageAction::FitToDrawing);
+        let at = fit.page.ruler_guides.unwrap()[0].at;
+        assert_eq!(at, fit.items[0].x + 10.);
+        page(&mut state, PageAction::Switch { index: 0 });
+        let deleted = page(&mut state, edit(Some(20.), None));
+        assert!(deleted.page.ruler_guides.is_none());
+        assert!(handle_page(
+            &mut state,
+            PageRequest {
+                action: edit(None, Some(-5.)),
+                zoom: 1.
             }
         )
         .is_err());

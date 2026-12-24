@@ -197,6 +197,7 @@ fn at(x: f64, y: f64) -> GesturePoint {
         shift: false,
         alt: None,
         snap: Some(false),
+        hide_ruler_guides: None,
     }
 }
 

@@ -105,7 +105,7 @@ const EMPTY_LAST_USED: LastUsedStyle = { fill: null, stroke: null, shadow: null 
 /** 画布的显示开关（视图选项卡的「显示」组）。 */
 export interface ViewSettings {
   ruler: boolean;
-  /** 参考线：吸附命中时画出的对齐线。只管画不画线，不管吸不吸附（吸附另有 `snap`）。 */
+  /** 隐藏参考线时，标尺线不参与吸附。图形之间的吸附仍由 `snap` 单独控制。 */
   guides: boolean;
   /** 粘附：拖动时吸到参考线 / 邻居上。关掉后拖动不再吸附（手势帧带 `snap: false`），
    *  按住 Alt 可以临时不吸。 */

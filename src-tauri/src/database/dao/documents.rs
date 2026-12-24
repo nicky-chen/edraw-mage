@@ -196,6 +196,7 @@ struct PageRow {
     background_image: Option<String>,
     setup: Option<String>,
     fields: Option<String>,
+    ruler_guides: Option<String>,
 }
 
 /// 列里的 JSON（边框和标题 / 水印）：`None`（列是空）与坏 JSON（内容损坏）都按没有算，
@@ -317,6 +318,7 @@ impl PageRow {
             line_jump: self.line_jump,
             setup: json_column(self.setup, "setup"),
             fields: json_column(self.fields, "fields"),
+            ruler_guides: json_column(self.ruler_guides, "ruler_guides"),
             frame: json_column(self.frame, "frame"),
             watermark: json_column(self.watermark, "watermark"),
             background_image: json_column(self.background_image, "background_image"),
@@ -334,8 +336,8 @@ fn insert_page(
     let content = serde_json::to_string(&page.elements)?;
     conn.execute(
         "INSERT INTO pages (id, document_id, position, name, width, height, content, background,
-         auto_expand, layers, line_jump, frame, watermark, background_image, setup, fields)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+         auto_expand, layers, line_jump, frame, watermark, background_image, setup, ruler_guides, fields)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             page.id,
             document_id,
@@ -358,6 +360,7 @@ fn insert_page(
                 .map(serde_json::to_string)
                 .transpose()?,
             page.setup.as_ref().map(serde_json::to_string).transpose()?,
+            page.ruler_guides.as_ref().map(serde_json::to_string).transpose()?,
             page.fields
                 .as_ref()
                 .map(serde_json::to_string)
@@ -566,7 +569,7 @@ impl Database {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump, frame, watermark, background_image, setup, fields FROM pages
+            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump, frame, watermark, background_image, setup, fields, ruler_guides FROM pages
              WHERE document_id = ?1 ORDER BY position",
         )?;
         let rows = stmt
@@ -588,6 +591,7 @@ impl Database {
                     background_image: row.get(11)?,
                     setup: row.get(12)?,
                     fields: row.get(13)?,
+                    ruler_guides: row.get(14)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

@@ -1465,7 +1465,18 @@
       "cm": "厘米",
       "in": "英寸",
       "pt": "磅"
-    }
+    },
+    "dragVertical": "向右拖出垂直参考线",
+    "dragHorizontal": "向下拖出水平参考线",
+    "vertical": "垂直参考线",
+    "horizontal": "水平参考线",
+    "guideKeys": "方向键移动，Delete 删除，Esc 取消",
+    "removeGuide": "松开删除参考线",
+    "manage": "管理参考线",
+    "newGuide": "新建参考线",
+    "position": "位置",
+    "duplicate": "此位置已有参考线",
+    "hint": "从标尺拖出参考线，也可以输入精确位置。"
   },
   "colorBand": {
     "scope": "作用范围",
@@ -1548,7 +1559,8 @@
       "duplicate": "复制页面",
       "move": "移动页面",
       "setup": "页面设置",
-      "fields": "设置页码和日期"
+      "fields": "设置页码和日期",
+      "guide": "编辑参考线"
     },
     "shape_data": "设置形状数据"
   },

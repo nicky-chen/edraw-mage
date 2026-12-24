@@ -38,6 +38,68 @@ pub struct GuideLine {
     pub span: Option<[f64; 2]>,
 }
 
+/// 用原坐标定位，防止页面切换、撤销或删除后迟到的松手改写其他线。
+pub fn edit_guide(
+    page: &super::model::Page,
+    axis: Axis,
+    from: Option<f64>,
+    to: Option<f64>,
+) -> crate::error::AppResult<Option<super::model::Page>> {
+    use crate::error::AppError;
+    let guides = page.ruler_guides.as_deref().unwrap_or_default();
+    let find = |at: f64| {
+        guides
+            .iter()
+            .position(|g| g.axis == axis && (g.at - at).abs() < 1e-7)
+    };
+    if let Some(at) = to {
+        let limit = match axis {
+            Axis::X => page.size.width,
+            Axis::Y => page.size.height,
+        };
+        if !at.is_finite() || !(0.0..=limit).contains(&at) {
+            return Err(AppError::InvalidInput("参考线超出页面".into()));
+        }
+        if find(at).is_some() {
+            return Ok(None);
+        }
+    }
+    let mut next = guides.to_vec();
+    match (from, to) {
+        (Some(old), target) => {
+            let Some(i) = find(old) else { return Ok(None) };
+            if let Some(at) = target {
+                next[i].at = at;
+            } else {
+                next.remove(i);
+            }
+        }
+        (None, Some(at)) => next.push(GuideLine::new(axis, at)),
+        (None, None) => return Ok(None),
+    }
+    Ok(Some(super::model::Page {
+        ruler_guides: (!next.is_empty()).then_some(next),
+        ..page.clone()
+    }))
+}
+
+/// 页面缩小时，纸外参考线仍可在列表中编辑，不再参与吸附。
+pub fn visible_guides(page: &super::model::Page) -> std::borrow::Cow<'_, [GuideLine]> {
+    let guides = page.ruler_guides.as_deref().unwrap_or_default();
+    let inside = |g: &GuideLine| {
+        let max = match g.axis {
+            Axis::X => page.size.width,
+            Axis::Y => page.size.height,
+        };
+        (0.0..=max).contains(&g.at)
+    };
+    if guides.iter().all(inside) {
+        std::borrow::Cow::Borrowed(guides)
+    } else {
+        std::borrow::Cow::Owned(guides.iter().copied().filter(inside).collect())
+    }
+}
+
 impl GuideLine {
     fn new(axis: Axis, at: f64) -> Self {
         Self {
@@ -127,9 +189,19 @@ pub struct SnapResult {
 
 /// 对「移动中的包围盒」做吸附。`threshold` 是文档单位的容差。
 /// 这是不带开关的入口（一直吸）；带开关的见 [`snap_move_if`]。
+#[cfg(test)]
 pub fn snap_move(moving: Bounds, stationary: &[Bounds], threshold: f64) -> SnapResult {
-    let (dx, guide_x) = snap_axis(Axis::X, moving, stationary, threshold);
-    let (dy, guide_y) = snap_axis(Axis::Y, moving, stationary, threshold);
+    snap_move_with_guides(moving, stationary, threshold, &[])
+}
+
+fn snap_move_with_guides(
+    moving: Bounds,
+    stationary: &[Bounds],
+    threshold: f64,
+    ruler: &[GuideLine],
+) -> SnapResult {
+    let (dx, guide_x) = snap_axis(Axis::X, moving, stationary, threshold, ruler);
+    let (dy, guide_y) = snap_axis(Axis::Y, moving, stationary, threshold, ruler);
     let mut guides = Vec::new();
     if let Some(at) = guide_x {
         guides.push(GuideLine::new(Axis::X, at));
@@ -213,11 +285,12 @@ pub fn snap_move_if(
     moving: Bounds,
     stationary: &[Bounds],
     threshold: f64,
+    ruler: &[GuideLine],
 ) -> SnapResult {
     if snap == Some(false) {
         return SnapResult::default();
     }
-    snap_move(moving, stationary, threshold)
+    snap_move_with_guides(moving, stationary, threshold, ruler)
 }
 
 /// 缩放吸附的输入：缩放手势当前帧的事实，调用方原样填进来。
@@ -236,6 +309,7 @@ pub struct ResizeSnapInput<'a> {
     pub stationary: &'a [Bounds],
     /// 页面外接框：给了就把被拖的边 / 角吸到页面四边与两条中线上。
     pub page: Option<Bounds>,
+    pub ruler: &'a [GuideLine],
     /// 容差（文档单位：屏幕像素 ÷ 视口缩放）。
     pub threshold: f64,
 }
@@ -261,6 +335,12 @@ pub fn snap_resize(snap: Option<bool>, input: ResizeSnapInput<'_>) -> SnapResult
     // 候选参考线：静止元素与页面的两条边、一条中线
     let mut lines_x = Vec::new();
     let mut lines_y = Vec::new();
+    for guide in input.ruler {
+        match guide.axis {
+            Axis::X => lines_x.push(guide.at),
+            Axis::Y => lines_y.push(guide.at),
+        }
+    }
     for bounds in input.stationary.iter().chain(input.page.iter()) {
         lines_x.extend([bounds.min_x, center_x(*bounds), bounds.max_x]);
         lines_y.extend([bounds.min_y, center_y(*bounds), bounds.max_y]);
@@ -545,6 +625,7 @@ fn snap_axis(
     moving: Bounds,
     stationary: &[Bounds],
     threshold: f64,
+    ruler: &[GuideLine],
 ) -> (f64, Option<f64>) {
     type AxisGet = fn(Bounds) -> f64;
     let (min_of, max_of, center_of, size_of): (AxisGet, AxisGet, AxisGet, AxisGet) = match axis {
@@ -561,6 +642,12 @@ fn snap_axis(
 
     // 点吸附：点可以跨行跨列，不能使用下方的间距筛选。
     let moving_anchors = anchors(moving);
+    // 标尺线只有一个轴，不可充当间距吸附的虚拟图形。
+    for guide in ruler.iter().filter(|g| g.axis == axis) {
+        for anchor in moving_anchors {
+            consider(&mut best, guide.at - anchor, guide.at, threshold);
+        }
+    }
     for stationary_bounds in stationary {
         let fixed_anchors = anchors(*stationary_bounds);
         for moving_anchor in moving_anchors {
@@ -770,16 +857,19 @@ mod tests {
         let left = bounds(43., 0., 10., 100.);
         let right = bounds(83., 90., 10., 10.);
         let mut stationary = vec![right, left];
-        let expected = snap_axis(Axis::X, moving, &stationary, 8.);
+        let expected = snap_axis(Axis::X, moving, &stationary, 8., &[]);
         assert_eq!(expected, (3., Some(13.)));
         for i in 0..120 {
             stationary.push(bounds(500. + i as f64 * 40., 500., 20., 20.));
         }
-        assert_eq!(snap_axis(Axis::X, moving, &stationary, 8.), expected);
+        assert_eq!(snap_axis(Axis::X, moving, &stationary, 8., &[]), expected);
         // 点对齐仍可引用远处元素；两个同距离的点按原顺序取第一个。
         stationary.push(bounds(1., 700., 10., 10.));
         stationary.push(bounds(-1., 800., 10., 10.));
-        assert_eq!(snap_axis(Axis::X, moving, &stationary, 8.), (1., Some(1.)));
+        assert_eq!(
+            snap_axis(Axis::X, moving, &stationary, 8., &[]),
+            (1., Some(1.))
+        );
     }
 
     #[test]
@@ -843,11 +933,14 @@ mod tests {
         let stationary = [bounds(156.0, 106.0, 50.0, 50.0)];
         let always = snap_move(moving, &stationary, 8.0);
         assert!(!always.guides.is_empty());
-        assert_eq!(snap_move_if(None, moving, &stationary, 8.0), always);
-        assert_eq!(snap_move_if(Some(true), moving, &stationary, 8.0), always);
+        assert_eq!(snap_move_if(None, moving, &stationary, 8.0, &[]), always);
+        assert_eq!(
+            snap_move_if(Some(true), moving, &stationary, 8.0, &[]),
+            always
+        );
         // 参考线显示关着、或按住修饰键临时关闭：既不改坐标，也不出参考线
         assert_eq!(
-            snap_move_if(Some(false), moving, &stationary, 8.0),
+            snap_move_if(Some(false), moving, &stationary, 8.0, &[]),
             SnapResult::default()
         );
     }
@@ -948,6 +1041,7 @@ mod tests {
             keep_aspect: false,
             stationary,
             page: None,
+            ruler: &[],
             threshold: 8.0,
         }
     }
@@ -957,6 +1051,29 @@ mod tests {
             (actual - expected).abs() < 1e-9,
             "{what}: {actual} ≠ {expected}"
         );
+    }
+
+    #[test]
+    fn ruler_guides_only_contribute_their_own_axis_and_obey_constraints() {
+        let ruler = [GuideLine::new(Axis::X, 154.), GuideLine::new(Axis::Y, 67.)];
+        let moving = bounds(100., 20., 50., 50.);
+        let stationary = [bounds(156., 100., 50., 50.)];
+        let result = snap_move_if(None, moving, &stationary, 8., &ruler);
+        assert_eq!(result.delta, Point::new(4., -3.));
+        assert_eq!(
+            constrain_move(result, moving, &stationary, [false, true]).delta,
+            Point::new(0., -3.)
+        );
+        assert_eq!(
+            snap_move_if(Some(false), moving, &stationary, 8., &ruler),
+            SnapResult::default()
+        );
+        let originals = [base(10., 10., 100., 50.)];
+        let mut input = resize_input(&originals, Handle::E, Point::new(150., 20.), &stationary);
+        input.ruler = &ruler;
+        assert_eq!(snap_resize(None, input).delta, Point::new(4., 0.));
+        input.keep_aspect = true;
+        assert_eq!(snap_resize(None, input), SnapResult::default());
     }
 
     #[test]
