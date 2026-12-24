@@ -71,7 +71,11 @@ try {
         const input = dialog.locator("textarea");
         const insert = dialog.getByRole("button", { name: t.mermaid.insert, exact: true });
         await dialog.getByRole("combobox").selectOption("1");
-        for (const invalid of ["sequenceDiagram\nloop retry\nend", "sequenceDiagram\n->>B: bad"]) {
+        for (const invalid of [
+          "sequenceDiagram\nloop retry\nend",
+          "sequenceDiagram\n->>B: bad",
+          "sequenceDiagram\ndeactivate B",
+        ]) {
           const rejected = await fire("mermaid_parse", () => input.fill(invalid));
           assert.equal(rejected.issues[0].line, 2);
           await dialog.getByRole("alert").waitFor();
@@ -85,15 +89,17 @@ try {
 autonumber
 par reserve
   critical stock
-    A->>B: save
+    A->>+B: save
   option retry
     Note left of A: wait
+    activate B
     B-->>A: again
+    deactivate B
   end
 and cancel
   break timeout
     Note right of B: timeout
-    A->>B: cancel
+    B-->>-A: cancel
   end
 end`;
         const sequence = await fire("mermaid_parse", () => input.fill(branches));
@@ -113,9 +119,42 @@ end`;
               assert(header.y + header.height <= other.y || other.y + other.height <= header.y);
         }
         assert((await call("export_svg", {})).includes("3. cancel"));
+        const bars = valid.items.filter((i) => i.kind === "shape" && i.width === 10);
+        assert.equal(bars.length, 2);
+        const actor = valid.items.find((i) => i.raw_text === "B");
+        assert(actor.group_id);
+        assert.equal(valid.items.filter((i) => i.group_id === actor.group_id).length, 4);
+        for (const bar of bars) assert.equal(bar.group_id, actor.group_id);
+        assert.equal(bars[1].x - bars[0].x, 5);
+        await key("Escape", "selection_set");
+        await p.getByRole("button", { name: t.status.fitWhole, exact: true }).click();
+        if (gpu)
+          await p
+            .locator('canvas[data-native-canvas="gpu"][data-current="true"]')
+            .waitFor({ timeout: 20000 });
+        const [ax, ay] = await p.locator("[data-canvas=page]").evaluate((el, i) => {
+          const q = new DOMPoint(i.x + i.width / 2, i.y + i.height / 2).matrixTransform(
+            el.getScreenCTM(),
+          );
+          return [q.x, q.y];
+        }, actor);
+        await p.mouse.move(ax, ay);
+        await p.mouse.down();
+        await fire("gesture_begin", () => p.mouse.move(ax + 27, ay, { steps: 5 }));
+        const shifted = await fire("gesture_end", () => p.mouse.up());
+        const movedBy = (i) => shifted.items.find((j) => j.id === i.id).x - i.x;
+        const shift = movedBy(actor);
+        assert(shift > 4);
+        for (const i of valid.items.filter((i) => i.kind !== "connector"))
+          close(movedBy(i), i.group_id === actor.group_id ? shift : 0);
+        for (const c of valid.items.filter((i) => i.kind === "connector")) {
+          const updated = shifted.items.find((i) => i.id === c.id);
+          close(updated.x + updated.width - c.x - c.width, shift);
+        }
+        assert.deepEqual((await key(mod + "+z", "undo")).items, valid.items);
         const undone = await key(mod + "+z", "undo");
         assert.equal(undone.items.length, 0);
-        assert.equal(undone.history.redo.length, 1);
+        assert.equal(undone.history.redo.length, 2);
         // 再次预览（含语法错误）不得清掉刚插入时序图的重做。
         await p
           .getByRole("button", { name: /Mermaid/ })

@@ -2,7 +2,7 @@
 //! 消息按出现顺序自上而下排，钉在两条生命线的比例点上（拖生命线，上面的消息跟着走）。
 //!
 //! 支持：`participant` / `actor`（含 `as` 别名，消息里第一次出现的名字也会补建）、
-//! `autonumber`、`activate` / `deactivate`（认得，不画）、`title`（画成标题文字）、
+//! `autonumber`、`activate` / `deactivate`（含消息内的 +/- 和嵌套激活条）、`title`（画成标题文字）、
 //! 消息 `A->>B` / `A-->>B` / `A-xB` / `A--xB`（文字是连线标注，`x` 端点画成圆点）、
 //! `Note over A,B: 文字`（跨参与者的便签框；`left of` / `right of` 也认）、
 //! `loop`、`alt/else`、`opt`、`par/and`、`critical/option`、`break` 与 `end` 框。认不出的行报成带行号的问题并跳过。
@@ -41,6 +41,31 @@ enum Head {
     Plain,
     Arrow,
     Cross,
+}
+
+const ACTIVATION_WIDTH: f64 = 10.;
+struct Activation {
+    lane: usize,
+    depth: usize,
+    // None 分别表示从第一条消息之前开始、持续到生命线末尾。
+    first: Option<usize>,
+    last: Option<usize>,
+}
+
+#[derive(PartialEq)]
+enum Action {
+    Start,
+    Stop,
+    Plain,
+}
+
+struct ParsedMessage<'a> {
+    sender: &'a str,
+    receiver: &'a str,
+    label: String,
+    head: Head,
+    dashed: bool,
+    action: Action,
 }
 
 struct Message {
@@ -95,6 +120,7 @@ struct Builder<'a> {
     rows: Vec<Row>,
     frames: Vec<Frame>,
     stack: Vec<OpenFrame>,
+    activations: Vec<Activation>,
     number: Option<usize>,
     title: Option<String>,
     style: &'a MermaidStyle,
@@ -122,6 +148,7 @@ pub(super) fn compile(
         rows: Vec::new(),
         frames: Vec::new(),
         stack: Vec::new(),
+        activations: Vec::new(),
         number: None,
         title: None,
         style,
@@ -185,7 +212,14 @@ impl Builder<'_> {
                 "off" => self.number = None,
                 _ => self.report("此处支持 autonumber 或 autonumber off".into()),
             },
-            "activate" | "deactivate" => {}
+            "activate" | "deactivate" => {
+                if rest.is_empty() {
+                    self.report(format!("「{word}」后面缺少参与者"));
+                    return;
+                }
+                let lane = self.index_of(rest, measurer);
+                self.activation(lane, lower == "activate", self.rows.len().checked_sub(1));
+            }
             "title" => self.title = Some(rest.to_string()),
             "note" => self.note(rest, measurer),
             "loop" | "alt" | "opt" | "par" | "critical" | "break" => {
@@ -266,13 +300,51 @@ impl Builder<'_> {
         self.participants.len() - 1
     }
 
+    fn activation(&mut self, lane: usize, start: bool, row: Option<usize>) {
+        let mut active = self
+            .activations
+            .iter_mut()
+            .rev()
+            .filter(|a| a.lane == lane && a.last.is_none());
+        if start {
+            let depth = active.count();
+            if depth >= 8 || self.activations.len() >= 800 {
+                self.report("激活条最多嵌套 8 层，总数不超过 800 个".into());
+                return;
+            }
+            self.activations.push(Activation {
+                lane,
+                depth,
+                first: row,
+                last: None,
+            });
+        } else if let (Some(bar), Some(index)) = (active.next(), row) {
+            bar.last = Some(index);
+        } else {
+            self.report(format!("「{}」没有可结束的激活区间", self.by_name[lane]));
+        }
+    }
+
     fn message(&mut self, text: &str, measurer: &dyn TextMeasurer) {
-        let Some((from, head, to, dashed, label)) = parse_message(text) else {
+        let Some(ParsedMessage {
+            sender,
+            receiver,
+            head,
+            dashed,
+            label,
+            action,
+        }) = parse_message(text)
+        else {
             self.report(format!("无法识别的消息「{text}」"));
             return;
         };
-        let from = self.index_of(&from, measurer);
-        let to = self.index_of(&to, measurer);
+        let from = self.index_of(sender, measurer);
+        let to = self.index_of(receiver, measurer);
+        match action {
+            Action::Start => self.activation(to, true, Some(self.rows.len())),
+            Action::Stop => self.activation(from, false, Some(self.rows.len())),
+            Action::Plain => {}
+        }
         let label = if let Some(n) = &mut self.number {
             let value = format!("{n}. {label}");
             *n += 1;
@@ -547,7 +619,11 @@ impl Builder<'_> {
         let lifeline_bottom = body_bottom + LIFELINE_TAIL;
         let lifeline_h = (lifeline_bottom - lifeline_top).max(1.0);
         let mut lifeline_ids = Vec::with_capacity(self.participants.len());
-        for participant in &self.participants {
+        let mut groups = vec![None; self.participants.len()];
+        for a in &self.activations {
+            groups[a.lane].get_or_insert_with(crate::engine::model::new_id);
+        }
+        for (participant, group) in self.participants.iter().zip(&groups) {
             let center = participant.x + participant.width / 2.0;
             let mut line = ShapeElement::new(
                 center - LIFELINE_WIDTH / 2.0,
@@ -558,10 +634,39 @@ impl Builder<'_> {
             );
             line.style.fill = Fill::solid(stroke.clone());
             line.style.stroke.width = 0.0;
+            line.base.group_id.clone_from(group);
             lifeline_ids.push(line.base.id.clone());
             elements.push(Element::Shape(line));
         }
 
+        let message_y = |row: usize| row_y[row] + heights[row] / 2. - 4.;
+        let mut bars = Vec::with_capacity(self.activations.len());
+        for a in &self.activations {
+            let participant = &self.participants[a.lane];
+            let center = participant.x + participant.width / 2.;
+            let left = center + (a.depth as f64 - 1.) * ACTIVATION_WIDTH / 2.;
+            let top = a.first.map_or(lifeline_top, |row| {
+                let y = message_y(row);
+                if matches!(&self.rows[row], Row::Message(m) if m.from == m.to && m.to == a.lane) {
+                    y - 16.
+                } else {
+                    y
+                }
+            });
+            let bottom = a.last.map_or(lifeline_bottom, message_y);
+            let mut bar = ShapeElement::new(
+                left,
+                top,
+                ACTIVATION_WIDTH,
+                (bottom - top).max(10.),
+                ShapeKind::Rectangle,
+            );
+            bar.base.group_id.clone_from(&groups[a.lane]);
+            bar.style.fill = Fill::solid(self.style.fill_color.clone());
+            bar.style.stroke.color = stroke.clone();
+            bars.push(bar.base.clone());
+            elements.push(Element::Shape(bar));
+        }
         elements.extend(titles.into_iter().map(Element::Text));
 
         // 标题
@@ -580,7 +685,7 @@ impl Builder<'_> {
         }
 
         // 参与者的框
-        for participant in &self.participants {
+        for (participant, group) in self.participants.iter().zip(&groups) {
             let mut shape = ShapeElement::new(
                 participant.x,
                 head_top,
@@ -588,6 +693,7 @@ impl Builder<'_> {
                 participant.height,
                 ShapeKind::Terminator,
             );
+            shape.base.group_id.clone_from(group);
             shape.style.fill.color = Some(self.style.fill_color.clone());
             shape.style.stroke.color = stroke.clone();
             shape.text = Some(TextProps::new(
@@ -613,32 +719,52 @@ impl Builder<'_> {
             elements.push(Element::Shape(rect));
         }
 
-        // 消息：钉在两条生命线的比例点上
-        let ratio_at = |index: usize, y: f64| Endpoint::Port {
-            element_id: lifeline_ids[index].clone(),
-            port: PortRef::Ratio {
-                point: Point::new(0.5, ((y - lifeline_top) / lifeline_h).clamp(0.0, 1.0)),
-            },
+        // 连接最上层激活条的近侧。未激活的端点仍绑定生命线。
+        let ratio_at = |lane: usize, y: f64, right: bool| {
+            let active = self
+                .activations
+                .iter()
+                .zip(&bars)
+                .rev()
+                .find(|(a, b)| a.lane == lane && y >= b.y && y <= b.y + b.height + 1e-6);
+            let (id, x, top, height) = match active {
+                Some((_, b)) => (&b.id, if right { 1. } else { 0. }, b.y, b.height),
+                None => (&lifeline_ids[lane], 0.5, lifeline_top, lifeline_h),
+            };
+            Endpoint::Port {
+                element_id: id.clone(),
+                port: PortRef::Ratio {
+                    point: Point::new(x, ((y - top) / height).clamp(0., 1.)),
+                },
+            }
         };
         for (index, row) in self.rows.iter().enumerate() {
             let Row::Message(message) = row else {
                 continue;
             };
-            let y = row_y[index] + heights[index] / 2.0 - 4.0;
+            let y = message_y(index);
             let (start, end, waypoints) = if message.from == message.to {
                 // 自环：从生命线伸出去再回来
                 let center =
                     self.participants[message.from].x + self.participants[message.from].width / 2.0;
-                let reach = center + SELF_MESSAGE_REACH;
+                let reach = center
+                    + SELF_MESSAGE_REACH
+                    + self
+                        .activations
+                        .iter()
+                        .zip(&bars)
+                        .filter(|(a, b)| a.lane == message.from && y >= b.y && y <= b.y + b.height)
+                        .map(|(_, b)| b.x + b.width - center)
+                        .fold(0., f64::max);
                 (
-                    ratio_at(message.from, y),
-                    ratio_at(message.to, y - 16.0),
+                    ratio_at(message.from, y, message.from <= message.to),
+                    ratio_at(message.to, y - 16.0, true),
                     vec![Point::new(reach, y), Point::new(reach, y - 16.0)],
                 )
             } else {
                 (
-                    ratio_at(message.from, y),
-                    ratio_at(message.to, y),
+                    ratio_at(message.from, y, message.from <= message.to),
+                    ratio_at(message.to, y, message.to < message.from),
                     Vec::new(),
                 )
             };
@@ -700,7 +826,7 @@ fn split_once(text: &str, sep: char) -> Option<(&str, &str)> {
         .map(|at| (text[..at].trim(), text[at + sep.len_utf8()..].trim()))
 }
 
-fn parse_message(text: &str) -> Option<(String, Head, String, bool, String)> {
+fn parse_message(text: &str) -> Option<ParsedMessage<'_>> {
     let (text, label) = split_once(text, ':')?;
     for (token, dashed, head) in [
         ("-->>", true, Head::Arrow),
@@ -714,21 +840,22 @@ fn parse_message(text: &str) -> Option<(String, Head, String, bool, String)> {
             continue;
         };
         let (from, rest) = (text[..at].trim(), text[at + token.len()..].trim());
-        let to = rest;
-        // 激活标记：名字旁边的 + / -
-        fn clean(name: &str) -> &str {
-            name.trim().trim_matches(['+', '-']).trim()
-        }
-        if clean(from).is_empty() || clean(to).is_empty() {
+        let (action, to) = match rest.as_bytes().first() {
+            Some(b'+') => (Action::Start, rest[1..].trim()),
+            Some(b'-') => (Action::Stop, rest[1..].trim()),
+            _ => (Action::Plain, rest),
+        };
+        if from.is_empty() || to.is_empty() || to.starts_with(['+', '-']) {
             return None;
         }
-        return Some((
-            clean(from).to_string(),
+        return Some(ParsedMessage {
+            sender: from,
+            receiver: to,
             head,
-            clean(to).to_string(),
             dashed,
-            source::label(label),
-        ));
+            label: source::label(label),
+            action,
+        });
     }
     None
 }
@@ -1002,6 +1129,70 @@ mod tests {
         let (_, issues) = compile_code("sequenceDiagram\n  end\n");
         assert_eq!(issues.len(), 1);
         assert!(issues[0].message.contains("多余的 end"));
+    }
+
+    #[test]
+    fn activation_bars_stack_and_bind_the_message_to_the_visible_edge() {
+        let (elements,issues) = compile_code("sequenceDiagram\nA->>+B: open\nB->>C: call\nactivate B\nC-->>B: result\ndeactivate B\nB-->>-A: done\nA->>B: idle");
+        assert!(issues.is_empty(), "{issues:?}");
+        let all = shapes(&elements);
+        let bars: Vec<_> = all
+            .iter()
+            .filter(|s| s.base.width == ACTIVATION_WIDTH)
+            .collect();
+        assert_eq!(bars.len(), 2);
+        let (outer, inner) = (&bars[0].base, &bars[1].base);
+        assert!(outer.y < inner.y && outer.y + outer.height > inner.y + inner.height);
+        assert_eq!(inner.x - outer.x, ACTIVATION_WIDTH / 2.);
+        assert!(outer.group_id.is_some());
+        assert_eq!(
+            all.iter()
+                .filter(|s| s.base.group_id == outer.group_id)
+                .count(),
+            4
+        );
+        let lines = connectors(&elements);
+        for (end, bar, x, y) in [
+            (&lines[0].end, outer, 0., 0.),
+            (&lines[1].start, inner, 1., 0.),
+            (&lines[2].end, inner, 1., 1.),
+            (&lines[3].start, outer, 0., 1.),
+        ] {
+            let Endpoint::Port {
+                element_id,
+                port: PortRef::Ratio { point },
+            } = end
+            else {
+                panic!("未绑定激活条")
+            };
+            assert_eq!(element_id, &bar.id);
+            assert_eq!(*point, Point::new(x, y));
+        }
+        assert!(
+            matches!(&lines[4].end, Endpoint::Port {element_id,..} if all.iter().any(|s| s.base.width == LIFELINE_WIDTH && s.base.id == *element_id))
+        );
+    }
+
+    #[test]
+    fn inactive_ends_are_rejected_and_unclosed_bars_reach_the_tail() {
+        for input in ["deactivate B", "A-->>-B: bad", "activate", "A->>++B: bad"] {
+            let (_, issues) = compile_code(&format!("sequenceDiagram\n{input}"));
+            assert_eq!(issues[0].line, 2);
+        }
+        let (_, issues) = compile_code(&format!("sequenceDiagram\n{}", "activate B\n".repeat(9)));
+        assert_eq!(issues[0].line, 10);
+        let (elements, issues) = compile_code("sequenceDiagram\nactivate B\nB->>A: go");
+        assert!(issues.is_empty());
+        let all = shapes(&elements);
+        let line = all.iter().find(|s| s.base.width == LIFELINE_WIDTH).unwrap();
+        let bar = all
+            .iter()
+            .find(|s| s.base.width == ACTIVATION_WIDTH)
+            .unwrap();
+        assert_eq!(
+            (line.base.y, line.base.height),
+            (bar.base.y, bar.base.height)
+        );
     }
 
     #[test]
