@@ -121,7 +121,10 @@ impl EmbeddedImage {
 /// PDF 以静态首帧表示动画。透明度单独保留，不能预先合成到白底。
 pub fn embed_image(mime: &str, bytes: &[u8]) -> Option<EmbeddedImage> {
     if mime == "image/jpeg" {
-        return jpeg_header(bytes).map(|(width, height, gray)| EmbeddedImage::Jpeg {
+        // PDF 仍保留原始 JPEG 数据。只有帧头而没有扫描数据的坏图也能读出尺寸。
+        let (width, height, gray) = jpeg_header(bytes)?;
+        decode_rgba(mime, bytes)?;
+        return Some(EmbeddedImage::Jpeg {
             width,
             height,
             data: bytes.to_vec(),
@@ -2197,6 +2200,12 @@ mod tests {
             0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0x01, 0x11,
             0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9,
         ];
+        assert_eq!(jpeg_header(&bytes), Some((32, 16, false)));
+        assert!(embed_image("image/jpeg", &bytes).is_none());
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+            .encode(&[90; 32 * 16 * 3], 32, 16, image::ExtendedColorType::Rgb8)
+            .unwrap();
         match embed_image("image/jpeg", &bytes) {
             Some(EmbeddedImage::Jpeg {
                 width,

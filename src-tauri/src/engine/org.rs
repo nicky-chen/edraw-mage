@@ -27,6 +27,16 @@ pub struct CardPhoto {
     pub height: u32,
 }
 
+/// 换形后保留的照片引用只有在当前形状仍提供照片槽时才用于渲染和输出。
+pub(crate) fn visible_photo(card: &super::model::ShapeElement) -> Option<&CardPhoto> {
+    let photo = card.photo.as_deref()?;
+    (photo.width > 0
+        && photo.height > 0
+        && (super::timeline::photo_slot(card)
+            || super::shapes::Geometry::of(card).supports_photo()))
+    .then_some(photo)
+}
+
 pub fn set_photo(
     page: &Page,
     selected: &[Element],

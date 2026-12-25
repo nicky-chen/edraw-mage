@@ -33,8 +33,7 @@ export async function exportGif(
     Math.max(size.width, size.height) * scale > 8192
   )
     throw new ExportError("gifLimit");
-  const base = await inlineAssetImages(svg.outerHTML);
-  if (base.includes('href="asset:')) throw new ExportError("rasterize");
+  const base = await inlineAssetImages(svg.outerHTML, context.currentPage);
   signal.throwIfAborted();
   const background = await rasterCanvas(base, scale);
   const { width, height } = background;

@@ -41,12 +41,12 @@ export const DEFAULT_IMAGE_OPTIONS: Readonly<ImageExportOptions> = {
 export const IMAGE_SCALES = [1, 2, 3] as const;
 
 /** 界面这边会出的失败；`code` 对应语言包 `export.error.<code>`。后端的错误照旧是 `IpcError`。 */
-export type ExportErrorCode = "rasterize" | "encode" | "write" | "packageLimit" | "noFlow" | "gifLimit";
+export type ExportErrorCode = "asset" | "rasterize" | "encode" | "write" | "packageLimit" | "noFlow" | "gifLimit";
 
 export class ExportError extends Error {
   readonly code: ExportErrorCode;
 
-  constructor(code: ExportErrorCode) {
+  constructor(code: ExportErrorCode, readonly detail?: string) {
     super(code);
     this.name = "ExportError";
     this.code = code;
@@ -55,7 +55,7 @@ export class ExportError extends Error {
 
 /** 导出失败的提示文案：界面这边的失败按 `export.error.<code>` 翻译，其余的 message 可直接展示。 */
 export function exportErrorMessage(error: unknown, translate: (key: string) => string): string {
-  if (error instanceof ExportError) return translate(`export.error.${error.code}`);
+  if (error instanceof ExportError) return [translate(`export.error.${error.code}`), error.detail].filter(Boolean).join(" · ");
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -215,27 +215,27 @@ function canvasBytes(canvas: HTMLCanvasElement,mime="image/png"): Promise<Uint8A
  * 放大导出时矢量图形由浏览器按目标分辨率重新光栅化，线条与文字照样清晰。
  */
 /**
- * 把 SVG 里图片元素的 `href="asset:<id>"` 换成一经取回的 data URL：引擎不碰资源字节，
- * 导出的 SVG 才能独立打开、栅格化时图片也才画得出来。取不到的资源保持原样（画成空框）。
+ * 只校验引擎实际写入的 image，避免把正文里的 href 当作资源。
+ * 外层 SVG 即使缺图也能栅格化成功，因此在内嵌前逐个确认图片可解码。
  */
-export async function inlineAssetImages(svg: string): Promise<string> {
-  const pattern = /href="asset:([^"]+)"/g;
-  const ids = [...new Set(Array.from(svg.matchAll(pattern), (match) => match[1]))];
-  if (ids.length === 0) return svg;
+export async function inlineAssetImages(svg: string, page?: number): Promise<string> {
+  const pattern = /(<image\s[^>]*?\bhref=")asset:([^"]*)"/g;
+  const ids = new Set(Array.from(svg.matchAll(pattern), (match) => match[2]));
+  if (!ids.size) return svg;
   const urls = new Map<string, string>();
-  await Promise.all(
-    ids.map(async (id) => {
-      try {
-        urls.set(id, (await assetGet({ id })).data_url);
-      } catch {
-        // 资源不见了：保持原引用，导出照常进行
-      }
-    }),
-  );
-  return svg.replace(pattern, (all, id: string) => {
-    const url = urls.get(id);
-    return url ? `href="${url}"` : all;
-  });
+  for (const id of ids) {
+    try {
+      const url = (await assetGet({ id })).data_url;
+      if (!url.startsWith("data:image/")) throw new Error();
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      urls.set(id, url);
+    } catch {
+      throw new ExportError("asset", [page === undefined ? "" : "#" + (page + 1), id].filter(Boolean).join(" · "));
+    }
+  }
+  return svg.replace(pattern, (_, prefix: string, id: string) => prefix + urls.get(id) + '"');
 }
 
 export async function rasterizePage(svg: string, scale: number): Promise<Uint8Array<ArrayBuffer>> {
@@ -416,6 +416,7 @@ export function createFileSink(labels: ExportLabels): FileSink {
 export interface ExportContext {
   title: string;
   pageCount: number;
+  currentPage?: number;
   labels: ExportLabels;
 }
 
@@ -429,7 +430,7 @@ export function imagePageIndices(options: ImageExportOptions, count: number): (n
   return [undefined];
 }
 
-export async function imageSource(options:ImageExportOptions, page?:number) {
+export async function imageSource(options: ImageExportOptions, page?: number, currentPage?: number) {
   const selection = options.scope === "selection" ? options.selection : undefined;
   if (options.scope === "selection" && !selection?.length) throw new ExportError("rasterize");
   if (options.scope === "pages" && page === undefined) throw new ExportError("rasterize");
@@ -438,7 +439,7 @@ export async function imageSource(options:ImageExportOptions, page?:number) {
     ...(page === undefined ? {} : {page}),
     ...(selection ? {selection} : {}),
   });
-  return inlineAssetImages(new TextDecoder().decode(svg));
+  return inlineAssetImages(new TextDecoder().decode(svg), page ?? currentPage);
 }
 
 /**
@@ -463,7 +464,7 @@ export async function exportImages(
     const frames = [];
     let remaining = 12 * 1024 * 1024;
     for (const page of pages) {
-      const source = await imageSource(options, page);
+      const source = await imageSource(options, page, context.currentPage);
       const canvas = await rasterCanvas(source, options.scale, 16 * 1024 * 1024);
       try {
         const frame = await compressPrintPage(canvas, svgPageSize(source), format === "tiff");
@@ -487,7 +488,7 @@ export async function exportImages(
   }
   for (let index = 0; index < total; index += 1) {
     const page = pages[index];
-    const source = await imageSource(options,page);
+    const source = await imageSource(options, page, context.currentPage);
     const data = options.format === "jpg"
       ? await rasterizeJpeg(source, options.scale)
       : await rasterizePage(source, options.scale);
@@ -525,7 +526,7 @@ export async function exportSvgFile(
   signal?: AbortSignal,
 ): Promise<boolean> {
   const svg = await inlineAssetImages(
-    new TextDecoder().decode(await exportSvg({ transparent: false })),
+    new TextDecoder().decode(await exportSvg({ transparent: false })), context.currentPage,
   );
   signal?.throwIfAborted();
   // 独立文件的无单位长度会被按 CSS px 读取，回插时缩成原尺寸的 3/4。
@@ -555,7 +556,7 @@ export async function exportDxfFile(context: ExportContext, signal: AbortSignal)
 
 export async function exportEmfFile(context: ExportContext, signal: AbortSignal) {
   const svg = await inlineAssetImages(
-    new TextDecoder().decode(await exportSvg({ transparent: false })),
+    new TextDecoder().decode(await exportSvg({ transparent: false })), context.currentPage,
   );
   signal.throwIfAborted();
   const { encodeEmf } = await import("./emf");

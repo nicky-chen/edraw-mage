@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
-import { createFileSink, fileStem, inlineAssetImages, rasterizePage } from "@/lib/export";
+import { createFileSink, ExportError, exportErrorMessage, fileStem, inlineAssetImages, rasterizePage } from "@/lib/export";
 import { exportSvg, pagesRender } from "@/lib/ipc";
 import { delimitedData, propertyTable, type DataScope } from "@/lib/shapeData";
 import type { ShapeProperty } from "@/lib/types/bindings/ShapeProperty";
@@ -69,7 +69,7 @@ export function PropertyExport({
           for (const { item, page } of rows) {
             const svg = await exportSvg({ page, transparent: true, thumbnail: item.id });
             images.push(
-              await rasterizePage(await inlineAssetImages(new TextDecoder().decode(svg)), 1),
+              await rasterizePage(await inlineAssetImages(new TextDecoder().decode(svg), page), 1),
             );
           }
         }
@@ -88,8 +88,8 @@ export function PropertyExport({
         })
       )
         close();
-    } catch {
-      setError(d("failed"));
+    } catch (error) {
+      setError(error instanceof ExportError ? exportErrorMessage(error, (key) => t(key)) : d("failed"));
     } finally {
       setBusy(false);
     }

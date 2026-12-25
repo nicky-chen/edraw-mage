@@ -86,10 +86,10 @@ pub fn handle_export_dxf(state: &EngineState) -> AppResult<Vec<u8>> {
 }
 
 /// 整份文档写成矢量 PDF（每一页对应 PDF 的一页）。只读。
-/// 图片元素从库里取资源、按 PNG / JPEG 内嵌（其他格式跳过，不影响其余内容）。
+/// 只读取打印范围内的图片，缺失或损坏时停止，避免生成空白图片。
 pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
-    let images = embedded_images(state, doc);
+    let images = embedded_images(state, doc)?;
     Ok(export::write_pdf_at(
         doc,
         &state.fonts,
@@ -99,35 +99,48 @@ pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
     ))
 }
 
-/// 文档里图片元素引用的资源 → 可嵌入 PDF 的图片（同一资源只解一次；取不到或格式不认的跳过）。
-fn embedded_images(state: &EngineState, doc: &Document) -> HashMap<String, EmbeddedImage> {
+/// 按文档顺序报告第一处问题。隐藏层和折叠分支不参与渲染，共用资源只解码一次。
+fn embedded_images(
+    state: &EngineState,
+    doc: &Document,
+) -> AppResult<HashMap<String, EmbeddedImage>> {
     let mut images = HashMap::new();
-    let mut add = |asset_id: &str| {
-        if images.contains_key(asset_id) {
-            return;
-        }
-        let Ok(Some(record)) = state.db.load_asset(asset_id) else {
-            return;
-        };
-        if let Some(embedded) = export::embed_image(&record.mime, &record.data) {
+    for (index, page) in doc.pages.iter().enumerate() {
+        let mut add = |asset_id: &str, kind: &str| -> AppResult<()> {
+            if images.contains_key(asset_id) {
+                return Ok(());
+            }
+            let location = || format!("第 {} 页「{}」的{kind}（{asset_id}）", index + 1, page.name);
+            let record = state
+                .db
+                .load_asset(asset_id)
+                .map_err(|err| AppError::Database(format!("{}读取失败，{err}", location())))?
+                .ok_or_else(|| AppError::NotFound(format!("{}缺失", location())))?;
+            let embedded = export::embed_image(&record.mime, &record.data).ok_or_else(|| {
+                AppError::InvalidInput(format!("{}无法解码或超出尺寸限制", location()))
+            })?;
             images.insert(asset_id.to_string(), embedded);
+            Ok(())
+        };
+        if let Some(image) = &page.background_image {
+            add(&image.asset_id, "背景图")?;
         }
-    };
-    for page in &doc.pages {
         for element in &page.elements {
-            if let Element::Image(image) = element {
-                add(&image.asset_id);
-            } else if let Element::Shape(card) = element {
-                if let Some(photo) = &card.photo {
-                    add(&photo.asset_id);
+            if crate::engine::layers::is_hidden(page, element) {
+                continue;
+            }
+            match element {
+                Element::Image(image) => add(&image.asset_id, "图片")?,
+                Element::Shape(card) => {
+                    if let Some(photo) = crate::engine::org::visible_photo(card) {
+                        add(&photo.asset_id, "卡片照片")?;
+                    }
                 }
+                _ => {}
             }
         }
-        if let Some(image) = &page.background_image {
-            add(&image.asset_id);
-        }
     }
-    images
+    Ok(images)
 }
 
 /// 联调桥下的 `file_save`：没有对话框。给了 `path` 就直接写盘，否则回「未保存」。
@@ -520,6 +533,73 @@ mod tests {
             !transparent.contains("<rect width=\"842\""),
             "{transparent}"
         );
+    }
+
+    #[test]
+    fn pdf_rejects_missing_and_broken_visible_assets_with_page_context() {
+        use crate::engine::model::{BackgroundImage, ImageElement};
+        use crate::engine::org::CardPhoto;
+        let mut state = state_with_content();
+        let mut doc = open_document(&state).unwrap().clone();
+        doc.pages.push(doc.pages[0].clone());
+        doc.pages[1].name = "附图".into();
+        let base = doc.pages[1].elements[0].base().clone();
+        let check = |state: &EngineState, doc: &Document, kind: &str| {
+            let err = embedded_images(state, doc)
+                .expect_err("缺少图片时不能输出")
+                .to_string();
+            for part in ["第 2 页", "附图", "missing", kind] {
+                assert!(err.contains(part), "{err}");
+            }
+        };
+        doc.pages[1].elements = vec![Element::Image(ImageElement::new(
+            base,
+            "missing",
+            "image/png",
+            1,
+            1,
+            "a.png",
+        ))];
+        check(&state, &doc, "图片");
+        doc.pages[1].default_layer.visible = false;
+        assert!(embedded_images(&state, &doc).unwrap().is_empty());
+        doc.pages[1].default_layer.visible = true;
+        doc.pages[1].elements = doc.pages[0].elements.clone();
+        let Element::Shape(card) = &mut doc.pages[1].elements[0] else {
+            unreachable!()
+        };
+        card.photo = Some(Box::new(CardPhoto {
+            asset_id: "missing".into(),
+            width: 1,
+            height: 1,
+        }));
+        assert!(embedded_images(&state, &doc).unwrap().is_empty());
+        let Element::Shape(card) = &mut doc.pages[1].elements[0] else {
+            unreachable!()
+        };
+        card.shape = ShapeKind::OrgCard;
+        check(&state, &doc, "卡片照片");
+        doc.pages[1].elements.clear();
+        doc.pages[1].background_image = Some(BackgroundImage {
+            asset_id: "missing".into(),
+            fit: Default::default(),
+            width: 1.,
+            height: 1.,
+        });
+        check(&state, &doc, "背景图");
+        state
+            .db
+            .insert_asset(&crate::database::AssetRecord {
+                id: "missing".into(),
+                mime: "image/png".into(),
+                width: 1,
+                height: 1,
+                data: vec![0],
+            })
+            .unwrap();
+        check(&state, &doc, "无法解码");
+        state.editor.as_mut().unwrap().doc = doc;
+        assert!(handle_export_pdf(&state).is_err());
     }
 
     #[test]

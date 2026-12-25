@@ -25,11 +25,12 @@
 
 参考路径 1.3.3.2「图标」、1.3.3.3「剪切画」现可从[图片下拉](src/ribbon/RibbonTabs.tsx)和命令搜索直达本地图标、彩色贴纸。参考索引只给出菜单路径，本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 将图片插入放在下拉。这里沿用现有自绘素材，未计入联网图库。[三语素材回归](scripts/smoke/left-materials.mjs)在 Chrome 和 WebKit 验证折叠后打开、搜索、键盘插入、拖放、原位替换、撤销与重做，窗口宽度为 1440、960 和 820。
 
+[导出图片](src/lib/export.ts)按引擎输出的图片引用逐项读取、解码和内嵌，错误带页号和资源标识。[整份 PDF](src-tauri/src/commands/export.rs)对实际显示的正文图、卡片照片和背景图执行检查，缺图或解码失败时停止。参考索引仅确认导出入口，本地 edraw 的 `drawio/src/main/webapp/js/diagramly/EditorUi.js` 使用 convertImages 内嵌图片。[三语浏览器回归](scripts/smoke/image-export.mjs)在 Chrome 和 WebKit 验证坏页报错后能改选正常页。另用临时 SQLite 库分别破坏和删除第 2 页 PNG，PDF 两次均拒绝生成，页名及资源定位正确，原场景未改。自定义幻灯片仍按源页检查资源。
+
 ### 仍有实现差异
 
 | 范围 | 当前证据 | 后续操作 |
 | --- | --- | --- |
-| 导出资源 | [导出流程](src/lib/export.ts)内嵌失败时保留原引用，[PDF 生成](src-tauri/src/commands/export.rs)会跳过不可读取或解码失败的资源。 | 用正文图片、卡片照片、背景图分别构造缺失样例，按输出范围提示问题页与资源，防止无提示输出残缺文件。正常页可单独导出。 |
 | 手势以外的刷新 | [编辑器](src/editor/EditorView.tsx)的 runThenRefresh 在粘贴、按类型选取等调用后重新取场景，部分命令本身已返回完整场景。 | 记录 IPC 次数和响应字节，复用可直接接收的场景，保留换文档、手势取消与迟到响应的保护。验证成功、失败、撤销和跨页切换。 |
 | 复杂文件与布局 | 参考样例未覆盖所有外部语法、嵌套层、缺包、图片和字体组合。 | 复核符号包降级提示、含人工折点与锁定组的重排。分别记录密集跳线、中文长文本、多图多页的读取、序列化、前端提交与绘制耗时，补充 D2.3 的发布版数据。 |
 

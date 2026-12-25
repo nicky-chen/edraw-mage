@@ -89,7 +89,7 @@ export async function exportBook(
     signal.throwIfAborted();
     progress(page.index + 1);
     const bytes = await exportSvg({ page: page.index, transparent: false });
-    const svg = await inlineAssetImages(new TextDecoder().decode(bytes));
+    const svg = await inlineAssetImages(new TextDecoder().decode(bytes), page.index);
     signal.throwIfAborted();
     if (archive) {
       const rendered = preview?.[page.index];

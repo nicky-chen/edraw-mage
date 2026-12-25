@@ -233,6 +233,21 @@ try {
       await radio(t.export.scopeAll).click();
       await p.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
+      // 故障只注入第一页。浏览器能成功画出缺少位图的外层 SVG，不能拿该结果保存。
+      await p.route("**/ipc/export_svg", async (route) => {
+        if (route.request().postDataJSON().req.page !== 0) return route.continue();
+        const response = await route.fetch();
+        const body = (await response.text()).replace("</svg>", '<image href="asset:missing" width="12" height="12"/></svg>');
+        await route.fulfill({ response, body });
+      });
+      await open();
+      await radio(t.export.scopeAll).click();
+      await dialog.getByRole("status").filter({ hasText: "#1 · missing" }).waitFor();
+      await save.click();
+      const message = await dialog.getByRole("alert").innerText();
+      assert(message.includes(t.export.error.asset) && message.includes("#1 · missing"), message);
+      await radio(t.export.scopeCurrent).click();
+      assert.equal((await download()).length, 1);
       const after = await run("scene_get");
       for (const key of ["history", "selection", "items", "page"])
         assert.deepEqual(after[key], before[key]);

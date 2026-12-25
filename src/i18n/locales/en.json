@@ -1761,6 +1761,7 @@
       "gif": "Animated GIF"
     },
     "error": {
+      "asset": "Missing or unreadable image. Check the page and asset",
       "rasterize": "Failed to render the image",
       "encode": "Failed to encode the image",
       "write": "The file was not saved",

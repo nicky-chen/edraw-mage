@@ -1451,6 +1451,7 @@ export function EditorView({
   const exportContext = (): ExportContext => ({
     title: scene?.doc.title ?? "",
     pageCount: scene?.doc.page_count ?? 1,
+    currentPage: scene?.page.index,
     labels: {
       untitled: t("doc.untitled"),
       filterName: (extension) => t(`export.filter.${extension}`),

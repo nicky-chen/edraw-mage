@@ -478,24 +478,34 @@ describe("inlineAssetImages", () => {
     assetGetMock.mockReset();
   });
 
-  it("asset: 引用换成取回的 data URL；取不到的资源原样留着", async () => {
-    assetGetMock.mockImplementation(({ id }: { id: string }) =>
-      id === "a1"
-        ? Promise.resolve({
-            id,
-            mime: "image/png",
-            width: 1,
-            height: 1,
-            data_url: "data:image/png;base64,AAAA",
-          })
-        : Promise.reject(new Error("gone")),
-    );
-    const svg = '<image href="asset:a1"/><image href="asset:a2"/>';
-    const out = await inlineAssetImages(svg);
-    expect(out).toContain('href="data:image/png;base64,AAAA"');
-    expect(out).toContain('href="asset:a2"');
-    // 同一个 id 只取一次
-    expect(assetGetMock).toHaveBeenCalledTimes(2);
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("相同的图片只读取与解码一次，正文中的资源字符串保持原样", async () => {
+    const decode = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("Image", class { decode = decode; });
+    assetGetMock.mockResolvedValue({ data_url: "data:image/png;base64,AAAA" });
+    const ref = '<image href="asset:a1"/>';
+    const text = '<text>href="asset:other"</text>';
+    const out = await inlineAssetImages(ref + ref + text);
+    expect(out).toEqual('<image href="data:image/png;base64,AAAA"/>'.repeat(2) + text);
+    expect(assetGetMock).toHaveBeenCalledTimes(1);
+    expect(decode).toHaveBeenCalledTimes(1);
+  });
+
+  it("读不到或无法解码时标明实际页号和资源，不写残缺文件", async () => {
+    vi.stubGlobal("Image", class { decode() { return Promise.reject(new Error("corrupt")); } });
+    assetGetMock.mockRejectedValueOnce(new Error("missing"))
+      .mockResolvedValue({ data_url: "data:image/png;base64,AAAA" });
+    const svg = PAGE_SVG.replace("</svg>", '<image href="asset:photo"/></svg>');
+    exportSvgMock.mockReset().mockResolvedValue(new Uint8Array(svgBytes(svg)));
+    fileSaveMock.mockClear();
+    isTauriMock.mockReturnValue(true);
+    const opts = { scope: "pages", pages: [2], scale: 1, transparent: false } as const;
+    for (const reason of ["missing", "corrupt"]) {
+      const error = await exportImages({ ...opts, pages: [2] }, context({ pageCount: 3 })).catch(e => e);
+      expect(exportErrorMessage(error, key => key), reason).toBe("export.error.asset · #3 · photo");
+      expect(fileSaveMock).not.toHaveBeenCalled();
+    }
   });
 
   it("没有图片引用时不取资源", async () => {

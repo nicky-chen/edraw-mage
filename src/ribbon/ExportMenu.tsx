@@ -174,35 +174,35 @@ function ChoiceChips<T extends string | number>({
   );
 }
 
-function ImagePreview({ options, page }: { options: ImageExportOptions; page?: number }) {
+function ImagePreview({ options, page, currentPage }: { options: ImageExportOptions; page?: number; currentPage: number }) {
   const { scope, selection, transparent } = options;
   const { t } = useTranslation();
   const [preview, setPreview] = useState<{
     url: string;
     size: ReturnType<typeof svgPageSize>;
-  } | null>();
+  } | string>();
   useEffect(() => {
     let active = true;
     let url: string | undefined;
-    void imageSource({ scope, selection, transparent, scale: 1 }, page)
+    void imageSource({ scope, selection, transparent, scale: 1 }, page, currentPage)
       .then((svg) => {
         if (!active) return;
         const size = svgPageSize(svg);
         url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
         setPreview({ url, size });
       })
-      .catch(() => {
-        if (active) setPreview(null);
+      .catch((error: unknown) => {
+        if (active) setPreview(exportErrorMessage(error, (key) => t(key)));
       });
     return () => {
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [scope, selection, transparent, page]);
-  const pixels = preview && pixelSize(preview.size, options.scale);
+  }, [scope, selection, transparent, page, currentPage, t]);
+  const pixels = preview && typeof preview !== "string" && pixelSize(preview.size, options.scale);
   return (
     <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 bg-secondary p-4">
-      {preview && pixels ? (
+      {preview && typeof preview !== "string" && pixels ? (
         <>
           <img src={preview.url} alt={t("export.preview")} className="h-52 w-full object-contain" />
           <span className="text-xs text-muted-foreground">
@@ -211,7 +211,7 @@ function ImagePreview({ options, page }: { options: ImageExportOptions; page?: n
         </>
       ) : (
         <span role="status" className="text-xs">
-          {t(preview === null ? "export.error.rasterize" : "rail.loading")}
+          {typeof preview === "string" ? preview : t("rail.loading")}
         </span>
       )}
     </div>
@@ -427,6 +427,7 @@ export function ExportImageDialog({
               key={JSON.stringify([target.scope, indices[0], target.transparent, target.selection])}
               options={target}
               page={indices[0]}
+              currentPage={currentPage}
             />
           )}
         </div>

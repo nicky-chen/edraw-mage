@@ -38,7 +38,7 @@ export async function exportSlides(
     signal?.throwIfAborted();
     progress?.(i + 1);
     const svg = await inlineAssetImages(
-      new TextDecoder().decode(await exportSvg({ page, transparent: false })),
+      new TextDecoder().decode(await exportSvg({ page, transparent: false })), page,
     );
     const box = plan.regions?.[i] ?? { x: 0, y: 0, ...svgPageSize(svg) };
     const source = new DOMParser().parseFromString(svg, "image/svg+xml");

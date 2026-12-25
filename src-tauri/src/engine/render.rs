@@ -912,8 +912,8 @@ pub fn render_element(
                 super::sketch::draw(&mut item.detail_path);
             }
             paint_stroke(&mut item, &shape.style.stroke);
-            if let Some(photo) = &shape.photo {
-                if super::timeline::photo_slot(shape) && photo.width > 0 && photo.height > 0 {
+            if let Some(photo) = super::org::visible_photo(shape) {
+                if super::timeline::photo_slot(shape) {
                     let (w, h) = (f64::from(photo.width), f64::from(photo.height));
                     let scale = (base.width / w).min(base.height / h);
                     let (w, h) = (w * scale, h * scale);
