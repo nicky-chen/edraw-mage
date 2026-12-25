@@ -1,6 +1,6 @@
 # 离线编辑器遗留事项
 
-原 11 组 34 个子项已验收 30 项，剩下 4 项需要 Windows 实机证据。[实施计划复查](#实施计划复查)另列 5 处实现差异与 6 组补验。下文区分产品缺口与范围限制，避免把入口可用当成整个流程已验收。
+原 11 组 34 个子项已验收 30 项，剩下 4 项需要 Windows 实机证据。[实施计划复查](#实施计划复查)的 5 处实现差异和 6 组补验已在本机通过。离线入口 172 项均有 Chrome 和 WebKit 回归记录，范围不含第三方服务质量或真机打印。
 
 ## 待验收的 4 项
 
@@ -29,30 +29,29 @@
 
 [完整场景回显](src/editor/useEditorSession.ts)已覆盖按类型选取、移除一类、系统剪贴板粘贴、粘贴到此处、文本换行与自适应。参考索引确认 pasteActionTriggered，未展示请求开销。本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Actions.js` 将普通粘贴与指定落点交给同一入口。复测[粘贴命令](scripts/smoke/clipboard-entries.mjs)，简中单文本样例的场景响应由 2 次降到 1 次，SVG 从 9,446 降到 4,723 字节，GPU 从 9,348 降到 4,674 字节。Chrome、WebKit 三语均未重复取场景。另验失败回退、切页、切文档、取消手势、撤销和重做。
 
-### 仍有实现差异
+### 复杂文件与布局
 
-| 范围 | 当前证据 | 后续操作 |
-| --- | --- | --- |
-| 复杂文件与布局 | 参考样例未覆盖所有外部语法、嵌套层、缺包、图片和字体组合。 | 复核符号包降级提示、含人工折点与锁定组的重排。分别记录密集跳线、中文长文本、多图多页的读取、序列化、前端提交与绘制耗时，补充 D2.3 的发布版数据。 |
+[符号回归](scripts/smoke/import-symbols.mjs)在 Chrome、WebKit 检查 36 个外部符号、255 个连接点、无包重开和导入。提示按缺失包去重，保留原始引用。人工折点、锁定组和布局间距见 P1-3。密集跳线、中文长文字与多页图片的读取、序列化和浏览器提交时间见[分阶段采样](RENDERING.md#complex-documents)。样本未覆盖全部外部语法和字体组合。
 
-### 需要参考实机确认
+### 参考实机和证据边界
 
-- 旧搜索路径 1.2.2.8 和 1.2.2.14 均为「开始 → 字体和段落 → Paste」。仅能确认两处同名索引。核实实际按钮、按键和作用对象后再决定是否补入口。
-- 1.6.3.3 和 1.6.3.6 同写「剪除」，原索引没有方向。项目已有剪裁顶层和剪除底层。用重叠、带孔图形互换层级，对照结果、样式继承与一次撤销。
-- 163 条参考菜单路径中，118 条同名、19 条归入锁定下拉、15 条改名或移位、3 条排除，另有上面两对待核项、图片下拉中的图标与剪切画、粘贴分体下拉和移入视图的嵌套选择。对照快捷键、提示、图标、分隔和作用范围，特别检查复制与格式刷顺序、隐藏层、连接线保护和窄窗折叠顺序。按完整路径匹配，编号有重复。
+- 旧搜索路径 1.2.2.8、1.2.2.14 均称「开始 → 字体和段落 → Paste」。macOS 万兴图示空白绘图的剪贴板上排是剪切、格式刷，下排是复制、粘贴分体按钮。「编辑」菜单有粘贴和选择性粘贴。字体组未见两个独立粘贴按钮，保留现有分体入口。
+- 1.6.3.3、1.6.3.6 的搜索名同为「剪除」，本机功能表有 cutTop、cutBottom 两个方向。项目的剪裁顶层保留下层样式，剪除底层保留上层样式。[输出回归](scripts/smoke/path-output.mjs)复测互换层级、逆序点选、孔洞、空结果、单步撤销。未在参考软件上执行剪除，不能据名称判断样式继承与参考一致。
+- [菜单对照](scripts/ref/ribbon_comparison.py)按完整路径核对 163 条，120 条同名、19 条归入锁定下拉、15 条改名或移位、3 条离线排除。另有 2 条 Paste、2 条剪除、粘贴分体下拉和移入视图的嵌套选择。图片下拉的「图标」「剪切画」以箭头子项计，其他位置同名控件不能替代。
+
 - 在 1100 × 700、1440 × 900、1454 × 902 下用同字体、同纸型和同缩放复核原生窗口。比较首页横幅、模板、侧栏切换时的纸面锚点、标尺、浮栏与输入法候选。焦点、换行、旋转文字和连接线标签需要对照编辑前后。
-- 四种常规选区不足以覆盖全部命令。另用单条连线、翻过页的样式库、同层两个闭合图形、可编辑图片复测路径排字、上一组样式、六种布尔运算和三种 AI 图片工具。对真实模型分别核对抠图、消除、清晰化的能力、预览、取消和撤销，不从按钮状态推断输出质量。
+- [编辑器回归](scripts/smoke/editor.mjs)已操作单线沿路径排字、样式翻页及返回。[布尔回归](scripts/smoke/boolean.mjs)实测同层双图形的六个动作。[图片任务](scripts/smoke/ai-entries.mjs)核对真实选区和入口，服务协议另用[本地测试服务](scripts/smoke/ai.mjs)。真实模型的抠图、消除、清晰化输出质量仍需用对应服务复核。
 
 ### 菜单复测基线
 
-新增图标、剪切画入口前，macOS Chrome 和 WebKit，简中，1454 × 902，订单流程模板。文件菜单与七个页签实际共 221 个顶层控件，比旧表多「地图更多选项」。两种浏览器的计数一致，下表为每个浏览器单独的结果。采集涵盖展开、命中、关闭与归焦，未逐一执行菜单命令。日期菜单示例随采集时间变化。
+macOS WebKit，订单流程模板，简中、繁中和英文，宽度 1100 和 1454，四种选区共 24 组。下表为简中 1454 × 902 的结果。文件菜单与七个页签共 222 个顶层控件。采集涵盖展开、命中、关闭与归焦，未逐一执行菜单命令。Chrome 与 WebKit 另测 7 页签 × 19 档宽度，覆盖空选、混选和下拉。
 
 | 选区 | 打开菜单 | 控件中心命中 | 斜移进入 | 固定并拖动 | 异常 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 空选 | 37 | 3096 | 7 | 3 | 0 |
-| 单选 | 58 | 6213 | 11 | 14 | 0 |
-| 图线混选 | 57 | 6247 | 11 | 14 | 0 |
-| 锁定 | 40 | 3118 | 8 | 4 | 0 |
+| 空选 | 37 | 3098 | 7 | 3 | 0 |
+| 单选 | 58 | 6215 | 11 | 14 | 0 |
+| 图线混选 | 57 | 6249 | 11 | 14 | 0 |
+| 锁定 | 40 | 3120 | 8 | 4 | 0 |
 
 使用临时目录查看当前控件和参考路径差异。第二个 Python 命令需要本机参考索引。可固定菜单逐一拖动到四角并取消固定，顶部快捷访问栏另跑 `node scripts/smoke/ribbon-quick.mjs`。
 
@@ -70,38 +69,56 @@ python3 scripts/ref/ribbon_comparison.py "$report_dir/menu.json"
 | 原里程碑 | 复查范围 | 当前判断 |
 | --- | --- | --- |
 | M1 | P0-1、P0-2 | 背景图和图片导出已有设计断言与回归。 |
-| M2 | P1-1、P1-2 | 工程往返和外部图导入已有样例，复杂文件继续按前文核对。 |
-| M3 | P1-3、P2-3 | 默认样式已接入，布局入口、几何与性能按下列条件验收。 |
-| M4 | P2-1、P2-2 | 补原生饼图数列、路径输出对照和插入项测试。 |
-| M5 | P2-4、P2-5、P3-1 至 P3-3 | 复验放映、模型能力、持久化和连续操作，收口导出格式和分体按钮。 |
+| M2 | P1-1、P1-2 | 工程往返、外部图导入、缺失符号包和复杂工程切换已复测。 |
+| M3 | P1-3、P2-3 | 默认样式、自动布局入口、五种模式的几何与性能已核对。 |
+| M4 | P2-1、P2-2 | 数列饼图、布尔和路径输出、十个插入项已复测。 |
+| M5 | P2-4、P2-5、P3-1 至 P3-3 | 放映、模型配置、重启回读、导出、分体按钮和连续操作已复测。 |
 
-### 5 处实现差异
+### 已处理的 5 处实现差异
 
 - [x] **P1-3 自动布局入口**。「开始 → 排列」右下角直接打开同一对话框。[启动器测试](src/ribbon/StyleArrange.test.tsx)覆盖空页和单选。[导入布局回归](scripts/smoke/layout-imports.mjs)核对预览、应用和撤销。
 - [x] **P2-2 用数列生成原生饼图**。[引擎测试](src-tauri/src/engine/templates/chart.rs)覆盖全零拒绝、零值图例、整圆、十二项和闭合。[素材栏](scripts/smoke/left-materials.mjs)验证三语操作，[命令回归](scripts/smoke/data-pie.mjs)验证独立元素、占比、一步撤销、重做、SVG、PDF 和同库重启。
-- [ ] **P2-5 AI 未配置时的可用状态**。[任务入口](src/components/LocalAi.tsx)按选区开放，[本机服务](src-tauri/src/commands/ai/mod.rs)已有配置、可选密钥、检测和报错。原计划要求未配置时禁用生成。区分未配置、缺少任务能力、服务暂时不可达，保留设置和重试入口。无需密钥的本机服务仍应能用。真实输出质量另按下文核验。
-- [ ] **P3-3 导出格式登记**。[更多格式](src/lib/export.ts)已有共享列表，图片、PDF 和工程文件仍分开维护。让[导出菜单](src/ribbon/ExportMenu.tsx)、文件菜单和[命令搜索](src/ribbon/commandSearch.tsx)共用格式名称、扩展名、作用范围及可用条件。保留保存工程、另存副本、输出图片各自的写入语义。
-- [ ] **P3-3 分体按钮**。[设计页大按钮](src/ribbon/designGroup.tsx)和[通用分体按钮](src/ribbon/RibbonMenu.tsx)仍分别实现主体与箭头。复核可共享的焦点、禁用、键盘和按下态，保留设计页的上下排布。三语宽窄窗检查箭头命中、主体动作、Esc 归焦和固定菜单。
+- [x] **P2-5 本机 AI 状态**。[工作区](src/components/LocalAi.tsx)按任务和附件检查文本、视觉、生图或图片编辑模型。未配置时禁发并保留设置，任务缺能力时显示缺失字段，服务故障允许重试。没有密钥的本机服务仍可用。[三语入口](scripts/smoke/ai-entries.mjs)覆盖两档宽度。
+- [x] **P3-3 导出格式登记**。[格式表](src/lib/export.ts)供文件菜单、快捷导出、图片设置、工程保存及命令搜索使用。[搜索测试](src/ribbon/RibbonTop.test.tsx)核对扩展名以及保存和另存的不同参数。
+- [x] **P3-3 分体按钮**。[设计页](src/ribbon/designGroup.tsx)复用[通用分体按钮](src/ribbon/RibbonMenu.tsx)，保留上下排布。[键盘回归](scripts/smoke/ribbon-keyboard.mjs)三语每种各 60 次展开，检查焦点和 Esc。[宽度回归](scripts/smoke/ribbon-widths.mjs)检查窄窗标签、溢出和命中。
 
-### 6 组补验
+### 已完成的 6 组补验
 
-- [ ] **P1-3 布局性能和几何**。[500 节点和 499 条连线](src-tauri/src/engine/layout.rs)覆盖五种模式，检查不同尺寸、间距、锁定组及手工折线绕障。已修复重排后折返点消失和尾段穿过起点图形。发布版每模式 200 ms 上限随 EM_VERIFY_PERF 执行。
-- [ ] **P2-1 布尔和钢笔的输出一致性**。已有[六种布尔及撤销](scripts/smoke/boolean.mjs)、[锚点和曲柄](scripts/smoke/path.mjs)、命中和孔洞保存测试。补面积断言，并把相同的带孔、剪除和贝塞尔样例同时输出 SVG 与 PDF，独立渲染后核对轮廓、孔洞、填色和描边。
-- [ ] **P2-2 插入项逐项证据**。按[插入回归](scripts/smoke/insert.mjs)补齐图表、时间线、地图、模板元素、竖排文字、公式、页码、日期、附件、评论的组件与 IPC 测试对应表。确认形状和文本框都能竖排，页码日期随页序更新，附件重开可读，评论回复和解决不占撤销栈。仅有按钮或共用脚本不能证明每一项都已独立验证。
+- [x] **P1-3 布局性能和几何**。[500 节点和 499 条连线](src-tauri/src/engine/layout.rs)覆盖五种模式，检查不同尺寸、间距、锁定组及手工折线绕障。已修复重排后折返点消失和尾段穿过起点图形。发布版每模式 200 ms 上限随 EM_VERIFY_PERF 执行。
+- [x] **P2-1 布尔和钢笔输出**。[六种布尔及撤销](scripts/smoke/boolean.mjs)、[锚点和曲柄](scripts/smoke/path.mjs)及[独立解码](scripts/smoke/path-output.mjs)通过。SVG 经 librsvg 转 PDF 与直接 PDF 分别用 Poppler 栅格化。六种运算、孔洞和曲线的红填蓝边分类像素差均为零。去掉描边后三次曲线面积为 42,420，积分值 42,400，其余样例精确一致。
+- [x] **P2-2 插入项**。下表列出界面、IPC 和实际检查内容。
+
 - [x] **P2-4 区域放映过渡**。[区域放映](scripts/smoke/slides.mjs)在 Chrome 和 WebKit 均读到 animVal 中间值与终点，连续翻页和减少动态效果通过。[整页跨页](scripts/smoke/slideshow.mjs)无残余动画。
 - [x] **P3-1 标签顺序重启回读**。[标签拖动](scripts/smoke/doc-tabs.mjs)检查偏好落库、同库重启和部分标签关闭重开。[行高列宽](scripts/smoke/table.mjs)检查实际鼠标拖动、一步撤销、重做与重启。Chrome、WebKit 均通过。
-- [ ] **P3-2 连续端到端回归与 M5 门禁**。[联调桥](scripts/smoke/bridge.mjs)、[编辑器用例](scripts/smoke/editor.mjs)、[导出用例](scripts/smoke/export.mjs)及可选的 [5,000 元素门槛](scripts/verify.mjs)已有。补同一临时文档从新建、拖形状、连线、录入文字、撤销到读取导出文件的连续断言，确认该场景在交付检查中实际运行。常规 pnpm verify 未执行整套 pnpm smoke。
+- [x] **P3-2 连续端到端回归与 M5 门禁**。[编辑流程](scripts/smoke/editor-journey.mjs)加入 pnpm smoke。同一空白文档拖入两个形状、从胶点连线、输入文字、撤销重做、下载 PDF 并独立解码检查文字区域。Chrome 和 WebKit 都跑了 SVG、默认渲染两种配置。常规 pnpm verify 与 pnpm smoke 分开执行。[可选性能门禁](scripts/verify.mjs)包含五种布局、5,000 图元和复杂工程采样。
+
+### 插入项逐项证据
+
+下表的界面用例来自[插入回归](scripts/smoke/insert.mjs)，跨进程回读来自[持久化回归](scripts/smoke/insert-persistence.mjs)。测试只读写临时库。
+
+| 项目 | 界面组件 | IPC 与核对结果 |
+| --- | --- | --- |
+| 图表 | EChartForm、MaterialPane | image_insert、image_replace 核对两组数据、图例、堆叠、回编和撤销。原生数列另走 template_insert，见[饼图回归](scripts/smoke/data-pie.mjs)。 |
+| 时间线 | TimelineDialog | template_catalog、template_insert 核对 11 种、键盘插入、定位与取消。 |
+| 地图 | MapDialog | element_insert 核对 natural_earth 地图、城市定位、四种分类与撤销。 |
+| 模板元素 | MaterialPane | template_insert 核对[素材栏](scripts/smoke/left-materials.mjs)键盘与拖放。[逐对象回归](scripts/smoke/template-objects.mjs)经 doc_new_from_template 在 57 个模板上检查 1,388 个对象的选择、移动、取消和撤销。 |
+| 竖排文字 | VerticalDialog、RibbonTabs | vertical_text_render 用于排版。text_style_set 核对[图形内文字](scripts/smoke/editor-journey.mjs)和独立文本框的方向、撤销与重启。 |
+| 公式 | FormulaDialog | image_insert、image_replace 核对矩阵、五种导出、错误拦截、双击更新与撤销。 |
+| 页码 | PageFieldMenu | page.set_page_fields、page.move 核对页面重排后的序号和总数。 |
+| 日期 | PageFieldMenu | page.set_page_fields 核对 18 项格式、换页、移位与重启后的创建日期。 |
+| 附件 | AttachmentDialog | element_attachments_set、asset_get 核对预览、删除、批量撤销与同库重开后的原始字节。 |
+| 评论 | CommentsPanel | doc_comments 核对回复、解决、筛选、删除、同库重开及绘图历史不变。 |
 
 ### 已落实的范围和原计划的开放问题
 
 - P0-1、P0-2 已有[设计断言](src/lib/designBaseline.test.ts)、[背景图与 PDF 冒烟](scripts/smoke/export.mjs)和仓库验证说明。本轮复跑 57 个模板、三种背景摆放、图片内嵌、撤销重做和高密度平铺通过。
-- P1-1 使用 [ZIP 工程包](src-tauri/src/engine/file_format.rs)，上限 50 MiB，含清单和资源。[往返测试](scripts/smoke/projects.mjs)覆盖导回与错误回滚。P1-2 [外部图导入](src-tauri/src/engine/drawio/mod.rs)按几何可编辑、样式子集交付，上限 100 页、每页 5,000 个单元、展开后 16 MiB。复杂样例沿用前文补验。
+- P1-1 使用 [ZIP 工程包](src-tauri/src/engine/file_format.rs)，上限 50 MiB，含清单和资源。[往返测试](scripts/smoke/projects.mjs)覆盖导回与错误回滚。P1-2 [外部图导入](src-tauri/src/engine/drawio/mod.rs)按几何可编辑、样式子集交付，上限 100 页、每页 5,000 个单元、展开后 16 MiB。复杂样例的测量条件见前文。
 - P2-3 已有[默认样式和作用范围说明](src/ribbon/DesignDefaults.tsx)。P2-5 已有离线 HTML，在线短链和托管发布继续排除。P3-1 的渐进 JPEG、GIF、WebP、SVG、背景平铺、表格合并与局部样式、二维码标志及配色、类图、状态图和 ER 图均已有实现，格式边界见[导出回归](scripts/smoke/export.mjs)。
 - P2-1 的「保留原图形副本」仍是原计划中的开放选择。现行为替换并支持撤销，尚无保留开关。是否增加开关及默认值尚未决定，不列作已承诺的缺陷。原计划提出的具体命令名、数据库列名和外部服务方案均不单独计缺口。
 
 ## 已知限制和补测范围
 
-- **浏览器证据**。参考版本 15.1.9 的 175 个入口中，172 个有离线回归记录，另核对 18 组专业面板。原记录中 116 项有 Mac Chrome 与 WebKit 两种结果，56 项仅记 Chrome，见[回归索引](scripts/ref/offline-coverage.tsv)的 browser 列。C 为 Chrome，C/W 为 Chrome 与 WebKit。第 68、158–163 项原测试只覆盖任务入口，真实本机模型限固定样例。第 157 项使用合成画面。继续复查表格上下文、思维导图标记与分支样式、系统字体差异和下列功能区差异。
+- **浏览器证据**。参考版本 15.1.9 的 175 个入口中，172 个有离线回归记录，另核对 18 组专业面板。原先只记 Chrome 的 56 项已补跑 WebKit，对应 14 份入口脚本，见[回归索引](scripts/ref/offline-coverage.tsv)的 browser 列。C 为 Chrome，C/W 为 Chrome 与 WebKit。第 68、158–163 项原测试只覆盖任务入口，真实本机模型限固定样例。第 157 项使用合成画面。不同平台的系统字体、输入法与原生窗口仍要分机复查。
 - **数据与图种**。本地数据刷新需重新选文件。表格上限 20 × 20，汇总为静态值。图表最多 100 类、8 个系列。甘特图最多 24 个月、512 项、16 层。数据地图覆盖 34 个省级地区，普通地图城市为点位。矩形房间一门一窗，墙段不会自动闭合。代码图只支持已实现的语法子集。
 - **互通与保真**。外部符号缺包时可能回退为矩形，复杂分组与富文本需逐样例比对。图片编辑后保存为静态 PNG。Office 和 Visio 输出多以整页图片呈现，无法逐个编辑图元。详见[多页导出实现](src/lib/exportBook.ts)。
 - **性能**。四个按需字形模块仍超过 500 kB。大纸张采用分区补画，密集连线只局部优化。不同设备须分别测量首次打开、峰值内存、手势延迟和掉帧。
@@ -118,3 +135,5 @@ Rust 改动补单测，命令同步注册桌面端和联调桥，并补 IPC 参�
 运行 `python3 scripts/ref/test_offline_audit.py` 检查索引与回归脚本。每批定向回归及 `pnpm verify` 通过后单独本地提交。最终从干净构建运行 `pnpm verify`、`pnpm smoke`、`EM_VERIFY_PERF=1 pnpm verify`，附平台、样例、结果和未验证范围。
 
 参考核对范围包括本机 `design/ref/extracted/offline-audit.json` 中的图示图表、嵌入图表、连接线和一键布局条目，以及 `/Users/chenxing/Documents/work/edraw/drawio/src/main/webapp/js/grapheditor/` 下的 `Menus.js` 排列子菜单与 `Graph.js` 手动折点处理。索引只证明入口，扇区、间距与折线路径由本项目独立计算。
+
+本轮另查本机索引的表格、图表、钢笔、布尔、文件导出和 AI 条目。对照本地 edraw 的 drawio 工程中 grapheditor/Graph.js 的符号注册与人工折点、grapheditor/Menus.js 的编辑和文件菜单、diagramly/EditorUi.js 的页面操作与放映，以及 next-ai-draw-io/components/model-selector.tsx 的模型可用状态。参考索引未提供方法体，行为证据以上述实测和本项目回归为准。

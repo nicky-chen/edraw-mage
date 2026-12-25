@@ -12,6 +12,22 @@ audit = runpy.run_path(str(Path(__file__).with_name("offline-audit.py")))
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class RibbonPaths(unittest.TestCase):
+    def test_images_use_split_arrow_not_unrelated_icon_entry(self):
+        ribbon = runpy.run_path(str(Path(__file__).with_name("ribbon_comparison.py")))
+        for parent in ("图片", "图片更多选项"):
+            children = [{"label": "图标"}, {"label": "剪切画"}]
+            rows = [{"label": "图标"}, {"label": parent, "contents": children}]
+            table = ribbon["flatten"]({"insert": rows})
+            for i, row in enumerate(children, 1):
+                entry = {"id": f"1.3.3.{i+1}", "path": ["菜单栏", "插入", "插图", row["label"]]}
+                _, position, actual = ribbon["find"](entry, [table] * 4)
+                self.assertEqual(position, f"插入2.{i}")
+                self.assertIs(actual, row)
+                with self.assertRaises(ValueError):
+                    ribbon["find"](entry, [ribbon["flatten"]({"insert": rows[:1]})] * 4)
+
+
 # 额外面板不属于入口编号，按面板核对回归脚本。
 PANELS = {
     "顶栏、文件、主页": "quick-access advanced-cancel home-keyboard home-categories doc-tabs recovery",
