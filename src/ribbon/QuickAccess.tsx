@@ -21,6 +21,9 @@ const labels = {
   versions: "ribbon.historyVersions",
   find: "ribbon.find",
   present: "ribbon.slideshowFromCurrent",
+  create: "qat.fileMenu.new",
+  saveAs: "qat.fileMenu.saveAs",
+  print: "qat.fileMenu.print",
 } as const;
 type Command = keyof typeof labels;
 const commands = Object.keys(labels) as Command[];
@@ -32,6 +35,9 @@ const defaults = {
   versions: false,
   find: false,
   present: false,
+  create: false,
+  saveAs: false,
+  print: false,
   below: false,
 };
 
@@ -66,7 +72,7 @@ function Customize({ label, open, toggle }: RibbonMenuTriggerProps) {
         open && "bg-background",
       )}
     >
-      <Icon name="manage" size={16} />
+      <Icon name="customizeQuick" size={14} />
     </button>
   );
 }
@@ -90,12 +96,29 @@ export function useQuickAccess() {
     else preferences.setItem(key, JSON.stringify(next));
   };
   const toggle = (name: keyof typeof defaults) => update({ ...visible, [name]: !visible[name] });
+  const openCustomize = () => {
+    const trigger = bar.current?.querySelector<HTMLButtonElement>("[data-quick-customize]");
+    if (trigger && trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+  };
   const render = (buttons: Record<Command, ReactNode>) => (
     <div
       ref={bar}
       role="group"
       aria-label={t("qat.quick")}
       data-quick-access={visible.below ? "below" : "top"}
+      data-extended={visible.create || visible.saveAs || visible.print || undefined}
+      onContextMenu={(event) => {
+        if ((event.target as Element).closest('[role="menu"]')) return;
+        event.preventDefault();
+        openCustomize();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        if ((event.target as Element).closest('[role="menu"]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openCustomize();
+      }}
       className={cn(
         "flex shrink-0 items-center",
         visible.below && "h-8 border-b border-border bg-secondary px-2",
@@ -118,6 +141,9 @@ export function useQuickAccess() {
       {visible.versions && buttons.versions}
       {visible.find && buttons.find}
       {visible.present && buttons.present}
+      {visible.create && buttons.create}
+      {visible.saveAs && buttons.saveAs}
+      {visible.print && buttons.print}
       <RibbonMenu label={t("qat.customizeQuick")} trigger={Customize}>
         {commands.map((name) => (
           <RibbonMenuCheckItem
@@ -139,6 +165,7 @@ export function useQuickAccess() {
           onPick={() => update({ ...defaults })}
         />
       </RibbonMenu>
+      {!visible.below && <span className="mx-1 h-4 w-px bg-border" />}
     </div>
   );
   return { below: visible.below, render };

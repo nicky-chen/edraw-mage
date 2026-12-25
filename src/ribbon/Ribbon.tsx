@@ -333,6 +333,9 @@ export function Ribbon({
 
   const quick = useQuickAccess();
   const shortcuts = quick.render({
+    create: <QatButton icon="pageAdd" label={t("qat.fileMenu.new")} onClick={actions.newDocument} />,
+    saveAs: <QatButton icon="saveAs" label={t("qat.fileMenu.saveAs")} disabled={!files} onClick={() => files?.save(true)} />,
+    print: <QatButton icon="print" label={t("qat.fileMenu.print")} onClick={actions.print} />,
     undo: historyControls(
       "undo",
       t("qat.undo"),
@@ -417,7 +420,7 @@ export function Ribbon({
         <div
           role="tablist"
           aria-label={t("qat.tabs")}
-          className="ml-2 flex h-full shrink-0 items-stretch xl:ml-6"
+          className="ml-1 flex h-full shrink-0 items-stretch xl:ml-2"
         >
           {RIBBON_TAB_IDS.map((id) => {
             const label = t(`tabs.${id}`);

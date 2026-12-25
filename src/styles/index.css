@@ -339,6 +339,10 @@ html:lang(en) .save-symbol-label { display: none; }
 [data-ribbon-tab="symbols"] button:disabled > svg.text-icon-ink { @apply opacity-40; }
 [data-ribbon-tab="symbols"] .design-split button:disabled > svg.text-tertiary { @apply text-disabled; }
 [data-ribbon-tab="symbols"] [data-symbol-tools] { @apply gap-y-0 pt-0.5; }
+@media (min-width: 1440px) {
+  html:lang(zh) [data-ribbon-tab="symbols"] [data-symbol-tools] { @apply ml-auto; }
+  html:lang(zh) [data-ribbon-tab="symbols"] > div:nth-child(2) > div:first-child { @apply w-full; }
+}
 [data-ribbon-tab="symbols"] [data-symbol-tools] svg { @apply stroke-ribbon-ink; }
 [data-ribbon-tab="symbols"] [data-symbol-tools] path { stroke-width: 2; }
 [data-ribbon-tab="symbols"] button[aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
@@ -393,7 +397,7 @@ html:lang(en) .save-symbol-label { display: none; }
 }
 [data-ribbon-tab="design"] :is([data-big-command], .design-split > button:first-child, .design-defaults button.h-6):enabled > svg:first-child { @apply text-foreground; }
 [data-ribbon-tab="advanced"] .design-split > button:first-child { @apply pt-1; }
-:is([data-ribbon-tab="insert"], [data-ribbon-tab="design"], [data-ribbon-tab="advanced"]) .design-split > button:last-child > svg { @apply -mt-0.5; }
+.design-split > button:last-child > svg { @apply -mt-0.5; }
 .design-split:has(> button:first-child:disabled):has(> button:last-child:disabled),
 :is([data-ribbon-tab="design"], [data-ribbon-tab="insert"]) [data-big-command]:disabled:hover { @apply bg-transparent; }
 [data-ribbon-tab="design"] .design-defaults { @apply ml-2.5 gap-0 pt-1; }
@@ -421,12 +425,13 @@ html:lang(en) .save-symbol-label { display: none; }
 }
 [data-ribbon-tab="view"] [data-big-command][aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
 [data-ribbon-tab="view"] [data-big-command] > svg:first-child { @apply h-5 w-5; }
-[data-ribbon-tab="view"] [data-big-command] > svg:last-child { @apply bottom-1 right-auto top-auto h-2.5 w-2.5; }
+[data-ribbon-tab="view"] [data-big-command] > svg:last-child { @apply bottom-0.5 right-auto top-auto h-2.5 w-2.5; }
 [data-ribbon-tab="view"] :is([data-big-command^="view"], .view-zoom button) > svg:first-child {
   @apply stroke-current text-foreground;
 }
 .view-checks { @apply gap-x-1 gap-y-3.5 pr-1; grid-template-columns: repeat(4,max-content); }
-.view-checks > button > span:first-child { @apply h-3 w-3 rounded-sm; }
+.view-checks > button > span:first-child, .view-more > [role="checkbox"] > span:first-child { @apply h-3 w-3 rounded-swatch; }
+.view-groups button.h-design-action:not([data-big-command]) { @apply pt-1; }
 .view-checks > button { @apply gap-1 px-1 text-menu; }
 .view-zoom { @apply gap-y-2.5 pt-1 text-menu; grid-template-columns: max-content max-content; }
 .view-zoom > button { @apply gap-1.5 text-menu hover:bg-menu-hover; }
@@ -440,6 +445,12 @@ html:lang(en) .save-symbol-label { display: none; }
 }
 .view-more { @apply flex shrink-0 flex-col items-start gap-2 border-l border-border bg-background px-2 pt-2 text-xs; }
 @media (min-width: 1430px) {
+  html:lang(zh) .view-groups > div:nth-child(1) { @apply min-w-view-slides; }
+  html:lang(zh) .view-groups > div:nth-child(2) { @apply min-w-view-modes; }
+  html:lang(zh) .view-groups > div:nth-child(3) { @apply min-w-view-display pr-3; }
+  html:lang(zh) .view-groups > div:nth-child(4) { @apply min-w-view-zoom px-3; }
+  html:lang(zh) .view-groups > div:nth-child(5) { @apply min-w-view-page; }
+  html:lang(zh) .view-checks { @apply gap-x-1.5; }
   .view-groups > div:nth-child(3) { @apply pr-5; }
   .view-groups > div:nth-child(4) { @apply px-3.5; }
   .view-groups > div:nth-child(5) { @apply px-1; }
@@ -621,6 +632,10 @@ body:has([data-present]),
   .command-keys { @apply inline rounded border bg-secondary px-1 font-sans; }
 }
 .command-list { max-width: calc(100vw - 2rem); }
+@media (min-width: 1100px) and (max-width: 1199px) {
+  html:lang(en) [data-quick-access="top"][data-extended] + [role="tablist"] { @apply ml-0; }
+  html:lang(en) [data-quick-access="top"][data-extended] + [role="tablist"] [role="tab"] { @apply px-1; }
+}
 @media (max-width: 1099px) {
   .editor-commands { height: auto; flex-wrap: wrap; padding-top: .25rem; }
   .editor-commands > [role="tablist"] { order: 1; margin-left: 0; height: 2rem; width: 100%; overflow-x: auto; scrollbar-width: none; }

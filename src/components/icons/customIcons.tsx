@@ -20,6 +20,7 @@ function dot(cx: number, cy: number, r: number, cls = "fill-icon-blue") {
 }
 
 export const customIcons = {
+  customizeQuick: () => <path d="M6 7h12M6 12l6 6 6-6" stroke="currentColor" strokeWidth={2} />,
   fileRecovery: () => <path stroke="currentColor" strokeWidth={2.3} d="M20 5v6h-6M20 11a8 8 0 1 0-1 6" />,
   fileEncrypt: () => <path stroke="currentColor" strokeWidth={2.2} d="M4 10h16v11H4z M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>,
   find: () => <path stroke="currentColor" strokeWidth={2.2} d="M10 21H3V3h17v6M7 8h9M7 13h2m10 3a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-1 3 3 2"/>,

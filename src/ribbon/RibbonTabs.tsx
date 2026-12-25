@@ -14,6 +14,7 @@ import { useContext,useRef,useState, type ComponentType, type ReactNode } from "
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
+import { moveGridFocus } from "@/components/SwatchGrid";
 import { ViewGroups } from "./ViewGroups";
 import { ThemeGallery } from "./ThemeGallery";
 import documentColors from "@/lib/documentColors.json";
@@ -33,6 +34,7 @@ import {
   type RibbonMenuTriggerProps,
   RibbonMenuIconItem,
   RibbonMenuList,
+  RibbonMenuSeparator,
   RibbonMenuSwatchGrid,
   useCloseRibbonMenu,
 } from "./RibbonMenu";
@@ -539,7 +541,7 @@ function CheckItem({
             : "border-muted-foreground/50 bg-background",
         )}
       >
-        {checked && <Icon name="check" size={10} strokeWidth={3} />}
+        {checked && <Icon name="check" size={10} strokeWidth={3} className="text-primary-foreground" />}
       </span>
       <span className="whitespace-nowrap">{label}</span>
     </button>
@@ -648,7 +650,7 @@ function ViewTab() {
           onClick: actions.openGridSetup,
         }}>
           <GridMenu />
-          <div className="view-checks grid grid-cols-4 content-start">
+          <div className="view-checks grid grid-cols-4 content-start" onKeyDown={event => moveGridFocus(event, 4)}>
             <CheckItem
               label={b("showRuler")}
               checked={view.ruler}
@@ -693,13 +695,22 @@ function ViewTab() {
           </div>
         </RibbonGroup>
         <RibbonGroup label={g("zoom")}>
-          <div className="view-zoom grid grid-cols-2">
+          <div className="view-zoom grid grid-cols-2" onKeyDown={event => {
+            if (!(event.target as Element).closest('[role="menu"]') && !event.defaultPrevented) moveGridFocus(event, 2);
+          }}>
             <RibbonMenu trigger={ZoomTrigger} label={b("zoomPresets")} popupClassName="view-zoom-list">
               <RibbonMenuList
                 options={ZOOM_PRESETS.map((percent) => ({ value: percent, label: String(percent) + "%" }))}
                 value={zoomPresetOf(zoom) ?? undefined}
                 onPick={(percent) => setZoom(zoomOfPreset(percent))}
               />
+              {(scene?.selection || scene?.content_bounds || actions.canRestoreView) && <RibbonMenuSeparator />}
+              {scene?.selection && <RibbonMenuIconItem label={t("studio.fitSelection")} icon="zoomIn"
+                onPick={() => actions.frameView("selection")} />}
+              {scene?.content_bounds && <RibbonMenuIconItem label={t("studio.fitContent")} icon="viewPage"
+                onPick={() => actions.frameView("content")} />}
+              {actions.canRestoreView && <RibbonMenuIconItem label={t("studio.previousView")} icon="back"
+                onPick={() => actions.frameView("previous")} />}
             </RibbonMenu>
             <SmallButton icon="viewPreview" label={b("pagePreview")} active={actions.pagePreview} onClick={actions.togglePagePreview} />
             <SmallButton icon="viewWidth" label={b("fitWidth")} onClick={fitWidth} />
@@ -736,6 +747,20 @@ function ViewTab() {
   );
 }
 
+function SymbolToolIcon({ name }: { name: (typeof symbolTools)[number] }) {
+  switch (name) {
+    case "rectangle": return <Icon name="drawRectangle" size={18} />;
+    case "rounded_rectangle": return <Icon name="drawRoundRect" size={18} />;
+    case "ellipse": return <Icon name="drawEllipse" size={18} />;
+    case "line": return (
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden>
+        <path d="M3 3 17 17" strokeLinecap="round" />
+      </svg>
+    );
+    default: return <DrawingGlyph name={name} size={18} />;
+  }
+}
+
 function SymbolsTab() {
   const { t } = useTranslation();
   const { tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, openPrecision, setDrawTool, drawTool, saveSelectionAsSymbol, openSmartShape, scene } = useEditorActions();
@@ -770,7 +795,7 @@ function SymbolsTab() {
         <BigButton iconSize={20} icon="addAnchor" label={b("addAnchor")} active={tool === "addAnchor"} onClick={() => setTool("addAnchor")} />
         <BigButton iconSize={20} icon="deleteAnchor" label={b("deleteAnchor")} active={tool === "deleteAnchor"} onClick={() => setTool("deleteAnchor")} />
         <BigButton iconSize={20} icon="convertAnchor" label={b("convertAnchor")} active={tool === "convertAnchor"} onClick={() => setTool("convertAnchor")} />
-        <div className="ml-2 grid grid-cols-4 gap-x-1" data-symbol-tools="">
+        <div className="ml-2 grid grid-cols-4 gap-x-1" data-symbol-tools="" onKeyDown={event => moveGridFocus(event, 4)}>
           {symbolTools.map(name => {
             const label = t(name === "line" ? "ribbon.tools.line" : "shape." + name);
             const selected = tool === "draw" && drawTool === name;
@@ -781,9 +806,7 @@ function SymbolsTab() {
                 onDoubleClick={() => openPrecision(name)}
                 onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();event.stopPropagation();openPrecision(name);}}}
                 className={cn("flex h-7 w-8 items-center justify-center rounded-sm hover:bg-menu-hover", selected && "bg-accent")}>
-                {name === "line" ? (
-                  <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden><path d="M3 3 17 17" strokeLinecap="round"/></svg>
-                ) : <DrawingGlyph name={name} size={20} />}
+                <SymbolToolIcon name={name} />
               </button>
             );
           })}

@@ -89,7 +89,28 @@ try {
             assert.equal(data.count, count, key);
             if (mixed) assert.deepEqual(data.widths, baseline.get(key), key);
             else baseline.set(key, data.widths);
-            if (lang === "zh" && width === 1454 && ["insert", "design", "advanced"].includes(id)) {
+            if (width === 1454 && (id === "view" || id === "symbols")) {
+              const grid = bar.locator(id === "view" ? ".view-checks" : "[data-symbol-tools]");
+              const cells = grid.getByRole(id === "view" ? "checkbox" : "button");
+              const states = () => cells.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-checked") ?? node.getAttribute("aria-pressed")));
+              const before = await states();
+              assert.equal(before.length, 8);
+              await cells.first().focus();
+              for (const [arrow, index] of [["Left",0],["Down",4],["Left",4],["Right",5],["Up",1]]) {
+                await p.keyboard.press("Arrow" + arrow);
+                assert(await cells.nth(index).evaluate(el => el === document.activeElement), key + arrow);
+              }
+              assert.deepEqual(await states(), before);
+              if (id === "view") {
+                const check = grid.locator('[aria-checked="true"] svg').first();
+                assert(await check.evaluate(el => getComputedStyle(el).color === getComputedStyle(el.parentElement).color));
+                if (lang === "zh") {
+                  const sizes = await bar.locator(".view-groups > div").evaluateAll(groups => groups.map(el => el.offsetWidth));
+                  assert.deepEqual(sizes, [268,145,457,187,216], key);
+                }
+              }
+            }
+            if (lang === "zh" && width === 1454 && ["insert", "design", "advanced", "symbols", "view"].includes(id)) {
               const marks = await bar.evaluate(root => {
                 const buttons = root.querySelectorAll('[data-big-command][aria-haspopup], .design-split > button[aria-haspopup]');
                 return [...buttons].map(button => {
@@ -100,8 +121,7 @@ try {
                     label: text.y + text.height / 2 };
                 });
               });
-              console.log(key, data.widths, marks);
-              assert(marks.length > 0, key);
+              assert.equal(marks.length, {insert:13,design:9,advanced:1,symbols:2,view:2}[id], key);
               for (const mark of marks) {
                 assert(Math.abs(mark.center - 127) <= 1, mark.name);
                 assert(Math.abs(mark.label - 116) <= 1, mark.name);
@@ -145,6 +165,22 @@ try {
           }
         }
       }
+      await view.click();
+      const zoom = p.getByRole("button", {name:t.ribbon.zoomPresets, exact:true});
+      const menu = p.getByRole("menu",{name:t.ribbon.zoomPresets});
+      const zoomValue = p.getByRole("slider", {name:t.status.zoom, exact:true});
+      const scene = () => call("scene_get", {zoom:1});
+      const before = await scene();
+      await zoom.click();
+      await menu.getByRole("option", { name:"150%", exact:true }).click();
+      await zoom.click();
+      await menu.getByRole("menuitem", { name:t.studio.fitSelection, exact:true }).click();
+      await zoom.click();
+      await menu.getByRole("menuitem", { name:t.studio.previousView, exact:true }).click();
+      assert.equal(await zoomValue.inputValue(),"150");
+      const after = await scene();
+      assert.deepEqual(after.history,before.history);
+      assert.deepEqual(after.selection.ids,before.selection.ids);
       assert.deepEqual(errors, []);
       console.log(lang, tabs.length, "个功能区 ×", widths.length, "档宽度，空选、图线混选和下拉通过");
       await p.close();

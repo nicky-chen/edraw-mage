@@ -668,6 +668,22 @@ describe("设计选项卡", () => {
 });
 
 describe("视图选项卡", () => {
+  it("缩放列表保留八档，下方命令与状态栏共用视角切换", () => {
+    const scene = testScene({
+      selection: { ids: ["e1"], resizable: true, all_locked: false, grouped: false },
+      content_bounds: {x: 0, y: 0, width: 200, height: 100},
+    });
+    const { actions } = renderTab("view", { scene, canRestoreView: true });
+    for (const [name, target] of [["放大到选区", "selection"], ["适应全部内容", "content"], ["返回原视角", "previous"]]) {
+      fireEvent.click(screen.getByRole("button", { name: "缩放预设" }));
+      expect(screen.getAllByRole("option")).toHaveLength(8);
+      fireEvent.click(screen.getByRole("menuitem", {name}));
+      expect(actions.frameView).toHaveBeenLastCalledWith(target);
+      expect(screen.queryByRole("menu", { name: "缩放预设" })).toBeNull();
+    }
+    expect(actions.setZoom).not.toHaveBeenCalled();
+  });
+
   it("缩放整键打开下拉，只有点选才改变缩放", async () => {
     const { actions } = renderTab("view", { zoom: 1 });
     expect(screen.queryByRole("button", { name: "缩小" })).toBeNull();

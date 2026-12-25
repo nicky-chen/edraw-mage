@@ -740,6 +740,36 @@ describe("功能区顶部 · 最小化", () => {
 });
 
 describe("快速访问工具栏", () => {
+  it("右键和 Shift+F10 打开相同配置，勾选时不执行文件操作", () => {
+    const actions = makeActions();
+    const files = {
+      save: vi.fn(), savePage: vi.fn(), pick: vi.fn(), manage: vi.fn(),
+      recover: vi.fn(), protect: vi.fn(), adopt: vi.fn(),
+    };
+    render(
+      <ProjectContext.Provider value={files}>
+        <Harness actions={actions} spies={spies()} />
+      </ProjectContext.Provider>,
+    );
+    const bar = within(screen.getByRole("group", { name: "快速访问工具栏" }));
+    const button = (name: string) => bar.getByRole("button", {name});
+    for (const name of ["新建", "另存为", "打印"]) {
+      if (name === "打印") fireEvent.keyDown(button("保存"), {key: "F10", shiftKey: true});
+      else fireEvent.contextMenu(button("保存"));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", {name}));
+      expect(button("自定义快速访问工具栏")).toHaveFocus();
+    }
+    expect(actions.print).not.toHaveBeenCalled();
+    expect(actions.newDocument).not.toHaveBeenCalled();
+    expect(files.save).not.toHaveBeenCalled();
+    fireEvent.click(button("新建"));
+    fireEvent.click(button("另存为"));
+    fireEvent.click(button("打印"));
+    expect(actions.newDocument).toHaveBeenCalledOnce();
+    expect(files.save.mock.calls).toEqual([[true]]);
+    expect(actions.print).toHaveBeenCalledOnce();
+  });
+
   it("损坏的偏好使用默认值，只恢复有定义的布尔开关", () => {
     const defaults = readQuickAccess(null);
     expect(readQuickAccess("{")).toEqual(defaults);

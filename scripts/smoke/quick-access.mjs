@@ -40,6 +40,13 @@ try {
         await page.locator('[data-doc-id="' + before.doc.id + '"]').click();
         await custom.waitFor();
         if (!reopen) {
+          const save = button(t.qat.save);
+          await save.click({button:"right"});
+          await menu.waitFor();
+          await page.keyboard.press("Escape");
+          await save.press("Shift+F10");
+          await menu.waitFor();
+          await page.keyboard.press("Escape");
           await custom.press("Enter");
           await menu.waitFor();
           await page.keyboard.press("Escape");
@@ -49,6 +56,9 @@ try {
             t.ribbon.historyVersions,
             t.ribbon.find,
             t.ribbon.slideshowFromCurrent,
+            t.qat.fileMenu.new,
+            t.qat.fileMenu.saveAs,
+            t.qat.fileMenu.print,
           ]) {
             await check(name, false);
             assert(await button(name).isEnabled());
@@ -65,6 +75,9 @@ try {
           await check(t.qat.belowRibbon, false);
           await role("button", t.qat.collapseRibbon).click();
         } else {
+          for (const name of [t.qat.fileMenu.new, t.qat.fileMenu.saveAs, t.qat.fileMenu.print]) {
+            assert(await button(name).isEnabled());
+          }
           await button(t.ribbon.find).click();
           const dialog = role("dialog", t.ribbon.find);
           await dialog.waitFor();
@@ -82,6 +95,7 @@ try {
           assert.equal(await bar.getAttribute("data-quick-access"), "top");
           assert(await button(t.qat.save).isVisible());
           assert.equal(await button(t.ribbon.find).count(), 0);
+          assert.equal(await button(t.qat.fileMenu.print).count(), 0);
         }
         const after = await call("scene_get", { zoom: 1 });
         assert.deepEqual(after.history, before.history);
