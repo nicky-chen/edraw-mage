@@ -310,11 +310,11 @@ describe("设计基线 · 左栏禁用态与库目录对话框", () => {
   const rail = read("src/editor/LeftRail.tsx");
   const dialog = read("src/library/LibraryDialog.tsx");
 
-  it("八个内容分栏均已接入，短窗允许滚动",()=>{
+  it("八个内容分栏均已接入，短窗允许滚动", () => {
     expect(designDoc).toContain("八个内容分栏");
     expect(rail.match(/icon: "rail/g)).toHaveLength(8);
     expect(rail).toContain("overflow-y-auto");
-    expect(rail).toContain('name={icon} size={20}');
+    expect(rail).toContain("name={icon} size={20}");
     const drawings = read("src/components/icons/customIcons.tsx");
     expect(drawings.match(/^  rail\w+: /gm)).toHaveLength(8);
     expect(rail).not.toContain("available: false");
@@ -359,6 +359,74 @@ describe("设计基线 · 海拔", () => {
         .map((m) => `${file}: ${m[1]}`),
     );
     expect(used).toEqual([]);
+  });
+});
+
+describe("设计基线 · 启动壳", () => {
+  const html = read("index.html");
+  const head = html.match(/<head>([\s\S]*?)<\/head>/)?.[1] ?? "";
+  const shell = read("src/app-shell/startupShell.ts");
+
+  it("契约里登记了启动壳，图标下的投影是海拔规则的唯一例外", () => {
+    expect(designDoc).toContain("### 启动壳");
+    expect(designDoc).toMatch(/其余位置一律不用阴影；启动壳的应用图标是唯一的例外/);
+  });
+
+  it("样式内联在 index.html：不等样式表就画得出图标，揭开的开关是 body.startup-ready", () => {
+    expect(head).toMatch(/<style>[\s\S]*\.startup-mark\s*\{/);
+    expect(head).toMatch(/body\.startup-ready #root\s*\{\s*opacity: 1;/);
+    expect(head).toMatch(/body\.startup-ready #startup\s*\{[^}]*opacity: 0;/);
+    expect(head).toMatch(/@media \(prefers-reduced-motion: reduce\)/);
+    expect(html).toMatch(/<div id="startup"[^>]*role="status"[^>]*aria-busy="true"/);
+  });
+
+  it("图标带着产品名一起弹出、一起呼吸，参数与契约一致", () => {
+    expect(head).toMatch(/startup-pop 0\.72s cubic-bezier\(0\.22, 1, 0\.36, 1\) forwards/);
+    expect(head).toMatch(/startup-breathe 2\.8s cubic-bezier\(0\.37, 0, 0\.63, 1\) 1\.2s infinite/);
+    expect(head).toMatch(
+      /@keyframes startup-breathe\s*\{\s*0%,\s*100%\s*\{\s*opacity: 1;\s*\}\s*50%\s*\{\s*opacity: 0\.4;/,
+    );
+    // 揭开时整组定在当前帧，不在淡出的半路上忽明忽暗
+    expect(head).toMatch(
+      /body\.startup-ready \.startup-brand\s*\{\s*animation-play-state: paused;/,
+    );
+    expect(designDoc).toMatch(/图标带着产品名先弹出 0\.72 秒/);
+    expect(designDoc).toMatch(/歇到 1\.2 秒起呼吸闪烁/);
+    expect(designDoc).toMatch(/每 2\.8 秒一轮/);
+  });
+
+  it("产品名在图标下方、位置一直留着，文字只由语言包填入（不写死任何一种语言）", () => {
+    expect(html).toMatch(
+      /<div class="startup-brand">\s*<img class="startup-mark"[^>]*>\s*<div class="startup-name"><\/div>/,
+    );
+    expect(head).toMatch(/\.startup-name\s*\{[^}]*height: 28px;/);
+    expect(shell).toContain('shell.querySelector(".startup-name")');
+    expect(shell).toContain("name.textContent = text");
+    expect(read("src/main.tsx")).toContain('startup.name(i18n.default.t("app.name"))');
+    expect(designDoc).toMatch(/产品名跟随界面语言/);
+  });
+
+  it("最短停留正好是呼吸满一轮的时刻；揭页 0.36 秒交叉淡入；兜底时限只在 startupShell.ts 定义", () => {
+    const popMs = Number(head.match(/startup-pop ([\d.]+)s/)?.[1]) * 1000;
+    const breathe = head.match(
+      /startup-breathe ([\d.]+)s cubic-bezier\(0\.37, 0, 0\.63, 1\) ([\d.]+)s infinite/,
+    );
+    const periodMs = Number(breathe?.[1]) * 1000;
+    const restMs = Number(breathe?.[2]) * 1000;
+    const holdMs = Number(shell.match(/STARTUP_MIN_HOLD_MS = (\d+)/)?.[1]);
+    // 歇到弹出收尾之后才开始呼吸；停留到呼吸满一轮（图标回到全不透明）才揭页
+    expect(restMs).toBeGreaterThanOrEqual(popMs);
+    expect(holdMs).toBe(restMs + periodMs);
+    expect(shell).toContain("STARTUP_READY_FALLBACK_MS = 3000");
+    expect(shell).toContain("STARTUP_REMOVE_MS = 500");
+    expect([...head.matchAll(/transition: opacity 0\.36s ease-(?:in|out);/g)]).toHaveLength(2);
+    expect(designDoc).toMatch(/至少停留 4 秒/);
+    expect(designDoc).toMatch(/`#root` 0\.36 秒淡入/);
+    // 减少动态效果与自动化驾驭的浏览器不停留：前者没有动画可看，后者是冒烟脚本
+    expect(shell).toMatch(/if \(reducedMotion \|\| view\?\.navigator\.webdriver\) done\("hold"\)/);
+    expect(designDoc).toMatch(
+      /自动化驾驭的浏览器（`navigator\.webdriver`，冒烟脚本用的）同样不停留/,
+    );
   });
 });
 

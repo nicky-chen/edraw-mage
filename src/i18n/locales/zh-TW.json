@@ -15,7 +15,8 @@
     "openingTool": "正在開啟工具…",
     "toolUnavailable": "工具載入失敗",
     "openingEditor": "正在開啟編輯器…",
-    "editorUnavailable": "編輯器載入失敗，請重試或返回首頁。"
+    "editorUnavailable": "編輯器載入失敗，請重試或返回首頁。",
+    "starting": "正在啟動…"
   },
   "common": {
     "close": "關閉",

@@ -15,7 +15,8 @@
     "windowRestore": "还原",
     "windowClose": "关闭窗口",
     "name": "句芒图示",
-    "version": "v{{version}} · {{os}} / {{arch}}"
+    "version": "v{{version}} · {{os}} / {{arch}}",
+    "starting": "正在启动…"
   },
   "common": {
     "close": "关闭",

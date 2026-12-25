@@ -15,7 +15,8 @@
     "openingTool": "Opening tool…",
     "toolUnavailable": "Could not load tool",
     "openingEditor": "Opening the editor…",
-    "editorUnavailable": "The editor could not load. Try again or return home."
+    "editorUnavailable": "The editor could not load. Try again or return home.",
+    "starting": "Starting up…"
   },
   "common": {
     "close": "Close",

@@ -5,9 +5,113 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/png" href="/src/mark.png" />
     <title>句芒图示</title>
+    <!--
+      启动壳（契约见 DESIGN.md「启动壳」）：样式内联，不等样式表就能画出来，窗口一出来正中是应用图标而不是空白。
+      图标带着产品名先弹出，随后呼吸闪烁；名字在语言包就绪后由 src/app-shell/startupShell.ts 填入，
+      揭开主界面也在那里决定：给 <body> 加 startup-ready。
+    -->
+    <style>
+      #root {
+        opacity: 0;
+        transition: opacity 0.36s ease-out;
+      }
+      body.startup-ready #root {
+        opacity: 1;
+      }
+      #startup {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: opacity 0.36s ease-in;
+      }
+      body.startup-ready #startup {
+        pointer-events: none;
+        opacity: 0;
+      }
+      /* 图标和名字是一组：一起弹出、一起呼吸。整组不接指针，按下落在整块的拖拽区上。 */
+      .startup-brand {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        pointer-events: none;
+        opacity: 0;
+        transform: scale(0.72);
+        transform-origin: center;
+        /* 弹出收尾后歇 1.2 秒开始呼吸，一直闪到主界面揭开；呼吸不动 transform。
+           一轮 2.8 秒、正弦式缓动（cubic-bezier(0.37, 0, 0.63, 1)）：明暗变化最快的时刻与参考节奏持平，转折柔和。 */
+        animation:
+          startup-pop 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+          startup-breathe 2.8s cubic-bezier(0.37, 0, 0.63, 1) 1.2s infinite;
+      }
+      /* 图里带一成透明留白：元素 120，看得见的底板是 96。 */
+      .startup-mark {
+        width: 120px;
+        height: 120px;
+        filter: drop-shadow(0 20px 25px rgb(0 0 0 / 0.2)) drop-shadow(0 8px 10px rgb(0 0 0 / 0.2));
+      }
+      /* 名字的位置一直留着：语言包就绪前是空的，填进来时图标不跳。 */
+      .startup-name {
+        margin-top: 8px;
+        height: 28px;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 28px;
+        white-space: nowrap;
+        color: hsl(var(--foreground, 0 0% 10%));
+      }
+      /* 揭开时定在当前帧，随启动壳一起淡出，不在淡出的半路上忽明忽暗。 */
+      body.startup-ready .startup-brand {
+        animation-play-state: paused;
+      }
+      @keyframes startup-pop {
+        0% {
+          opacity: 0;
+          transform: scale(0.72);
+        }
+        38% {
+          opacity: 1;
+          transform: scale(1.045);
+        }
+        58% {
+          transform: scale(0.985);
+        }
+        76% {
+          transform: scale(1.008);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes startup-breathe {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.4;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .startup-brand {
+          opacity: 1;
+          transform: none;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="startup" data-tauri-drag-region role="status" aria-busy="true">
+      <div class="startup-brand">
+        <img class="startup-mark" src="/src/mark.png" alt="" />
+        <div class="startup-name"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

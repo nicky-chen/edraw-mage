@@ -118,7 +118,8 @@ src/
   lib/defaultSettings.json  应用设置的出厂默认值（「选项」的「恢复默认」；与引擎的 AppSettings::default() 有测试钉着一致）
   lib/types/bindings/   ts-rs 生成物（不要手改）
   lib/designBaseline.test.ts   设计契约回归锁
-  app-shell/ 标题栏（多文档标签条）、设置对话框（「选项」）、「打开」对话框、版本提示
+  app-shell/ 标题栏（多文档标签条）、设置对话框（「选项」）、「打开」对话框、版本提示、startupShell
+              （启动壳的退场握手：index.html 内联的图标与产品名弹出、呼吸闪烁，停留够且首屏已提交才揭页）
   start/      首页（模板目录）、subcategoryIcons（模板分类 / 子分类的图标映射）
   ribbon/     功能区：自研 Tab / Group / 各档按钮 / 分离按钮 / Gallery / RibbonMenu 下拉浮层、符号选择器、
               命令搜索、FileMenu（「文件」弹层）、HistoryMenu（撤销 / 重做历史下拉）、protectionList
@@ -246,11 +247,11 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
+- edraw-mage 对照 ZCode 做界面时：源码快照在 /Users/chenxing/Documents/work/ZCode（monorepo，桌面端在 packages/desktop/src、界面在 packages/ui/s…
+- edraw-mage 的 target 膨胀（实测 12-24 三天涨到 53G）几乎全是 macOS debug 构建留在 `target/debug/deps` 的随机名 `*.rcgu.o`（本库 `edraw_mage_lib` 每…
 - 句芒图示应用图标使用紫蓝青渐变底上的白色几何 M，M 两端的圆角方节点和中间的菱形节点呼应首版流程图。
 - edraw-mage 的简体中文产品名使用「句芒图示」，繁体中文使用「句芒圖示」。
 - edraw-mage 对照参考实现做审计时的导航：/Users/chenxing/Documents/work/edraw/drawio 是新版 mxgraph 命名空间包——单元素缩放/旋转在 mxgraph/src/handler/mx…
-- edraw-mage 的对照审计参考实现在 /Users/chenxing/Documents/work/edraw/（excalidraw、drawio、drawnix、next-ai-draw-io）：drawio 的撤销 / 重做实现…
-- edraw-mage 直角连接线避障（`routing::route_around_boxes`，只在没有用户拐点时启用）：两端所在元素的外接框照绕（出线方向与另一端相反时不再穿过自己的图形），途中障碍取其他图形 / 文字的呈现外接框、包含…
 
 （受管块：gromang 自动维护，手改会被覆盖）
 <!-- gromang:project-memory:end -->
