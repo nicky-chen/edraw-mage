@@ -1,3 +1,4 @@
+import { pressLibraryItem } from "./libraryPointer";
 import {
   useCallback,
   useState,
@@ -141,7 +142,10 @@ export function SymbolGrid({
               if (e.currentTarget.matches(":focus-visible")) show(symbol, e.currentTarget, 0);
             }}
             onBlur={close}
-            onPointerDown={close}
+            onPointerDown={(event) => {
+              close();
+              pressLibraryItem(event, {symbol: symbol.id, stencil: splitSymbolId(symbol.id).stencil});
+            }}
             onClick={() => {
               close();
               onInsert(symbol);

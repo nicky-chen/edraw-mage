@@ -67,6 +67,26 @@ try {
           return;
         }
       };
+      // 模拟原生宿主接管 HTML 拖放，左栏仍须独立完成指针插入。
+      await p.evaluate(() => {
+        window.addEventListener(
+          "pointerdown",
+          (e) => {
+            window.lastPointerId = e.pointerId;
+          },
+          true,
+        );
+        for (const name of ["dragstart", "dragover", "drop"]) {
+          window.addEventListener(
+            name,
+            (e) => {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            },
+            true,
+          );
+        }
+      });
       const centerPage = await center(page);
       await search.fill("UML");
       await button(zh.library.collapseAll).click();
@@ -78,6 +98,32 @@ try {
       await drag(decision, centerPage, true);
       assert.deepEqual((await scene()).items, initial.items);
       assert.deepEqual((await scene()).history, initial.history);
+      for (const destination of ["source", "toolbar", "blur", "cancel"]) {
+        await drag(decision, centerPage);
+        if (destination === "blur") await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+        else if (destination === "cancel") {
+          await decision.evaluate((button) =>
+            button.dispatchEvent(
+              new PointerEvent("pointercancel", { pointerId: window.lastPointerId, bubbles: true }),
+            ),
+          );
+        } else {
+          await p.mouse.move(
+            ...(await center(destination === "source" ? decision : button("撤销"))),
+          );
+        }
+        await p.mouse.up();
+        await overlay.waitFor({ state: "detached" });
+        assert.equal(await p.locator("[data-library-drag]").count(), 0);
+        assert.deepEqual((await scene()).history, initial.history, destination);
+      }
+      // 只有一次移动，不能依赖上一次预览返回，也不能在源按钮再插一次。
+      await p.mouse.move(...(await center(decision)));
+      await p.mouse.down();
+      await p.mouse.move(...centerPage);
+      await fire("element_insert", () => p.mouse.up());
+      assert.equal((await scene()).items.length, 1);
+      assert.deepEqual((await undo()).items, initial.items);
       await fire("element_insert", () => decision.click());
       const base = await scene();
       assert.equal(base.items.length, 1);

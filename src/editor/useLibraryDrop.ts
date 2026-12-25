@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type RefObject,
+  useState,
+} from "react";
 import { structurePreview } from "@/lib/ipc";
 import { useEditorActions } from "@/lib/editorActions";
 import { splitSymbolId } from "@/lib/symbolNames";
@@ -6,14 +14,25 @@ import type { Point } from "@/lib/types/bindings/Point";
 import type { StructurePreview } from "@/lib/types/bindings/StructurePreview";
 import type { StructureProbe } from "@/lib/types/bindings/StructureProbe";
 import { readSymbolDrop, readStructureDrop, type LibraryStructure } from "@/library/symbolDrag";
+import { listenLibraryPointer, type LibraryItem } from "@/library/libraryPointer";
 import { symbolAtPointer } from "./layout";
 
 type Source = { role: LibraryStructure } | { symbol: string };
 
 /** 浏览器只在 dragstart 和 drop 开放拖动内容，途经画布时使用本窗口记录的来源。
  * 预览最多一条请求在途，只跟进最新指针位置。实际放下一律重新读取载荷。 */
-export function useLibraryDrop(zoom: number, page?: string) {
+export function useLibraryDrop(
+  zoom: number,
+  page: string | undefined,
+  viewport: RefObject<HTMLElement>,
+  point: (x: number, y: number) => Point,
+  drop: (item: LibraryItem, at: Point) => void,
+) {
   const { symbols } = useEditorActions();
+  const sizes = useMemo(
+    () => new Map(symbols.flatMap((g) => g.symbols.map((s) => [s.id, s] as const))),
+    [symbols],
+  );
   const source = useRef<Source>();
   const sequence = useRef(0);
   const last = useRef<Point>();
@@ -69,13 +88,12 @@ export function useLibraryDrop(zoom: number, page?: string) {
       busy.current = false;
     }
   };
-  const over = (at: Point) => {
-    const src = source.current;
+  const over = (at: Point, src = source.current) => {
     if (!src || (last.current?.x === at.x && last.current.y === at.y)) return;
     last.current = at;
     if ("role" in src) queued.current = { kind: "symbol", role: src.role, at };
     else {
-      const size = symbols.flatMap((g) => g.symbols).find((s) => s.id === src.symbol);
+      const size = sizes.get(src.symbol);
       if (!size) return;
       queued.current = {
         kind: "library",
@@ -89,5 +107,22 @@ export function useLibraryDrop(zoom: number, page?: string) {
     }
     void flush();
   };
+  const latest = useRef({ over, drop });
+  useLayoutEffect(() => {
+    latest.current = { over, drop };
+  });
+  useLayoutEffect(() => {
+    if (!page || zoom <= 0 || !viewport.current) return;
+    return listenLibraryPointer({
+      viewport: viewport.current,
+      over(item, e) {
+        if (!("insert" in item)) latest.current.over(point(e.clientX, e.clientY), item);
+      },
+      clear,
+      drop(item, e) {
+        latest.current.drop(item, point(e.clientX, e.clientY));
+      },
+    });
+  }, [clear, page, point, viewport, zoom]);
   return { ghost, over, clear };
 }

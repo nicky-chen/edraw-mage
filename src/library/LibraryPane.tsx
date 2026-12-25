@@ -1,3 +1,4 @@
+import { pressLibraryItem } from "./libraryPointer";
 import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { chartLabelKey, kinds, type ChartKind } from "@/lib/chartSpec";
 import {
@@ -1045,6 +1046,7 @@ export function LibraryPane({
                   key={k}
                   data-library-choice=""
                   draggable
+                  onPointerDown={(event) => pressLibraryItem(event, { role: k })}
                   onDragStart={(event) => writeStructureDrag(event.dataTransfer, k)}
                   title={t("explore.dragStructure")}
                   className="flex flex-col items-center rounded-sm px-1 py-1 text-xs hover:bg-menu-hover"

@@ -1137,7 +1137,6 @@ export function CanvasStage({
       window.removeEventListener("blur", cancelPlacement);
     };
   }, [activePageId, tool, drawTool, cancelPlacement]);
-  const libraryDrop = useLibraryDrop(zoom, activePageId);
   useLayoutEffect(() => {
     if (activePageId) return clearPendingInput;
   }, [activePageId, clearPendingInput]);
@@ -1653,6 +1652,12 @@ export function CanvasStage({
     },
     [zoom],
   );
+
+  const libraryDrop = useLibraryDrop(zoom, activePageId, viewportRef, dropPoint, (item, at) => {
+    if ("role" in item) actions.arrange({ kind: "structure", action: { kind: "symbol", role: item.role, at } });
+    else if ("insert" in item) item.insert(at);
+    else onSymbolDrop?.(item, at);
+  });
 
   /**
    * 桌面端把文件拖进窗口：只挑得出图片的路径，逐个插到松开处（系统给的是物理像素，已换算成 CSS 像素）。
