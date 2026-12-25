@@ -13,7 +13,7 @@ import { callCount, makeActions, testScene } from "./testActions";
 /** 这一轮接线的五个选项卡（「开始」不在范围内）。 */
 const OTHER_TABS: RibbonTabId[] = ["insert", "design", "view", "symbols", "advanced"];
 
-/** 文档色板里的几个色（背景颜色菜单用它们）：白、墨色、纯色背景的默认浅蓝。 */
+/** 文档色板里的几个色（背景颜色菜单用它们）：白、墨色、浅蓝。 */
 const WHITE = documentColors.palette[0];
 const INK = documentColors.palette[1];
 const LIGHT_BLUE = documentColors.palette[5];
@@ -73,7 +73,9 @@ describe("五个选项卡不留空壳", () => {
     expect(names.length).toBeGreaterThan(0);
     for (let index = 0; index < names.length; index += 1) {
       // 每个控件都从干净的渲染点起：前一个控件打开的浮层不能影响后一个
-      const { actions, files, unmount } = renderTab(tab);
+      // 背景模式互斥。测试切回纯色时从网格开启的状态出发。
+      const { actions, files, unmount } = renderTab(tab, names[index] === "纯色背景"
+        ? { view: { ...makeActions().view, grid: true } } : {});
       const before = callCount(actions);
       const scrolledBefore = vi.mocked(Element.prototype.scrollBy).mock.calls.length;
       fireEvent.click(enabledControls()[index]);
@@ -454,21 +456,24 @@ describe("设计选项卡", () => {
     );
   });
 
-  it("纯色背景是切换按钮：按下态按页面有没有背景色算", () => {
-    const off = renderTab("design");
+  it("纯色背景只隐藏网格，不写入或清除纸张颜色", () => {
+    const empty = renderTab("design");
     const solid = screen.getByRole("button", { name: "纯色背景" });
-    expect(solid).toHaveAttribute("aria-pressed", "false");
+    expect(solid).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(solid);
-    expect(off.actions.page).toHaveBeenLastCalledWith({ kind: "background", color: LIGHT_BLUE });
-    off.unmount();
+    expect(empty.actions.page).not.toHaveBeenCalled();
+    expect(empty.actions.setView).not.toHaveBeenCalled();
+    empty.unmount();
 
-    const on = renderTab("design", {
+    const colored = renderTab("design", {
       scene: testScene({ page: { ...testScene().page, background: INK } }),
+      view: { ...makeActions().view, grid: true },
     });
-    const pressed = screen.getByRole("button", { name: "纯色背景" });
-    expect(pressed).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(pressed);
-    expect(on.actions.page).toHaveBeenLastCalledWith({ kind: "background", color: null });
+    const button = screen.getByRole("button", { name: "纯色背景" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(button);
+    expect(colored.actions.setView).toHaveBeenCalledWith({ grid: false });
+    expect(colored.actions.page).not.toHaveBeenCalled();
   });
 
   it("页面设置：自动扩展的按下态读页面真实值，点一下翻转；页面适应到绘图", () => {

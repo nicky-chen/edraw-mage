@@ -142,6 +142,12 @@ describe("设计基线 · 尺寸与间距", () => {
     expect(shellSizes).toMatchObject({
       "chrome-title": 36,
       ribbon: 100,
+      "insert-page": 62,
+      "insert-table": 57,
+      "insert-illustration": 321,
+      "insert-parts": 97,
+      "insert-text": 329,
+      "insert-other": 241,
       rail: 56,
       "rail-en": 88,
       "rail-item": 48,

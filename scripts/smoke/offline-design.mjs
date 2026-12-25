@@ -51,8 +51,30 @@ try {
         p.locator('.ribbon-popup [aria-label="#d9ecff" i]').first().click(),
       );
       assert.equal(color.page.background.toLowerCase(), "#d9ecff");
+      const mode = async grid => {
+        for (const [label, active] of [["网格背景", grid], ["纯色背景", !grid]]) {
+          assert.equal(await p.getByRole("button", { name: label, exact: true }).getAttribute("aria-pressed"), String(active));
+        }
+        const scene = await call("scene_get", {zoom: 1});
+        assert.deepEqual(scene.history, color.history);
+        assert.deepEqual(scene.page, color.page);
+      };
+      await mode(false);
+      await press("网格背景");
+      await mode(true);
+      await press("网格背景");
+      await mode(true);
+      await click("tab", "视图");
+      const grid = p.getByRole("checkbox", {name: "网格线", exact: true});
+      assert(await grid.isChecked());
+      await grid.click();
+      await click("tab", "设计");
+      await mode(false);
+      await press("网格背景");
+      await press("纯色背景");
+      await mode(false);
       await undo();
-      console.log(93, "背景色 OK");
+      console.log(93, "背景色与网格模式交叉切换、保留历史 OK");
       await press("背景图片");
       const [pick] = await Promise.all([
         p.waitForEvent("filechooser"),

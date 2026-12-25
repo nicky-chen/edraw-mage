@@ -15,7 +15,6 @@ import { createRecentList } from "@/lib/recentList";
 import { searchSymbols } from "@/lib/symbolDiscovery";
 import { commandKeys, isMacPlatform } from "@/lib/shortcuts";
 import { Icon } from "@/components/icons/Icon";
-import documentColors from "@/lib/documentColors.json";
 import type { EditorActions, RibbonTabId, ViewSettings } from "@/lib/editorActions";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import { cn } from "@/lib/utils";
@@ -67,13 +66,9 @@ function toggleAutoExpand(actions: EditorActions) {
   actions.page({ kind: "set_auto_expand", enabled: !enabled });
 }
 
-/** 纯色背景的默认色：文档色板里的浅蓝（色值是文档数据，见 documentColors，不写在这里）。 */
-const DEFAULT_BACKGROUND = documentColors.palette[5];
-
-/** 纯色背景的开关：有背景色就清掉，没有就用默认色。 */
-export function toggleSolidBackground(actions: EditorActions) {
-  const current = actions.scene?.page.background ?? null;
-  actions.page({ kind: "background", color: current ? null : DEFAULT_BACKGROUND });
+/** 背景模式只决定是否显示网格，保留纸张颜色与图片。 */
+export function setGridBackground(actions: EditorActions, grid: boolean) {
+  if (actions.scene && actions.view.grid !== grid) actions.setView({ grid });
 }
 
 /** 视图「显示」组里的开关：入口名的文案键后缀 → 显示设置里的字段名。 */
@@ -434,11 +429,18 @@ const COMMANDS: CommandEntry[] = [
     run: ({actions}) => actions.openThemeStudio(),
   },
   {
+    id: "design.gridBackground",
+    tab: "design",
+    groupKey: "ribbon.groups.background",
+    labelKey: "ribbon.bgGrid",
+    run: ({ actions }) => setGridBackground(actions, true),
+  },
+  {
     id: "design.solidBackground",
     tab: "design",
     groupKey: "ribbon.groups.background",
     labelKey: "ribbon.bgSolid",
-    run: ({ actions }) => toggleSolidBackground(actions),
+    run: ({ actions }) => setGridBackground(actions, false),
   },
   {
     id: "design.bgColor",

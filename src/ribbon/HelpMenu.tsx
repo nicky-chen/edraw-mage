@@ -1,5 +1,6 @@
 import { pasteAvailable, toggleBrush } from "./clipboardTools";
 import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Keyboard, BookOpen, Sparkles } from "lucide-react";
 import { Icon } from "@/components/icons/Icon";
@@ -193,7 +194,7 @@ export function HelpMenu() {
           },
         ]}
       />
-      {dialog === "news" && (
+      {dialog === "news" && createPortal(
         <Modal
           title={t("helpMenu.news")}
           onClose={close}
@@ -205,9 +206,10 @@ export function HelpMenu() {
               <p key={id}>{t(`helpMenu.${id}`)}</p>
             ))}
           </div>
-        </Modal>
+        </Modal>,
+        document.body,
       )}
-      {dialog === "keys" && (
+      {dialog === "keys" && createPortal(
         <KeysDialog
           close={close}
           initial={bindings}
@@ -227,7 +229,8 @@ export function HelpMenu() {
             const updated = await appSettingsSet({ ...settings, key_bindings: keys });
             setBindings(updated.key_bindings ?? []);
           }}
-        />
+        />,
+        document.body,
       )}
       {dialog === "table" && (
         <TableInsertDialog

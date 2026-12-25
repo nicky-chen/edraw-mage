@@ -89,6 +89,31 @@ try {
             assert.equal(data.count, count, key);
             if (mixed) assert.deepEqual(data.widths, baseline.get(key), key);
             else baseline.set(key, data.widths);
+            if (lang === "zh" && width === 1454 && ["insert", "design", "advanced"].includes(id)) {
+              const marks = await bar.evaluate(root => {
+                const buttons = root.querySelectorAll('[data-big-command][aria-haspopup], .design-split > button[aria-haspopup]');
+                return [...buttons].map(button => {
+                  const arrow = button.querySelector(":scope > svg:last-child").getBoundingClientRect();
+                  const body = button.closest(".design-split")?.firstElementChild ?? button;
+                  const text = body.querySelector("span.whitespace-nowrap").getBoundingClientRect();
+                  return { name: button.getAttribute("aria-label"), center: arrow.y + arrow.height / 2,
+                    label: text.y + text.height / 2 };
+                });
+              });
+              console.log(key, data.widths, marks);
+              assert(marks.length > 0, key);
+              for (const mark of marks) {
+                assert(Math.abs(mark.center - 127) <= 1, mark.name);
+                assert(Math.abs(mark.label - 116) <= 1, mark.name);
+              }
+              if (id === "insert") {
+                let x = 0;
+                data.widths.forEach((width, i) => {
+                  x += width;
+                  assert(Math.abs(x - [62, 119, 440, 537, 866, 1107][i]) <= 2, key + " boundary " + x);
+                });
+              }
+            }
             if (id === "symbols") {
               const label = bar.locator('[data-big-command="penTool"] > span');
               if (width === 1100) {

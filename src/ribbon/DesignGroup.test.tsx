@@ -36,7 +36,7 @@ beforeEach(async () => {
 });
 
 describe("设计 · 背景组：网格背景", () => {
-  it("是切换按钮：按下态 = 现在开着网格线，点一下翻转", () => {
+  it("与纯色背景互斥，重复选中网格保持原状", () => {
     const off = renderDesign();
     const grid = screen.getByRole("button", { name: "网格背景" });
     expect(grid).toHaveAttribute("aria-pressed", "false");
@@ -48,7 +48,9 @@ describe("设计 · 背景组：网格背景", () => {
     const pressed = screen.getByRole("button", { name: "网格背景" });
     expect(pressed).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(pressed);
-    expect(on.actions.setView).toHaveBeenLastCalledWith({ grid: false });
+    expect(on.actions.setView).not.toHaveBeenCalled();
+    expect(on.actions.page).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "纯色背景" })).toHaveAttribute("aria-pressed", "false");
   });
 });
 

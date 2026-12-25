@@ -560,6 +560,17 @@ describe("功能区顶部 · 命令搜索", () => {
     expect(search()).toHaveValue("");
   });
 
+  it.each([["网格背景", true], ["纯色背景", false]] as const)(
+    "搜索 %s 切换显示模式，保留页面颜色", async (name, grid) => {
+      const { actions } = renderRibbon({ view: { ...makeActions().view, grid: !grid } });
+      fireEvent.change(search(), { target: { value: name } });
+      const list = await screen.findByRole("listbox");
+      fireEvent.click(within(list).getByRole("option", { name: new RegExp(name) }));
+      expect(actions.setView).toHaveBeenCalledWith({ grid });
+      expect(actions.page).not.toHaveBeenCalled();
+    },
+  );
+
   it("英文界面里按英文也能搜到同一个入口", async () => {
     await changeLanguage("en");
     renderRibbon();

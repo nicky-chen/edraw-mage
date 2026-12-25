@@ -360,9 +360,15 @@ html:lang(en) .save-symbol-label { display: none; }
 [data-ribbon-tab="insert"] > div { @apply my-1.5 h-auto px-2; }
 [data-ribbon-tab="insert"] > div:first-child { @apply pl-0.5 pr-2; }
 [data-ribbon-tab="insert"] > div:nth-child(3) { @apply pr-3; }
-[data-ribbon-tab="insert"] :is([data-big-command], .design-split button) > svg:first-child { @apply text-foreground; }
-[data-ribbon-tab="insert"] .design-split button:last-child > svg { @apply -mt-0.5; }
-[data-ribbon-tab="insert"] [data-big-command] > svg:last-child { @apply mb-0.5; }
+[data-ribbon-tab="insert"] :is([data-big-command], .design-split > button:first-child):enabled > svg:first-child { @apply text-foreground; }
+@media (min-width: 1440px) {
+  html:lang(zh) [data-ribbon-tab="insert"] > div:nth-child(1) { @apply min-w-insert-page; }
+  html:lang(zh) [data-ribbon-tab="insert"] > div:nth-child(2) { @apply min-w-insert-table; }
+  html:lang(zh) [data-ribbon-tab="insert"] > div:nth-child(3) { @apply min-w-insert-illustration; }
+  html:lang(zh) [data-ribbon-tab="insert"] > div:nth-child(4) { @apply min-w-insert-parts; }
+  html:lang(zh) [data-ribbon-tab="insert"] > div:nth-child(5) { @apply min-w-insert-text; }
+  html:lang(zh) [data-ribbon-tab="insert"] > div:nth-child(6) { @apply min-w-insert-other; }
+}
 @media (max-width: 1150px) {
   [data-ribbon-tab="insert"] > div:nth-child(n+2) { @apply px-1; }
 }
@@ -383,9 +389,13 @@ html:lang(en) .save-symbol-label { display: none; }
 [data-ribbon-tab="design"] [data-big-command][aria-pressed="true"] { @apply bg-menu-hover text-foreground; }
 :is([data-ribbon-tab="design"], [data-ribbon-tab="insert"]) [data-big-command] > svg:first-child { @apply h-5 w-5; }
 :is([data-ribbon-tab="design"], [data-ribbon-tab="insert"]) [data-big-command] > svg:last-child {
-  @apply bottom-1 right-auto top-auto h-2.5 w-2.5;
+  @apply bottom-0.5 right-auto top-auto h-2.5 w-2.5;
 }
-[data-ribbon-tab="design"] :is([data-big-command], .design-split button, .design-defaults button.h-6) > svg:first-child { @apply text-foreground; }
+[data-ribbon-tab="design"] :is([data-big-command], .design-split > button:first-child, .design-defaults button.h-6):enabled > svg:first-child { @apply text-foreground; }
+[data-ribbon-tab="advanced"] .design-split > button:first-child { @apply pt-1; }
+:is([data-ribbon-tab="insert"], [data-ribbon-tab="design"], [data-ribbon-tab="advanced"]) .design-split > button:last-child > svg { @apply -mt-0.5; }
+.design-split:has(> button:first-child:disabled):has(> button:last-child:disabled),
+:is([data-ribbon-tab="design"], [data-ribbon-tab="insert"]) [data-big-command]:disabled:hover { @apply bg-transparent; }
 [data-ribbon-tab="design"] .design-defaults { @apply ml-2.5 gap-0 pt-1; }
 [data-ribbon-tab="design"] .design-defaults button.h-6 { @apply h-5 gap-0.5 px-0.5; }
 [data-ribbon-tab="design"] .design-defaults button.h-6 > svg:first-child { @apply h-3.5 w-3.5; }

@@ -14,7 +14,6 @@ import {
 import type { FrameSides } from "@/lib/types/bindings/FrameSides";
 import type { TitlePosition } from "@/lib/types/bindings/TitlePosition";
 
-import { BigButton } from "./RibbonControls";
 import {
   BigButtonTrigger,
   RibbonMenu,
@@ -24,9 +23,6 @@ import {
   SplitTrigger,
   type SplitTriggerProps,
 } from "./RibbonMenu";
-
-// 「设计」选项卡「背景」组里这一轮接通的三个按钮：网格背景（显示开关）、边框和标题（页面属性）、
-// 水印（页面属性）。后两个是「切换 + 下拉」的分体大按钮：主体切换开 / 关，箭头打开预置菜单。
 
 /**
  * 分体大按钮的触发器：主体（图标在上、标签在下）切换当前页的开关，下方的箭头点开预置菜单。
@@ -111,24 +107,6 @@ function presetItem(label: string, checked: boolean, glyph: ReactNode, onPick: (
       checked={checked}
       iconNode={glyph}
       onPick={onPick}
-    />
-  );
-}
-
-/**
- * 网格背景：切换画布上的网格线（与视图选项卡的「网格线」是同一个显示开关）。
- * 按下态 = 现在开着网格线。
- */
-export function GridBackgroundButton() {
-  const { t } = useTranslation();
-  const { scene, view, setView } = useEditorActions();
-  return (
-    <BigButton
-      icon="bgGrid"
-      label={t("ribbon.bgGrid")}
-      active={view.grid}
-      disabled={!scene}
-      onClick={() => setView({ grid: !view.grid })}
     />
   );
 }

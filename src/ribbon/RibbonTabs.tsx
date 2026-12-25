@@ -22,7 +22,7 @@ import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
 import { cn } from "@/lib/utils";
 
 import { GridMenu } from "./GridSetup";
-import { toggleSolidBackground } from "./commandSearch";
+import { setGridBackground } from "./commandSearch";
 import { PageSetupButtons } from "./PageSettings";
 import { BigButton, RibbonGroup, SmallButton } from "./RibbonControls";
 import {
@@ -54,7 +54,6 @@ import {
   BigSplitTrigger,
   BackgroundImageButton,
   BorderTitleButton,
-  GridBackgroundButton,
   WatermarkButton,
 } from "./designGroup";
 import { TableInsertDialog, TablePicker } from "./TablePicker";
@@ -460,15 +459,16 @@ function DesignTab() {
         </Stack>
       </RibbonGroup>
       <RibbonGroup label={g("background")} className="compact-background">
-        {/* 网格背景是显示开关：按下态 = 当前开着网格线 */}
-        <GridBackgroundButton />
-        {/* 纯色背景是切换按钮：按下态 = 当前页有背景色 */}
-        <BigButton
-          icon="bgSolid"
-          label={b("bgSolid")}
-          active={background !== null}
-          onClick={() => toggleSolidBackground(actions)}
-        />
+        {(["bgGrid", "bgSolid"] as const).map((mode) => (
+          <BigButton
+            key={mode}
+            icon={mode}
+            label={b(mode)}
+            active={actions.view.grid === (mode === "bgGrid")}
+            disabled={!scene}
+            onClick={() => setGridBackground(actions, mode === "bgGrid")}
+          />
+        ))}
         <RibbonMenu
           icon="bgColor"
           label={b("bgColor")}

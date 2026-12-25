@@ -144,12 +144,18 @@ try {
         console.log("表格鼠标与键盘共同选择、选项返回、九格插入与撤销、形状按列导航通过");
       }
       {
-        const help=async()=>{
+        const openHelp=async(name)=>{
           await press("帮助");
           const menu=control("menu","帮助");
-          await menu.getByRole("menuitem",{name:"键盘快捷键"}).click();
-          const sheet=control("dialog","键盘快捷键");
+          await menu.getByRole("menuitem",{name,exact:true}).click();
+          const sheet=control("dialog",name);
           await sheet.waitFor();
+          const backdrop=await sheet.locator("..").boundingBox();
+          assert.deepEqual(backdrop,{x:0,y:0,...p.viewportSize()},"帮助遮罩应覆盖整个窗口");
+          return sheet;
+        };
+        const help=async()=>{
+          const sheet=await openHelp("键盘快捷键");
           const rect=await sheet.boundingBox();
           assert.deepEqual([rect.width,rect.height],[648,820]);
           await snap("keys110");
@@ -180,6 +186,21 @@ try {
         await view.waitFor();
         await p.keyboard.press("Escape");
         assert.equal((await call("app_settings_get")).key_bindings,undefined);
+        const originalSize=p.viewportSize();
+        const collapse=p.locator("[data-ribbon-collapse]");
+        await collapse.click();
+        await p.setViewportSize({width:960,height:540});
+        const news=await openHelp("新功能");
+        await p.keyboard.press("Escape");
+        await news.waitFor({state:"hidden"});
+        const compact=await openHelp("键盘快捷键");
+        assert.equal((await compact.boundingBox()).height,540);
+        assert(await compact.locator("fieldset").evaluate(el=>el.clientHeight>0 && el.scrollHeight>el.clientHeight));
+        await p.keyboard.press("Escape");
+        await compact.waitFor({state:"hidden"});
+        assert.equal(await collapse.getAttribute("aria-expanded"),"false");
+        await p.setViewportSize(originalSize);
+        await collapse.click();
         console.log("帮助下拉、键盘窗口、冲突拦截、自定义按键执行与清除通过");
       }
       {
