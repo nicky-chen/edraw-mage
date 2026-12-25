@@ -217,6 +217,22 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     await expect(getScene(1)).rejects.toMatchObject({ code: "unknown", message: "HTTP 500" });
   });
 
+  it("读取中断进入失败分支，合法的空文档仍返回 null", async () => {
+    const fetch = stubFetch(true, 200, null);
+    fetch.mockResolvedValueOnce({ok: true, json: async () => JSON.parse("[")});
+    await expect(restoreDocument()).rejects.toBeInstanceOf(IpcError);
+    await expect(restoreDocument()).resolves.toBeNull();
+  });
+
+  it("目录拒绝空值和非列表，允许重试返回空列表", async () => {
+    stubFetch(true, 200, null);
+    await expect(symbolCatalog()).rejects.toBeInstanceOf(IpcError);
+    stubFetch(true, 200, {});
+    await expect(themeCatalog()).rejects.toBeInstanceOf(IpcError);
+    stubFetch(true, 200, []);
+    await expect(symbolCatalog()).resolves.toEqual([]);
+  });
+
   it("联调桥没启动（fetch 直接失败）也是 IpcError", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     await expect(getAppInfo()).rejects.toMatchObject({
@@ -415,8 +431,10 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await copyStyle({ source: "a", targets: ["b"], zoom });
     await previewTheme({ theme: "business", zoom, scheme: 1 });
     await applyTheme({ theme: "business", zoom });
+    invokeMock.mockResolvedValueOnce([]);
     await themeCatalog();
     await fontFamilies();
+    invokeMock.mockResolvedValueOnce([]);
     await symbolCatalog();
     await pagesRender();
     await stencilImport({ json: '{"schema":1}' });

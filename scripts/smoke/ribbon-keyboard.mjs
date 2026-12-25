@@ -25,7 +25,8 @@ try {
       await p.route("**/ipc/symbol_catalog", async route => {
         if (++attempts === 1) {
           await firstRequest;
-          await route.fulfill({ status: 500, json: { code: "io", message: "test" } });
+          if (lang === "zh") await route.fulfill({ status: 500, json: { code: "io", message: "test" } });
+          else await route.fulfill({ status: 200, contentType: "application/json", body: lang === "en" ? "[" : "null" });
         } else {
           await retryRequest;
           await route.continue();

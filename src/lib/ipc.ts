@@ -142,11 +142,12 @@ async function callBridge<T>(command: string, args?: Record<string, unknown>): P
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(args ?? {}),
   });
-  const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
     throw toIpcError(payload ?? new Error(`HTTP ${response.status}`));
   }
-  return payload as T;
+  // 读取被中断和合法的 JSON null 必须区分，前者交给调用方的失败与重试流程。
+  return response.json();
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -374,9 +375,16 @@ export function applyTheme(req: ThemeRequest): Promise<SceneDto> {
   return call<SceneDto>("theme_apply", { req });
 }
 
+/** 两个目录会直接参与首屏遍历，异常响应不能替换上次成功加载的列表。 */
+async function catalogList<T>(command: "theme_catalog" | "symbol_catalog"): Promise<T[]> {
+  const rows = await call<T[]>(command);
+  if (!Array.isArray(rows)) throw new IpcError("unknown", command);
+  return rows;
+}
+
 /** 内置主题目录（标识 + 配色）。 */
 export function themeCatalog(): Promise<ThemeSummary[]> {
-  return call<ThemeSummary[]>("theme_catalog");
+  return catalogList<ThemeSummary>("theme_catalog");
 }
 
 /** 内置模板目录（分类 → 子分类 → 模板，带缩略图 SVG 片段）。`zoom` 是缩略图的显示比例，引擎按它定线与文字的粗细。 */
@@ -428,7 +436,7 @@ export function libraryEdit(req: import("./types/bindings/LibraryEdit").LibraryE
 
 /** 符号目录（按分类分组，带缩略图路径）：内置符号在前，已装载的符号包各一组排在后面。 */
 export function symbolCatalog(): Promise<SymbolGroup[]> {
-  return call<SymbolGroup[]>("symbol_catalog");
+  return catalogList<SymbolGroup>("symbol_catalog");
 }
 
 /** 导入一个符号包（文件的 JSON 文本）：引擎校验、存进符号包目录、登进符号库；同标识的包替换。 */
