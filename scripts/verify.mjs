@@ -32,6 +32,10 @@ if (process.env.EM_VERIFY_PERF === "1") {
       EM_BASELINE: "0", EM_PERF_GATE: "1", EDRAW_WEBUI_DIST: path.join(root, "dist"),
       EM_BIN: path.join(root, "target/release", isWindows ? "edraw-mage.exe" : "edraw-mage"),
     }],
+    ["复杂文档分阶段采样", "node", ["scripts/smoke/complex-documents.mjs"], {
+      EDRAW_WEBUI_DIST: path.join(root, "dist"),
+      EM_BIN: path.join(root, "target/release", isWindows ? "edraw-mage.exe" : "edraw-mage"),
+    }],
   );
 }
 

@@ -332,6 +332,42 @@ mod tests {
     use crate::engine::dto::{InsertShapeRequest, PageAction, PageRequest};
     use crate::engine::model::ShapeKind;
 
+    /// 使用浏览器回归生成的同一批工程，隔离 SQLite 读取、场景计算和 IPC 编码耗时。
+    #[test]
+    #[ignore = "由 scripts/smoke/complex-documents.mjs 提供临时工程"]
+    fn complex_document_timings() {
+        use crate::engine::file_format::Project;
+        use std::time::Instant;
+        let root = std::path::PathBuf::from(std::env::var_os("EM_COMPLEX_FIXTURES").unwrap());
+        for name in ["crossings", "paragraphs", "images"] {
+            let mut state = EngineState::in_memory();
+            let bytes = std::fs::read(root.join(format!("{name}.emage"))).unwrap();
+            let mut project = Project::decode(&bytes).unwrap();
+            state.db.import_project(&mut project, None).unwrap();
+            let id = project.doc.id;
+            let mut times = [Vec::new(), Vec::new(), Vec::new()];
+            for _ in 0..5 {
+                let start = Instant::now();
+                let doc = state.db.load_document(&id).unwrap().unwrap();
+                times[0].push(start.elapsed().as_micros());
+                let start = Instant::now();
+                state.switch_editor(Some(new_editor(&state, doc)));
+                let mut scene = scene_snapshot(&state, 1.).unwrap();
+                pack_scene(&mut scene, true);
+                times[1].push(start.elapsed().as_micros());
+                let start = Instant::now();
+                let data = serde_json::to_vec(&scene).unwrap();
+                times[2].push(start.elapsed().as_micros());
+                assert!(data.len() > 1000);
+            }
+            let [read, scene, json] = times.map(|mut values| {
+                values.sort_unstable();
+                values[2]
+            });
+            println!("{name} SQLite={read}us scene+pack={scene}us JSON={json}us");
+        }
+    }
+
     #[test]
     fn flat_instances_keep_bounds_and_fall_back_for_missing_bounds() {
         let mut state = EngineState::in_memory();
