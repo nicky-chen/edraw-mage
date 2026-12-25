@@ -1,3 +1,5 @@
+import { fontCaps } from "@/lib/selectionCaps";
+import { fontAction, useTextFormat } from "./fontGroup";
 import { preferences } from "@/preferences";
 import { useQuickAccess } from "./QuickAccess";
 import { HelpMenu } from "./HelpMenu";
@@ -64,6 +66,20 @@ function QatButton({
       className="flex h-6 w-6 items-center justify-center rounded-sm text-foreground hover:bg-background disabled:text-disabled"
     >
       <Icon name={icon} size={16} />
+    </button>
+  );
+}
+
+function QuickBold() {
+  const { t } = useTranslation();
+  const { scene } = useEditorActions();
+  const { active, onClick } = fontAction(useTextFormat(), "bold");
+  const label = t("ribbon.bold");
+  return (
+    <button type="button" title={label} aria-label={label} aria-pressed={active}
+      disabled={!fontCaps(scene).canFormat} onClick={onClick}
+      className="flex h-6 w-6 items-center justify-center rounded-sm text-foreground hover:bg-background aria-pressed:bg-accent aria-pressed:text-primary disabled:text-disabled">
+      <Icon name="bold" size={16} />
     </button>
   );
 }
@@ -336,6 +352,9 @@ export function Ribbon({
 
   const quick = useQuickAccess();
   const shortcuts = quick.render({
+    import: <QatButton icon="import" label={t("qat.fileMenu.import")} disabled={!files} onClick={() => files?.pick(true)} />,
+    export: <ExportMenuButton />,
+    bold: <QuickBold />,
     create: <QatButton icon="pageAdd" label={t("qat.fileMenu.new")} onClick={actions.newDocument} />,
     saveAs: <QatButton icon="saveAs" label={t("qat.fileMenu.saveAs")} disabled={!files} onClick={() => files?.save(true)} />,
     print: <QatButton icon="print" label={t("qat.fileMenu.print")} onClick={actions.print} />,
@@ -526,7 +545,7 @@ export function Ribbon({
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2 pr-2">
           {/* 导出：图片 / PDF / SVG / 打印的下拉 */}
-          <ExportMenuButton />
+          {!quick.exportPinned && <ExportMenuButton />}
           <PlannedControl>
             <QatTextButton icon="share" label={t("qat.share")} disabled />
           </PlannedControl>

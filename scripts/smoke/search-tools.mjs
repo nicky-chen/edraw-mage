@@ -36,7 +36,10 @@ try {
         if (result) {
           const r = await result;
           assert(r.ok(), await r.text());
-          return r.json();
+          const scene = await r.json();
+          // WebKit 可先收到 IPC 响应，再提交上一条命令的界面更新和焦点恢复。
+          await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
+          return scene;
         }
       };
       const tools = t.ribbon.tools;

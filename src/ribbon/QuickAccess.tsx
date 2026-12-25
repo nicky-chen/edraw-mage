@@ -24,6 +24,9 @@ const labels = {
   create: "qat.fileMenu.new",
   saveAs: "qat.fileMenu.saveAs",
   print: "qat.fileMenu.print",
+  import: "qat.fileMenu.import",
+  export: "qat.export",
+  bold: "ribbon.bold",
 } as const;
 type Command = keyof typeof labels;
 const commands = Object.keys(labels) as Command[];
@@ -38,6 +41,9 @@ const defaults = {
   create: false,
   saveAs: false,
   print: false,
+  import: false,
+  export: false,
+  bold: false,
   below: false,
 };
 
@@ -106,7 +112,7 @@ export function useQuickAccess() {
       role="group"
       aria-label={t("qat.quick")}
       data-quick-access={visible.below ? "below" : "top"}
-      data-extended={visible.create || visible.saveAs || visible.print || undefined}
+      data-extended={visible.create || visible.saveAs || visible.print || visible.import || visible.export || visible.bold || undefined}
       onContextMenu={(event) => {
         if ((event.target as Element).closest('[role="menu"]')) return;
         event.preventDefault();
@@ -144,6 +150,9 @@ export function useQuickAccess() {
       {visible.create && buttons.create}
       {visible.saveAs && buttons.saveAs}
       {visible.print && buttons.print}
+      {visible.import && buttons.import}
+      {visible.export && buttons.export}
+      {visible.bold && buttons.bold}
       <RibbonMenu label={t("qat.customizeQuick")} trigger={Customize}>
         {commands.map((name) => (
           <RibbonMenuCheckItem
@@ -168,5 +177,5 @@ export function useQuickAccess() {
       {!visible.below && <span className="mx-1 h-4 w-px bg-border" />}
     </div>
   );
-  return { below: visible.below, render };
+  return { below: visible.below, exportPinned: visible.export, render };
 }

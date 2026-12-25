@@ -949,7 +949,7 @@ describe("快速访问工具栏", () => {
     );
     const bar = within(screen.getByRole("group", { name: "快速访问工具栏" }));
     const button = (name: string) => bar.getByRole("button", {name});
-    for (const name of ["新建", "另存为", "打印"]) {
+    for (const name of ["新建", "另存为", "打印", "导入", "导出", "加粗"]) {
       if (name === "打印") fireEvent.keyDown(button("保存"), {key: "F10", shiftKey: true});
       else fireEvent.contextMenu(button("保存"));
       fireEvent.click(screen.getByRole("menuitemcheckbox", {name}));
@@ -958,6 +958,16 @@ describe("快速访问工具栏", () => {
     expect(actions.print).not.toHaveBeenCalled();
     expect(actions.newDocument).not.toHaveBeenCalled();
     expect(files.save).not.toHaveBeenCalled();
+    expect(files.pick).not.toHaveBeenCalled();
+    expect(actions.openExport).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("button", {name:"导出"})).toHaveLength(1);
+    fireEvent.click(button("导入"));
+    expect(files.pick).toHaveBeenCalledWith(true);
+    fireEvent.click(button("导出"));
+    const menu = screen.getByRole("menu", {name:"导出"});
+    fireEvent.click(within(menu).getByRole("menuitem", {name:"导出为PDF"}));
+    expect(actions.openExport).toHaveBeenCalledWith("pdf");
+    expect(button("加粗")).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(button("新建"));
     fireEvent.click(button("另存为"));
     fireEvent.click(button("打印"));

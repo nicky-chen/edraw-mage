@@ -78,6 +78,26 @@ try {
           };
           for (const label of [t.qat.moreSaveOptions, t.qat.export, t.helpMenu.title])
             await inspect(label);
+          const quick = p.locator("[data-quick-access]");
+          const customize = quick.locator("[data-quick-customize]");
+          for (const label of [t.qat.fileMenu.import, t.qat.export, t.ribbon.bold]) {
+            await customize.click();
+            await popup.getByRole("menuitemcheckbox", { name: label, exact: true }).click();
+            await quick.getByRole("button", { name: label, exact: true }).waitFor();
+          }
+          assert.equal(await option(t.qat.export).count(), 1);
+          await inspect(t.qat.export);
+          await customize.click();
+          await popup.getByRole("menuitemcheckbox", { name: t.qat.belowRibbon }).click();
+          await p.locator('[data-quick-access="below"]').waitFor();
+          await quick.getByRole("button", {name:t.qat.export, exact:true}).click();
+          await popup.getByRole("menuitem", { name: t.qat.fileMenu.print, exact: true }).waitFor();
+          await p.keyboard.press("Escape");
+          await customize.click();
+          await popup.getByRole("menuitem", { name: t.qat.resetQuick }).click();
+          await p.locator('[data-quick-access="top"]').waitFor();
+          assert.equal(await quick.getByRole("button", {name:t.qat.export, exact:true}).count(), 0);
+          assert.deepEqual((await run("scene_get")).history, before.history);
           const jump = async (dir, label) => {
             await inspect(label, true);
             await option(label).press("ArrowDown");
