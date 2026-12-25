@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Icon, type IconName } from "@/components/icons/Icon";
 import { useEditorActions } from "@/lib/editorActions";
 import { assetIdOfHref, chooseImage, readImagePick } from "@/lib/imageAssets";
 import { assetUpload } from "@/lib/ipc";
@@ -14,7 +13,6 @@ import {
 } from "@/lib/pageDecorations";
 import type { FrameSides } from "@/lib/types/bindings/FrameSides";
 import type { TitlePosition } from "@/lib/types/bindings/TitlePosition";
-import { cn } from "@/lib/utils";
 
 import { BigButton } from "./RibbonControls";
 import {
@@ -23,7 +21,8 @@ import {
   RibbonMenuIconItem,
   RibbonMenuRadioItem,
   RibbonMenuSeparator,
-  type RibbonMenuTriggerProps,
+  SplitTrigger,
+  type SplitTriggerProps,
 } from "./RibbonMenu";
 
 // 「设计」选项卡「背景」组里这一轮接通的三个按钮：网格背景（显示开关）、边框和标题（页面属性）、
@@ -33,41 +32,8 @@ import {
  * 分体大按钮的触发器：主体（图标在上、标签在下）切换当前页的开关，下方的箭头点开预置菜单。
  * 两半连体：`aria-pressed` 只在主体上，`aria-haspopup` / `aria-expanded` 只在箭头上。
  */
-export function BigSplitTrigger({
-  label,
-  disabled,
-  open,
-  toggle,
-  icon,
-  active,
-  onMain,
-  mainDisabled,
-  arrowLabel,
-}: RibbonMenuTriggerProps & {
-  icon: IconName;
-  /** 主体此刻是否生效（当前页有这个页面属性）。 */
-  active?: boolean;
-  /** 点主体：切换开 / 关。 */
-  onMain: () => void;
-  mainDisabled?: boolean;
-  /** 箭头的无障碍名称（「…的更多选项」）。 */
-  arrowLabel: string;
-}) {
-  return (
-    <span className={cn("design-split inline-flex h-design-action flex-col items-stretch rounded-md hover:bg-menu-hover", (active || open) && "bg-menu-hover", disabled && "text-disabled")}>
-      <button type="button" aria-label={label} title={label} disabled={disabled || mainDisabled}
-        aria-pressed={active} onClick={() => { if (open) toggle(); onMain(); }}
-        className="flex flex-1 flex-col items-center gap-2 px-2 pt-1.5 text-xs leading-4">
-        <Icon name={icon} size={20} className={cn((disabled || mainDisabled) && "opacity-50")} />
-        <span className="whitespace-nowrap">{label}</span>
-      </button>
-      <button type="button" title={arrowLabel} aria-label={arrowLabel}
-        aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={toggle}
-        className="flex h-3 items-start justify-center rounded-b-md hover:bg-border">
-        <Icon name="menuTriangle" size={10} className="text-tertiary" />
-      </button>
-    </span>
-  );
+export function BigSplitTrigger(props: SplitTriggerProps) {
+  return <SplitTrigger {...props} size="design" />;
 }
 
 /** 「边框和标题」预置的示意小图形：页面轮廓 + 边框线 + 标题条（自绘，只用图标色）。 */

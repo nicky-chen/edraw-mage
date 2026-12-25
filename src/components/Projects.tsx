@@ -1,3 +1,4 @@
+import { PROJECT_FORMATS } from "@/lib/export";
 import { createContext, useContext, useState, useRef, useEffect, useCallback } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
@@ -26,7 +27,7 @@ function download(data: string, title: string) {
   const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = title.replace(/[/\\:]/g, "_") + ".emage";
+  link.download = title.replace(/[/\\:]/g, "_") + "." + PROJECT_FORMATS[0].extension;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
@@ -71,9 +72,18 @@ export function useProjectFiles(
         ["drawio:style", t("project.drawioStyle")],
         ["drawio:edge", t("project.drawioEdge")],
       ]);
-      report(
-        [t("project.warnings"), ...reply.warnings.map((key) => messages.get(key) ?? key)].join(" "),
-      );
+      const details: string[] = [];
+      const packs = new Set<string>();
+      for (const key of reply.warnings) {
+        const text = messages.get(key);
+        if (!text && key.includes("/")) packs.add(key.split("/")[0]);
+        else details.push(text ?? key);
+      }
+      if (packs.size) {
+        const names = [...packs].slice(0, 5).join(", ") + (packs.size > 5 ? "…" : "");
+        details.push(t("project.missingPacks", { total: packs.size, names }));
+      }
+      report([t("project.warnings"), ...details].join(" "));
     }
   };
   const writeProject = useCallback(

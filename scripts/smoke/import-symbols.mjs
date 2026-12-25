@@ -95,8 +95,22 @@ try {
     const ports = await verify(call, await call("doc_restore", { zoom: 1 }));
     console.log(process.env.EM_BROWSER, stencils.length, "个符号", ports, "个连接点，拉线、移动、撤销、工程及重启通过");
   }, "design/stencils");
-  await withBridge(db, async (call) => {
+  await withBridge(db, async (call, url) => {
     const fallback = await call("doc_restore", { zoom: 1 });
+    const archive = await call("project", { kind: "export", id: fallback.doc.id });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1100, height: 700 } });
+    p.setDefaultTimeout(8000);
+    await p.goto(url);
+    const chooser = p.waitForEvent("filechooser");
+    await p.getByRole("button", { name: "导入", exact: true }).first().click();
+    const opening = p.waitForResponse((r) => r.url().endsWith("/ipc/project") && r.request().postDataJSON().req.kind === "import");
+    await (await chooser).setFiles({ name: "missing.emage", mimeType: "application/octet-stream", buffer: Buffer.from(archive.data, "base64") });
+    const result = await (await opening).json();
+    assert.deepEqual(result.warnings, [...new Set(fallback.items.map((i) => i.stencil))].sort());
+    const message = await p.getByRole("alert").innerText();
+    assert(message.includes("缺少 1 个符号包（flowchart）") && !message.includes("flowchart/"), message);
+    assert.deepEqual(result.scene.items.map((i) => i.stencil), fallback.items.map((i) => i.stencil));
+    await p.close();
     const direct = await call("project", { kind: "import", data: data.toString("base64") });
     assert.equal(direct.scene.items[manual].shape, "manual_input");
     assert.equal(fallback.items[manual].path, direct.scene.items[manual].path);

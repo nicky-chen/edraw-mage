@@ -2109,6 +2109,7 @@
     "notice": "工程文件",
     "tooLarge": "工程文件不能超过 50 MB。",
     "readError": "读取工程文件失败。",
+    "missingPacks": "缺少 {{total}} 个符号包（{{names}}）。已保留原符号引用，安装后重新打开即可恢复。",
     "warnings": "部分内容使用替代图形或简化样式。",
     "recoverHint": "点击文档，将最近一次自动保存的内容恢复为新副本。原文档和关联文件保持不变。",
     "recovered": "已恢复 - {{title}}",

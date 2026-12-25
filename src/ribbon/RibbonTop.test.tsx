@@ -481,7 +481,7 @@ describe("功能区顶部 · 命令搜索", () => {
   });
   it("按导出格式与扩展名进入相同的设置", async () => {
     const view=renderRibbon();
-    for(const [query,kind] of [["EMF","svg"],["docx","docx"],["Visio","vsdx"],["DXF","dxf"],["GIF","gif"],["PNG","image"]]){
+    for(const [query,kind] of [["EMF","svg"],["docx","docx"],["Visio","vsdx"],["DXF","dxf"],["GIF","gif"],["PNG","image"],["TIFF","image"],["JPG","image"],["EPS","image"]]){
       fireEvent.change(search(),{target:{value:query}});
       await screen.findByRole("listbox");
       fireEvent.keyDown(search(),{key:"Enter"});

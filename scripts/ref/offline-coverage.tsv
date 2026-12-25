@@ -166,11 +166,11 @@ number	area	label	source	anchor	regression	smoke	browser
 165	C1	打开本地文档	src/ribbon/FileMenu.tsx	openDocument	scripts/smoke/documents.mjs	scripts/smoke/offline-entries.mjs	C/W
 166	C1	导入工程	src/ribbon/FileMenu.tsx	files?.pick(true)	scripts/smoke/projects.mjs	scripts/smoke/projects.mjs	C/W
 167	E2	代码绘图	src/ribbon/FileMenu.tsx	openMermaid	scripts/smoke/mermaid.mjs	scripts/smoke/offline-entries.mjs	C/W
-168	C1	保存	src/ribbon/FileMenu.tsx	files?.save()	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
-169	C1	另存为	src/ribbon/FileMenu.tsx	files?.save(true)	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
-170	E3	导出图像	src/ribbon/FileMenu.tsx	openExport("image")	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
-171	E3	导出 PDF	src/ribbon/FileMenu.tsx	openExport("pdf")	scripts/smoke/export.mjs	scripts/smoke/offline-entries.mjs	C/W
-172	E3	更多格式	src/ribbon/FileMenu.tsx	openExport(format)	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+168	C1	保存	src/lib/export.ts	kind: "save", copy: false	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+169	C1	另存为	src/lib/export.ts	kind: "saveAs", copy: true	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+170	E3	导出图像	src/lib/export.ts	kind: "image", label: "qat.fileMenu.exportImage"	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+171	E3	导出 PDF	src/lib/export.ts	kind: "pdf", label: "qat.fileMenu.exportPdf"	scripts/smoke/export.mjs	scripts/smoke/offline-entries.mjs	C/W
+172	E3	更多格式	src/lib/export.ts	export const MORE_FORMATS =	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
 173	E3	打印	src/ribbon/FileMenu.tsx	onPick={print}	src/ribbon/RibbonTop.test.tsx	scripts/smoke/offline-entries.mjs	C/W
 174	排除	在线分享	-	-	-	-	-
 175	排除	托管发布	-	-	-	-	-

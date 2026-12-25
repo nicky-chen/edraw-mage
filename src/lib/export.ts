@@ -8,20 +8,53 @@
 // 这个模块不进 i18n（架构策略里 lib 不依赖 i18n）：给用户看的文案——没标题时的文件名、
 // 「另存为」里的文件类型名、出错提示——由调用方按当前语言传进来。
 
+import type { SceneDto } from "./types/bindings/SceneDto";
 import { isTauri } from "@tauri-apps/api/core";
 
 import { assetGet, exportDxf, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
 
-/** 文件菜单和快捷导出共用顺序。 */
-export const MORE_FORMATS = ["docx", "xlsx", "pptx", "svg", "html", "vsdx", "dxf", "gif"] as const;
-export type BookKind = (typeof MORE_FORMATS)[number];
-export type ExportKind = "image" | "pdf" | BookKind;
+/** 文件菜单、快捷导出、格式选项和命令搜索使用相同的顺序及作用范围。 */
+export const IMAGE_FORMATS = [
+  { extension: "png", transparent: true, multi: true },
+  { extension: "jpg", transparent: false, multi: true },
+  { extension: "tiff", transparent: true, multi: true },
+  { extension: "ps", transparent: false, multi: true },
+  { extension: "eps", transparent: false, multi: false },
+] as const;
+
+export const PROJECT_FORMATS = [
+  { kind: "save", copy: false, label: "qat.fileMenu.save", extension: "emage" },
+  { kind: "saveAs", copy: true, label: "qat.fileMenu.saveAs", extension: "emage" },
+] as const;
+
+export const PRIMARY_FORMATS = [
+  { kind: "image", label: "qat.fileMenu.exportImage", scope: "choose", extensions: IMAGE_FORMATS.map((f) => f.extension) },
+  { kind: "pdf", label: "qat.fileMenu.exportPdf", scope: "all", extensions: ["pdf"] },
+] as const;
+
+export const MORE_FORMATS = [
+  { kind: "docx", label: "export.docx", scope: "all", extensions: ["docx"] },
+  { kind: "xlsx", label: "export.xlsx", scope: "all", extensions: ["xlsx"] },
+  { kind: "pptx", label: "export.pptx", scope: "all", extensions: ["pptx"] },
+  { kind: "svg", label: "export.svg", scope: "current", extensions: ["svg", "emf"] },
+  { kind: "html", label: "export.html", scope: "all", extensions: ["html"] },
+  { kind: "vsdx", label: "export.vsdx", scope: "all", extensions: ["vsdx"] },
+  { kind: "dxf", label: "export.dxf", scope: "current", extensions: ["dxf"] },
+  { kind: "gif", label: "export.gif", scope: "current", extensions: ["gif"] },
+] as const;
+export const EXPORT_FORMATS = [...PRIMARY_FORMATS, ...MORE_FORMATS];
+export type BookKind = (typeof MORE_FORMATS)[number]["kind"];
+export type ExportKind = (typeof EXPORT_FORMATS)[number]["kind"];
+
+export function canExport(format: (typeof EXPORT_FORMATS)[number], scene: Pick<SceneDto, "page" | "pages"> | null) {
+  return format.scope === "current" ? !!scene?.page : !!scene?.pages.length;
+}
 
 /** 导出图片的选项。 */
 export interface ImageExportOptions {
   /** 指定页仍按文档顺序。页下标从零开始，输出文件从一编号。 */
   scope: "current" | "all" | "pages" | "selection";
-  format?: "png" | "jpg" | "tiff" | "ps" | "eps";
+  format?: (typeof IMAGE_FORMATS)[number]["extension"];
   pages?: number[];
   selection?: string[];
   /** 清晰度：页面上 1pt 画成几个像素。 */

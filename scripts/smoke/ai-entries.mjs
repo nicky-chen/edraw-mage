@@ -68,6 +68,10 @@ try {
         await button(p, t.ai.symbol).click();
         await check("diagram");
         assert.equal(await panel.locator("textarea").inputValue(), t.ai.symbolPrompt);
+        assert(await button(panel, t.ai.send).isDisabled());
+        await panel.locator("textarea").press("Enter");
+        assert(await button(panel, t.ai.configure).first().isEnabled());
+        assert.equal(await p.getByRole("dialog").count(), 0);
         await close();
         await button(p, t.ribbon.openAssistant).click();
         await check("agent");

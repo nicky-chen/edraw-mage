@@ -1,5 +1,5 @@
 import { copyPng } from "@/lib/systemClipboard";
-import { MORE_FORMATS, type BookKind, type ExportContext } from "@/lib/export";
+import { PRIMARY_FORMATS, MORE_FORMATS, IMAGE_FORMATS, canExport, type ExportKind, type BookKind, type ExportContext } from "@/lib/export";
 import { exportBook } from "@/lib/exportBook";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import {
@@ -50,7 +50,9 @@ const exportGlyphs = {
   gif: Film,
 };
 
-export function FormatIcon({ format }: { format: (typeof MORE_FORMATS)[number] }) {
+export function FormatIcon({ format }: { format: ExportKind }) {
+  if (format === "image") return <FileImage size={16} strokeWidth={1.5} />;
+  if (format === "pdf") return <PdfIcon />;
   const Glyph = exportGlyphs[format];
   return <Glyph size={16} strokeWidth={1.5} aria-hidden />;
 }
@@ -82,29 +84,22 @@ function ExportTrigger({ label, open, toggle }: RibbonMenuTriggerProps) {
  */
 export function ExportMenuButton() {
   const { t } = useTranslation();
-  const { openExport, print } = useEditorActions();
+  const { openExport, print, scene } = useEditorActions();
+  const row = (format: (typeof PRIMARY_FORMATS | typeof MORE_FORMATS)[number]) => ({
+    label: t(format.label),
+    iconNode: <FormatIcon format={format.kind} />,
+    disabled: !canExport(format, scene),
+    onPick: () => openExport(format.kind),
+  });
   return (
     <RibbonMenu
       label={t("qat.export")}
       trigger={ExportTrigger}
       popupClassName="min-w-file-popup"
       items={[
-        {
-          label: t("qat.fileMenu.exportImage"),
-          iconNode: <FileImage size={16} strokeWidth={1.5} />,
-          onPick: () => openExport("image"),
-        },
-        {
-          label: t("qat.fileMenu.exportPdf"),
-          iconNode: <PdfIcon />,
-          onPick: () => openExport("pdf"),
-        },
+        ...PRIMARY_FORMATS.map(row),
         { separator: true },
-        ...MORE_FORMATS.map((format) => ({
-          label: t(`export.${format}`),
-          iconNode: <FormatIcon format={format} />,
-          onPick: () => openExport(format),
-        })),
+        ...MORE_FORMATS.map(row),
         { separator: true },
         { label: t("qat.fileMenu.print"), iconNode: <PrintIcon />, onPick: print },
       ]}
@@ -247,17 +242,18 @@ export function ExportImageDialog({
   const [options, setOptions] = useState<ImageExportOptions>(DEFAULT_IMAGE_OPTIONS);
   const [picked, setPicked] = useState([currentPage]);
   const format = options.format ?? "png";
-  const opaque = format === "jpg" || format === "ps" || format === "eps";
+  const spec = IMAGE_FORMATS.find((item) => item.extension === format)!;
+  const opaque = !spec.transparent;
   const combined = format === "tiff" || format === "ps";
   const target = useMemo<ImageExportOptions>(
     () => ({
       ...options,
       ...(opaque ? { transparent: false } : {}),
-      ...(format === "eps" && options.scope !== "selection" ? { scope: "current" as const } : {}),
+      ...(!spec.multi && options.scope !== "selection" ? { scope: "current" as const } : {}),
       ...(options.scope === "selection" ? { selection } : {}),
-      ...(options.scope === "pages" && format !== "eps" ? { pages: picked } : {}),
+      ...(options.scope === "pages" && spec.multi ? { pages: picked } : {}),
     }),
-    [options, opaque, format, selection, picked],
+    [options, opaque, spec.multi, selection, picked],
   );
   const indices = imagePageIndices(target, pageCount);
   const ready = indices.length > 0 && (target.scope !== "selection" || !!target.selection?.length);
@@ -311,13 +307,10 @@ export function ExportImageDialog({
           <div className="flex w-80 max-w-full shrink-0 flex-col gap-3 p-4">
             <OptionRow label={t("export.fileFormat")}>
               <ChoiceChips<NonNullable<ImageExportOptions["format"]>>
-                options={[
-                  { value: "png", label: "PNG" },
-                  { value: "jpg", label: "JPG" },
-                  { value: "tiff", label: "TIFF" },
-                  { value: "ps", label: "PS" },
-                  { value: "eps", label: "EPS" },
-                ]}
+                options={IMAGE_FORMATS.map(({ extension }) => ({
+                  value: extension,
+                  label: extension.toUpperCase(),
+                }))}
                 value={format}
                 disabled={busy}
                 onPick={(format) => setOptions((current) => ({ ...current, format }))}
@@ -334,7 +327,7 @@ export function ExportImageDialog({
               <ChoiceChips
                 options={[
                   { value: "current" as const, label: t("export.scopeCurrent") },
-                  ...(format === "eps" ? [] : [
+                  ...(!spec.multi ? [] : [
                     { value: "all" as const, label: t("export.scopeAll") },
                     { value: "pages" as const, label: t("export.scopePages") },
                   ]),
@@ -556,7 +549,7 @@ export function BookDialog({
           <OptionRow label={t("export.fileFormat")}>
             <ChoiceChips<"svg" | "emf">
               value={format}
-              options={(["svg", "emf"] as const).map((value) => ({
+              options={MORE_FORMATS.find((f) => f.kind === "svg")!.extensions.map((value) => ({
                 value,
                 label: value.toUpperCase(),
               }))}

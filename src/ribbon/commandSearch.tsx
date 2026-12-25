@@ -6,7 +6,7 @@ import { brushState, pasteAvailable, toggleBrush } from "./clipboardTools";
 import { arrangeCaps, clipboardCaps, selectionCaps, canBoolean, canSmartShape, canSaveSymbol, hasSelectableKind, symbolEditCaps } from "@/lib/selectionCaps";
 import { ARRANGE_COMMANDS, canArrange } from "@/lib/arrangeCommands";
 import { shortcutLabel } from "@/lib/styleOptions";
-import { MORE_FORMATS } from "@/lib/export";
+import { EXPORT_FORMATS, PROJECT_FORMATS, canExport } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -44,7 +44,7 @@ export interface CommandEntry {
   /** 语言包里没有的额外说法。 */
   keywords?: string[];
   label?: string;
-  available?: (actions: EditorActions) => boolean;
+  available?: (actions: EditorActions, files?: CommandContext["files"]) => boolean;
   checked?: (actions: EditorActions) => boolean;
   shortcut?: string;
   openMenu?: boolean;
@@ -699,18 +699,23 @@ const COMMANDS: CommandEntry[] = [
     shortcut: commandKeys("print"),
     run: ({ actions }) => actions.print(),
   },
-  ...(["image", "pdf", ...MORE_FORMATS] as const).map((kind): CommandEntry => ({
-    id: "file.export." + kind,
+  ...PROJECT_FORMATS.map(({ kind, label, copy, extension }): CommandEntry => ({
+    id: "file." + kind,
+    tab: "home",
+    groupKey: "qat.file",
+    labelKey: label,
+    keywords: [extension],
+    available: (_, files) => !!files,
+    run: ({ files }) => files?.save(copy),
+  })),
+  ...EXPORT_FORMATS.map((format): CommandEntry => ({
+    id: "file.export." + format.kind,
     tab: "home",
     groupKey: "qat.export",
-    labelKey:
-      kind === "image"
-        ? "qat.fileMenu.exportImage"
-        : kind === "pdf"
-          ? "qat.fileMenu.exportPdf"
-          : "export." + kind,
-    keywords: [kind === "image" ? "png" : kind],
-    run: ({ actions }) => actions.openExport(kind),
+    labelKey: format.label,
+    keywords: [...format.extensions],
+    available: ({ scene }) => canExport(format, scene),
+    run: ({ actions }) => actions.openExport(format.kind),
   })),
   {
     id: "file.new",
@@ -957,7 +962,7 @@ export function CommandSearch({
       key => LANGUAGES.map(lng => i18n.t(key, {lng}))).length > 0;
   }, [query, context.actions.symbols, i18n]);
   const results = useMemo(() => {
-    const available = (entry: CommandEntry) => !entry.available || entry.available(context.actions);
+    const available = (entry: CommandEntry) => !entry.available || entry.available(context.actions, context.files);
     if (!suggested) {
       const entries = matches.filter(available);
       if (library) entries.push({ id:"symbols.results",tab:"symbols",groupKey:"ribbon.groups.library",
@@ -972,11 +977,11 @@ export function CommandSearch({
       const entry = matches.find(e => e.id === id);
       return entry && available(entry) ? [entry] : [];
     }).slice(0, 8);
-  },[matches, suggested, recent, library, context.actions, query, t]);
+  },[matches, suggested, recent, library, context.actions, context.files, query, t]);
   const current = Math.min(highlight, Math.max(results.length - 1, 0));
 
   const execute = (entry: CommandEntry) => {
-    if (entry.available && !entry.available(context.actions)) return;
+    if (entry.available && !entry.available(context.actions, context.files)) return;
     setQuery("");
     setHighlight(0);
     if (entry.id !== "symbols.results" && !entry.id.startsWith("file.") && (entry.run || entry.openMenu))

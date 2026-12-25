@@ -311,14 +311,15 @@ export function AiWorkspace({
   }, [setError]);
   if (!task) return null;
   const picture = ["cutout", "enhance", "erase", "generate"].includes(task);
-  const model =
-    task === "generate" && !attachment
-      ? config?.image_model
-      : picture
-        ? config?.edit_model
-        : task === "ocr" || attachment
-          ? config?.vision_model
-          : config?.model;
+  const field = task === "generate" && !attachment
+    ? "image_model"
+    : picture
+      ? "edit_model"
+      : task === "ocr" || attachment ? "vision_model" : "model";
+  const model = config?.[field]?.trim();
+  const anyModel = config && [config.model, config.vision_model, config.edit_model, config.image_model]
+    .some((name) => name?.trim());
+  const setupLabel = anyModel ? t(`ai.field.${field}`) + " · " + t("ai.configure") : t("ai.configure");
   const attach =
     ["diagram", "agent", "analyze", "ocr"].includes(task) || (home && task === "generate");
   const choose = (next?: AiKind) => {
@@ -359,11 +360,7 @@ export function AiWorkspace({
   }
   const empty = reading || (task === "ocr" ? !source : home && !prompt.trim() && !attachment);
   const send = async () => {
-    if (job.busy || applying || empty) return;
-    if (!model) {
-      setSettings(true);
-      return;
-    }
+    if (job.busy || applying || empty || !model) return;
     setResult(undefined);
     setEntries(null);
     const content = kind ? t("aiHome.chosen", { type, prompt }) : prompt;
@@ -474,7 +471,7 @@ export function AiWorkspace({
             )}
           >
             <Settings2 size={15} />
-            <span className="truncate">{model || t("ai.configure")}</span>
+            <span className="truncate">{model || setupLabel}</span>
           </button>
         )}
         <div className="flex-1" />
@@ -508,7 +505,8 @@ export function AiWorkspace({
           className={
             home ? cn("rounded-full disabled:opacity-100", !kind && "disabled:bg-primary/35") : ""
           }
-          disabled={applying || (!job.busy && empty)}
+          disabled={applying || (!job.busy && (empty || !model))}
+          aria-description={!model ? setupLabel : undefined}
           onClick={() => (job.busy ? job.stop() : void send())}
           aria-label={t(job.busy ? "ai.stop" : "ai.send")}
         >
@@ -634,7 +632,7 @@ export function AiWorkspace({
             <p className="mt-5 text-muted-foreground">{t("aiHome.intro")}</p>
           </div>
           <div className="mb-1.5 flex h-8 w-ai-home max-w-full self-center">
-            {!kind && (
+            {(!kind || !model) && (
               <button
                 type="button"
                 onClick={() => setSettings(true)}
@@ -643,7 +641,7 @@ export function AiWorkspace({
               >
                 <span className="ai-tag">New</span>
                 <span className="truncate">
-                  {model ? t("aiHome.connected", { model }) : t("aiHome.model")}
+                  {model ? t("aiHome.connected", { model }) : anyModel ? setupLabel : t("aiHome.model")}
                 </span>
               </button>
             )}
@@ -842,7 +840,7 @@ export function AiWorkspace({
               {t(job.error === "timeout" ? "ai.requestTimeout" : `ai.error.${job.error}`)}
             </p>
             {!result && ["timeout", "connection", "response"].includes(job.error) && (
-              <Button size="sm" variant="outline" disabled={job.busy || applying || empty} onClick={() => void send()}>
+              <Button size="sm" variant="outline" disabled={job.busy || applying || empty} onClick={() => model ? void send() : setSettings(true)}>
                 {t("ai.retry")}
               </Button>
             )}
@@ -873,6 +871,7 @@ export function AiWorkspace({
               <AiPreferences
                 changed={(next) => {
                   setConfig(next);
+                  job.setError("");
                   setResult(undefined);
                 }}
               />

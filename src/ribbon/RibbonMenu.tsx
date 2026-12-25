@@ -1048,7 +1048,7 @@ export function RibbonMenuSearch({
 
 /** 分体按钮的尺寸：`icon` 只有 24px 图标（快捷访问栏的撤销 / 重做）、`compact` 16px 图标 + 文字（样式），
  *  `small` 只有 16px 图标，`medium` 20px 图标 + 文字（工具组），`large` 图标在上、文字在下（高 36）。 */
-type SplitTriggerSize = "icon" | "compact" | "small" | "medium" | "large";
+type SplitTriggerSize = "icon" | "compact" | "small" | "medium" | "large" | "design";
 
 /** 分体按钮触发器的入参：菜单状态（`RibbonMenu` 给）+ 主体动作。 */
 export interface SplitTriggerProps extends RibbonMenuTriggerProps {
@@ -1081,6 +1081,13 @@ const SPLIT_SIZES: Record<
   SplitTriggerSize,
   { frame: string; icon: number; body: string; arrow: string; label: boolean }
 > = {
+  design: {
+    frame: "design-split h-design-action flex-col rounded-md hover:bg-menu-hover",
+    icon: 20,
+    body: "flex-1 flex-col gap-2 px-2 pt-1.5 leading-4",
+    arrow: "h-3 items-start rounded-b-md hover:bg-border",
+    label: true,
+  },
   icon: { frame: "h-6", icon: 16, body: "w-6 justify-center px-0", arrow: "w-4", label: false },
   compact: {
     frame: "h-6",
@@ -1151,6 +1158,7 @@ export function SplitTrigger({
 }: SplitTriggerProps) {
   const { t } = useTranslation();
   const spec = SPLIT_SIZES[size];
+  const vertical = size === "design";
   const bodyLabel = mainLabel ?? rest["aria-label"] ?? label;
   const arrow = arrowLabel ?? (size === "compact" ? t("ribbon.moreOptions", { label }) : label);
   const triggerState = (on: boolean) =>
@@ -1162,6 +1170,7 @@ export function SplitTrigger({
       className={cn(
         "inline-flex items-stretch align-top",
         spec.frame,
+        vertical && (active || open) && "bg-menu-hover",
         framed &&
           "rounded-md border border-transparent hover:border-border data-[open=true]:border-border",
         disabled && "text-disabled",
@@ -1179,15 +1188,15 @@ export function SplitTrigger({
           onMain();
         }}
         className={cn(
-          "flex items-center rounded-l-md text-xs",
-          framed && "rounded-l-md",
+          "flex items-center text-xs",
+          !vertical && "rounded-l-md",
           spec.body,
-          disabled || mainDisabled ? "text-disabled" : triggerState(active),
+          disabled || mainDisabled ? "text-disabled" : !vertical && triggerState(active),
         )}
       >
         {indicator === undefined ? (
           (iconNode ??
-          (icon && <Icon name={icon} size={spec.icon} className={cn(disabled && "opacity-50")} />))
+          (icon && <Icon name={icon} size={spec.icon} className={cn((disabled || mainDisabled) && "opacity-50")} />))
         ) : (
           <span className="flex h-4 w-4 flex-col items-center justify-center gap-px">
             <Icon name={icon ?? "caretDown"} size={14} className={cn(disabled && "opacity-50")} />
@@ -1207,9 +1216,10 @@ export function SplitTrigger({
         disabled={disabled || arrowDisabled}
         onClick={toggle}
         className={cn(
-          "flex items-center justify-center rounded-r-md text-xs",
+          "flex justify-center text-xs",
+          !vertical && "items-center rounded-r-md",
           spec.arrow,
-          disabled || arrowDisabled ? "text-disabled" : triggerState(open),
+          disabled || arrowDisabled ? "text-disabled" : !vertical && triggerState(open),
         )}
       >
         <Icon name="menuTriangle" size={10} className={disabled || arrowDisabled ? "text-disabled" : "text-tertiary"} />

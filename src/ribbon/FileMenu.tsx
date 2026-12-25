@@ -1,12 +1,11 @@
 import { hoverRow } from "./branchHover";
-import { MORE_FORMATS } from "@/lib/export";
+import { PRIMARY_FORMATS, MORE_FORMATS, PROJECT_FORMATS, canExport } from "@/lib/export";
 import { FormatIcon } from "./ExportMenu";
 import {
   FolderOpen,
   SquarePlus,
   Save,
   SaveAll,
-  FileImage,
   Import,
   FileOutput,
   Settings,
@@ -22,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import { useEditorActions } from "@/lib/editorActions";
 
-import { PdfIcon, PrintIcon } from "./fileMenuIcons";
+import { PrintIcon } from "./fileMenuIcons";
 import { RibbonMenuRow, RibbonMenuSeparator } from "./RibbonMenu";
 
 /** 文件侧向分支不改变主菜单的行位置。 */
@@ -37,10 +36,19 @@ export function FileMenu({
 }) {
   const { t } = useTranslation();
   const files = useContext(ProjectContext);
-  const { newDocument, closeDocument, openDocument, openExport, print, openMermaid } =
+  const { scene, newDocument, closeDocument, openDocument, openExport, print, openMermaid } =
     useEditorActions();
   const [current, setCurrent] = useState<"new" | "exportMore" | null>(null);
   const m = (id: string) => t(`qat.fileMenu.${id}`);
+  const exportRow = (format: (typeof PRIMARY_FORMATS | typeof MORE_FORMATS)[number]) => (
+    <RibbonMenuRow
+      key={format.kind}
+      icon={<FormatIcon format={format.kind} />}
+      label={t(format.label)}
+      disabled={!canExport(format, scene)}
+      onPick={() => openExport(format.kind)}
+    />
+  );
   const branch = (id: "new" | "exportMore") => ({
     label: m(id),
     opened: current === id,
@@ -101,33 +109,18 @@ export function FileMenu({
         onPick={openMermaid}
       />
       <RibbonMenuSeparator />
-      <RibbonMenuRow
-        icon={<Save size={16} />}
-        label={m("save")}
-        disabled={!files}
-        onPick={() => files?.save()}
-      />
-      <RibbonMenuRow
-        icon={<SaveAll size={16} />}
-        label={m("saveAs")}
-        disabled={!files}
-        onPick={() => files?.save(true)}
-      />
-      <RibbonMenuRow
-        icon={<FileImage size={16} />}
-        label={m("exportImage")}
-        onPick={() => openExport("image")}
-      />
-      <RibbonMenuRow icon={<PdfIcon />} label={m("exportPdf")} onPick={() => openExport("pdf")} />
+      {PROJECT_FORMATS.map(({ kind, copy, label }) => (
+        <RibbonMenuRow
+          key={kind}
+          icon={copy ? <SaveAll size={16} /> : <Save size={16} />}
+          label={t(label)}
+          disabled={!files}
+          onPick={() => files?.save(copy)}
+        />
+      ))}
+      {PRIMARY_FORMATS.map(exportRow)}
       <RibbonBranch {...branch("exportMore")} icon={<FileOutput size={16} />}>
-        {MORE_FORMATS.map((format) => (
-          <RibbonMenuRow
-            key={format}
-            icon={<FormatIcon format={format} />}
-            label={t(`export.${format}`)}
-            onPick={() => openExport(format)}
-          />
-        ))}
+        {MORE_FORMATS.map(exportRow)}
       </RibbonBranch>
       <RibbonMenuRow icon={<PrintIcon />} label={m("print")} onPick={print} />
       <RibbonMenuSeparator />
