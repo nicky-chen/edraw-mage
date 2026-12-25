@@ -104,7 +104,7 @@ try {
                 }
                 const colors = p.getByRole("group", { name: t.library.colorStrip, exact: true });
                 const swatches = colors.getByRole("button", { name: /^#[0-9a-f]{6}$/i });
-                assert.equal(await swatches.count(), 81);
+                assert.equal(await swatches.count(), 91);
                 assert.equal(
                   await swatches.first().isDisabled(),
                   state === "empty" || state === "locked",

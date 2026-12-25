@@ -37,8 +37,9 @@ function openTag(source: string, start: number): string {
 }
 
 describe("设计基线 · 圆角刻度", () => {
-  it("borderRadius 只有契约里的四档", () => {
+  it("borderRadius 保留通用四档和专用色块圆角", () => {
     const block = tailwind.match(/borderRadius:\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    expect(block).toMatch(/swatch:\s*"0\.125rem"/);
     expect(block).toMatch(/sm:\s*"0\.25rem"/);
     expect(block).toMatch(/md:\s*"0\.375rem"/);
     expect(block).toMatch(/lg:\s*"0\.5rem"/);
@@ -47,6 +48,7 @@ describe("设计基线 · 圆角刻度", () => {
       "lg",
       "md",
       "sm",
+      "swatch",
       "xl",
     ]);
   });
@@ -107,7 +109,7 @@ describe("设计基线 · 颜色只走令牌", () => {
 
   it("界面源码里不出现十六进制 / rgb 颜色字面量", () => {
     // 取色色带是数据：色板本身就是要显示的颜色，豁免。
-    const sources = uiSources().filter(([file]) => file !== "src/editor/CanvasStage.tsx");
+    const sources = uiSources().filter(([file]) => file !== "src/lib/colorBand.ts");
     expect(violations(sources, /#[0-9a-fA-F]{3,8}\b|\brgba?\(/g)).toEqual([]);
   });
 
@@ -147,7 +149,9 @@ describe("设计基线 · 尺寸与间距", () => {
       library: 216,
       ruler: 18,
       scrollbar: 15,
-      colorstrip: 16,
+      colorstrip: 18,
+      "color-scope": 30,
+      "color-swatch": 14,
       "right-strip": 35,
       "right-panel": 361,
       "search-box": 365,
@@ -253,7 +257,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "| 符号库面板 | 宽 216",
       "| 标尺 | 厚 18",
       "| 滚动条 | 15",
-      "| 取色色带 | 高 16",
+      "| 取色色带 | 高 18",
       "| 右侧图标条 | 宽 35",
       "| 右侧面板 | 宽 361",
       "搜索框 365×24",

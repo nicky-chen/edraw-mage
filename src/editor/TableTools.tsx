@@ -11,7 +11,7 @@ import type { TableAction } from "@/lib/types/bindings/TableAction";
 import type { TableAggregate } from "@/lib/types/bindings/TableAggregate";
 import { useStructurePreview } from "./StructureTools";
 import { TableStyles } from "./TableStyles";
-import { COLOR_BAND } from "@/lib/colorBand";
+import { DEFAULT_TABLE_FILL } from "@/lib/colorBand";
 import { WorksheetPicker } from "@/components/WorksheetPicker";
 import { readTableFile, saveTableFile, type TableSource } from "@/lib/tableFiles";
 
@@ -30,7 +30,7 @@ export function TableTools({ scene, group, edit, select }: Props) {
   const { t } = useTranslation();
   const {hint}=useStructurePreview();
   const [styling, setStyling] = useState(false);
-  const [color, setColor] = useState(COLOR_BAND[45]);
+  const [color, setColor] = useState(DEFAULT_TABLE_FILL);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState("");
   const [extent, setExtent] = useState("");

@@ -6982,7 +6982,7 @@ describe("右键菜单与状态栏", () => {
     }
   });
 
-  it("取色色带：点色块设填充，⇧ + 点设线条；只有连接线时只能改线条；空选区置灰；作用范围与右端的齿轮", async () => {
+  it("取色色带：点色块设填充，⇧ + 点设线条；只有连接线时只能改线条；空选区禁用；作用范围与色带设置", async () => {
     const base = sceneWithRect();
     const color = COLOR_BAND[0];
     const selected = await openEditor({ selection: selectionOfRect });
@@ -7011,6 +7011,13 @@ describe("右键菜单与状态栏", () => {
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
       style({ stroke: { color, width: null, dash: null } }),
     );
+    // 单独选择线条后不需要按住 ⇧
+    fireEvent.click(within(band(selected.container)).getByRole("button", { name: "作用范围" }));
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "线条" }));
+    fireEvent.click(swatch(selected.container, COLOR_BAND[1]));
+    expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
+      style({ stroke: { color: COLOR_BAND[1], width: null, dash: null } }),
+    );
     // 作用范围：填充和线条
     fireEvent.click(within(band(selected.container)).getByRole("button", { name: "作用范围" }));
     fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "填充和线条" }));
@@ -7029,8 +7036,9 @@ describe("右键菜单与状态栏", () => {
       style: { ...emptyTextPatch, color },
       zoom: 1,
     });
-    // 右端的齿轮：打开「选项」对话框
-    fireEvent.click(within(band(selected.container)).getByRole("button", { name: "色带设置" }));
+    // 色带设置与作用范围共用左端菜单
+    fireEvent.click(within(band(selected.container)).getByRole("button", { name: "作用范围" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "色带设置" }));
     expect(await screen.findByRole("dialog", { name: "选项" })).toBeInTheDocument();
     selected.unmount();
 
@@ -7060,7 +7068,7 @@ describe("右键菜单与状态栏", () => {
     );
     lineOnly.unmount();
 
-    // 空选区：色块置灰，点了也不发命令
+    // 空选区：色块只读，点了也不发命令
     const empty = await openEditor();
     const swatches = within(band(empty.container)).getAllByRole("button", {
       name: /^#[0-9a-f]{6}$/,

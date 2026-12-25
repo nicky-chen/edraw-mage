@@ -97,12 +97,8 @@ import { portPressDecision } from "./portTool";
 import { unconstrained, type EditorSession, type GestureModifiers } from "./useEditorSession";
 
 /** 取色色带的作用范围：点色块时改什么。 */
-type ColorScope = "fill" | "fillAndLine" | "text";
-
-const COLOR_SCOPES: readonly ColorScope[] = ["fill", "fillAndLine", "text"];
-
-/** 点一下色块实际改什么：作用范围说的大类，再按选区的构成与 ⇧ 修正。 */
-type ColorIntent = "fill" | "fillAndLine" | "line" | "text";
+const COLOR_SCOPES = ["fill", "line", "fillAndLine", "text"] as const;
+type ColorScope = (typeof COLOR_SCOPES)[number];
 
 /** 选区里有什么：色带按它决定点色块是设填充还是设线条。 */
 interface ColorTargets {
@@ -114,9 +110,9 @@ interface ColorTargets {
 }
 
 /** 点色块改什么：作用范围是文本就改文字色；⇧ + 点只改线条色；选区里只有连接线时也只有线条可改。 */
-function colorIntent(scope: ColorScope, shift: boolean, targets: ColorTargets): ColorIntent {
+function colorIntent(scope: ColorScope, shift: boolean, targets: ColorTargets): ColorScope {
   if (scope === "text") return "text";
-  if (shift || !targets.fills) return "line";
+  if (shift || scope === "line" || !targets.fills) return "line";
   return scope === "fillAndLine" ? "fillAndLine" : "fill";
 }
 
@@ -125,28 +121,22 @@ function colorHint(t: Translate, scope: ColorScope, targets: ColorTargets): stri
   if (targets.empty) return t("colorBand.hintEmpty");
   if (!(scope === "text" ? targets.text : targets.lines)) return t("colorBand.hintReadOnly");
   if (scope === "text") return t("colorBand.hintText");
-  if (!targets.fills) return t("colorBand.hintLine");
+  if (scope === "line" || !targets.fills) return t("colorBand.hintLine");
   if (scope === "fillAndLine") return t("colorBand.hintBoth");
   return t("colorBand.hintFill");
 }
 
-/** 取色器（自绘）：色带左端「作用范围」按钮上的图标。 */
-function Eyedropper() {
+/** 作用范围随菜单选择切换，默认显示倾倒的填充桶。 */
+function ColorScopeIcon({ scope }: { scope: ColorScope }) {
+  if (scope === "text" || scope === "line") {
+    return <Icon name={scope === "text" ? "fontColor" : "line"} size={16} />;
+  }
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width={12}
-      height={12}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path d="m3 21 1-4 9-9 3 3-9 9-4 1Z" />
-      <path d="m14 6 2.5-2.5a2.1 2.1 0 0 1 3 3L17 9" />
+    <svg viewBox="0 0 16 16" width={16} height={16} fill="currentColor" aria-hidden="true">
+      <path d="M4 2 13 10 8.4 14.2Q7.6 15 6.7 14.2L2 9.5Q1.3 8.7 2 8L6.3 4.1"
+        fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" />
+      <path d="M2 9h10l-4.5 5.4Z M13.5 11.2Q10.4 15 13.5 15Q16.6 15 13.5 11.2Z" />
+      {scope === "fillAndLine" && <path d="M9 2h6v1.5H9Z" />}
     </svg>
   );
 }
@@ -158,8 +148,8 @@ function ColorStrip({
 }: {
   targets: ColorTargets;
   /** 点色块：按作用范围、⇧ 与选区的构成算出来要改什么（见 `colorIntent`）。 */
-  onPick: (color: string, intent: ColorIntent) => void;
-  /** 右端的齿轮：打开「选项」对话框。 */
+  onPick: (color: string, intent: ColorScope) => void;
+  /** 从作用范围菜单打开「选项」对话框。 */
   onOpenSettings: () => void;
 }) {
   const { t } = useTranslation();
@@ -171,15 +161,19 @@ function ColorStrip({
   const scopeItems: ContextMenuEntry[] = COLOR_SCOPES.map((option) => ({
     kind: "checkbox",
     id: `color-scope-${option}`,
-    label: t(`colorBand.${option}`),
+    label: option === "line" ? t("ribbon.line") : t(`colorBand.${option}`),
     checked: scope === option,
     onPick: () => setScope(option),
   }));
+  scopeItems.push(
+    { kind: "separator" },
+    { kind: "item", id: "color-settings", label: t("library.colorStripSettings"), icon: "settings", onPick: onOpenSettings },
+  );
   return (
     <div
       role="group"
       aria-label={t("library.colorStrip")}
-      className="flex h-colorstrip shrink-0 items-center border-t border-border bg-background"
+      className="color-band flex h-colorstrip shrink-0 items-center border-y border-secondary bg-background"
     >
       <button
         ref={scopeButton}
@@ -190,10 +184,12 @@ function ColorStrip({
         aria-expanded={scopeMenu.open}
         onPointerDown={scopeMenu.onPress}
         onClick={(event) => scopeMenu.toggle(event.currentTarget)}
-        className="flex h-full w-ruler shrink-0 items-center justify-center gap-px text-tertiary hover:text-foreground"
+        className="flex h-full w-color-scope shrink-0 items-center justify-center gap-px pl-1 text-foreground hover:bg-menu-hover"
       >
-        <Eyedropper />
-        <Icon name="caretDown" size={8} />
+        <ColorScopeIcon scope={scope} />
+        <svg width={6} height={4} viewBox="0 0 6 4" aria-hidden="true" className="fill-tertiary">
+          <path d="M0 0h6L3 3.5Z" />
+        </svg>
       </button>
       {scopeMenu.anchor && (
         <ContextMenu
@@ -204,29 +200,42 @@ function ColorStrip({
           returnFocusTo={scopeButton}
         />
       )}
-      <div className="flex min-w-0 flex-1 items-center gap-px overflow-hidden px-0.5">
-        {COLOR_BAND.map((color) => (
+      <div
+        className="color-swatches gallery-track grid min-w-0 flex-1 grid-flow-col items-center gap-0.5 overflow-x-auto overflow-y-hidden pl-0.5 pr-1"
+        onWheel={(event) => {
+          const strip = event.currentTarget;
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaX ||
+              strip.scrollWidth <= strip.clientWidth) return;
+          const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
+          strip.scrollLeft += event.deltaY * step;
+        }}
+        onKeyDown={(event) => {
+          const strip = event.currentTarget;
+          const chip = event.target as HTMLElement;
+          const next = event.key === "ArrowLeft" ? chip.previousElementSibling
+            : event.key === "ArrowRight" ? chip.nextElementSibling
+            : event.key === "Home" ? strip.firstElementChild
+            : event.key === "End" ? strip.lastElementChild : undefined;
+          if (next === undefined) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (next instanceof HTMLButtonElement) next.focus();
+        }}
+      >
+        {COLOR_BAND.map((color, index) => (
           <button
             key={color}
             type="button"
             disabled={idle}
+            tabIndex={index === 0 ? 0 : -1}
             aria-label={color}
             title={hint}
             onClick={(event) => onPick(color, colorIntent(scope, event.shiftKey, targets))}
-            className="h-4 w-2 shrink-0 enabled:hover:ring-1 enabled:hover:ring-inset enabled:hover:ring-foreground disabled:cursor-default disabled:opacity-40"
+            className="h-color-swatch min-w-0 rounded-swatch last:border last:border-border enabled:hover:ring-1 enabled:hover:ring-inset enabled:hover:ring-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary disabled:cursor-default"
             style={{ backgroundColor: color }}
           />
         ))}
       </div>
-      <button
-        type="button"
-        aria-label={t("library.colorStripSettings")}
-        title={t("library.colorStripSettings")}
-        onClick={onOpenSettings}
-        className="flex h-full w-6 items-center justify-center text-foreground hover:text-primary"
-      >
-        <Icon name="settings" size={14} />
-      </button>
     </div>
   );
 }
@@ -1470,7 +1479,7 @@ export function CanvasStage({
     empty: !selection.count,
   };
   /** 色带选色：文字色走文字样式；填充 / 线条在同一次请求里改掉（同一步撤销）。 */
-  const applyBandColor = (color: string, intent: ColorIntent) => {
+  const applyBandColor = (color: string, intent: ColorScope) => {
     if (intent === "text") {
       actions.setTextStyle(textStylePatch({ color }));
       return;

@@ -111,10 +111,43 @@ try {
       const r = document.querySelector('[data-canvas="page"]').getBoundingClientRect();
       return Math.abs(r.left - x - 12) < 1 && Math.abs(r.top - y - 12) < 1;
     }, before);
+    const band = p.getByRole("group", { name: "快速取色", exact: true });
+    const chips = band.getByRole("button", { name: /^#[0-9a-f]{6}$/ });
+    assert.equal(await chips.count(), 91);
+    const row = band.locator(".color-swatches");
+    const narrow = await row.boundingBox();
+    await p.mouse.move(narrow.x + 40, narrow.y + 6);
+    const prior = await paper.boundingBox();
+    await p.mouse.wheel(0, 1800);
+    await p.waitForFunction(() => {
+      const strip = document.querySelector(".color-swatches");
+      return strip.scrollLeft > 0 && strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
+    });
+    assert.deepEqual(await paper.boundingBox(), prior);
+    for (const width of [1816, 2560, 1440]) {
+      await p.setViewportSize({ width, height: 900 });
+      const stats = await band.evaluate((band) => {
+        const bounds = band.getBoundingClientRect();
+        const buttons = [...band.querySelectorAll('button[aria-label^="#"]')];
+        const rects = buttons.map((b) => b.getBoundingClientRect());
+        const widths = rects.map((r) => r.width);
+        return {
+          left: rects[0].left - bounds.left,
+          right: bounds.right - rects.at(-1).right,
+          spread: Math.max(...widths) - Math.min(...widths),
+          gap: rects[1].left - rects[0].right,
+          full: buttons.every((b, i) => b.disabled && getComputedStyle(b).opacity === "1"
+            && getComputedStyle(b).borderRadius === "2px" && rects[i].height === 14),
+        };
+      });
+      assert(stats.full && Math.abs(stats.left - 32) < 1 && Math.abs(stats.right - 4) < 1,
+        JSON.stringify({ width, stats }));
+      assert(stats.spread < 1 && Math.abs(stats.gap - (width >= 1816 ? 2 : 1)) < 0.1);
+    }
     await p.close();
     console.log(
       safari ? "WebKit" : "Chromium",
-      "原生呈现透明区、标尺交角、单位切换、横竖轨道、显隐与窄窗通过",
+      "原生呈现透明区、标尺交角、单位切换、横竖轨道、显隐、窄窗取色和宽屏色带通过",
     );
   });
 } finally {

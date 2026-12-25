@@ -126,7 +126,9 @@ const shellSizes = {
   library: "216px",
   ruler: "18px",
   scrollbar: "15px",
-  "colorstrip": "16px",
+  "colorstrip": "18px",
+  "color-scope": "30px",
+  "color-swatch": "14px",
   "rail-item": "48px",
   "rail-list": "496px",
   "strip-item": "35px",
@@ -227,7 +229,8 @@ module.exports = {
         },
       },
       borderRadius: {
-        // 界面圆角 4–6px（按参考截图实测）
+        // 色带实测圆角 2px，其他控件保留原有四档。
+        swatch: "0.125rem",
         sm: "0.25rem",
         md: "0.375rem",
         lg: "0.5rem",

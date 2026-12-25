@@ -133,6 +133,12 @@ try {
           await p.keyboard.press("Enter");
           assert.equal(await editor.count(), 0);
           assert(await chip.isEnabled());
+          await chip.focus();
+          for (const [key, value] of [["End", "#ffffff"], ["ArrowLeft", "#f3f3f3"],
+            ["Home", "#bf0016"], ["ArrowRight", "#df0027"]]) {
+            await p.keyboard.press(key);
+            assert.equal(await p.evaluate(() => document.activeElement.getAttribute("aria-label")), value);
+          }
           await band.getByRole("button", { name: t.colorBand.scope }).click();
           await p.getByRole("menuitemcheckbox", { name: t.colorBand.text, exact: true }).click();
           assert(await chip.isDisabled());
