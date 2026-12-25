@@ -1,3 +1,4 @@
+import { autoExpand, displayOptions, moreViewOptions, showBackground, type ViewOption } from "@/lib/viewOptions";
 import type { ContextType } from "react";
 import type { ProjectContext } from "@/components/Projects";
 import { booleanActions } from "./booleanActions";
@@ -15,7 +16,7 @@ import { createRecentList } from "@/lib/recentList";
 import { searchSymbols } from "@/lib/symbolDiscovery";
 import { commandKeys, isMacPlatform } from "@/lib/shortcuts";
 import { Icon } from "@/components/icons/Icon";
-import type { EditorActions, RibbonTabId, ViewSettings } from "@/lib/editorActions";
+import type { EditorActions, RibbonTabId } from "@/lib/editorActions";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
 import { cn } from "@/lib/utils";
 import { LANGUAGES } from "@/i18n";
@@ -60,29 +61,18 @@ export function nextThemeId(themes: ThemeSummary[], current: string | null): str
   return themes[(index + 1) % themes.length]?.id;
 }
 
-/** 自动扩展的开关：按页面的真实值翻转。 */
-function toggleAutoExpand(actions: EditorActions) {
-  const enabled = actions.scene?.page.auto_expand ?? false;
-  actions.page({ kind: "set_auto_expand", enabled: !enabled });
-}
-
 /** 背景模式只决定是否显示网格，保留纸张颜色与图片。 */
 export function setGridBackground(actions: EditorActions, grid: boolean) {
   if (actions.scene && actions.view.grid !== grid) actions.setView({ grid });
 }
 
-/** 视图「显示」组里的开关：入口名的文案键后缀 → 显示设置里的字段名。 */
-const VIEW_SWITCHES = [
-  ["showRuler", "ruler"],
-  ["pageBreak", "pageBreak"],
-  ["guides", "guides"],
-  ["snap", "snap"],
-  ["margins", "margins"],
-  ["gridlines", "grid"],
-  ["actionButton", "actionButton"],
-  ["quickLink", "quickLink"],
-  ["canvasQuickTools", "canvasQuickTools"],
-] as const;
+function viewSwitch(option: ViewOption, groupKey: string): CommandEntry {
+  return {
+    id: "view." + option.id, tab: "view", groupKey,
+    labelKey: option.labelKey, checked: option.checked, keywords: option.keywords,
+    run: ({ actions }) => option.run(actions),
+  };
+}
 
 /** 命令表：功能区上每一个入口。关键词是三种界面语言里的叫法；要用户再选一步的入口是导航型。 */
 const recentCommands = createRecentList("editor.recentCommands", 4);
@@ -96,12 +86,6 @@ const COMMANDS: CommandEntry[] = [
     run: ({actions})=>actions.frameView("selection") },
   { id: "view.previous", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.previousView",
     available: a => a.canRestoreView, run: ({actions})=>actions.frameView("previous") },
-  { id: "view.flow", tab: "view", groupKey: "ribbon.moreView", labelKey: "interaction.play",
-    keywords:["播放流向","引线","flow animation","动态流程","流动"], checked: a => !!a.view.animateFlow,
-    run: ({actions})=>actions.setView({animateFlow:!actions.view.animateFlow,highlightFlow:true}) },
-  { id: "view.fullFlow", tab: "view", groupKey: "ribbon.moreView", labelKey: "interaction.all",
-    keywords:["全路径","上下游","full flow"], checked: a => !!a.view.fullFlow,
-    run: ({actions})=>actions.setView({fullFlow:!actions.view.fullFlow,highlightFlow:true}) },
   { id:"view.focus",tab:"view",groupKey:"ribbon.groups.view",labelKey:"status.focus",
     keywords:["沉浸","专注绘图","zen mode"],run:({actions})=>actions.setFocusMode(true) },
   { id:"view.outline",tab:"view",groupKey:"ribbon.groups.view",labelKey:"studio.openOutline",
@@ -460,7 +444,8 @@ const COMMANDS: CommandEntry[] = [
     tab: "design",
     groupKey: "ribbon.groups.pageSetup",
     labelKey: "ribbon.autoExpand",
-    run: ({ actions }) => toggleAutoExpand(actions),
+    checked: autoExpand.checked,
+    run: ({ actions }) => autoExpand.run(actions),
   },
   {
     id: "design.orientation",
@@ -501,6 +486,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "view",
     groupKey: "ribbon.groups.view",
     labelKey: "ribbon.normalView",
+    checked: a => !a.view.background,
     run: ({ actions }) => actions.setView({ background: false }),
   },
   {
@@ -508,7 +494,8 @@ const COMMANDS: CommandEntry[] = [
     tab: "view",
     groupKey: "ribbon.groups.view",
     labelKey: "ribbon.backgroundView",
-    run: ({ actions }) => actions.setView({ background: true }),
+    checked: a => a.view.background,
+    run: ({ actions }) => showBackground(actions),
   },
   {
     id: "view.gridAndMargins",
@@ -517,24 +504,30 @@ const COMMANDS: CommandEntry[] = [
     labelKey: "ribbon.view.gridAndMargins",
     run: ({ actions }) => actions.openGridSetup(),
   },
-  ...VIEW_SWITCHES.map<CommandEntry>(([label, setting]) => ({
-    id: `view.${label}`,
+  ...displayOptions.filter(option => option !== autoExpand)
+    .map(option => viewSwitch(option, "ribbon.groups.display")),
+  ...moreViewOptions.map(option => viewSwitch(option, "ribbon.moreView")),
+  {
+    id: "view.customZoom",
     tab: "view",
-    groupKey: "ribbon.groups.display",
-    labelKey: `ribbon.${label}`,
-    checked: actions => !!actions.view[setting],
-    run: ({ actions }) => {
-      const patch: Partial<ViewSettings> = {};
-      patch[setting] = !actions.view[setting];
-      actions.setView(patch);
-    },
-  })),
+    groupKey: "ribbon.groups.zoom",
+    labelKey: "status.customZoom",
+    run: ({ actions }) => actions.openZoomDialog(),
+  },
   {
     id: "view.preview",
     tab: "view",
     groupKey: "ribbon.groups.zoom",
     labelKey: "ribbon.pagePreview",
+    checked: a => a.pagePreview,
     run: ({ actions }) => actions.togglePagePreview(),
+  },
+  {
+    id: "view.zoomIn",
+    tab: "view",
+    groupKey: "ribbon.groups.zoom",
+    labelKey: "status.zoomIn",
+    run: ({ actions }) => actions.zoomIn(),
   },
   {
     id: "view.zoomOut",

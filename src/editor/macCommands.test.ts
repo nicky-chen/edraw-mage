@@ -95,6 +95,32 @@ describe("桌面系统菜单", () => {
     expect(extras.help).toHaveBeenCalledWith("keys");
   });
 
+  it("显示与更多视图回显同一份状态，自动扩展只改页面", () => {
+    const { menu, find, a } = fixture({ nestedPick: true, pageNav: true });
+    for (const [key, expected] of [
+      ["ribbon.showRuler", true],
+      ["ribbon.autoExpand", true],
+      ["ribbon.tools.nestedPick", true],
+      ["ribbon.pageNav", true],
+      ["interaction.play", false],
+      ["ribbon.pagePreview", false],
+    ] as const) {
+      const item = find(menu.view, key);
+      expect(item.checked).toBe(expected);
+      item.run();
+    }
+    expect(vi.mocked(a.setView).mock.calls).toEqual([
+      [{ ruler: false }],
+      [{ animateFlow: true, highlightFlow: true }],
+    ]);
+    expect(a.page).toHaveBeenCalledWith({ kind: "set_auto_expand", enabled: false });
+    expect(a.setNestedPick).toHaveBeenCalledWith(false);
+    expect(a.setPageNav).toHaveBeenCalledWith(false);
+    expect(a.togglePagePreview).toHaveBeenCalledOnce();
+    find(menu.view, "ribbon.backgroundView").run();
+    expect(a.selectRibbonTab).toHaveBeenCalledWith("design");
+  });
+
   it.each(LANGUAGES)("所有命令使用 %s 词条", (lang) => {
     const { a, extras } = fixture();
     const m = macCommands(a, i18n.getFixedT(lang), extras);

@@ -164,3 +164,9 @@ macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，�
 ### 多文档窗口切换
 
 本机参考菜单确认上一个、下一个文档的名称与单文档禁用状态。参考索引 `design/ref/extracted/ui-tree.json` 和本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 可核对显示与缩放，未给出跨文档排序算法。这里与 Ctrl+Tab 共用实际标签顺序并首尾循环。原生菜单保留系统窗口操作。见[原生回调测试](src/editor/useMacMenu.test.ts)、[快捷键与重排测试](src/App.test.tsx)和[窄窗口标签回归](scripts/smoke/doc-tabs.mjs)。Chrome 和 WebKit 已复测文档与标签操作。
+
+### 视图开关与命令搜索
+
+本机参考软件的系统视图菜单到八档显示比例为止，功能区的视图、显示和缩放入口另按 `design/ref/extracted/ui-tree.json` 核对。本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 在视图中也提供图层、网格、参考线和连接点。保留参考端系统菜单的首组顺序，额外提供显示和更多选项。扩展项不计为参考软件原有命令。
+
+[共享视图开关](src/lib/viewOptions.ts)覆盖 8 项显示及 8 项更多选项。命令搜索补齐嵌套选择、仅框选完全包含对象、路径高亮、页面导航、自定义缩放和放大，背景视图切到设计页。自动扩展沿用设计页的同一条搜索记录。已复测[命令搜索](src/ribbon/RibbonTop.test.tsx)、[页签](src/ribbon/OtherTabs.test.tsx)、[系统命令](src/editor/macCommands.test.ts)。Chrome、WebKit 检查视图显示、页面设置、键盘导航、三级菜单、19 档宽度、流向跟随与删除，以及选择工具。

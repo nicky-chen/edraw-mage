@@ -417,6 +417,35 @@ describe("功能区顶部 · 命令搜索", () => {
     expect(actions.openExport).not.toHaveBeenCalled();
   });
 
+  it("搜索可直接执行更多视图选项、显示开关和缩放，背景视图带到设计页", async () => {
+    const { actions } = renderRibbon();
+    const execute = async (value: string) => {
+      fireEvent.change(search(), { target: { value } });
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(search(), { key: "Enter" });
+      expect(search()).toHaveValue("");
+    };
+    await execute("嵌套选择");
+    expect(actions.setNestedPick).toHaveBeenLastCalledWith(true);
+    await execute("仅框选完全包含的对象");
+    expect(actions.setView).toHaveBeenLastCalledWith({ containsOnly: true });
+    await execute("突出关联路径");
+    expect(actions.setView).toHaveBeenLastCalledWith({ highlightFlow: true });
+    await execute("流向动效");
+    expect(actions.setView).toHaveBeenLastCalledWith({ animateFlow: true, highlightFlow: true });
+    await execute("页面导航");
+    expect(actions.setPageNav).toHaveBeenLastCalledWith(true);
+    await execute("标尺");
+    expect(actions.setView).toHaveBeenLastCalledWith({ ruler: false });
+    await execute("放大");
+    expect(actions.zoomIn).toHaveBeenCalledOnce();
+    await execute("自定义缩放");
+    expect(actions.openZoomDialog).toHaveBeenCalledOnce();
+    await execute("背景视图");
+    expect(actions.selectRibbonTab).toHaveBeenLastCalledWith("design");
+    expect(actions.page).not.toHaveBeenCalled();
+  });
+
   it("三语搜索切换绘图与线型，从自由曲线切回直角线清除自由绘制状态", async () => {
     const { actions } = renderRibbon();
     const execute = async (value: string) => {

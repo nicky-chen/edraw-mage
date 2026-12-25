@@ -1,3 +1,4 @@
+import { displayOptions, moreViewOptions, playFlow, showBackground } from "@/lib/viewOptions";
 import { preferences } from "@/preferences";
 import { SymbolBoolean } from "./SymbolBoolean";
 import { SymbolPorts } from "./SymbolPorts";
@@ -568,22 +569,17 @@ function ViewTab() {
     scene,
     view,
     setView,
-    selectRibbonTab,
     zoom,
     setZoom,
     fitPage,
     fitWidth,
-    page,
     present,
     openCustomSlideshow,
-    pageNav,
-    setPageNav,
     slideshows,
     presentSlideshow,
-  } = useEditorActions();
+  } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
-  const current = scene?.page;
   // 能直接放映的方案：至少还有一页在。页面全删光的方案只留在对话框里（等用户删），不出现在下拉里
   const playable = slideshows.filter((plan) => plan.pages.length > 0);
   return (
@@ -638,10 +634,7 @@ function ViewTab() {
             icon="viewBackground"
             label={b("backgroundView")}
             active={view.background}
-            onClick={() => {
-              setView({ background: true });
-              selectRibbonTab("design");
-            }}
+            onClick={() => showBackground(actions)}
           />
         </RibbonGroup>
         <RibbonGroup label={g("display")} launcher={{
@@ -651,47 +644,10 @@ function ViewTab() {
         }}>
           <GridMenu />
           <div className="view-checks grid grid-cols-4 content-start" onKeyDown={event => moveGridFocus(event, 4)}>
-            <CheckItem
-              label={b("showRuler")}
-              checked={view.ruler}
-              onToggle={() => setView({ ruler: !view.ruler })}
-            />
-            <CheckItem
-              label={b("pageBreak")}
-              checked={view.pageBreak}
-              onToggle={() => setView({ pageBreak: !view.pageBreak })}
-            />
-            <CheckItem
-              label={b("guides")}
-              checked={view.guides}
-              onToggle={() => setView({ guides: !view.guides })}
-            />
-            <CheckItem
-              label={b("margins")}
-              checked={view.margins}
-              onToggle={() => setView({ margins: !view.margins })}
-            />
-            <CheckItem
-              label={b("gridlines")}
-              checked={view.grid}
-              onToggle={() => setView({ grid: !view.grid })}
-            />
-            {/* 自动扩展是页面属性（跟着文档走），不是显示开关 */}
-            <CheckItem
-              label={b("autoExpand")}
-              checked={!!current?.auto_expand}
-              onToggle={() => page({ kind: "set_auto_expand", enabled: !current?.auto_expand })}
-            />
-            <CheckItem
-              label={b("actionButton")}
-              checked={view.actionButton}
-              onToggle={() => setView({ actionButton: !view.actionButton })}
-            />
-            <CheckItem
-              label={b("quickLink")}
-              checked={view.quickLink}
-              onToggle={() => setView({ quickLink: !view.quickLink })}
-            />
+            {displayOptions.map(option => (
+              <CheckItem key={option.id} label={t(option.labelKey)}
+                checked={option.checked(actions)} onToggle={() => option.run(actions)} />
+            ))}
           </div>
         </RibbonGroup>
         <RibbonGroup label={g("zoom")}>
@@ -724,19 +680,15 @@ function ViewTab() {
       </ViewGroups>
       <div className="view-more">
         <RibbonMenu label={b("moreView")} icon="more" align="end">
-          <RibbonMenuCheckItem label={b("snap")} checked={view.snap} onPick={() => setView({ snap: !view.snap })} />
-          <RibbonMenuCheckItem label={t("ribbon.tools.nestedPick")} checked={actions.nestedPick} onPick={() => actions.setNestedPick(!actions.nestedPick)} />
-          <RibbonMenuCheckItem label={t("interaction.contains")} checked={!!view.containsOnly} onPick={()=>setView({containsOnly:!view.containsOnly})}/>
-          <RibbonMenuCheckItem label={t("interaction.flow")} checked={!!view.highlightFlow} onPick={()=>setView({highlightFlow:!view.highlightFlow})}/>
-          <RibbonMenuCheckItem label={t("interaction.all")} checked={!!view.fullFlow} onPick={()=>setView({fullFlow:!view.fullFlow,highlightFlow:true})}/>
-          <RibbonMenuCheckItem label={t("interaction.play")} checked={!!view.animateFlow} onPick={()=>setView({animateFlow:!view.animateFlow,highlightFlow:true})}/>
-          <RibbonMenuCheckItem label={b("canvasQuickTools")} checked={view.canvasQuickTools} onPick={() => setView({ canvasQuickTools: !view.canvasQuickTools })} />
-          <RibbonMenuCheckItem label={b("pageNav")} checked={pageNav} onPick={() => setPageNav(!pageNav)} />
+          {moreViewOptions.map(option => (
+            <RibbonMenuCheckItem key={option.id} label={t(option.labelKey)}
+              checked={option.checked(actions)} onPick={() => option.run(actions)} />
+          ))}
         </RibbonMenu>
         <CheckItem
           label={t("interaction.play")}
           checked={!!view.animateFlow}
-          onToggle={() => setView({ animateFlow: !view.animateFlow, highlightFlow: true })}
+          onToggle={() => playFlow.run(actions)}
         />
         {view.animateFlow && (
           <span role="status" className="hidden text-muted-foreground motion-reduce:block">

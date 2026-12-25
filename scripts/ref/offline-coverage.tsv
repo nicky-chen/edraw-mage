@@ -112,14 +112,14 @@ number	area	label	source	anchor	regression	smoke	browser
 111	E3	当前放映	src/ribbon/RibbonTabs.tsx	present("current")	scripts/smoke/slides.mjs	scripts/smoke/slideshow.mjs	C/W
 112	E3	自定义放映	src/ribbon/RibbonTabs.tsx	openCustomSlideshow	scripts/smoke/slides.mjs	scripts/smoke/slideshow.mjs	C/W
 113	B4	普通视图	src/ribbon/RibbonTabs.tsx	background: false	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
-114	B4	背景视图	src/ribbon/RibbonTabs.tsx	background: true	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
-115	B4	标尺	src/ribbon/RibbonTabs.tsx	ruler: !view	scripts/smoke/canvas-chrome.mjs	scripts/smoke/offline-home.mjs	C/W
-116	B4	网格	src/ribbon/RibbonTabs.tsx	grid: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
-117	B4	分页线	src/ribbon/RibbonTabs.tsx	pageBreak: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
-118	B4	动作按钮	src/ribbon/RibbonTabs.tsx	actionButton: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
-119	B4	对齐参考线	src/ribbon/RibbonTabs.tsx	guides: !view	scripts/smoke/ruler-guides.mjs	scripts/smoke/offline-home.mjs	C/W
-120	B4	极速连接	src/ribbon/RibbonTabs.tsx	quickLink: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
-121	B4	页边距	src/ribbon/RibbonTabs.tsx	margins: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+114	B4	背景视图	src/lib/viewOptions.ts	background: true	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+115	B4	标尺	src/lib/viewOptions.ts	flag("ruler"	scripts/smoke/canvas-chrome.mjs	scripts/smoke/offline-home.mjs	C/W
+116	B4	网格	src/lib/viewOptions.ts	flag("grid"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+117	B4	分页线	src/lib/viewOptions.ts	flag("pageBreak"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+118	B4	动作按钮	src/lib/viewOptions.ts	flag("actionButton"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+119	B4	对齐参考线	src/lib/viewOptions.ts	flag("guides"	scripts/smoke/ruler-guides.mjs	scripts/smoke/offline-home.mjs	C/W
+120	B4	极速连接	src/lib/viewOptions.ts	flag("quickLink"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+121	B4	页边距	src/lib/viewOptions.ts	flag("margins"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
 122	B4	缩放预设	src/ribbon/RibbonTabs.tsx	zoomOfPreset	src/ribbon/OtherTabs.test.tsx	scripts/smoke/pageSetup.mjs	C/W
 123	B4	适应页宽	src/ribbon/RibbonTabs.tsx	onClick={fitWidth}	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
 124	B4	页面预览	src/ribbon/RibbonTabs.tsx	actions.pagePreview	src/ribbon/OtherTabs.test.tsx	scripts/smoke/pageSetup.mjs	C/W

@@ -1,3 +1,9 @@
+import {
+  displayOptions,
+  moreViewOptions,
+  showBackground,
+  type ViewOption,
+} from "@/lib/viewOptions";
 import type { TFunction } from "i18next";
 import type { EditorActions } from "@/lib/editorActions";
 import { canExport, PRIMARY_FORMATS, MORE_FORMATS } from "@/lib/export";
@@ -149,6 +155,11 @@ export function macCommands(a: EditorActions, t: TFunction, extras: MacExtras) {
     fields("number"),
     fields("date"),
   );
+  const viewCheck = (option: ViewOption): MacCommand => ({
+    label: t(option.labelKey),
+    checked: option.checked(a),
+    run: () => option.run(a),
+  });
   const view = branch(
     "tabs.view",
     branch(
@@ -160,9 +171,6 @@ export function macCommands(a: EditorActions, t: TFunction, extras: MacExtras) {
     null,
     command("ribbon.fitWidth", a.fitWidth),
     command("ribbon.fitPage", a.fitPage),
-    command("studio.fitSelection", () => a.frameView("selection"), selected),
-    command("studio.fitContent", () => a.frameView("content"), !!scene?.content_bounds),
-    command("studio.previousView", () => a.frameView("previous"), a.canRestoreView),
     branch(
       "desktopMenu.scale",
       ...ZOOM_PRESETS.map((value) => ({
@@ -173,6 +181,31 @@ export function macCommands(a: EditorActions, t: TFunction, extras: MacExtras) {
       null,
       command("status.customZoom", a.openZoomDialog),
     ),
+    null,
+    command("studio.fitSelection", () => a.frameView("selection"), selected),
+    command("studio.fitContent", () => a.frameView("content"), !!scene?.content_bounds),
+    command("studio.previousView", () => a.frameView("previous"), a.canRestoreView),
+    null,
+    {
+      ...command("ribbon.normalView", () => a.setView({ background: false })),
+      checked: !a.view.background,
+    },
+    {
+      ...command(
+        "ribbon.backgroundView",
+        reveal(() => showBackground(a)),
+      ),
+      checked: a.view.background,
+    },
+    { ...command("ribbon.pagePreview", reveal(a.togglePagePreview)), checked: a.pagePreview },
+    branch(
+      "ribbon.groups.display",
+      ...displayOptions.map(viewCheck),
+      null,
+      command("ribbon.gridSettings.open", reveal(a.openGridSetup)),
+      command("ribbon.layers", reveal(a.openLayers)),
+    ),
+    branch("ribbon.moreView", ...moreViewOptions.map(viewCheck)),
     null,
   );
   const help = branch(
