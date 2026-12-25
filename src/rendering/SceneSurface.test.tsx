@@ -358,7 +358,6 @@ it.each([false, "metal", "dcomp"] as const)(
   "纯平移按纸面移动缓存，切换内容或缩放后拒绝复用（%s）",
   async (direct) => {
     vi.useFakeTimers();
-    const vendor = vi.spyOn(navigator, "vendor", "get").mockReturnValue("Google Inc.");
     const putImageData = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       putImageData,
@@ -406,10 +405,14 @@ it.each([false, "metal", "dcomp"] as const)(
       await tick(20);
       await tick(130);
       expect(paint).toHaveBeenCalledTimes(direct ? 2 : 1);
-      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-80");
+      expect(container.querySelector("foreignObject")?.getAttribute("transform")).toBe(
+        "scale(1) translate(-80 -80)",
+      );
       rerender(view(38));
       expect(container.querySelector("[data-pan-preview]")).not.toBeNull();
-      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-80");
+      expect(container.querySelector("foreignObject")?.getAttribute("transform")).toBe(
+        "scale(1) translate(-80 -80)",
+      );
       expect(
         container.querySelector("[data-element-id],[data-pan-edge],[data-present]"),
       ).toBeNull();
@@ -428,11 +431,15 @@ it.each([false, "metal", "dcomp"] as const)(
       await act(async () => resolve(new Uint8Array(760 * 640 * 4)));
       expect(putImageData).toHaveBeenCalledTimes(1);
       expect(container.querySelector("[data-pan-edge]")).toBeNull();
-      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-80");
+      expect(container.querySelector("foreignObject")?.getAttribute("transform")).toBe(
+        "scale(1) translate(-80 -80)",
+      );
       rerender(view(110));
       await tick(10);
       expect(container.querySelector("[data-pan-edge]")).toBeNull();
-      expect(container.querySelector("foreignObject")?.getAttribute("x")).toBe("-190");
+      expect(container.querySelector("foreignObject")?.getAttribute("transform")).toBe(
+        "scale(1) translate(-190 -80)",
+      );
       expect(putImageData).toHaveBeenCalledTimes(2);
       if (direct) {
         const presents = () => paint.mock.calls.filter(([req]) => req.surface).length;
@@ -445,6 +452,11 @@ it.each([false, "metal", "dcomp"] as const)(
         rerender(view(115));
         await tick(130);
         expect(presents()).toBe(2);
+        // 直呈结束时隐藏的预览仍保存 x=110 的画面，不能提前改用 x=115 的偏移。
+        expect(container.querySelector("foreignObject")).toHaveAttribute(
+          "transform",
+          "scale(1) translate(-190 -80)",
+        );
         expect(container.querySelector("[data-present]")).not.toBeNull();
         expect(putImageData).toHaveBeenCalledTimes(2);
       }
@@ -454,7 +466,6 @@ it.each([false, "metal", "dcomp"] as const)(
       expect(container.querySelector("text")?.textContent).toBe("中A");
       rerender(view(0, 1.25));
       expect(container.querySelector("[data-pan-preview]")).toBeNull();
-      vendor.mockReturnValue("Apple Computer, Inc.");
       rerender(view(0.375, 1.25));
       const layer = container.querySelector("foreignObject");
       expect(layer).toHaveAttribute("x", "0");
@@ -539,5 +550,95 @@ it.each(["metal", "dcomp"] as const)(
     const remove = vi.spyOn(last, "removeEventListener");
     view.unmount();
     expect(remove).toHaveBeenCalledWith("change", expect.any(Function));
+  },
+);
+
+it.each([false, "metal", "dcomp"] as const)(
+  "整页像素固定在纸面上，拖到空白、折返和再次起拖均不换图（%s）",
+  async (direct) => {
+    vi.useFakeTimers();
+    const putImageData = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      putImageData,
+    } as unknown as CanvasRenderingContext2D);
+    vi.stubGlobal("ImageData", vi.fn());
+    const paint = vi.fn(
+      async (r: { surface?: unknown; width: number; height: number }) =>
+        new Uint8Array(r.surface ? 0 : r.width * r.height * 4),
+    );
+    const source = items.slice(0, 2);
+    const view = (x: number, y: number, pressed = false, content = source, pageWidth = 241) => (
+      <div data-canvas-viewport>
+        <svg>
+          <SceneSurface
+            frame={{
+              visible: x < -300 ? [] : content.slice(),
+              source: content,
+              selected: new Set(),
+              zoom: 1.25,
+              editing: null,
+              dimmed: false,
+              showNote: false,
+              expandedNotes: null,
+            }}
+            pageSize={{ width: pageWidth, height: 193 }}
+            size={{ width: 180, height: 160 }}
+            docId="doc"
+            pageId="page"
+            origin={{ x, y }}
+            direct={direct}
+            enabled
+            interacting={pressed}
+            paint={paint}
+          />
+        </svg>
+      </div>
+    );
+    const settle = async () => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+    };
+    const { container, rerender } = render(view(-40, -60));
+    await settle();
+    const canvas = container.querySelector("canvas");
+    expect(paint).toHaveBeenLastCalledWith(
+      expect.objectContaining({ left: 0, top: 0, width: 302, height: 242, scale: 1.25 }),
+    );
+    for (const [x, y] of [
+      [-390, 70],
+      [25, -110],
+      [-40, -60],
+      [-95, 50],
+    ]) {
+      rerender(view(x, y, true));
+      await settle();
+      expect(container.querySelector("canvas")).toBe(canvas);
+      expect(canvas?.parentElement).toHaveAttribute("transform", "scale(0.8) translate(0 0)");
+      expect(canvas?.parentElement).toHaveAttribute("visibility", "visible");
+      expect(
+        container.querySelector("[data-pan-edge],[data-present],[data-element-id]"),
+      ).toBeNull();
+      expect(paint).toHaveBeenCalledTimes(direct ? 2 : 1);
+    }
+    rerender(view(-95, 50));
+    await settle();
+    if (direct) expect(container.querySelector("[data-present]")).not.toBeNull();
+    rerender(view(-10, -15, true));
+    await settle();
+    expect(canvas?.parentElement).toHaveAttribute("visibility", "visible");
+    expect(putImageData).toHaveBeenCalledTimes(1);
+    expect(paint).toHaveBeenCalledTimes(direct ? 3 : 1);
+    rerender(view(-10, -15, false, source, 300));
+    await settle();
+    expect(putImageData).toHaveBeenCalledTimes(2);
+    expect(canvas).toHaveAttribute("width", "375");
+    if (direct) expect(container.querySelector("[data-present]")).not.toBeNull();
+    rerender(view(-10, -15, false, [...source], 300));
+    await settle();
+    expect(putImageData).toHaveBeenCalledTimes(3);
   },
 );

@@ -449,9 +449,59 @@ pub(super) fn decorate(
     batch: &super::Batch,
 ) -> AppResult<()> {
     let t = Affine::translate((req.left, req.top)) * Affine::scale(req.scale);
+    if let Some(dpr) = req.overlay {
+        let k = dpr / req.scale;
+        if let Some(corners) = batch.corners {
+            let mut outline = BezPath::new();
+            outline.move_to((corners[0].x, corners[0].y));
+            for p in &corners[1..] {
+                outline.line_to((p.x, p.y));
+            }
+            outline.close_path();
+            scene.stroke(
+                &Stroke::new(k).with_dashes(0., [5. * k, 3. * k]),
+                t,
+                color("#0081ff", 1.)?,
+                None,
+                &outline,
+            );
+        }
+        if let Some(b) = batch.marquee {
+            let r = Rect::new(b.min_x, b.min_y, b.max_x, b.max_y);
+            scene.fill(Fill::NonZero, t, color("#017fff", 0.1)?, None, &r);
+            scene.stroke(
+                &Stroke::new(k).with_dashes(0., [4. * k, 3. * k]),
+                t,
+                color("#017fff", 1.)?,
+                None,
+                &r,
+            );
+        }
+    }
     if let Some(placement) = &req.surface {
         let mut paper = Scene::new();
         let bounds = Rect::new(0., 0., req.width as _, req.height as _);
+        // 交换链覆盖整个视口。灰色工作区与纸面在同一帧提交，不能靠 WebView
+        // 上的 SVG 阴影遮住页外的白底、网格或越界内容。
+        let size = batch.page_size.ok_or_else(|| unavailable("缺少纸面尺寸"))?;
+        let page = t
+            .transform_rect_bbox(Rect::new(0., 0., size.width, size.height))
+            .intersect(bounds);
+        let clipped = page != bounds;
+        if clipped {
+            paper.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                color("#ecebf1", 1.)?,
+                None,
+                &bounds,
+            );
+            if page.is_zero_area() {
+                *scene = paper;
+                return Ok(());
+            }
+            paper.push_clip_layer(Affine::IDENTITY, &page);
+        }
         paper.fill(
             Fill::NonZero,
             Affine::IDENTITY,
@@ -486,36 +536,10 @@ pub(super) fn decorate(
             );
         }
         paper.append(scene, None);
+        if clipped {
+            paper.pop_layer();
+        }
         *scene = paper;
-    }
-    if let Some(dpr) = req.overlay {
-        let k = dpr / req.scale;
-        if let Some(corners) = batch.corners {
-            let mut outline = BezPath::new();
-            outline.move_to((corners[0].x, corners[0].y));
-            for p in &corners[1..] {
-                outline.line_to((p.x, p.y));
-            }
-            outline.close_path();
-            scene.stroke(
-                &Stroke::new(k).with_dashes(0., [5. * k, 3. * k]),
-                t,
-                color("#0081ff", 1.)?,
-                None,
-                &outline,
-            );
-        }
-        if let Some(b) = batch.marquee {
-            let r = Rect::new(b.min_x, b.min_y, b.max_x, b.max_y);
-            scene.fill(Fill::NonZero, t, color("#017fff", 0.1)?, None, &r);
-            scene.stroke(
-                &Stroke::new(k).with_dashes(0., [4. * k, 3. * k]),
-                t,
-                color("#017fff", 1.)?,
-                None,
-                &r,
-            );
-        }
     }
     Ok(())
 }
@@ -524,6 +548,66 @@ pub(super) fn decorate(
 mod tests {
     use super::*;
     use crate::engine::{render, templates, text::FakeMeasurer};
+
+    #[test]
+    #[ignore = "需要硬件 GPU"]
+    fn hardware_desktop_workspace_clips_paper_grid_and_overlays() {
+        use crate::canvas::{Batch, Canvas, CanvasRequest, CanvasSurface};
+        use crate::engine::{geom::Bounds, model::PageSize};
+
+        let mut gpu = pollster::block_on(Canvas::new(None)).unwrap();
+        let mut req = CanvasRequest {
+            doc_id: String::new(),
+            page_id: String::new(),
+            ids: vec![],
+            width: 80,
+            height: 60,
+            left: 10.,
+            top: 12.,
+            scale: 2.,
+            surface: Some(CanvasSurface {
+                x: 0.,
+                y: 0.,
+                dpr: 2.,
+                grid: Some([5., 5.]),
+            }),
+            editing: None,
+            indexed: None,
+            overlay: Some(2.),
+        };
+        let mut batch = Batch {
+            page_size: Some(PageSize {
+                width: 25.,
+                height: 15.,
+            }),
+            marquee: Some(Bounds::from_rect(-5., -6., 12., 12.)),
+            ..Default::default()
+        };
+        // 走窗口合成的同一条路径，最后读回纹理检查页外每个像素。
+        for (left, top, rgb) in [
+            (10., 12., [255; 3]),
+            (-18., -4., [255, 204, 153]),
+            (90., 60., [255; 3]),
+        ] {
+            req.left = left;
+            req.top = top;
+            batch.background = (left < 0.).then(|| "#ffcc99".to_string());
+            let mut scene = Scene::new();
+            decorate(&mut scene, &req, &batch).unwrap();
+            let bytes = gpu.paint(&req, &scene, None).unwrap();
+            let mut interior = 0;
+            for (i, pixel) in bytes.chunks_exact(4).enumerate() {
+                let x = (i % 80) as f64 - left;
+                let y = (i / 80) as f64 - top;
+                if !(0.0..50.).contains(&x) || !(0.0..30.).contains(&y) {
+                    assert_eq!(pixel, [236, 235, 241, 255], "页外 {x} {y}");
+                } else if pixel[..3] == rgb {
+                    interior += 1;
+                }
+            }
+            assert_eq!(interior > 0, left < 80.);
+        }
+    }
 
     #[test]
     fn unstroked_gantt_marker_does_not_require_an_unused_color() {

@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "em-control-"));
 const db = join(root, "test.db");
-const browser = await chromium.launch({ channel: process.env.EM_BROWSER ?? "chrome" });
+const browser = await launchSmokeBrowser();
 try {
   await withBridge(db, async (call, url) => {
     const name = "选中控件回归";

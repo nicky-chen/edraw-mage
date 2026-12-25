@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import type { PaintFrame } from "./paintFrame";
-import { coveredPixels, exposedStrips, paddedSurface, putPixels } from "./panSurface";
+import { coveredPixels, exposedStrips, fitsSurface, paddedSurface, putPixels } from "./panSurface";
 import { SvgScene } from "./SvgScene";
 
 export type SurfaceStatus = "svg" | "idle" | "pending" | "gpu" | "fallback";
@@ -12,6 +12,7 @@ interface Props {
   docId?: string;
   pageId?: string;
   size: { width: number; height: number };
+  pageSize?: { width: number; height: number };
   origin: { x: number; y: number };
   enabled: boolean;
   interacting: boolean;
@@ -57,6 +58,7 @@ export function SceneSurface({
   docId,
   pageId,
   size,
+  pageSize,
   origin,
   enabled,
   interacting,
@@ -81,12 +83,29 @@ export function SceneSurface({
   const anchor = useRef<SVGGElement>(null);
   const gridX = grid?.x,
     gridY = grid?.y;
+  // 整页缓冲的坐标系跟纸走。窗口直呈仍按视口画，平移时改用纸面内的透明缓冲。
+  const source = frame.source ?? visible;
+  // 先取整 CSS 尺寸，防止 foreignObject 将半个 CSS 像素拉伸成一整格。
+  const pageW = Math.ceil(Math.ceil((pageSize?.width ?? 0) * zoom) * dpr);
+  const pageH = Math.ceil(Math.ceil((pageSize?.height ?? 0) * zoom) * dpr);
+  const fullPage = fitsSurface(pageW, pageH);
+  const fixed = fullPage && !direct;
+  const paintItems = fullPage ? source : visible;
+  const paintX = fixed ? 0 : x;
+  const paintY = fixed ? 0 : y;
   const request = useMemo(() => {
-    if (!active || !docId || !pageId || (!visible.length && !marquee) || width <= 0 || height <= 0)
+    if (
+      !active ||
+      !docId ||
+      !pageId ||
+      (!paintItems.length && !marquee) ||
+      width <= 0 ||
+      height <= 0
+    )
       return null;
-    const w = Math.ceil(width * dpr);
-    const h = Math.ceil(height * dpr);
-    if (w > 4096 || h > 4096 || w * h > 8388608) return "unsupported";
+    const w = fixed ? pageW : Math.ceil(width * dpr);
+    const h = fixed ? pageH : Math.ceil(height * dpr);
+    if (!fitsSurface(w, h)) return "unsupported";
     return {
       doc_id: docId,
       page_id: pageId,
@@ -100,18 +119,21 @@ export function SceneSurface({
       width: w,
       height: h,
       scale: zoom * dpr,
-      left: Math.round(x * dpr),
-      top: Math.round(y * dpr),
+      left: Math.round(paintX * dpr),
+      top: Math.round(paintY * dpr),
     };
   }, [
     active,
     docId,
     pageId,
-    visible,
+    paintItems,
     zoom,
     dpr,
-    x,
-    y,
+    paintX,
+    paintY,
+    fixed,
+    pageW,
+    pageH,
     width,
     height,
     editing,
@@ -126,17 +148,42 @@ export function SceneSurface({
   // 因此每次视口变化都创建新标识，不能只比较最终坐标。
   const drawable = !!request && request !== "unsupported";
   const viewport = useMemo(
-    () => ({ docId, pageId, x, y, width, height, zoom, dpr, direct, drawable }),
-    [docId, pageId, x, y, width, height, zoom, dpr, direct, drawable],
+    () => ({
+      docId,
+      pageId,
+      x: paintX,
+      y: paintY,
+      width,
+      height,
+      pageW,
+      pageH,
+      zoom,
+      dpr,
+      direct,
+      drawable,
+    }),
+    [docId, pageId, paintX, paintY, width, height, pageW, pageH, zoom, dpr, direct, drawable],
   );
   const canvas = useRef<HTMLCanvasElement>(null);
   const clipId = useId();
   // 不能凭页面 id 复用像素。编辑、选区变化、换页或改比例都让平移缓存失效。
-  const source = frame.source ?? visible;
   const panKey = useMemo(
     () =>
       drawable && !frozen && !gestureToken && !editing && !marquee
-        ? { docId, pageId, source, zoom, width, height, dpr, selection, overlay, direct }
+        ? {
+            docId,
+            pageId,
+            source,
+            zoom,
+            width,
+            height,
+            pageW,
+            pageH,
+            dpr,
+            selection,
+            overlay,
+            direct,
+          }
         : null,
     [
       drawable,
@@ -147,6 +194,8 @@ export function SceneSurface({
       docId,
       pageId,
       source,
+      pageW,
+      pageH,
       zoom,
       width,
       height,
@@ -156,13 +205,17 @@ export function SceneSurface({
       direct,
     ],
   );
-  const raster = useMemo(
-    () => (request && request !== "unsupported" ? paddedSurface(request, dpr) : null),
-    [request, dpr],
-  );
+  const raster = useMemo(() => {
+    if (!request || request === "unsupported") return null;
+    if (!fullPage) return paddedSurface(request, dpr);
+    return request.surface
+      ? { ...request, surface: undefined, width: pageW, height: pageH, left: 0, top: 0 }
+      : request;
+  }, [request, dpr, fullPage, pageW, pageH]);
   const [buffer, setBuffer] = useState<{ key: object; raster: CanvasRequest }>();
   const cached = panKey && buffer?.key === panKey ? buffer.raster : null;
   const needsRefresh = !!(
+    !fullPage &&
     cached &&
     raster &&
     (Math.abs(cached.left - raster.left) > (raster.width - width * dpr) / 4 ||
@@ -300,7 +353,12 @@ export function SceneSurface({
     if (result?.viewport === viewport && result.request === request)
       return result.ok ? "gpu" : "fallback";
     // 失败后仍用 SVG 呈现，选中或移动触发的重试不应让状态栏反复跳回加载中。
-    if (result && !result.ok && result.viewport.docId === docId && result.viewport.pageId === pageId)
+    if (
+      result &&
+      !result.ok &&
+      result.viewport.docId === docId &&
+      result.viewport.pageId === pageId
+    )
       return "fallback";
     if (sameViewport) return "gpu";
     return "pending";
@@ -330,14 +388,15 @@ export function SceneSurface({
   }, [prepare, raster, panKey, paint, cached, needsRefresh]);
   const preview =
     status === "pending" && cached && request && request !== "unsupported" ? cached : null;
-  const displayed = preview ?? raster;
-  // WebKit 会提前舍入 foreignObject 的 x/y，DPR 2 下会错一格物理像素。
-  // Chromium 则在变换中平移时出现反向偏差。两者使用同一个物理像素原点。
-  const webkit = navigator.vendor === "Apple Computer, Inc.";
+  // 直呈时预览只是隐藏，保留与其像素匹配的原点，下一次起拖不用跳回。
+  const displayed = (direct && cached) || preview || raster;
+  // 与纸面共用变换链，最终只在设备像素网格上对齐一次。
   const pixelX = displayed ? (Math.round(x * dpr) - displayed.left) / dpr - x : 0;
   const pixelY = displayed ? (Math.round(y * dpr) - displayed.top) / dpr - y : 0;
   const strips =
-    preview && request && request !== "unsupported" ? exposedStrips(request, preview) : [];
+    !fullPage && preview && request && request !== "unsupported"
+      ? exposedStrips(request, preview)
+      : [];
   // 大图首次绘制避免先挂一整套 SVG 再卸载。驱动初始化过慢时先显示矢量内容。
   const waiting = status === "pending" && !result && source.length > 200;
   const wait = useMemo(() => (waiting ? { docId, pageId } : null), [waiting, docId, pageId]);
@@ -363,11 +422,9 @@ export function SceneSurface({
       {/* GPU 已按 zoom × DPR 绘制。抵消外层页面缩放，避免浏览器将文字再次重采样。 */}
       {displayed && (!direct || prepare || buffer || preview) && (
         <foreignObject
-          transform={webkit
-            ? `scale(${1 / zoom}) translate(${pixelX} ${pixelY})`
-            : `scale(${1 / zoom})`}
-          x={webkit ? 0 : pixelX}
-          y={webkit ? 0 : pixelY}
+          transform={`scale(${1 / zoom}) translate(${pixelX} ${pixelY})`}
+          x={0}
+          y={0}
           width={displayed.width / dpr}
           height={displayed.height / dpr}
           pointerEvents="none"

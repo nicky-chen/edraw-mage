@@ -63,6 +63,7 @@ fn unavailable(err: impl std::fmt::Display) -> AppError {
 
 #[derive(Default)]
 pub struct Batch {
+    pub page_size: Option<crate::engine::model::PageSize>,
     pub background: Option<String>,
     pub corners: Option<[crate::engine::geom::Point; 4]>,
     pub marquee: Option<crate::engine::geom::Bounds>,

@@ -11,7 +11,11 @@ try {
   await withBridge(join(root, "test.db"), async (call, url) => {
     const title = "本地画布验证";
     await call("doc_new", { title: "空白对照" });
-    const doc = await call("doc_new", { title });
+    await call("doc_new", { title });
+    // 让整页在双倍像素密度下超出纹理预算，覆盖视口补帧与边缘裁剪。
+    const doc = await call("page", {
+      action: { kind: "resize", width: 2500, height: 2000 }, zoom: 1,
+    });
     const x = Math.round(doc.page.width / 2) - 160,
       y = Math.round(doc.page.height / 2) - 32;
     async function box(dx, dy, color, content) {

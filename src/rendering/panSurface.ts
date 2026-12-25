@@ -1,14 +1,15 @@
 import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
 
+/** 与 Rust 画布的单边和面积限制一致。 */
+export function fitsSurface(width: number, height: number) {
+  return width > 0 && height > 0 && width <= 4096 && height <= 4096 && width * height <= 8_388_608;
+}
+
 /** 视口外预绘一小圈，保留设备像素比例。大显示器优先保证视口本身。 */
 export function paddedSurface(request: CanvasRequest, dpr: number) {
   const { width, height, left, top } = request;
   let pad = Math.min(Math.round(96 * dpr), Math.floor(Math.min(width, height) / 6));
-  while (
-    pad &&
-    (Math.max(width, height) + pad * 2 > 4096 || (width + pad * 2) * (height + pad * 2) > 8388608)
-  )
-    pad = Math.floor(pad / 2);
+  while (pad && !fitsSurface(width + pad * 2, height + pad * 2)) pad = Math.floor(pad / 2);
   return {
     ...request,
     surface: undefined,

@@ -37,6 +37,7 @@ try {
         await p.locator('[data-doc-id="' + doc.id + '"]').click();
         const gpu = p.locator('canvas[data-native-canvas="gpu"][data-current="true"]');
         await gpu.waitFor();
+        await p.locator("#startup").waitFor({ state: "detached" });
         const center = await p.evaluate(
           ({ x, y }) => {
             const paper = document.querySelector('[data-canvas="page"]');
@@ -110,10 +111,8 @@ try {
           { x, y },
         );
         let paints = 0;
-        await p.route("**/ipc/native_canvas", async (route) => {
-          paints++;
-          await new Promise((done) => setTimeout(done, paints % 3 === 1 ? 70 : 12));
-          await route.continue();
+        p.on("request", (request) => {
+          if (request.url().endsWith("/ipc/native_canvas")) paints++;
         });
         await p.mouse.move(center.x, center.y);
         await p.keyboard.down("Space");
@@ -184,7 +183,7 @@ try {
         });
         const { path, ...report } = stats;
         console.log({ dpr, paints, down, up, ...report });
-        assert(paints >= 3);
+        assert.equal(paints, 0, "整页缓冲随纸面移动，纯平移不应重新取图");
         const xs = path.map(([x]) => x);
         assert(
           Math.max(...xs) - Math.min(...xs) >= 210 && new Set(xs).size >= 12,
@@ -192,6 +191,53 @@ try {
         );
         assert.equal(stats.hidden, 0);
         assert.equal(stats.wrong, 0);
+        // 缓冲读回无法检查最终合成。给纸面另加一个中心标记，在第二次起拖、折返和松手时
+        // 用屏幕像素对照 GPU 矩形与标记，避免二者同时停在旧坐标造成误判。
+        await p.locator('[data-canvas="page"]').evaluate((paper, { x, y }) => {
+          const mark = document.createElementNS(paper.namespaceURI, "rect");
+          for (const [key, value] of Object.entries({
+            x: x + 55, y: y + 27, width: 10, height: 10, fill: "#00ff00", "pointer-events": "none",
+          })) mark.setAttribute(key, String(value));
+          paper.append(mark);
+        }, { x, y });
+        const clip = { x: Math.floor(center.x) - 250, y: Math.floor(center.y) - 160, width: 500, height: 320 };
+        await p.mouse.move(center.x, center.y);
+        await p.keyboard.down("Space");
+        await p.mouse.down();
+        for (const [dx, dy] of [[125, 70], [-125, -70], [110, -60], [0, 0]]) {
+          await p.mouse.move(center.x + dx, center.y + dy, { steps: 5 });
+          if (!dx) {
+            await p.mouse.up();
+            await p.keyboard.up("Space");
+          }
+          const png = await p.screenshot({ clip, scale: "css" });
+          const [shape, mark] = await p.evaluate(async (data) => {
+            const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+            const { width, height } = image;
+            const ctx = new OffscreenCanvas(width, height).getContext("2d");
+            ctx.drawImage(image, 0, 0);
+            image.close();
+            const rgba = ctx.getImageData(0, 0, width, height).data;
+            const boxes = [[width, height, -1, -1], [width, height, -1, -1]];
+            for (let i = 0; i < rgba.length; i += 4) {
+              const [r, g, b] = rgba.subarray(i, i + 3);
+              const box = r === 255 && g === 204 && b === 153 ? boxes[0]
+                : r === 0 && g === 255 && b === 0 ? boxes[1] : null;
+              if (!box) continue;
+              const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+              box[0] = Math.min(box[0], x);
+              box[1] = Math.min(box[1], y);
+              box[2] = Math.max(box[2], x);
+              box[3] = Math.max(box[3], y);
+            }
+            return boxes.map(([l, t, r, b]) => r < l ? null : [(l + r) / 2, (t + b) / 2]);
+          }, png.toString("base64"));
+          assert(shape && mark, "纸面或图形消失");
+          assert(Math.hypot(mark[0] - 250 - dx, mark[1] - 160 - dy) < 3, JSON.stringify({ mark, dx, dy }));
+          assert(Math.hypot(mark[0] - shape[0], mark[1] - shape[1]) < 2, JSON.stringify({ shape, mark }));
+        }
+        assert.equal(paints, 0, "二次起拖不应重新取图");
         // 用八分之一页避免触及滚动边界。Shift 转向后应取宽度，往返时两轴都精确归位。
         for (const shiftKey of [false, true]) {
           for (const deltaY of [0.125, -0.125]) {

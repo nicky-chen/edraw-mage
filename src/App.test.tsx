@@ -441,20 +441,27 @@ const emptyTextPatch = {
   highlight: null,
 };
 
+/** jsdom 没有布局引擎，按纸面实际的 CSS 平移值模拟外接框。 */
+function paperOrigin(page: ElementCSSInlineStyle) {
+  const move = /^translate\(([^,]+)px,\s*([^)]+)px\)$/.exec(page.style.transform);
+  if (!move) throw Error(`无效的纸面平移 ${page.style.transform}`);
+  return { x: Number(move[1]), y: Number(move[2]) };
+}
+
 /** 用同一时钟驱动真实的滚轮插补，避免重负载下读到半途的页面坐标。 */
 function scrollOneStep(viewport: Element, page: SVGSVGElement, top: number) {
   vi.useFakeTimers({ toFake: ["performance", "requestAnimationFrame", "cancelAnimationFrame"] });
   try {
     fireEvent.wheel(viewport, { deltaY: 120 });
-    expect(parseFloat(page.style.top)).toBeCloseTo(top, 3);
+    expect(paperOrigin(page).y).toBeCloseTo(top, 3);
     act(() => {
       vi.advanceTimersByTime(64);
     });
-    expect(parseFloat(page.style.top)).toBeCloseTo(top - 90, 3);
+    expect(paperOrigin(page).y).toBeCloseTo(top - 90, 3);
     act(() => {
       vi.advanceTimersByTime(64);
     });
-    expect(parseFloat(page.style.top)).toBeCloseTo(top - 120, 3);
+    expect(paperOrigin(page).y).toBeCloseTo(top - 120, 3);
   } finally {
     vi.useRealTimers();
   }
@@ -1211,7 +1218,7 @@ describe("编辑会话接线", () => {
       // 主动适配整页后页面高度 636，横向居中
       fireEvent.click(screen.getByRole("button", { name: "整页" }));
       const homeX = (1000 - 842 * fitZoom(1000, 700, PAGE)) / 2;
-      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32, 3));
+      await waitFor(() => expect(paperOrigin(page).y).toBeCloseTo(32, 3));
 
       // Ctrl + 滚轮围绕指针位置缩放：指针底下的文档点不动（页面不再居中）
       const zoomBefore = parseFloat(page.getAttribute("width") ?? "0") / 842;
@@ -1219,14 +1226,14 @@ describe("编辑会话接线", () => {
       fireEvent.wheel(viewport, { deltaY: -100, ctrlKey: true, clientX: 400, clientY: 200 });
       const zoomAfter = parseFloat(page.getAttribute("width") ?? "0") / 842;
       expect(zoomAfter).toBeGreaterThan(zoomBefore);
-      expect(parseFloat(page.style.top) + anchorDoc(200) * zoomAfter).toBeCloseTo(200, 3);
-      expect(parseFloat(page.style.left)).toBeLessThan(homeX);
+      expect(paperOrigin(page).y + anchorDoc(200) * zoomAfter).toBeCloseTo(200, 3);
+      expect(paperOrigin(page).x).toBeLessThan(homeX);
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 整页适配：缩放回去、页面回到居中
       fireEvent.click(screen.getByRole("button", { name: "整页" }));
-      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32, 3));
-      expect(parseFloat(page.style.left)).toBeCloseTo(homeX, 3);
+      await waitFor(() => expect(paperOrigin(page).y).toBeCloseTo(32, 3));
+      expect(paperOrigin(page).x).toBeCloseTo(homeX, 3);
 
       // 滚轮往下滚 120px：页面跟着往上走
       scrollOneStep(viewport, page, 32);
@@ -1244,8 +1251,8 @@ describe("编辑会话接线", () => {
       });
       fireEvent.pointerUp(viewport, { button: 0, clientX: 150, clientY: 40, pointerId: 3 });
       fireEvent.keyUp(window, { key: " " });
-      expect(parseFloat(page.style.left)).toBeCloseTo(homeX + 50, 3);
-      expect(parseFloat(page.style.top)).toBeCloseTo(32 - 120 - 60, 3);
+      expect(paperOrigin(page).x).toBeCloseTo(homeX + 50, 3);
+      expect(paperOrigin(page).y).toBeCloseTo(32 - 120 - 60, 3);
       expect(mocks.beginGesture).not.toHaveBeenCalled();
 
       // 中键拖拽同理
@@ -1258,7 +1265,7 @@ describe("编辑会话接线", () => {
         pointerId: 4,
       });
       fireEvent.pointerUp(viewport, { button: 1, clientX: 30, clientY: 0, pointerId: 4 });
-      expect(parseFloat(page.style.left)).toBeCloseTo(homeX + 80, 3);
+      expect(paperOrigin(page).x).toBeCloseTo(homeX + 80, 3);
 
       // 拖滚动条：把竖向滚动条拖到底，页面滚到最上面（最多再露出一段工作区）
       const bar = screen.getByRole("scrollbar", { name: "垂直滚动条" });
@@ -1266,13 +1273,13 @@ describe("编辑会话接线", () => {
       fireEvent.pointerDown(bar, { button: 0, clientY: 600, pointerId: 5 });
       fireEvent.pointerMove(bar, { buttons: 1, clientY: 640, pointerId: 5 });
       fireEvent.pointerUp(bar, { clientY: 640, pointerId: 5 });
-      expect(parseFloat(page.style.top)).toBeCloseTo(32 - PAN_OVERSCROLL, 3);
+      expect(paperOrigin(page).y).toBeCloseTo(32 - PAN_OVERSCROLL, 3);
       expect(bar).toHaveAttribute("aria-valuenow", "100");
 
       // 整页适配：平移也归零
       fireEvent.click(screen.getByRole("button", { name: "整页" }));
-      await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(32, 3));
-      expect(parseFloat(page.style.left)).toBeCloseTo(homeX, 3);
+      await waitFor(() => expect(paperOrigin(page).y).toBeCloseTo(32, 3));
+      expect(paperOrigin(page).x).toBeCloseTo(homeX, 3);
     } finally {
       width.mockRestore();
       height.mockRestore();
@@ -3251,13 +3258,10 @@ describe("编辑会话接线", () => {
       .mockImplementation(function (this: Element) {
         const element = this as HTMLElement;
         if (element.hasAttribute("data-canvas-viewport")) return rect(0, 0, width, height);
-        if (element.getAttribute("data-canvas") === "page")
-          return rect(
-            parseFloat(element.style.left) || 0,
-            parseFloat(element.style.top) || 0,
-            0,
-            0,
-          );
+        if (element.getAttribute("data-canvas") === "page") {
+          const { x, y } = paperOrigin(element);
+          return rect(x, y, 0, 0);
+        }
         return rect(0, 0, 0, 0);
       });
     const frames: FrameRequestCallback[] = [];
@@ -3736,7 +3740,7 @@ describe("编辑会话接线", () => {
         expect(parseFloat(page.getAttribute("width") ?? "0") / PAGE.width).toBeCloseTo(zoom, 6),
       );
       const home = pagePlacement(1000, 700, zoom, PAGE, { x: 0, y: 0 }).origin;
-      const left = () => parseFloat(page.style.left);
+      const left = () => paperOrigin(page).x;
 
       pointer(viewport, "down", item, home.x + 150, home.y + 40);
       // 拖进右边缘带（离右边缘 13px，带宽 28px）
@@ -3791,7 +3795,7 @@ describe("编辑会话接线", () => {
         expect(parseFloat(page.getAttribute("width") ?? "0") / PAGE.width).toBeCloseTo(zoom, 6),
       );
       const home = pagePlacement(1000, 700, zoom, PAGE, { x: 0, y: 0 }).origin;
-      const left = () => parseFloat(page.style.left);
+      const left = () => paperOrigin(page).x;
       const now = performance.now();
       const tick = (at: number) =>
         act(async () => {
@@ -3858,7 +3862,7 @@ describe("编辑会话接线", () => {
         expect(parseFloat(page.getAttribute("width") ?? "0") / PAGE.width).toBeCloseTo(zoom, 6),
       );
       const home = pagePlacement(1000, 700, zoom, PAGE, { x: 0, y: 0 }).origin;
-      const left = () => parseFloat(page.style.left);
+      const left = () => paperOrigin(page).x;
       const now = performance.now();
       const tick = (at: number) =>
         act(async () => {
@@ -6471,11 +6475,11 @@ describe("右键菜单与状态栏", () => {
     });
 
     // 等滚轮到达目标后再点居中，确认精确回到起点。
-    const centered = parseFloat(page.style.top);
+    const centered = paperOrigin(page).y;
     scrollOneStep(viewport, page, centered);
     rightClick(viewport, 60, 60);
     fireEvent.click(await screen.findByRole("menuitem", { name: "居中" }));
-    await waitFor(() => expect(parseFloat(page.style.top)).toBeCloseTo(centered, 3));
+    await waitFor(() => expect(paperOrigin(page).y).toBeCloseTo(centered, 3));
   });
 
   it("菜单开着：Esc 只关菜单、不清选区，方向键不微调；点外面关闭；关掉后焦点回到画布视口", async () => {
@@ -7188,15 +7192,15 @@ describe("右键菜单与状态栏", () => {
         }),
       ).origin;
       await waitFor(() => {
-        expect(parseFloat(page.style.left)).toBeCloseTo(expected.x, 3);
-        expect(parseFloat(page.style.top)).toBeCloseTo(expected.y, 3);
+        expect(paperOrigin(page).x).toBeCloseTo(expected.x, 3);
+        expect(paperOrigin(page).y).toBeCloseTo(expected.y, 3);
       });
       // 抓着视口框拖：保持抓取点，垂直方向没动
-      expect(parseFloat(page.style.top)).toBeCloseTo(home.y, 3);
+      expect(paperOrigin(page).y).toBeCloseTo(home.y, 3);
       fireEvent.pointerUp(svg, { button: 0, clientX: 606, clientY: 572, pointerId: 3 });
       // 松开后再动指针：不再平移
       fireEvent.pointerMove(svg, { buttons: 0, clientX: 646, clientY: 572, pointerId: 3 });
-      expect(parseFloat(page.style.left)).toBeCloseTo(expected.x, 3);
+      expect(paperOrigin(page).x).toBeCloseTo(expected.x, 3);
 
       // 再点一次开关：收起
       fireEvent.click(toggle);

@@ -2762,8 +2762,10 @@ export function CanvasStage({
                 viewBox={`0 0 ${page.width} ${page.height}`}
                 className="absolute select-none bg-canvas-paper shadow-md"
                 style={{
-                  left: origin.x,
-                  top: origin.y,
+                  // 纸面与内层像素偏移都经变换合成，避免布局分别取整。
+                  left: 0,
+                  top: 0,
+                  transform: `translate(${origin.x}px, ${origin.y}px)`,
                   overflow: paper || original ? "visible" : undefined,
                   // 页面背景色是文档数据；没设（null）就是纸面白
                   backgroundColor: scene?.page.background ?? undefined,
@@ -2810,7 +2812,7 @@ export function CanvasStage({
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
                 {rulerGuides.lines}
                 <SceneSurface key={String(!!view.nativeCanvas)} frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
-                  size={size} origin={origin} enabled={!!view.nativeCanvas} frozen={!!original}
+                  size={size} pageSize={page} origin={origin} enabled={!!view.nativeCanvas} frozen={!!original}
                   direct={!scene?.page.background_image && !scene?.page.decorations?.length && !frame.dimmed &&
                     (isWindowsDesktop() ? "dcomp" : isTauri() && isMacPlatform() && "metal")}
                   grid={view.grid ? step : undefined}

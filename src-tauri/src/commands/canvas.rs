@@ -107,10 +107,12 @@ pub fn prepare(state: &SharedState, req: &CanvasRequest) -> AppResult<canvas::Ba
     }
     let editor = guard.editor.as_ref().unwrap();
     let graph = editor.graph.borrow();
+    let page = super::active_page(editor)?;
     Ok(canvas::Batch {
         items,
         assets,
-        background: super::active_page(editor)?.background.clone(),
+        page_size: Some(page.size),
+        background: page.background.clone(),
         corners: graph.corners,
         marquee: graph.marquee,
     })

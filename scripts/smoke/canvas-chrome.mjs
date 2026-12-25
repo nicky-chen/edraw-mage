@@ -24,6 +24,9 @@ try {
     await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
     const paper = p.locator('[data-canvas="page"]');
     await paper.waitFor();
+    assert.equal(await paper.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)");
+    assert.equal(await p.locator("[data-canvas-viewport]").evaluate((el) => getComputedStyle(el).backgroundColor),
+      "rgb(236, 235, 241)");
     const unit = p.locator('[data-canvas="ruler-unit"]');
     const track = (axis) => p.locator('[data-scrollbar="' + axis + '"]');
     async function check(ruler, mode) {
