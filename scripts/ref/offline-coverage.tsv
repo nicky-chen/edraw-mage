@@ -1,13 +1,13 @@
 number	area	label	source	anchor	regression	smoke	browser
 1	B3	字体与段落	src/ribbon/RibbonTabs.tsx	TextSettingsDialog	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C/W
 2	B3	字号	src/ribbon/RibbonTabs.tsx	FontSizeCombo	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C/W
-3	B3	增大字号	src/ribbon/RibbonTabs.tsx	fontSize + FONT_STEP	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
-4	B3	减小字号	src/ribbon/RibbonTabs.tsx	fontSize - FONT_STEP	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+3	B3	增大字号	src/ribbon/RibbonTabs.tsx	fontAction(format, "fontIncrease")	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+4	B3	减小字号	src/ribbon/RibbonTabs.tsx	fontAction(format, "fontDecrease")	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
 5	B3	文本对齐	src/ribbon/RibbonTabs.tsx	TextAlignMenu	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C/W
-6	B3	加粗	src/ribbon/RibbonTabs.tsx	bold: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
-7	B3	斜体	src/ribbon/RibbonTabs.tsx	italic: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
-8	B3	下划线	src/ribbon/RibbonTabs.tsx	underline: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
-9	B3	删除线	src/ribbon/RibbonTabs.tsx	strike: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+6	B3	加粗	src/ribbon/fontGroup.tsx	"bold"	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+7	B3	斜体	src/ribbon/fontGroup.tsx	"italic"	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+8	B3	下划线	src/ribbon/fontGroup.tsx	"underline"	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+9	B3	删除线	src/ribbon/fontGroup.tsx	"strike"	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
 10	B3	上标	src/ribbon/RibbonTabs.tsx	superscript	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
 11	B3	下标	src/ribbon/RibbonTabs.tsx	subscript	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
 12	B3	沿连接线排字	src/ribbon/RibbonTabs.tsx	PathLabelMenu	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C/W

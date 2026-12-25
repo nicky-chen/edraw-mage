@@ -11,6 +11,7 @@ import { ColorPickerDialog } from "@/components/ColorPickerDialog";
 import { Icon } from "@/components/icons/Icon";
 import listFormats from "@/lib/listFormats.json";
 import {
+  type EditorActions,
   everyTextStyle,
   mergeTextPreset,
   textPresetPreview,
@@ -64,7 +65,10 @@ export interface TextFormat {
 
 /** 功能区「字体和段落」分组的当前值：从编辑器动作里取场景算出来。 */
 export function useTextFormat(): TextFormat {
-  const { scene, setTextStyle, textDefaults, setTextDefaults } = useEditorActions();
+  return textFormatFor(useEditorActions());
+}
+
+export function textFormatFor({ scene, setTextStyle, textDefaults, setTextDefaults }: EditorActions): TextFormat {
   const preset = scene && !scene.selection?.ids.length;
   const styles = preset
     ? [textPresetPreview(scene.text_defaults, textDefaults?.style)]
@@ -98,6 +102,25 @@ export function useTextFormat(): TextFormat {
       }
     },
   };
+}
+
+export const fontActions = [
+  "fontIncrease", "fontDecrease", "bold", "italic", "underline", "strike", "superscript", "subscript",
+] as const;
+
+/** 字号以 2pt 步进。混合样式第一次点击统一开启。 */
+export function fontAction(format: TextFormat, key: typeof fontActions[number]) {
+  const { fontSize, text, every } = format;
+  if (key === "fontIncrease" || key === "fontDecrease") {
+    const size = Math.max(1, Math.min(MAX_FONT_SIZE, fontSize + (key === "fontIncrease" ? 2 : -2)));
+    return { atLimit: size === fontSize, onClick: () => text({ font_size: size }) };
+  }
+  if (key === "superscript" || key === "subscript") {
+    const active = every(item => item.script === key);
+    return { active, onClick: () => text({ script: active ? "none" : key }) };
+  }
+  const active = every(item => item[key]);
+  return { active, onClick: () => text({ [key]: !active }) };
 }
 
 function PathLabelTrigger({ label, disabled, open, toggle }: RibbonMenuTriggerProps) {
@@ -188,7 +211,7 @@ function PathLabelOptions() {
 
 export function PathLabelMenu({ label, disabled }: { label: string; disabled: boolean }) {
   return (
-    <RibbonMenu label={label} disabled={disabled} trigger={PathLabelTrigger}>
+    <RibbonMenu searchCommand="home.textOnPath" label={label} disabled={disabled} trigger={PathLabelTrigger}>
       <PathLabelOptions />
     </RibbonMenu>
   );
@@ -417,7 +440,7 @@ export function TextAlignMenu({
   const { t } = useTranslation();
   const label = t("ribbon.textAlign");
   return (
-    <RibbonMenu label={label} disabled={disabled} trigger={AlignTrigger} triggerProps={{ align }}>
+    <RibbonMenu searchCommand="home.textAlign" label={label} disabled={disabled} trigger={AlignTrigger} triggerProps={{ align }}>
       <AlignGrid align={align} vAlign={vAlign} onPick={onPick} />
       <MoreAlignment onMore={onMore} />
     </RibbonMenu>
@@ -554,6 +577,7 @@ export function FontSizeCombo({
   const { t } = useTranslation();
   return (
     <RibbonMenu
+      searchCommand="home.fontSize"
       label={t("ribbon.fontSize")}
       disabled={disabled}
       trigger={SizeTrigger}
@@ -716,6 +740,7 @@ export function FontFamilyCombo({
   const current = fontDisplayName(fonts, value);
   return (
     <RibbonMenu
+      searchCommand="home.fontName"
       label={label}
       disabled={disabled}
       onOpen={onOpen}
@@ -979,7 +1004,7 @@ export function LineSpacingMenu({
 }) {
   const { t } = useTranslation();
   return (
-    <RibbonMenu icon="lineSpacing" label={t("ribbon.lineSpacing")} iconOnly disabled={disabled}>
+    <RibbonMenu searchCommand="home.lineSpacing" icon="lineSpacing" label={t("ribbon.lineSpacing")} iconOnly disabled={disabled}>
       <LineSpacingOptions value={value} onPick={onPick} />
     </RibbonMenu>
   );
@@ -1127,6 +1152,7 @@ export function ListStyleSplitButton({
   const label = t("ribbon.listStyle");
   return (
     <RibbonMenu
+      searchCommand="home.listStyle"
       label={t("ribbon.listStyleOptions")}
       disabled={disabled}
       icon="bullets"
@@ -1231,6 +1257,7 @@ function ColorMenuInMenu({ onMore, ...props }: ColorMenuProps) {
  * 菜单里的「更多颜色…」打开取色器对话框（对话框渲染在浮层外面）。
  */
 export function ColorMenuButton({
+  searchCommand,
   label,
   look,
   value,
@@ -1241,6 +1268,7 @@ export function ColorMenuButton({
   standardColors,
   onChange,
 }: {
+  searchCommand?: string;
   /** 按钮与菜单的名称。 */
   label: string;
   /** 当前色画在哪：`bar` 按钮底部的色条，`swatch` 拿当前色做按钮底色。 */
@@ -1276,6 +1304,7 @@ export function ColorMenuButton({
   return (
     <>
       <RibbonMenu
+        searchCommand={searchCommand}
         label={label}
         pinTitle={label}
         popupClassName="!w-gallery py-1 text-menu"

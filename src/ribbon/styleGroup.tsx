@@ -530,6 +530,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
           <Icon name="menuTriangle" size={10} className="text-tertiary" />
         </button>
         <RibbonMenu
+          searchCommand="home.quickStyle"
           label={t("ribbon.stylesMore")}
           pinTitle={name}
           trigger={GalleryTrigger}

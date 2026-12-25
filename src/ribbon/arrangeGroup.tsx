@@ -555,6 +555,7 @@ export function ArrangeGroup() {
     >
       <div className="arrange-actions grid grid-flow-row grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
         <RibbonMenu
+          searchCommand="home.position"
           icon="position"
           label={b("position")}
           pinTitle={b("position")}
@@ -618,6 +619,7 @@ export function ArrangeGroup() {
           ]}
         />
         <RibbonMenu
+          searchCommand="home.flip"
           icon="flip"
           label={b("flip")}
           pinTitle={b("flip")}
@@ -638,6 +640,7 @@ export function ArrangeGroup() {
           </div>
         </RibbonMenu>
         <RibbonMenu
+          searchCommand="home.rotate"
           icon="rotate"
           label={b("rotate")}
           pinTitle={b("rotate")}
@@ -669,6 +672,7 @@ export function ArrangeGroup() {
           </div>
         </RibbonMenu>
         <RibbonMenu
+          searchCommand="home.align"
           icon="align"
           label={b("align")}
           pinTitle={t("ribbon.arrange.alignTitle")}
@@ -685,6 +689,7 @@ export function ArrangeGroup() {
           />
         </RibbonMenu>
         <RibbonMenu
+          searchCommand="home.size"
           icon="size"
           label={b("size")}
           pinTitle={t("ribbon.arrange.sizeTitle")}

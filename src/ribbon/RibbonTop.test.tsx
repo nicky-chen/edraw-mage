@@ -481,6 +481,56 @@ describe("功能区顶部 · 命令搜索", () => {
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "unlock" });
   });
 
+  it("空选搜索只改文字预设，达到字号上限不提供增大命令", async () => {
+    const setTextDefaults = vi.fn();
+    const { actions } = renderRibbon({ setTextDefaults, textDefaults:{ style:{ font_size:400 } } });
+    fireEvent.change(search(), {target:{value:"增大字号"}});
+    await screen.findByRole("listbox");
+    expect(document.querySelector('[id$="-home.fontIncrease"]')).toBeNull();
+    for (const [value, patch] of [["减小字号", {font_size:398}], ["加粗", {bold:true}]] as const) {
+      fireEvent.change(search(), {target:{value}});
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(search(), {key:"Enter"});
+      expect(setTextDefaults).toHaveBeenLastCalledWith({style:expect.objectContaining(patch)});
+    }
+    expect(actions.setTextStyle).not.toHaveBeenCalled();
+  });
+
+  it("选中文字的八个格式命令使用当前值，纯图形不列路径文字", async () => {
+    const base = testScene();
+    const { actions } = renderRibbon({scene:testScene({
+      selection:{ids:["e1"]}, items:[{...base.items[0], text_style:{...base.text_defaults, bold:true}}],
+    })});
+    for (const [key, patch] of [
+      ["bold", {bold:false}], ["italic", {italic:true}], ["underline", {underline:true}],
+      ["strike", {strike:true}], ["superscript", {script:"superscript"}],
+      ["subscript", {script:"subscript"}], ["fontIncrease", {font_size:12}], ["fontDecrease", {font_size:8}],
+    ] as const) {
+      fireEvent.change(search(), {target:{value:i18n.t("ribbon." + key)}});
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(search(), {key:"Enter"});
+      expect(actions.setTextStyle).toHaveBeenLastCalledWith(expect.objectContaining(patch));
+    }
+    expect(actions.setTextStyle).toHaveBeenCalledTimes(8);
+    fireEvent.change(search(), {target:{value:"文本在路径上"}});
+    await screen.findByRole("listbox");
+    expect(document.querySelector('[id$="-home.textOnPath"]')).toBeNull();
+  });
+
+  it("锁定图层的选区不开放文字、颜色和排列搜索，也不改预设", async () => {
+    const setTextDefaults = vi.fn();
+    const { actions } = renderRibbon({setTextDefaults, scene:testScene({
+      selection:{ids:["e1"]},items:[{...testScene().items[0],locked:true,layer_locked:true}],
+    })});
+    for (const key of ["fontName", "fontSize", "bold", "fontColor", "lineSpacing", "fill", "size"]) {
+      fireEvent.change(search(), {target:{value:i18n.t("ribbon." + key)}});
+      await screen.findByRole("listbox");
+      expect(document.querySelector(`[id$="-home.${key}"]`)).toBeNull();
+    }
+    expect(setTextDefaults).not.toHaveBeenCalled();
+    expect(actions.setTextStyle).not.toHaveBeenCalled();
+  });
+
   it("搜索文字选项在空选时只改预设", async () => {
     const setTextDefaults = vi.fn();
     renderRibbon({setTextDefaults});

@@ -7,7 +7,7 @@ import { PageFieldMenu } from "./PageFieldMenu";
 import { PageSetupDialog } from "./PageSetupDialog";
 import { ProjectContext } from "@/components/Projects";
 import { TextSettingsDialog } from "./TextSettingsDialog";
-import { allowsStyle, canSaveSymbol, canSmartShape, selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
+import { fontCaps, canSaveSymbol, canSmartShape, selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS,canOpenAiTask} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
@@ -47,7 +47,7 @@ import {
   ListStyleSplitButton,
   PathLabelMenu,
   TextAlignMenu,
-  MAX_FONT_SIZE,
+  fontAction,
   useTextFormat,
 } from "./fontGroup";
 import { hideCaptureKey, nativeCapture } from "@/lib/screenCapture";
@@ -65,8 +65,6 @@ import { SymbolPicker } from "./SymbolPicker";
 import { StyleGroup } from "./styleGroup";
 import { ThemeSchemeMenu } from "./ThemeSchemeMenu";
 
-/** 字号加减的步长（pt）。 */
-const FONT_STEP = 2;
 /** 功能区选项卡。 */
 export type RibbonTab = RibbonTabId;
 
@@ -102,13 +100,14 @@ function HomeTab() {
   const m = (id: string) => t(`ribbon.menu.${id}`);
   const textTrigger = useRef<HTMLButtonElement>(null);
   const [editingText, setEditingText] = useState<"font" | "paragraph" | null>(null);
-  const caps = selectionCaps(scene);
-  const hasSelection = caps.items.some((item) => allowsStyle(item, caps.count, "text"));
-  const canFormat = hasSelection || (!!scene && !scene.selection?.ids.length);
+  const { hasSelection, canFormat, pathLabel } = fontCaps(scene);
+  const format = useTextFormat();
+  const larger = fontAction(format, "fontIncrease");
+  const smaller = fontAction(format, "fontDecrease");
   // 文字的当前值：字体 / 字号各自混合时留空，增减按第一项（它自己的文字样式，设了样式还没输入文字也给，
   // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
   // 对齐方式要全部一致才标当前格
-  const { style: textStyle, fontFamily, fontSize, mixedSize, every, align, vAlign, lineHeight, text } = useTextFormat();
+  const { style: textStyle, fontFamily, fontSize, mixedSize, align, vAlign, lineHeight, text } = format;
   return (
     <>
       <ClipboardGroup />
@@ -133,15 +132,15 @@ function HomeTab() {
               icon="fontUp"
               label={b("fontIncrease")}
               iconOnly
-              disabled={!canFormat || fontSize >= MAX_FONT_SIZE}
-              onClick={() => text({ font_size: Math.min(MAX_FONT_SIZE, fontSize + FONT_STEP) })}
+              disabled={!canFormat || larger.atLimit}
+              onClick={larger.onClick}
             />
             <SmallButton
               icon="fontDown"
               label={b("fontDecrease")}
               iconOnly
-              disabled={!canFormat || fontSize <= 1}
-              onClick={() => text({ font_size: Math.max(1, fontSize - FONT_STEP) })}
+              disabled={!canFormat || smaller.atLimit}
+              onClick={smaller.onClick}
             />
             {/* 文本对齐：水平 × 垂直十二格，一点同时定两个方向 */}
             <TextAlignMenu
@@ -155,63 +154,21 @@ function HomeTab() {
                 上标 / 下标 / 删除线作用于选中元素的整段文字（文字没有行内样式） */}
           </Row>
           <Row>
-            <SmallButton
-              icon="bold"
-              label={b("bold")}
-              iconOnly
-              active={every((item) => item.bold)}
-              disabled={!canFormat}
-              onClick={() => text({ bold: !every((item) => item.bold) })}
-            />
-            <SmallButton
-              icon="italic"
-              label={b("italic")}
-              iconOnly
-              active={every((item) => item.italic)}
-              disabled={!canFormat}
-              onClick={() => text({ italic: !every((item) => item.italic) })}
-            />
-            <SmallButton
-              icon="underline"
-              label={b("underline")}
-              iconOnly
-              active={every((item) => item.underline)}
-              disabled={!canFormat}
-              onClick={() => text({ underline: !every((item) => item.underline) })}
-            />
-            <SmallButton
-              icon="strike"
-              label={b("strike")}
-              iconOnly
-              active={every((item) => item.strike)}
-              disabled={!canFormat}
-              onClick={() => text({ strike: !every((item) => item.strike) })}
-            />
-            <SmallButton
-              icon="superscript"
-              label={b("superscript")}
-              iconOnly
-              active={every((item) => item.script === "superscript")}
-              disabled={!hasSelection}
-              onClick={() =>
-                text({
-                  script: every((item) => item.script === "superscript") ? "none" : "superscript",
-                })
-              }
-            />
-            <SmallButton
-              icon="subscript"
-              label={b("subscript")}
-              iconOnly
-              active={every((item) => item.script === "subscript")}
-              disabled={!hasSelection}
-              onClick={() =>
-                text({
-                  script: every((item) => item.script === "subscript") ? "none" : "subscript",
-                })
-              }
-            />
-            <PathLabelMenu label={b("textOnPath")} disabled={!hasSelection || caps.connectorCount !== caps.count} />
+            {(["bold", "italic", "underline", "strike", "superscript", "subscript"] as const).map(key => {
+              const { active, onClick } = fontAction(format, key);
+              return (
+                <SmallButton
+                  key={key}
+                  icon={key}
+                  label={b(key)}
+                  iconOnly
+                  active={active}
+                  disabled={key === "superscript" || key === "subscript" ? !hasSelection : !canFormat}
+                  onClick={onClick}
+                />
+              );
+            })}
+            <PathLabelMenu label={b("textOnPath")} disabled={!pathLabel} />
             <LineSpacingMenu
               value={lineHeight}
               disabled={!canFormat}
@@ -221,6 +178,7 @@ function HomeTab() {
             <ListStyleSplitButton style={textStyle} disabled={!hasSelection} onPick={text} />
             {/* 高光：柔和的荧光色系做主题颜色，原来的纯色做标准颜色；按钮底色是当前高光色 */}
             <ColorMenuButton
+              searchCommand="home.highlight"
               label={b("highlight")}
               look="swatch"
               value={textStyle?.highlight ?? null}
@@ -232,6 +190,7 @@ function HomeTab() {
               onChange={(color) => text({ highlight: { color } })}
             />
             <ColorMenuButton
+              searchCommand="home.fontColor"
               label={b("fontColor")}
               look="bar"
               value={textStyle?.color ?? null}

@@ -140,6 +140,17 @@ export function allowsStyle(item: RenderItem, count: number, field: "style" | "f
   return true;
 }
 
+/** 字体、段落与命令搜索共同的选择条件，全部只读时不能改写新文字预设。 */
+export function fontCaps(scene: SceneDto | null) {
+  const caps = selectionCaps(scene);
+  const hasSelection = caps.items.some(item => allowsStyle(item, caps.count, "text"));
+  return {
+    hasSelection,
+    canFormat: hasSelection || (!!scene && !scene.selection?.ids.length),
+    pathLabel: hasSelection && caps.connectorCount === caps.count,
+  };
+}
+
 export function styleCaps(caps: SelectionCaps): StyleCaps {
   const any = caps.items.some((item) => allowsStyle(item, caps.count));
   return {

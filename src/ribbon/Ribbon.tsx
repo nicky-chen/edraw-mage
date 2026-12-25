@@ -272,7 +272,7 @@ export function Ribbon({
     );
     const trigger = control instanceof HTMLButtonElement
       ? control
-      : control?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+      : control?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"], button[aria-haspopup="listbox"]');
     if (!trigger || trigger.disabled) return;
     trigger.focus();
     if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();

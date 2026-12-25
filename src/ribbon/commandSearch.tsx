@@ -1,4 +1,5 @@
-import { protectionSections, protectionTargets, protectionCheck, canProtect, someProtection, type CheckState } from "@/lib/selectionCaps";
+import { fontAction, fontActions, textFormatFor } from "./fontGroup";
+import { fontCaps, styleCaps, protectionSections, protectionTargets, protectionCheck, canProtect, someProtection, type CheckState } from "@/lib/selectionCaps";
 import { autoExpand, displayOptions, moreViewOptions, showBackground, type ViewOption } from "@/lib/viewOptions";
 import type { ContextType } from "react";
 import type { ProjectContext } from "@/components/Projects";
@@ -222,6 +223,38 @@ const COMMANDS: CommandEntry[] = [
     checked: (a) => brushState(a).active,
     run: ({ actions }) => toggleBrush(actions),
   },
+  ...fontActions.map<CommandEntry>(key => ({
+    id: "home." + key, tab: "home", groupKey: "ribbon.groups.font", labelKey: "ribbon." + key,
+    available: a => {
+      const { hasSelection, canFormat } = fontCaps(a.scene);
+      if (key === "superscript" || key === "subscript") return hasSelection;
+      if (key === "fontIncrease" || key === "fontDecrease")
+        return canFormat && !fontAction(textFormatFor(a), key).atLimit;
+      return canFormat;
+    },
+    checked: key === "fontIncrease" || key === "fontDecrease" ? undefined :
+      a => !!fontAction(textFormatFor(a), key).active,
+    run: ({ actions }) => fontAction(textFormatFor(actions), key).onClick(),
+  })),
+  ...["fontName", "fontSize", "textAlign", "lineSpacing", "textOnPath", "listStyle", "highlight", "fontColor"]
+    .map<CommandEntry>(key => ({
+      id: "home." + key, tab: "home", groupKey: "ribbon.groups.font", labelKey: "ribbon." + key,
+      openControl: true,
+      available: ({ scene }) => {
+        const caps = fontCaps(scene);
+        if (key === "textOnPath") return caps.pathLabel;
+        return key === "listStyle" ? caps.hasSelection : caps.canFormat;
+      },
+    })),
+  ...(["quickStyle", "fill", "line", "shadow"] as const).map<CommandEntry>(key => ({
+    id: "home." + key, tab: "home", groupKey: "ribbon.groups.styles", labelKey: "ribbon." + key,
+    openControl: true,
+    available: ({ scene }) => key === "quickStyle" || styleCaps(selectionCaps(scene))[key],
+  })),
+  ...(["position", "flip", "rotate", "align", "size"] as const).map<CommandEntry>(key => ({
+    id: "home." + key, tab: "home", groupKey: "ribbon.groups.arrange", labelKey: "ribbon." + key,
+    openControl: true, available: ({ scene }) => arrangeCaps(selectionCaps(scene))[key],
+  })),
   ...protectionSections.flatMap(([, aspects]) => aspects.map<CommandEntry>(aspect => ({
     id: "home.protect." + aspect,
     tab: "home",

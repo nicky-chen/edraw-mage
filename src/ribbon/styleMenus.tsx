@@ -345,6 +345,7 @@ const lineIndicator = (sel: SelectionCaps) =>
 
 /** 带分离按钮触发器的下拉：主体直接套用上次使用的值，箭头开弹层。 */
 export function SplitMenu({
+  searchCommand,
   pinTitle,
   popupClassName,
   label,
@@ -359,6 +360,7 @@ export function SplitMenu({
 }: {
   label: string;
   icon: IconName;
+  searchCommand?: string;
   pinTitle?: string;
   popupClassName?: string;
   description: string;
@@ -373,6 +375,7 @@ export function SplitMenu({
   const { t } = useTranslation();
   return (
     <RibbonMenu
+      searchCommand={searchCommand}
       label={label}
       pinTitle={pinTitle}
       popupClassName={popupClassName ?? (pinTitle ? "!w-gallery py-1 text-menu" : undefined)}
@@ -470,6 +473,7 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
   return (
     <>
       <SplitMenu
+        searchCommand={"home." + kind}
         icon={kind}
         label={t(line ? "ribbon.line" : "ribbon.fill")}
         pinTitle={t(line ? "color.lineTitle" : "color.fillTitle")}
@@ -507,6 +511,7 @@ export function ShadowMenu() {
   const { shadow, mixed, kindMixed } = selectedShadow(sel);
   return (
     <SplitMenu
+      searchCommand="home.shadow"
       icon="shadow"
       pinTitle={t("ribbon.shadow")}
       label={t("ribbon.shadow")}

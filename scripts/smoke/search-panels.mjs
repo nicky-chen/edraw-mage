@@ -9,6 +9,9 @@ const menus = [
   ...["theme", "color", "connectorStyle", "textStyle", "bgColor", "bgImage", "borderTitle",
     "watermark", "orientation", "pageSize", "jumper", "unit"].map(k => "design." + k),
   "advanced.shapeStats",
+  ...["fontName", "fontSize", "textAlign", "lineSpacing", "highlight", "fontColor", "quickStyle",
+    "listStyle", "fill", "line", "shadow", "position", "flip", "rotate", "align", "size",
+    "textOnPath"].map(k => "home." + k),
 ];
 try {
   for (const lang of ["zh", "zh-TW", "en"]) {
@@ -34,6 +37,14 @@ try {
           console.log(lang, compact, id);
           const key = id.split(".")[1];
           const label = t.ribbon[key === "shape" ? "shapePart" : key];
+          if (key === "listStyle" || key === "textOnPath") {
+            const select = key === "textOnPath" ? t.menu.selectAllConnectors : t.menu.selectAllShapes;
+            await field.fill(select);
+            const selected = p.waitForResponse(r => r.url().endsWith("/ipc/selection_by_kind"));
+            await field.press("Enter");
+            assert((await selected).ok());
+            await p.locator("[data-selection-tools]").waitFor();
+          }
           await field.fill(label);
           const result = p.locator('[role=option][id$="-' + id + '"]');
           await result.click();
@@ -41,7 +52,7 @@ try {
           const content = p.locator(dialog ? '[role="dialog"][aria-modal=true]' : '.ribbon-popup[role="menu"]');
           await content.waitFor();
           const owner = p.locator('[data-search-command="' + id + '"]');
-          const trigger = dialog ? owner : owner.locator('button[aria-haspopup=menu]').first();
+          const trigger = dialog ? owner : owner.locator('button[aria-haspopup=menu], button[aria-haspopup=listbox]').first();
           if (!dialog) assert.equal(await trigger.getAttribute("aria-expanded"), "true");
           const box = await content.boundingBox();
           assert(box.x >= -1 && box.x + box.width <= 1101, JSON.stringify(box));
