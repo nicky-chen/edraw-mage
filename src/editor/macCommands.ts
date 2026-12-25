@@ -229,5 +229,6 @@ export function macCommands(a: EditorActions, t: TFunction, extras: MacExtras) {
     command("desktopMenu.previous", () => extras.stepDocument?.(-1), !!extras.stepDocument),
     command("desktopMenu.next", () => extras.stepDocument?.(1), !!extras.stepDocument),
   );
-  return { file, edit, insert, view, help, window };
+  const windowLabels = { minimize: t("app.windowMinimize"), zoom: t("status.zoom") };
+  return { file, edit, insert, view, help, window, windowLabels };
 }

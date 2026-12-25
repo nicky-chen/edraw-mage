@@ -7,6 +7,8 @@ import { useMacMenu } from "./useMacMenu";
 const native = vi.hoisted(() => ({
   items: new Map<string, { action: () => void; enabled: boolean; checked?: boolean }>(),
   installed: false,
+  windows: [] as string[][],
+  labels: new Map<string, string>(),
 }));
 vi.mock("./shortcuts", () => ({ isMacPlatform: () => true }));
 vi.mock("@tauri-apps/api/menu", () => {
@@ -30,10 +32,21 @@ vi.mock("@tauri-apps/api/menu", () => {
     }
   }
   class CheckMenuItem extends MenuItem {}
+  class PredefinedMenuItem {
+    constructor(public item: string) {}
+    static async new(opts: { item: string; text?: string }) {
+      const handle = new PredefinedMenuItem(opts.item);
+      if (opts.text) await handle.setText(opts.text);
+      return handle;
+    }
+    async setText(text: string) { native.labels.set(this.item, text); }
+  }
   class Submenu {
-    static async new() {
+    static async new(opts: { items?: PredefinedMenuItem[] }) {
+      if (opts.items) native.windows.push(opts.items.map(item => item.item));
       return new Submenu();
     }
+    async text() { return "Window"; }
     async setText() {}
     async insert() {}
     async append() {}
@@ -54,7 +67,7 @@ vi.mock("@tauri-apps/api/menu", () => {
       return new Menu(!this.system);
     }
   }
-  return { Menu, MenuItem, CheckMenuItem, Submenu };
+  return { Menu, MenuItem, CheckMenuItem, Submenu, PredefinedMenuItem };
 });
 
 it("原生菜单切换到最新文档，输入框、模态窗、手势和离开编辑器时不向画布发命令", async () => {
@@ -78,6 +91,9 @@ it("原生菜单切换到最新文档，输入框、模态窗、手势和离开�
       },
     );
     await waitFor(() => expect(native.installed).toBe(true));
+    await waitFor(() => expect(native.windows).toEqual([["Minimize", "Maximize"], ["Minimize", "Maximize"]]));
+    expect(native.labels.get("Minimize")).toBe("最小化");
+    expect(native.labels.get("Maximize")).toBe("缩放");
     const undo = native.items.get("撤销")!.action;
     const copy = native.items.get("复制")!;
     expect(copy.enabled).toBe(false);
@@ -105,6 +121,13 @@ it("原生菜单切换到最新文档，输入框、模态窗、手势和离开�
     await waitFor(() => expect(native.installed).toBe(false));
     input.blur();
     await waitFor(() => expect(native.installed).toBe(true));
+    await changeLanguage("en");
+    rerender(second);
+    await waitFor(() => expect(native.labels.get("Maximize")).toBe("Zoom"));
+    await changeLanguage("zh");
+    rerender(second);
+    await waitFor(() => expect(native.labels.get("Maximize")).toBe("缩放"));
+    expect(native.windows).toHaveLength(2);
     document.body.append(modal);
     undo();
     modal.remove();

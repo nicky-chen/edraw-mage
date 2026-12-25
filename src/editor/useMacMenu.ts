@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { isTauri } from "@tauri-apps/api/core";
-import { CheckMenuItem, Menu, MenuItem, Submenu } from "@tauri-apps/api/menu";
+import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
 import type { EditorActions } from "@/lib/editorActions";
 import { macCommands, type MacBranch, type MacCommand, type MacExtras } from "./macCommands";
 import { isMacPlatform } from "./shortcuts";
@@ -36,17 +36,32 @@ let pending = false;
 let syncing = false;
 let suspended = false;
 const canvasActive = () => !!current && !suspended && !systemEditing();
+// 反复安装带系统窗口标识的同一个子菜单时，AppKit 每次都会再插入一组窗口排列项。
+// 独立子菜单仍使用系统原生动作。编辑时不注册 CloseWindow，避免抢走文档的 ⌘W。
+async function replaceWindow(menu: Menu, original: Submenu, text: string, labels?: Model["windowLabels"]) {
+  const minimize = await PredefinedMenuItem.new({ item: "Minimize", text: labels?.minimize });
+  const zoom = await PredefinedMenuItem.new({ item: "Maximize", text: labels?.zoom });
+  const submenu = await Submenu.new({ text, items: [minimize, zoom] });
+  if (!labels) await submenu.append([{ item: "Separator" }, { item: "CloseWindow" }]);
+  await menu.remove(original);
+  // 以帮助菜单为最后一项。编辑器此时尚未加入插入菜单。
+  await menu.insert(submenu, 4);
+  return { submenu, minimize, zoom };
+}
+
 async function build(model: Model) {
   const menu = await Menu.default();
-  const [, file, edit, view, win, help] = await menu.items();
+  const [, file, edit, view, originalWindow, help] = await menu.items();
   if (!(
     file instanceof Submenu &&
     edit instanceof Submenu &&
     view instanceof Submenu &&
-    win instanceof Submenu &&
+    originalWindow instanceof Submenu &&
     help instanceof Submenu
   ))
     throw new Error("Unexpected macOS menu");
+  let labels = model.windowLabels;
+  const { submenu: win, minimize, zoom } = await replaceWindow(menu, originalWindow, model.window.label, labels);
   const slots: {
     handle: MenuItem | CheckMenuItem | Submenu;
     label: string;
@@ -102,6 +117,10 @@ async function build(model: Model) {
   return {
     menu,
     async update(next: NonNullable<typeof current>) {
+      const names = next.model.windowLabels;
+      if (labels.minimize !== names.minimize) await minimize.setText(names.minimize);
+      if (labels.zoom !== names.zoom) await zoom.setText(names.zoom);
+      labels = names;
       await Promise.all(
         next.rows.map(async (row, i) => {
           const slot = slots[i];
@@ -135,7 +154,11 @@ async function reconcile() {
     const previous = await built.menu.setAsAppMenu();
     installed = true;
     if (system) await previous?.close();
-    else system = previous ?? (await Menu.default());
+    else {
+      system = previous ?? (await Menu.default());
+      const win = (await system.items())[4];
+      if (win instanceof Submenu) await replaceWindow(system, win, await win.text());
+    }
   } else if (installed && system) {
     const previous = await system.setAsAppMenu();
     installed = false;

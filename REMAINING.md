@@ -188,3 +188,9 @@ macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，�
 参考索引 `design/ref/extracted/ui-tree.json` 中字体、字号、加粗、行距、高光、快速样式、填充、线条、阴影与排列逐项匹配。本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 对应字体与字号，`Actions.js` 对应文字开关和上下标。搜索结果与功能区共用[文字格式动作](src/ribbon/fontGroup.tsx)及[选区限制](src/lib/selectionCaps.ts)。8 项格式命令覆盖空选预设、字号上限、只读选区和已选文字的当前值。
 
 [二级入口回归](scripts/smoke/search-panels.mjs)增加开始页 17 个入口，与上一批合计 36 个。两内核、三语、功能区展开与最小化共 432 次直达和退出，检查操作后页面属性、内容及撤销历史。纯线选区检查路径文字，图形选区检查填充、线条、阴影、位置、翻转、旋转、对齐与大小。全量菜单采集数字见上表。
+
+### 窗口菜单重复注入
+
+本机参考窗口菜单保留最小化、缩放和两个文档切换命令。参考索引与本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 都没有提供 AppKit 的窗口注册逻辑。测试客户端复现旧版切换两次文档后出现三组 Fill、Center 与 Move & Resize。核对本机 Tauri 的窗口子菜单注册，改为[独立的窗口菜单](src/editor/useMacMenu.ts)，最小化和缩放仍由系统执行，编辑器不再注册重复的关闭窗口快捷键。
+
+更新同一测试客户端后，从首个标签逐个切回原标签，三个标签的形状数依次为 0、5、1。逐次展开窗口菜单均只有四条命令。进入命令搜索时恢复系统编辑菜单，搜索「页面大小」回车直达 A4，Esc 后撤销仍禁用，窗口菜单仍为四条，最后回到开始页。见[切换与语言菜单回归](src/editor/useMacMenu.test.ts)。
