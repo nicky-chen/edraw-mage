@@ -142,6 +142,7 @@ const shellSizes = {
   rail: "56px",
   "rail-en": "88px",
   library: "216px",
+  "template-panel": "288px",
   ruler: "18px",
   scrollbar: "15px",
   "colorstrip": "18px",

@@ -1014,6 +1014,8 @@
     "switchPage": "切换到此页",
     "focusOn": "进入专注模式：只留画布",
     "focusOff": "退出专注模式",
+    "customZoom": "自定义缩放",
+    "zoomRange": "请输入 {{min}}% 至 {{max}}% 之间的整数",
     "zoomMenu": "缩放菜单",
     "actualSize": "实际大小",
     "pagesMenu": "选择页面",

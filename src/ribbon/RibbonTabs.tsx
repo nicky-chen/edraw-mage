@@ -704,7 +704,8 @@ function ViewTab() {
                 value={zoomPresetOf(zoom) ?? undefined}
                 onPick={(percent) => setZoom(zoomOfPreset(percent))}
               />
-              {(scene?.selection || scene?.content_bounds || actions.canRestoreView) && <RibbonMenuSeparator />}
+              <RibbonMenuSeparator />
+              <RibbonMenuIconItem label={t("status.customZoom")} icon="zoomIn" onPick={actions.openZoomDialog} />
               {scene?.selection && <RibbonMenuIconItem label={t("studio.fitSelection")} icon="zoomIn"
                 onPick={() => actions.frameView("selection")} />}
               {scene?.content_bounds && <RibbonMenuIconItem label={t("studio.fitContent")} icon="viewPage"

@@ -455,6 +455,7 @@ export interface EditorActions {
   openPrecision: (tool: PrecisionTool, at?: Point) => void;
   catalogState: "loading" | "ready" | "failed";
   retryCatalog: () => void;
+  openZoomDialog: () => void;
 }
 
 const noop = () => undefined;
@@ -610,6 +611,7 @@ const EMPTY_ACTIONS: EditorActions = {
   openPrecision: noop,
   catalogState: "ready",
   retryCatalog: noop,
+  openZoomDialog: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

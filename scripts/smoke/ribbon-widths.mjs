@@ -178,6 +178,27 @@ try {
       await zoom.click();
       await menu.getByRole("menuitem", { name:t.studio.previousView, exact:true }).click();
       assert.equal(await zoomValue.inputValue(),"150");
+      const dialog = p.getByRole("dialog", {name:t.status.customZoom});
+      const percent = dialog.getByRole("textbox");
+      await zoom.click();
+      await menu.getByRole("menuitem", {name:t.status.customZoom}).click();
+      await percent.waitFor();
+      assert.equal(await percent.inputValue(),"150");
+      for (const invalid of ["9", "401", "abc", ""]) {
+        await percent.fill(invalid);
+        assert(await dialog.getByRole("button", {name:t.common.confirm,exact:true}).isDisabled());
+      }
+      await percent.fill("137%");
+      await percent.press("Enter");
+      await dialog.waitFor({state:"hidden"});
+      assert.equal(await zoomValue.inputValue(),"137");
+      await p.getByRole("button", {name:t.status.zoom, exact:true}).click();
+      await p.getByRole("menuitem",{name:t.status.customZoom}).click();
+      assert.equal(await percent.inputValue(),"137");
+      await percent.fill("85");
+      await percent.press("Escape");
+      await dialog.waitFor({state:"hidden"});
+      assert.equal(await zoomValue.inputValue(),"137");
       const after = await scene();
       assert.deepEqual(after.history,before.history);
       assert.deepEqual(after.selection.ids,before.selection.ids);

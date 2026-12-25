@@ -1,3 +1,6 @@
+import { TemplateStar } from "@/components/TemplateStar";
+import { favoriteTemplates, useRecentTemplates } from "@/lib/templateLists";
+import { cn } from "@/lib/utils";
 import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { timelineTemplates } from "@/lib/timeline";
 import { useState, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
@@ -16,7 +19,13 @@ import { artwork } from "./vectorArt";
 import { ArtworkTile } from "./ArtworkTile";
 
 type Pane = "template" | "chart" | "component" | "icon" | "sticker" | "image";
-type View = { query: string; category: string; offset: number; values: string };
+type View = {
+  shelf?: "recent" | "saved";
+  query: string;
+  category: string;
+  offset: number;
+  values: string;
+};
 const tile =
   "flex min-w-0 flex-col items-center justify-center gap-1 rounded-md border border-transparent p-1 hover:border-primary hover:bg-accent focus-visible:ring-1 focus-visible:ring-primary";
 const action =
@@ -115,7 +124,13 @@ function Images({ matches, searching }: { matches: (s: string) => boolean; searc
   );
 }
 
-function DiagramCards({ items }: { items: TemplateSummary[] }) {
+function DiagramCards({
+  items,
+  favorites,
+}: {
+  items: TemplateSummary[];
+  favorites?: { ids: string[]; toggle: (id: string) => void };
+}) {
   const { t } = useTranslation();
   const { insertTemplate } = useEditorActions();
   return (
@@ -123,15 +138,32 @@ function DiagramCards({ items }: { items: TemplateSummary[] }) {
       {items.map((item) => {
         const name = t(`template.${item.id}`);
         return (
-          <Tile name={name} key={item.id} insert={(at) => insertTemplate(item.id, at)}>
-            <svg
-              aria-hidden
-              className="h-16 w-full rounded-sm border border-border bg-background"
-              viewBox={"0 0 " + item.width + " " + item.height}
-              dangerouslySetInnerHTML={{ __html: item.thumbnail }}
-            />
-            <span className="w-full truncate">{name}</span>
-          </Tile>
+          <div className="group relative grid min-w-0" key={item.id}>
+            <Tile name={name} insert={(at) => insertTemplate(item.id, at)}>
+              <svg
+                aria-hidden
+                className="h-16 w-full rounded-sm border border-border bg-background"
+                viewBox={"0 0 " + item.width + " " + item.height}
+                dangerouslySetInnerHTML={{ __html: item.thumbnail }}
+              />
+              <span className="w-full truncate">{name}</span>
+            </Tile>
+            {favorites && (
+              <div
+                className={cn(
+                  "absolute right-1 top-1",
+                  !favorites.ids.includes(item.id) &&
+                    "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                )}
+              >
+                <TemplateStar
+                  name={name}
+                  saved={favorites.ids.includes(item.id)}
+                  toggle={() => favorites.toggle(item.id)}
+                />
+              </div>
+            )}
+          </div>
         );
       })}
     </div>
@@ -197,10 +229,17 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
   );
   const [categories, setCategories] = useState<TemplateCategory[]>();
   const [error, setError] = useState("");
+  const recents = useRecentTemplates();
+  const [saved, setSaved] = useState(favoriteTemplates.read);
+  const favorites = {
+    ids: saved,
+    toggle: (id: string) =>
+      setSaved(saved.includes(id) ? favoriteTemplates.remove(id) : favoriteTemplates.push(id)),
+  };
   const scroll = useRef<HTMLDivElement>(null);
   const catalog = pane === "template" || pane === "chart";
   useEffect(() => {
-    if (!catalog) return;
+    if (!catalog || error) return;
     let active = true;
     void templateCatalog({ zoom: 1 })
       .then((c) => {
@@ -212,7 +251,7 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
     return () => {
       active = false;
     };
-  }, [catalog]);
+  }, [catalog, error]);
   useLayoutEffect(() => {
     if (scroll.current && (!catalog || categories)) scroll.current.scrollTop = view.offset;
     memory.set(pane, view);
@@ -230,10 +269,20 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
       if (matches(t(`template.${item.id}`))) templates.set(item.id, item);
     }
   }
+  const ordered = (ids: string[]) => ids.flatMap((id) => templates.get(id) ?? []);
+  const recent = pane === "template" ? ordered(recents) : [];
+  const featured = !query && !view.shelf && !view.category ? recent.slice(0, 2) : [];
+  const results =
+    view.shelf === "recent"
+      ? recent
+      : view.shelf === "saved"
+        ? ordered(saved)
+        : Array.from(templates.values()).filter((item) => !featured.includes(item));
   const ids = actions.scene?.selection?.ids;
-  const imageId = (pane === "icon" || pane === "sticker") && ids?.length === 1
-    ? actions.scene?.items.find((item) => item.id === ids[0] && item.kind === "image")?.id
-    : undefined;
+  const imageId =
+    (pane === "icon" || pane === "sticker") && ids?.length === 1
+      ? actions.scene?.items.find((item) => item.id === ids[0] && item.kind === "image")?.id
+      : undefined;
   const [replacing, setReplacing] = useState<string>();
   if (replacing && replacing !== imageId) setReplacing(undefined);
   const art =
@@ -261,9 +310,35 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
       aria-label={name}
       data-pane={pane}
       onKeyDown={materialKeys}
-      className="flex w-library shrink-0 flex-col gap-3 bg-background px-3 pt-4 text-xs text-foreground"
+      className={cn(
+        "flex w-library shrink-0 flex-col gap-3 bg-background px-3 pt-4 text-xs text-foreground",
+        pane === "template" && "xl:w-template-panel",
+      )}
     >
-      <h2 className="pl-1 text-sm font-medium">{name}</h2>
+      <div className="flex shrink-0 items-center justify-between gap-1">
+        <h2 className="pl-1 text-sm font-medium">{name}</h2>
+        {pane === "template" && (
+          <div className="flex min-w-0 gap-1">
+            {(["recent", "saved"] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                title={t(`studio.${key}`)}
+                className={cn(
+                  "h-7 min-w-0 truncate rounded-sm px-1 hover:bg-accent",
+                  view.shelf === key && "bg-accent text-primary",
+                )}
+                aria-pressed={view.shelf === key}
+                onClick={() =>
+                  setView({ ...view, shelf: view.shelf === key ? undefined : key, offset: 0 })
+                }
+              >
+                {t(`studio.${key}`)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       {imageId && (
         <label className="flex min-h-7 items-center gap-2 px-1">
           <input
@@ -328,11 +403,41 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
         )}
         {catalog &&
           (error ? (
-            <p role="alert">{error}</p>
+            <div role="alert" className="space-y-2 break-words">
+              <p>{error}</p>
+              <button className={action} type="button" onClick={() => setError("")}>
+                {t("start.retry")}
+              </button>
+            </div>
           ) : !categories ? (
             <p>{t("rail.loading")}</p>
-          ) : templates.size ? (
-            <DiagramCards items={Array.from(templates.values())} />
+          ) : featured.length || results.length ? (
+            <>
+              {featured.length > 0 && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <h3>{t("studio.recent")}</h3>
+                    <button
+                      type="button"
+                      className="h-7 rounded-sm px-2 text-primary hover:bg-accent"
+                      onClick={() => setView({ ...view, shelf: "recent", offset: 0 })}
+                    >
+                      {t("rail.all")}
+                    </button>
+                  </div>
+                  <DiagramCards items={featured} favorites={favorites} />
+                  {!!results.length && <h3>{t("rail.all")}</h3>}
+                </>
+              )}
+              <DiagramCards
+                items={results}
+                favorites={pane === "template" ? favorites : undefined}
+              />
+            </>
+          ) : view.shelf && !query && !view.category ? (
+            <p role="status" className="p-2 text-center text-tertiary">
+              {t(view.shelf === "recent" ? "studio.noRecent" : "studio.noSaved")}
+            </p>
           ) : (
             empty
           ))}
@@ -344,7 +449,9 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
                 <ArtworkTile
                   key={a.id}
                   item={a}
-                  replace={replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined}
+                  replace={
+                    replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined
+                  }
                 />
               ))}
             </div>

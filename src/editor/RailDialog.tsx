@@ -14,7 +14,7 @@ const right = [...PANEL_ITEMS, { id: "versions", icon: null } as const];
 type Rails = { left?: RailItemId[]; right?: (PanelId | "versions")[] };
 export type RailSide = keyof Rails;
 
-// 默认状态让属性入口随使用出现。自定义后只保留当前版本可识别的入口。
+// 默认显示全部面板，版本入口按需开启。自定义后只保留当前版本可识别的入口。
 function validate(value: unknown): Rails {
   if (!value || typeof value !== "object") return {};
   const config = value as Record<string, unknown>;
@@ -46,22 +46,18 @@ export function saveRails(rails: Rails) {
 
 export function RailDialog({
   side,
-  properties,
   rails,
   close,
   apply,
 }: {
   side: RailSide;
-  properties?: boolean;
   rails: Rails;
   close: () => void;
   apply: (rails: Rails) => void;
 }) {
   const { t } = useTranslation();
   const entries = side === "left" ? left : right;
-  const defaults = entries
-    .filter((item) => item.id !== "versions" && (item.id !== "properties" || properties))
-    .map((item) => item.id);
+  const defaults = entries.filter((item) => item.id !== "versions").map((item) => item.id);
   const [choice, setChoice] = useState<readonly string[] | undefined>(rails[side]);
   const selected = choice ?? defaults;
   const valid = selected.some((id) => id !== "versions");

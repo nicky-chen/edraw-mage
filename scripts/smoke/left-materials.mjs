@@ -78,9 +78,16 @@ try {
         console.log(lang, key);
         const tab = button(t.rail[key]);
         await focused(tab);
+        if (key === "template") {
+          await p.route("**/ipc/template_catalog", (route) => route.abort(), { times: 1 });
+        }
         await p.keyboard.press("Enter");
         const pane = p.locator('aside[data-pane="' + key + '"]');
         await pane.waitFor();
+        if (key === "template") {
+          await button(t.start.retry, pane).click();
+          await button(label, pane).first().waitFor();
+        }
         await button(t.rail.collapse).click();
         await pane.waitFor({ state: "detached" });
         await button(t.rail.expand).click();
@@ -96,7 +103,10 @@ try {
           await input.fill("2 3 7;");
           const chart = await fire(cmd, () => pie.click());
           assert.equal(chart.selection.ids.length, 9);
-          assert.deepEqual((await fire("undo", () => button(t.qat.undo, p).first().click())).items, original.items);
+          assert.deepEqual(
+            (await fire("undo", () => button(t.qat.undo, p).first().click())).items,
+            original.items,
+          );
           await input.fill("2 3 7");
         }
         await search.fill("absentXYZ123");
@@ -164,11 +174,28 @@ try {
           const undone = await fire("undo", () => button(t.qat.undo, p).first().click());
           assert.deepEqual(undone.items, original.items);
         }
+        if (key === "template") {
+          await tile.hover();
+          const name = (key) => t.studio[key].replace("{{name}}", label);
+          await button(name("save"), pane).click();
+          await button(t.studio.saved, pane).click();
+          await search.fill("");
+          assert.equal(await tile.count(), 1);
+          await button(name("remove"), pane).click();
+          await pane.getByText(t.studio.noSaved, { exact: true }).waitFor();
+          await button(t.studio.recent, pane).click();
+          assert.equal(await pane.locator("button[draggable=true]").count(), 1);
+          await tile.waitFor();
+          await button(t.studio.recent, pane).click();
+          await pane.getByRole("heading", { name: t.studio.recent, exact: true }).waitFor();
+          assert.equal(await button(label, pane).count(), 1);
+          assert.deepEqual((await scene()).items, original.items);
+        }
         if (key === "text") {
           const before = await scene();
           assert(before.history.redo.length > 0);
           await fire(cmd, () => tile.press("Enter"));
-          await canvas.locator('[contenteditable=true]').waitFor();
+          await canvas.locator("[contenteditable=true]").waitFor();
           const canceled = await fire("text_commit", () => p.keyboard.press("Escape"));
           assert.deepEqual(canceled.items, before.items);
           assert.deepEqual(canceled.history, before.history);

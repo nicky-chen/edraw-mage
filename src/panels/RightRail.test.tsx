@@ -12,9 +12,14 @@ describe("右侧图标条", () => {
     onSelect.mockReset();
   });
 
-  it("顶部的折叠 / 展开按钮与「样式」「幻灯片」「操作指南」三个入口，没有底部的收起按钮", () => {
+  it("顶部的折叠 / 展开按钮与「样式」「属性」「幻灯片」「操作指南」四个入口，没有底部的收起按钮", () => {
     render(<RightRail active="guide" resume="guide" onSelect={onSelect} />);
-    expect(screen.getAllByRole("button")).toHaveLength(4);
+    expect(screen.getAllByRole("button")).toHaveLength(5);
+    fireEvent.keyDown(screen.getByRole("button", { name: "样式" }), { key: "ArrowDown" });
+    const properties = screen.getByRole("button", { name: "属性" });
+    expect(properties).toHaveFocus();
+    fireEvent.click(properties);
+    expect(onSelect).toHaveBeenLastCalledWith("properties");
     fireEvent.click(screen.getByRole("button", { name: "幻灯片" }));
     expect(onSelect).toHaveBeenCalledWith("slides");
     expect(screen.getByRole("button", { name: "收起面板" })).toBeInTheDocument();

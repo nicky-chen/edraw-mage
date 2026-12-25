@@ -1021,7 +1021,9 @@
     "scrollTabsLeft": "Scroll page tabs left",
     "scrollTabsRight": "Scroll page tabs right",
     "shapeId": "Shape ID",
-    "focusShort": "Focus"
+    "focusShort": "Focus",
+    "customZoom": "Custom zoom",
+    "zoomRange": "Enter a whole number from {{min}}% to {{max}}%"
   },
   "start": {
     "settingsShortcut": "Home settings",

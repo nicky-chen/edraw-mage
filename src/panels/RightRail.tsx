@@ -1,5 +1,4 @@
 import { History, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
@@ -16,7 +15,7 @@ export const PANEL_ITEMS: readonly { id: PanelId; icon: IconName }[] = [
 ];
 
 /**
- * 右侧图标条：顶部的收起 / 展开按钮 + 样式 / 幻灯片 / 操作指南三个入口。
+ * 右侧图标条：顶部的收起 / 展开按钮 + 样式 / 属性 / 幻灯片 / 操作指南四个入口。
  * 再次点击当前面板的入口（或顶部的收起按钮）即收起面板；收起状态下点顶部按钮展开 `resume`
  * （编辑器记住的上次的面板），不固定回到哪一个。
  */
@@ -33,12 +32,10 @@ export function RightRail({
   resume: PanelId;
   onSelect: (id: PanelId | null) => void;
   visible?: readonly (PanelId | "versions")[];
-  onManage?: (properties: boolean) => void;
+  onManage?: () => void;
   onVersions?: () => void;
 }) {
   const { t } = useTranslation();
-  const [showData, setShowData] = useState(resume === "properties");
-  if (active === "properties" && !showData) setShowData(true);
   const fallback = PANEL_ITEMS.find((item) => visible?.includes(item.id))?.id;
   const expand = visible && !visible.includes(resume) ? (fallback ?? resume) : resume;
   const toggle = () => onSelect(active === null ? expand : null);
@@ -80,7 +77,7 @@ export function RightRail({
       </button>
       <div className="flex min-h-0 w-full flex-col gap-2.5 overflow-y-auto pt-1.5">
         {PANEL_ITEMS.map(({ id, icon }) => {
-          if (visible ? !visible.includes(id) && id !== active : id === "properties" && !showData)
+          if (visible && !visible.includes(id) && id !== active)
             return null;
           const selected = id === active;
           return (
@@ -122,7 +119,7 @@ export function RightRail({
       {onManage && (
         <button
           type="button"
-          onClick={() => onManage(showData)}
+          onClick={onManage}
           title={t("rail.manageRight")}
           aria-label={t("rail.manageRight")}
           className="mb-2 mt-auto flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-secondary"

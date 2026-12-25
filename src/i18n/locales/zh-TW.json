@@ -1021,7 +1021,9 @@
     "scrollTabsLeft": "向左捲動頁面標籤",
     "scrollTabsRight": "向右捲動頁面標籤",
     "shapeId": "圖形ID",
-    "focusShort": "專注"
+    "focusShort": "專注",
+    "customZoom": "自訂縮放",
+    "zoomRange": "請輸入 {{min}}% 至 {{max}}% 之間的整數"
   },
   "start": {
     "settingsShortcut": "首頁設定",

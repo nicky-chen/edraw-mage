@@ -403,7 +403,7 @@ export function StatusBar({
   const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { openLayers, view, setView,scene,frameView,canRestoreView } = useEditorActions();
+  const { openLayers, view, setView,scene,frameView,canRestoreView,openZoomDialog } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -462,6 +462,7 @@ export function StatusBar({
       ),
     ),
     menuSeparator,
+    item("zoom-custom", t("status.customZoom"), openZoomDialog),
     item("zoom-fit-page", t("status.fitWhole"), onFitPage),
     ...(onFitWidth ? [item("zoom-fit-width", t("ribbon.fitWidth"), onFitWidth)] : []),
     item("zoom-actual-size", t("status.actualSize"), () => onZoomChange(1)),

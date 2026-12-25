@@ -2,7 +2,8 @@ import {templateCapability} from "@/lib/symbolDiscovery";
 import {ProjectContext,Records} from "@/components/Projects";
 import {AiContext,AiWorkspace} from "@/components/LocalAi";
 import { Modal } from "@/components/ui/Modal";
-import { createRecentList } from "@/lib/recentList";
+import { TemplateStar as StarButton } from "@/components/TemplateStar";
+import { favoriteTemplates as favorites, rememberTemplate, useRecentTemplates } from "@/lib/templateLists";
 import {Star, History, Columns2, ZoomOut, Sparkles,Ellipsis,ZoomIn,ChevronLeft,ChevronRight} from "lucide-react";
 import {
   Fragment,
@@ -254,19 +255,6 @@ function moveCard(event: KeyboardEvent<HTMLDivElement>) {
   cards[Math.max(0, Math.min(next, cards.length - 1))].focus();
 }
 
-const favorites = createRecentList("start.favoriteTemplates", Number.MAX_SAFE_INTEGER);
-const recentTemplates = createRecentList("start.recentTemplates", 12);
-
-function StarButton({name, saved, toggle}: {name:string; saved:boolean; toggle:()=>void}) {
-  const { t } = useTranslation();
-  const label = saved ? t("studio.remove", { name }) : t("studio.save", { name });
-  return <button data-star type="button" aria-label={label} title={label}
-    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground transition-colors hover:bg-accent hover:text-primary"
-    onClick={toggle}>
-    <Star size={16} className={saved ? "fill-primary text-primary" : ""} aria-hidden/>
-  </button>;
-}
-
 function TemplateCard({ item, name, busy, onOpen, onPreview, saved, toggle }: {
   saved: boolean;
   toggle: () => void;
@@ -366,7 +354,7 @@ export function StartPage({
   const [needle, setNeedle] = useState("");
   const [shelf, setShelf] = useState<"saved" | "recent" | null>(null);
   const [saved, setSaved] = useState(favorites.read);
-  const [recents, setRecents] = useState(recentTemplates.read);
+  const recents = useRecentTemplates();
   const toggleFavorite = (id: string) => setSaved(saved.includes(id) ? favorites.remove(id) : favorites.push(id));
   const [compare, setCompare] = useState<TemplateSummary | null>(null);
   const [large, setLarge] = useState(false);
@@ -567,7 +555,7 @@ export function StartPage({
     setOpenError(null);
     try {
       await onOpenTemplate(id);
-      setRecents(recentTemplates.push(id));
+      rememberTemplate(id);
     } catch (error) {
       setOpenError(
         t("start.openTemplateFailed", {

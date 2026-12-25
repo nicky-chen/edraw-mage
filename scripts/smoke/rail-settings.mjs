@@ -73,6 +73,9 @@ try {
       dialog = await open(t.rail.manageRight);
       assert.equal(await dialog.getByRole("checkbox").count(), 5);
       await toggle(dialog, t.panel.guide);
+      assert(
+        await dialog.getByRole("checkbox", { name: t.panel.properties, exact: true }).isChecked(),
+      );
       await toggle(dialog, t.panel.properties);
       await toggle(dialog, t.project.versions);
       await confirm(dialog);
@@ -86,7 +89,7 @@ try {
       await button(t.rail.manageLeft).waitFor();
       assert.equal(await button(t.rail.symbols, left).count(), 0);
       assert.equal(await button(t.panel.guide, right).count(), 0);
-      await button(t.panel.properties, right).waitFor();
+      assert.equal(await button(t.panel.properties, right).count(), 0);
       await button(t.project.versions, right).waitFor();
       await button(t.panel.expand, right).click();
       assert.equal(await button(t.panel.style, right).getAttribute("aria-pressed"), "true");
@@ -100,6 +103,7 @@ try {
       assert.equal(await left.locator("button[aria-pressed]").count(), 8);
       assert.equal(await button(t.project.versions, right).count(), 0);
       assert.equal(await button(t.panel.guide, right).count(), 1);
+      await button(t.panel.properties, right).waitFor();
       const prefs = new Map(await call("view_preferences", { edits: [] }));
       assert(!prefs.has("editor.railVisibility"));
       const after = await call("scene_get", { zoom: 1 });

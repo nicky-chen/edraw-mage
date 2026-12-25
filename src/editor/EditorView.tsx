@@ -1,3 +1,5 @@
+import { ZoomDialog } from "./ZoomDialog";
+import { rememberTemplate } from "@/lib/templateLists";
 import type { LinkClick } from "@/lib/types/bindings/LinkClick";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
@@ -432,7 +434,7 @@ export function EditorView({
   const [symbolSearch,setSymbolSearch] = useState<{query:string} | null>(null);
   const projects = useContext(ProjectContext);
   const [rails, setRails] = useState(readRails);
-  const [manageRail, setManageRail] = useState<{side: RailSide; properties?: boolean}>();
+  const [manageRail, setManageRail] = useState<{side: RailSide}>();
   const [railActive, setRailActive] = useState<RailItemId>(() =>
     rails.left && !rails.left.includes("symbols") ? rails.left[0] : "symbols"
   );
@@ -479,6 +481,7 @@ export function EditorView({
   const [libraryOpen, setLibraryOpen] = useState(false);
   /** 带着这份文档上次的视口进来（多文档：切走再切回来照旧）；没有就从 1 倍、页面居中开始。 */
   const [surface, setSurface] = useState<SurfaceStatus>("svg");
+  const [zoomDialog, setZoomDialog] = useState(false);
   const [canvasScale, setZoom] = useState(rememberedView?.zoom);
   // 首次测量之前沿用场景初始比例，控件显示默认 100%。
   const zoom = canvasScale ?? 1;
@@ -1797,10 +1800,13 @@ export function EditorView({
       revealLeft();
     },
     catalogState: session.catalogState,
+    openZoomDialog: () => setZoomDialog(true),
     retryCatalog: () => void refreshCatalog().catch(() => undefined),
     insertTemplate:(template,at,values,timeline_count)=>{
       const {x,y}=placeAtVisibleCenter(0,0);
-      void session.placeTemplate({template,at:at??{x,y},zoom,values,timeline_count});
+      void session.placeTemplate({template,at:at??{x,y},zoom,values,timeline_count}).then(result => {
+        if (result) rememberTemplate(template);
+      });
     },
   };
 
@@ -2053,7 +2059,7 @@ export function EditorView({
           </div>
           </StructureProvider>
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={visiblePanel} resume={lastPanel} onSelect={changePanel}
-            visible={rails.right} onManage={properties=>setManageRail({side:"right", properties})}
+            visible={rails.right} onManage={()=>setManageRail({side:"right"})}
             onVersions={projects ? ()=>projects.manage(false) : undefined} />}
           {commentsOpen && docId && (
             <div data-comments className="relative w-0 shrink-0">
@@ -2137,6 +2143,7 @@ export function EditorView({
         {smartOpen && scene && (!scene.selection || scene.selection.smart) && (
           <SmartShapeDialog info={scene.selection?.smart ?? null} center={placeAtVisibleCenter(0,0)} close={() => setSmartOpen(false)} />
         )}
+        {zoomDialog && <ZoomDialog zoom={viewZoom} apply={changeZoom} close={()=>setZoomDialog(false)} />}
         {manageRail && (
           <RailDialog {...manageRail} rails={rails} close={()=>setManageRail(undefined)}
             apply={next => {
