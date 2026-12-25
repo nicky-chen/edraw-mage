@@ -310,6 +310,16 @@ html:lang(en) .save-symbol-label { display: none; }
 [data-ribbon-tab="advanced"] button.h-14 > svg:first-child {
   @apply h-5 w-5;
 }
+/* 统一宽窗中文组间分隔线，保留系统字体较大时自然展开的空间。 */
+@media (min-width: 1440px) {
+  html:lang(zh) [data-ribbon-tab="home"] > div:nth-child(3) { @apply min-w-home-tools; }
+  html:lang(zh) [data-ribbon-tab="home"] > div:nth-child(4) { @apply min-w-home-style; }
+  html:lang(zh) [data-ribbon-tab="home"] > div:nth-child(5) { @apply min-w-home-arrange; }
+  html:lang(zh) [data-ribbon-tab="symbols"] > div:first-child { @apply min-w-symbols-library; }
+  html:lang(zh) [data-ribbon-tab="symbols"] > div:nth-child(2) { @apply min-w-symbols-draw; }
+  html:lang(zh) [data-ribbon-tab="symbols"] > div:nth-child(3) { @apply min-w-symbols-boolean; }
+  html:lang(zh) [data-ribbon-tab="symbols"] > div:nth-child(4) { @apply min-w-symbols-edit; }
+}
 [data-ribbon-tab="symbols"] { --command-ink: var(--ribbon-ink); }
 [data-ribbon-tab="symbols"] button.h-6 { @apply h-8; }
 [data-ribbon-tab="symbols"] > div:nth-child(2) { @apply pr-5; }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ProjectContext } from "@/components/Projects";
 import { EditorActionsContext, type RibbonTabId } from "@/lib/editorActions";
 import * as ipc from "@/lib/ipc";
 import { changeLanguage } from "@/i18n";
@@ -394,6 +395,28 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
 });
 
 describe("功能区顶部 · 命令搜索", () => {
+  it("工程扩展名提供保存和另存两条独立命令，不触发图片导出", async () => {
+    const actions = makeActions();
+    const files = {
+      save: vi.fn(), savePage: vi.fn(), pick: vi.fn(), manage: vi.fn(),
+      recover: vi.fn(), protect: vi.fn(), adopt: vi.fn(),
+    };
+    render(
+      <ProjectContext.Provider value={files}>
+        <Harness actions={actions} spies={spies()} />
+      </ProjectContext.Provider>,
+    );
+    for (const label of ["保存", "另存为"]) {
+      fireEvent.change(search(), { target: { value: "emage" } });
+      const list = await screen.findByRole("listbox");
+      const options = within(list).getAllByRole("option");
+      expect(options).toHaveLength(2);
+      fireEvent.click(within(list).getByRole("option", { name: new RegExp("^" + label) }));
+    }
+    expect(files.save.mock.calls).toEqual([[false], [true]]);
+    expect(actions.openExport).not.toHaveBeenCalled();
+  });
+
   it("三语搜索切换绘图与线型，从自由曲线切回直角线清除自由绘制状态", async () => {
     const { actions } = renderRibbon();
     const execute = async (value: string) => {

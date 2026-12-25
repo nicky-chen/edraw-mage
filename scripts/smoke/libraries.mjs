@@ -3,15 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "em-library-"));
 const db = join(dir, "test.db");
-const browser = await chromium.launch({
-  channel: process.env.EM_BROWSER ?? "chrome",
-  headless: true,
-});
+const browser = await launchSmokeBrowser();
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
 p.setDefaultTimeout(4500);
 const button = (name) => p.getByRole("button", { name, exact: true }).first();
@@ -27,6 +24,7 @@ try {
     await p.goto(url);
     await button("订单处理流程").waitFor();
     await button("新建").click();
+    await p.locator("[data-canvas=page]").waitFor();
     const figures = p.locator("[data-canvas=page] g[data-element-id]");
     await p
       .getByRole("navigation", { name: "左侧工具栏" })

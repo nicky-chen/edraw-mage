@@ -3,15 +3,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 const dir = mkdtempSync(join(tmpdir(), "em-editor-"));
 try {
   await withBridge(join(dir, "test.db"), async (call, url) => {
-    const browser = await chromium.launch({
-      channel: process.env.EM_BROWSER ?? "chrome",
-      headless: true,
-    });
+    const browser = await launchSmokeBrowser();
     try {
       const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
       p.setDefaultTimeout(4000);
