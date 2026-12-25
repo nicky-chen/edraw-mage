@@ -1,0 +1,176 @@
+number	area	label	source	anchor	regression	smoke	browser
+1	B3	字体与段落	src/ribbon/RibbonTabs.tsx	TextSettingsDialog	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+2	B3	字号	src/ribbon/RibbonTabs.tsx	FontSizeCombo	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+3	B3	增大字号	src/ribbon/RibbonTabs.tsx	fontSize + FONT_STEP	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+4	B3	减小字号	src/ribbon/RibbonTabs.tsx	fontSize - FONT_STEP	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+5	B3	文本对齐	src/ribbon/RibbonTabs.tsx	TextAlignMenu	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+6	B3	加粗	src/ribbon/RibbonTabs.tsx	bold: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+7	B3	斜体	src/ribbon/RibbonTabs.tsx	italic: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+8	B3	下划线	src/ribbon/RibbonTabs.tsx	underline: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+9	B3	删除线	src/ribbon/RibbonTabs.tsx	strike: !every	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+10	B3	上标	src/ribbon/RibbonTabs.tsx	superscript	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+11	B3	下标	src/ribbon/RibbonTabs.tsx	subscript	src/ribbon/FontGroup.test.tsx	scripts/smoke/offline-home.mjs	C/W
+12	B3	沿连接线排字	src/ribbon/RibbonTabs.tsx	PathLabelMenu	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+13	B3	行距与字距	src/ribbon/fontGroup.tsx	letter_spacing	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+14	B3	列表编号	src/ribbon/RibbonTabs.tsx	ListStyleSplitButton	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+15	B3	高光	src/ribbon/RibbonTabs.tsx	highlight	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+16	B3	字色	src/ribbon/RibbonTabs.tsx	fontColor	src/ribbon/FontGroup.test.tsx	scripts/smoke/editor.mjs	C
+17	B4	选择工具	src/ribbon/homeTools.tsx	setTool("select")	src/ribbon/HomeTools.test.tsx	scripts/smoke/offline-home.mjs	C/W
+18	B4	套索	src/ribbon/homeTools.tsx	setTool("lasso")	src/ribbon/HomeTools.test.tsx	scripts/smoke/editor.mjs	C
+19	B4	全选	src/ribbon/homeTools.tsx	actions.selectAll()	src/ribbon/HomeTools.test.tsx	scripts/smoke/offline-home.mjs	C/W
+20	B4	选择连接线	src/ribbon/drawingTools.ts	selectAllConnectors	scripts/smoke/selection-tools.mjs	scripts/smoke/offline-home.mjs	C/W
+21	B4	选择图形	src/ribbon/drawingTools.ts	selectAllShapes	scripts/smoke/selection-tools.mjs	scripts/smoke/offline-home.mjs	C/W
+22	B4	选择文本框	src/ribbon/drawingTools.ts	selectAllTexts	src/ribbon/HomeTools.test.tsx	scripts/smoke/offline-home.mjs	C/W
+23	B4	类型与图层	src/ribbon/homeTools.tsx	openSelectByKind	scripts/smoke/editor.mjs	scripts/smoke/editor.mjs	C
+24	B4	文字工具	src/ribbon/homeTools.tsx	setTool(tool === "text"	src/ribbon/HomeTools.test.tsx	scripts/smoke/offline-home.mjs	C/W
+25	B4	绘制工具主按钮	src/ribbon/homeTools.tsx	setDrawTool(drawTool)	src/ribbon/HomeTools.test.tsx	scripts/smoke/offline-home.mjs	C/W
+26	B4	矩形	src/ribbon/drawingTools.ts	rectangle	scripts/smoke/editor.mjs	scripts/smoke/offline-home.mjs	C/W
+27	B4	椭圆	src/ribbon/drawingTools.ts	ellipse	scripts/smoke/editor.mjs	scripts/smoke/offline-home.mjs	C/W
+28	B4	线段	src/ribbon/drawingTools.ts	line	scripts/smoke/editor.mjs	scripts/smoke/offline-home.mjs	C/W
+29	B4	贝塞尔	src/ribbon/drawingTools.ts	bezier	scripts/smoke/editor.mjs	scripts/smoke/offline-home.mjs	C/W
+30	B4	使用当前线型	src/ribbon/homeTools.tsx	setConnectorKind(connectorKind)	src/ribbon/HomeTools.test.tsx	scripts/smoke/offline-home.mjs	C/W
+31	B4	直角连接	src/ribbon/drawingTools.ts	orthogonal	src/ribbon/RibbonTop.test.tsx	scripts/smoke/offline-home.mjs	C/W
+32	B4	曲线连接	src/ribbon/drawingTools.ts	curved	src/ribbon/RibbonTop.test.tsx	scripts/smoke/offline-home.mjs	C/W
+33	B4	直线连接	src/ribbon/drawingTools.ts	straight	src/ribbon/RibbonTop.test.tsx	scripts/smoke/offline-home.mjs	C/W
+34	B4	自由曲线	src/ribbon/drawingTools.ts	freehand	src/ribbon/RibbonTop.test.tsx	scripts/smoke/offline-home.mjs	C/W
+35	B4	连接点工具	src/ribbon/homeTools.tsx	setTool("ports")	src/ribbon/HomeTools.test.tsx	scripts/smoke/offline-home.mjs	C/W
+36	B3	填充	src/ribbon/styleGroup.tsx	FillMenu	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+37	B3	线条	src/ribbon/styleGroup.tsx	LineMenu	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+38	B3	阴影	src/ribbon/styleGroup.tsx	ShadowMenu	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+39	B4	层级菜单	src/ribbon/arrangeGroup.tsx	reorder	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+40	B4	置顶	src/ribbon/arrangeGroup.tsx	to_front	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+41	B4	前移	src/ribbon/arrangeGroup.tsx	forward	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+42	B4	后移	src/ribbon/arrangeGroup.tsx	backward	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+43	B4	置底	src/ribbon/arrangeGroup.tsx	to_back	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+44	B4	对齐菜单	src/ribbon/arrangeGroup.tsx	AlignPopup	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+45	B4	靠左	src/lib/arrangeCommands.ts	alignLeft	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+46	B4	水平居中	src/lib/arrangeCommands.ts	alignCenterH	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+47	B4	靠右	src/lib/arrangeCommands.ts	alignRight	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+48	B4	靠上	src/lib/arrangeCommands.ts	alignTop	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+49	B4	垂直居中	src/lib/arrangeCommands.ts	alignMiddle	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+50	B4	靠下	src/lib/arrangeCommands.ts	alignBottom	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+51	B4	纵向等距	src/ribbon/arrangeGroup.tsx	"vertical", undefined	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+52	B4	横向等距	src/ribbon/arrangeGroup.tsx	"horizontal", undefined	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+53	B4	组合主按钮	src/ribbon/arrangeGroup.tsx	caps.grouped ?	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+54	B4	组合	src/ribbon/arrangeGroup.tsx	kind: "group"	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+55	B4	解组	src/ribbon/arrangeGroup.tsx	kind: "ungroup"	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-home.mjs	C/W
+56	B4	尺寸	src/ribbon/arrangeGroup.tsx	set_size	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+57	B4	翻转	src/ribbon/arrangeGroup.tsx	flipHorizontal	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+58	B4	锁定与保护	src/ribbon/arrangeGroup.tsx	set_protection	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+59	B4	旋转	src/ribbon/arrangeGroup.tsx	rotateClockwise	src/ribbon/StyleArrange.test.tsx	scripts/smoke/editor.mjs	C
+60	B4	换形	src/ribbon/arrangeGroup.tsx	replace_shape	src/ribbon/StyleArrange.test.tsx	scripts/smoke/offline-entries.mjs	C/W
+61	C1	新页主按钮	src/ribbon/RibbonTabs.tsx	split("blankPage"	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+62	C1	插入空页	src/ribbon/RibbonTabs.tsx	onPick={actions.addPage}	scripts/smoke/insert.mjs	scripts/smoke/offline-home.mjs	C/W
+63	C1	复制本页	src/ribbon/RibbonTabs.tsx	kind:"duplicate"	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+64	E2	表格	src/ribbon/RibbonTabs.tsx	actions.insertTable	scripts/smoke/table.mjs	scripts/smoke/insert.mjs	C/W
+65	E2	图片主按钮	src/ribbon/RibbonTabs.tsx	split("image"	scripts/smoke/image-click.mjs	scripts/smoke/offline-entries.mjs	C/W
+66	E2	本地图片	src/ribbon/RibbonTabs.tsx	rail.insertImage	scripts/smoke/image-click.mjs	scripts/smoke/offline-entries.mjs	C/W
+67	排除	联网图库	-	-	-	-	-
+68	C2	本机生成图片	src/ribbon/RibbonTabs.tsx	ai.open("generate")	scripts/smoke/ai.mjs	scripts/smoke/offline-entries.mjs	C/W
+69	E2	模板	src/ribbon/RibbonTabs.tsx	openMaterials("template")	scripts/smoke/left-materials.mjs	scripts/smoke/offline-entries.mjs	C/W
+70	E2	图表主按钮	src/ribbon/RibbonTabs.tsx	split("chart"	scripts/smoke/insert.mjs	scripts/smoke/offline-entries.mjs	C/W
+71	E2	图示图表	src/ribbon/RibbonTabs.tsx	insertMenu.chart	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+72	E2	数据图表	src/ribbon/RibbonTabs.tsx	openMaterials("echarts")	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+73	E2	时间线	src/ribbon/RibbonTabs.tsx	openTimeline	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+74	E2	地图	src/ribbon/RibbonTabs.tsx	openMap	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+75	D1	容器	src/ribbon/RibbonTabs.tsx	category="frame"	scripts/smoke/container-drop.mjs	scripts/smoke/offline-entries.mjs	C/W
+76	E1	插入形状	src/ribbon/RibbonTabs.tsx	SymbolPicker onPick	scripts/smoke/insert.mjs	scripts/smoke/offline-entries.mjs	C/W
+77	E2	矢量文字	src/ribbon/RibbonTabs.tsx	openVectorText	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+78	E2	竖排文字	src/ribbon/RibbonTabs.tsx	openVertical	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+79	E2	公式	src/ribbon/RibbonTabs.tsx	openFormula	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+80	E2	字符	src/ribbon/RibbonTabs.tsx	insertSymbolChar	scripts/smoke/insert.mjs	scripts/smoke/offline-entries.mjs	C/W
+81	E2	页码	src/ribbon/RibbonTabs.tsx	PageFieldMenu kind="number"	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+82	E2	日期	src/ribbon/RibbonTabs.tsx	PageFieldMenu kind="date"	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+83	E2	链接	src/ribbon/RibbonTabs.tsx	openLinkDialog	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+84	E2	附件	src/ribbon/RibbonTabs.tsx	openAttachments	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+85	E2	注释	src/ribbon/RibbonTabs.tsx	openNoteDialog	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+86	E2	本机评论	src/ribbon/RibbonTabs.tsx	toggleComments	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+87	E2	二维码	src/ribbon/RibbonTabs.tsx	openQrCode	scripts/smoke/insert.mjs	scripts/smoke/insert.mjs	C/W
+88	B3	美化主按钮	src/ribbon/ThemeGallery.tsx	onMain: beautify	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+89	B3	套用美化	src/ribbon/ThemeGallery.tsx	onPick={beautify}	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+90	D1	布局预览	src/ribbon/ThemeGallery.tsx	onPick={openLayout}	src/ribbon/DesignGroup.test.tsx	scripts/smoke/layout-tidy.mjs	C
+91	D1	按图种整理	src/ribbon/ThemeGallery.tsx	auto_layout	src/ribbon/DesignGroup.test.tsx	scripts/smoke/layout-tidy.mjs	C
+92	B3	换色	src/ribbon/ThemeGallery.tsx	openColorReplacement	scripts/smoke/replace-colors.mjs	scripts/smoke/replace-colors.mjs	C
+93	B3	背景色	src/ribbon/RibbonTabs.tsx	kind: "background", color	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+94	B3	背景图片	src/ribbon/designGroup.tsx	BackgroundImageButton	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+95	B3	本地背景	src/ribbon/designGroup.tsx	backgroundImage.pick	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+96	B3	去掉背景图	src/ribbon/designGroup.tsx	set_background_image", image: null	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+97	B3	边框标题	src/ribbon/designGroup.tsx	openFrameTitle	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+98	B3	移除边框	src/ribbon/designGroup.tsx	set_frame", frame: null	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+99	B3	水印	src/ribbon/designGroup.tsx	openWatermark	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+100	B3	去掉水印	src/ribbon/designGroup.tsx	set_watermark", watermark: null	src/ribbon/DesignGroup.test.tsx	scripts/smoke/offline-design.mjs	C/W
+101	B4	自动扩展	src/ribbon/PageSettings.tsx	set_auto_expand	scripts/smoke/pageSetup.mjs	scripts/smoke/offline-home.mjs	C/W
+102	B4	适应内容	src/ribbon/PageSettings.tsx	fit_to_drawing	scripts/smoke/pageSetup.mjs	scripts/smoke/offline-home.mjs	C/W
+103	B4	方向	src/ribbon/PageSettings.tsx	OrientationMenu	scripts/smoke/pageSetup.mjs	scripts/smoke/offline-home.mjs	C/W
+104	B4	纵向	src/ribbon/PageSettings.tsx	portrait	scripts/smoke/pageSetup.mjs	scripts/smoke/offline-home.mjs	C/W
+105	B4	横向	src/ribbon/PageSettings.tsx	landscape	scripts/smoke/pageSetup.mjs	scripts/smoke/offline-home.mjs	C/W
+106	B4	纸张	src/ribbon/PageSettings.tsx	PageSizeMenu	scripts/smoke/pageSetup.mjs	scripts/smoke/pageSetup.mjs	C/W
+107	B4	比例尺	src/ribbon/PageSetupDialog.tsx	setScale	scripts/smoke/pageSetup.mjs	scripts/smoke/pageSetup.mjs	C/W
+108	B4	跳线	src/ribbon/PageSettings.tsx	set_line_jump	scripts/smoke/pageSetup.mjs	scripts/smoke/pageSetup.mjs	C/W
+109	B4	标尺单位	src/ribbon/PageSettings.tsx	setRulerUnit	scripts/smoke/pageSetup.mjs	scripts/smoke/offline-home.mjs	C/W
+110	E3	首张放映	src/ribbon/RibbonTabs.tsx	present("first")	scripts/smoke/slides.mjs	scripts/smoke/slideshow.mjs	C
+111	E3	当前放映	src/ribbon/RibbonTabs.tsx	present("current")	scripts/smoke/slides.mjs	scripts/smoke/slideshow.mjs	C
+112	E3	自定义放映	src/ribbon/RibbonTabs.tsx	openCustomSlideshow	scripts/smoke/slides.mjs	scripts/smoke/slideshow.mjs	C
+113	B4	普通视图	src/ribbon/RibbonTabs.tsx	background: false	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+114	B4	背景视图	src/ribbon/RibbonTabs.tsx	background: true	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+115	B4	标尺	src/ribbon/RibbonTabs.tsx	ruler: !view	scripts/smoke/canvas-chrome.mjs	scripts/smoke/offline-home.mjs	C/W
+116	B4	网格	src/ribbon/RibbonTabs.tsx	grid: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+117	B4	分页线	src/ribbon/RibbonTabs.tsx	pageBreak: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+118	B4	动作按钮	src/ribbon/RibbonTabs.tsx	actionButton: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+119	B4	对齐参考线	src/ribbon/RibbonTabs.tsx	guides: !view	scripts/smoke/ruler-guides.mjs	scripts/smoke/offline-home.mjs	C/W
+120	B4	极速连接	src/ribbon/RibbonTabs.tsx	quickLink: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+121	B4	页边距	src/ribbon/RibbonTabs.tsx	margins: !view	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+122	B4	缩放预设	src/ribbon/RibbonTabs.tsx	zoomOfPreset	src/ribbon/OtherTabs.test.tsx	scripts/smoke/pageSetup.mjs	C/W
+123	B4	适应页宽	src/ribbon/RibbonTabs.tsx	onClick={fitWidth}	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+124	B4	页面预览	src/ribbon/RibbonTabs.tsx	actions.pagePreview	src/ribbon/OtherTabs.test.tsx	scripts/smoke/pageSetup.mjs	C/W
+125	B4	整页	src/ribbon/RibbonTabs.tsx	onClick={fitPage}	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-home.mjs	C/W
+126	E1	创建图库	src/ribbon/RibbonTabs.tsx	onClick={newLibrary}	scripts/smoke/libraries.mjs	scripts/smoke/libraries.mjs	C
+127	E1	预定义库	src/ribbon/RibbonTabs.tsx	openLibraryDialog	scripts/smoke/libraries.mjs	scripts/smoke/offline-entries.mjs	C/W
+128	E1	钢笔	src/ribbon/RibbonTabs.tsx	setTool("penTool")	scripts/smoke/path.mjs	scripts/smoke/path.mjs	C
+129	E1	铅笔	src/ribbon/RibbonTabs.tsx	setDrawTool("pencil")	scripts/smoke/editor.mjs	scripts/smoke/editor.mjs	C
+130	E1	移动锚点	src/ribbon/RibbonTabs.tsx	setTool("moveAnchor")	scripts/smoke/path.mjs	scripts/smoke/path.mjs	C
+131	E1	加锚点	src/ribbon/RibbonTabs.tsx	setTool("addAnchor")	scripts/smoke/path.mjs	scripts/smoke/path.mjs	C
+132	E1	删锚点	src/ribbon/RibbonTabs.tsx	setTool("deleteAnchor")	scripts/smoke/path.mjs	scripts/smoke/path.mjs	C
+133	E1	切换锚点	src/ribbon/RibbonTabs.tsx	setTool("convertAnchor")	scripts/smoke/path.mjs	scripts/smoke/path.mjs	C
+134	E1	联合	src/ribbon/booleanActions.ts	"union"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C
+135	E1	拆分	src/ribbon/booleanActions.ts	"split"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C
+136	E1	合并	src/ribbon/booleanActions.ts	"combine"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C
+137	E1	相交	src/ribbon/booleanActions.ts	"intersect"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C
+138	E1	剪上层	src/ribbon/booleanActions.ts	"clip_top"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C
+139	E1	剪下层	src/ribbon/booleanActions.ts	"clip_bottom"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C
+140	E1	文本工具	src/ribbon/RibbonTabs.tsx	tool==="text"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-entries.mjs	C/W
+141	E1	控制点文本框	src/ribbon/RibbonTabs.tsx	setTool("textFrame")	src/ribbon/OtherTabs.test.tsx	scripts/smoke/editor.mjs	C
+142	E1	附着文字	src/ribbon/RibbonTabs.tsx	setTool("shapeText")	src/ribbon/OtherTabs.test.tsx	scripts/smoke/editor.mjs	C
+143	E1	调整文字框	src/ribbon/RibbonTabs.tsx	setTool("textAdjust")	src/ribbon/OtherTabs.test.tsx	scripts/smoke/editor.mjs	C
+144	E1	连接点主按钮	src/ribbon/SymbolPorts.tsx	onMain:	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-entries.mjs	C/W
+145	E1	等分连接点	src/ribbon/SymbolPorts.tsx	"distribute"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/editor.mjs	C
+146	E1	重置自定义点	src/ribbon/SymbolPorts.tsx	"reset"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/editor.mjs	C
+147	E1	手动连接点	src/ribbon/SymbolPorts.tsx	setTool("ports")	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-entries.mjs	C/W
+148	E1	符号工作表	src/ribbon/RibbonTabs.tsx	toggleSymbolSheet	scripts/smoke/symbol-sheet.mjs	scripts/smoke/symbol-sheet.mjs	C
+149	E1	智能形状	src/ribbon/RibbonTabs.tsx	openSmartShape	scripts/smoke/smart-shape.mjs	scripts/smoke/smart-shape.mjs	C/W
+150	E1	保存符号	src/ribbon/RibbonTabs.tsx	saveSelectionAsSymbol	scripts/smoke/editor.mjs	scripts/smoke/editor.mjs	C
+151	C1	版本	src/ribbon/RibbonTabs.tsx	files?.manage(false)	scripts/smoke/projects.mjs	scripts/smoke/projects.mjs	C/W
+152	C1	恢复	src/ribbon/RibbonTabs.tsx	files?.recover	scripts/smoke/recovery.mjs	scripts/smoke/projects.mjs	C/W
+153	C1	文件保护	src/ribbon/RibbonTabs.tsx	files?.protect	scripts/smoke/protected-project.mjs	scripts/smoke/protected-project.mjs	C
+154	E3	拼写	src/ribbon/RibbonTabs.tsx	openSpelling	scripts/smoke/spelling.mjs	scripts/smoke/spelling.mjs	C
+155	E3	查找替换	src/ribbon/RibbonTabs.tsx	openFindReplace	scripts/smoke/find-scope.mjs	scripts/smoke/find-scope.mjs	C
+156	E1	形状数据	src/ribbon/RibbonTabs.tsx	"properties"	scripts/smoke/shape-data.mjs	scripts/smoke/shape-data.mjs	C
+157	E3	截取与标注	src/ribbon/RibbonTabs.tsx	openCapture	scripts/smoke/capture.mjs	scripts/smoke/capture.mjs	C
+158	C2	本机助手	src/components/LocalAi.tsx	"agent"	scripts/smoke/ai.mjs	scripts/smoke/ai-entries.mjs	C
+159	C2	绘图	src/components/LocalAi.tsx	"diagram"	scripts/smoke/ai.mjs	scripts/smoke/ai-entries.mjs	C
+160	C2	分析	src/components/LocalAi.tsx	"analyze"	scripts/smoke/ai.mjs	scripts/smoke/ai-entries.mjs	C
+161	C2	帮助	src/components/LocalAi.tsx	"help"	scripts/smoke/ai.mjs	scripts/smoke/ai-entries.mjs	C
+162	C2	生成图片	src/components/LocalAi.tsx	"generate"	scripts/smoke/ai.mjs	scripts/smoke/ai-entries.mjs	C
+163	C2	文字提取	src/components/LocalAi.tsx	"ocr"	scripts/smoke/ai.mjs	scripts/smoke/ai-entries.mjs	C
+164	C2	AI 页签打开布局	src/ribbon/RibbonTabs.tsx	onClick={openLayout}	scripts/smoke/ai.mjs	scripts/smoke/ai-entries.mjs	C
+165	C1	打开本地文档	src/ribbon/FileMenu.tsx	openDocument	scripts/smoke/documents.mjs	scripts/smoke/offline-entries.mjs	C/W
+166	C1	导入工程	src/ribbon/FileMenu.tsx	files?.pick(true)	scripts/smoke/projects.mjs	scripts/smoke/projects.mjs	C/W
+167	E2	代码绘图	src/ribbon/FileMenu.tsx	openMermaid	scripts/smoke/mermaid.mjs	scripts/smoke/offline-entries.mjs	C/W
+168	C1	保存	src/ribbon/FileMenu.tsx	files?.save()	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+169	C1	另存为	src/ribbon/FileMenu.tsx	files?.save(true)	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+170	E3	导出图像	src/ribbon/FileMenu.tsx	openExport("image")	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+171	E3	导出 PDF	src/ribbon/FileMenu.tsx	openExport("pdf")	scripts/smoke/export.mjs	scripts/smoke/offline-entries.mjs	C/W
+172	E3	更多格式	src/ribbon/FileMenu.tsx	openExport(format)	scripts/smoke/projects.mjs	scripts/smoke/offline-entries.mjs	C/W
+173	E3	打印	src/ribbon/FileMenu.tsx	onPick={print}	src/ribbon/RibbonTop.test.tsx	scripts/smoke/offline-entries.mjs	C/W
+174	排除	在线分享	-	-	-	-	-
+175	排除	托管发布	-	-	-	-	-

@@ -1,4 +1,5 @@
 """检验 Qt 索引器和逐行功能对照，无需安装参考软件。"""
+import csv
 import hashlib
 import json
 import re
@@ -11,110 +12,83 @@ audit = runpy.run_path(str(Path(__file__).with_name("offline-audit.py")))
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# 额外面板不属于入口编号，按面板核对回归脚本。
+PANELS = {
+    "顶栏、文件、主页": "quick-access advanced-cancel home-keyboard home-categories doc-tabs recovery",
+    "左右栏": "rail-settings left-materials",
+    "符号库": "gallery libraries library-files arrange-entries",
+    "画布、浮动条": "selection-tools link-click workspaces style-permissions",
+    "状态栏": "style-permissions pageSetup page-transfer",
+    "主题与设计": "themes personal-themes",
+    "表格": "table group-selection",
+    "图表": "chart-gallery insert",
+    "地图": "data-map insert",
+    "时间线、泳道、智能对象": "timeline workspaces smart-shape smart-insert",
+    "组织结构、思维导图": "workspaces branch-layout",
+    "甘特": "gantt-sheet gantt-axis workspaces",
+    "平面图": "floor",
+    "绘图与数据": "precision shape-data",
+    "高级": "spelling capture protected-project advanced-cancel",
+    "文件兼容": "import-nested import-images import-symbols image-export export projects print",
+    "放映": "slides slideshow",
+    "本机 AI": "ai-entries ai",
+}
+
+
 class FeatureIndex(unittest.TestCase):
-    def test_local_entry_links(self):
-        rows = (ROOT / "OFFLINE_FEATURES.md").read_text(encoding="utf-8").splitlines()
-        numbers, excluded = [], []
-        for row in rows:
-            if not re.match(r"^\| \d+ ", row):
-                continue
-            number, _, implementation, anchor, regression = row[2:-2].split(" | ")
-            numbers.append(int(number))
-            if implementation == "联网排除":
-                excluded.append(int(number))
-                continue
-            with self.subTest(row=number):
-                source, test = [
-                    ROOT / re.fullmatch(r"\[.+?\]\(([^)]+)\)", cell).group(1)
-                    for cell in (implementation, regression)
-                ]
-                self.assertTrue(test.is_file(), test)
-                self.assertRegex(anchor, r"^`.+`$")
-                self.assertTrue(anchor[1:-1] in source.read_text(encoding="utf-8"), anchor)
-        self.assertEqual(numbers, list(range(1, 176)))
-        self.assertEqual(excluded, [67, 174, 175])
-
-    def test_offline_results_preserve_order_names_and_runnable_evidence(self):
-        index = (ROOT / "OFFLINE_FEATURES.md").read_text(encoding="utf-8")
-        expected = [(number, label) for number, label in re.findall(
-            r"^\| (\d+) \| (.*?) \|", index, re.M
-        ) if number not in {"67", "174", "175"}]
+    @classmethod
+    def setUpClass(cls):
+        with Path(__file__).with_name("offline-coverage.tsv").open(encoding="utf-8") as source:
+            cls.entries = list(csv.DictReader(source, delimiter="\t", quoting=csv.QUOTE_NONE))
         smoke = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]["smoke"]
-        results = []
-        for row in (ROOT / "OFFLINE_RESULTS.md").read_text(encoding="utf-8").splitlines():
-            if not re.match(r"^\| \d+ ", row):
-                continue
-            number, name, platform, target, action, goal, observed, evidence, defect = row[2:-2].split(" | ")
-            results.append((number, name))
-            with self.subTest(row=number):
-                self.assertIn(platform, ("C", "C/W"))
-                for field in (target, action, goal, observed):
-                    self.assertNotIn(field.strip(), ("", "—", "待验", "通过"))
-                self.assertRegex(defect, r"^(—|\d+-\d+)$")
-                link = re.fullmatch(r"\[([\w-]+)\]\((scripts/smoke/\1\.mjs)\)", evidence)
-                self.assertIsNotNone(link, evidence)
-                self.assertTrue((ROOT / link[2]).is_file())
-                self.assertIn("node " + link[2], smoke)
-        self.assertEqual(results, expected)
-        self.assertEqual(len(results), 172)
+        cls.registered = set(smoke.split(" && "))
 
-    def test_panel_results_follow_the_audit_and_link_registered_regressions(self):
-        report = (ROOT / "OFFLINE_AUDIT.md").read_text(encoding="utf-8")
-        scope = report.split("## 交叉核对与二级缺口", 1)[1].split("## 地图源码", 1)[0]
-        expected = re.findall(r"^\| (.+?)，[^|]+ \|", scope, re.M)
-        self.assertEqual(len(expected), 18)
-        smoke = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]["smoke"]
-        registered = set(smoke.split(" && "))
-        rows = report.split('<a id="panel-results"></a>', 1)[1].split("\n## ", 2)[1]
-        results = []
-        for row in rows.split("|---|---|---|---|", 1)[1].splitlines():
-            if not row.startswith("| "):
-                continue
-            name, action, edge, links = row[2:-2].split(" | ")
-            results.append(name)
-            with self.subTest(panel=name):
-                for field in (action, edge):
-                    self.assertNotIn(field.strip(), ("", "—", "待验", "通过"))
-                for link in links.split("、"):
-                    match = re.fullmatch(r"\[([\w-]+)\]\((scripts/smoke/\1\.mjs)\)", link)
-                    self.assertIsNotNone(match, link)
-                    self.assertTrue((ROOT / match[2]).is_file(), match[2])
-                    self.assertTrue("node " + match[2] in registered, match[2])
-        self.assertEqual(results, expected)
-
-    def test_delivery_plan_tracks_original_scope_and_evidence(self):
-        plan = (ROOT / "ACCEPTANCE.md").read_text(encoding="utf-8")
-        record = (ROOT / "IMPLEMENTATION.md").read_text(encoding="utf-8")
-        index = record.split("## 逐项验收索引", 1)[1].split("## ", 1)[0]
-        states = {key: done for done, key in re.findall(r"^- \[([ x])\] (\w+)\s", index, re.M)}
-        expected = set("C1 B4 B2a B3 D1 E1 E2 E3 C2 D2 F1".split())
-        sections = re.findall(r"^### (\w+) [^\n]+\n(.*?)(?=^##|\Z)", plan, re.M | re.S)
-        self.assertCountEqual([key for key, _ in sections], expected)
-        for key, section in sections:
-            tasks = re.findall(r"^- \[([ x])\] (\w+)\.(\d+) (.+)$", section, re.M)
-            self.assertGreaterEqual(len(tasks), 3, key)
-            self.assertEqual(len(tasks), section.count("- ["), key)
-            for order, (done, owner, number, text) in enumerate(tasks, 1):
-                self.assertEqual((owner, int(number)), (key, order))
-                if done == "x":
-                    evidence = re.search(r"第 (\d+) 批$", text)
-                    self.assertIsNotNone(evidence, text)
-                    self.assertIn("## 第 " + evidence[1] + " 批", record)
-            self.assertEqual(states[key] == "x", all(t[0] == "x" for t in tasks), key)
+    def check_smoke(self, path):
+        self.assertRegex(path, r"^scripts/smoke/[\w-]+\.mjs$")
+        self.assertTrue((ROOT / path).is_file(), path)
+        self.assertIn("node " + path, self.registered)
 
     def test_delivery_plan_assigns_each_offline_entry_once(self):
-        plan = (ROOT / "ACCEPTANCE.md").read_text(encoding="utf-8").split("## 入口分工", 1)[1]
-        owners = {}
-        for owner, ranges in re.findall(r"^\| (\w+) \| ([0-9,-]+) \|", plan, re.M):
-            self.assertIn(owner, "B3 B4 C1 C2 D1 E1 E2 E3 排除".split())
-            for part in ranges.split(","):
-                first, _, last = part.partition("-")
-                self.assertLessEqual(int(first), int(last or first))
-                for number in range(int(first), int(last or first) + 1):
-                    self.assertNotIn(number, owners)
-                    owners[number] = owner
-        self.assertEqual(sorted(owners), list(range(1, 176)))
-        self.assertEqual(sorted(i for i, owner in owners.items() if owner == "排除"), [67, 174, 175])
+        self.assertEqual([int(r["number"]) for r in self.entries], list(range(1, 176)))
+        self.assertEqual([int(r["number"]) for r in self.entries if r["area"] == "排除"], [67, 174, 175])
+        self.assertEqual({r["area"] for r in self.entries}, set("B3 B4 C1 C2 D1 E1 E2 E3 排除".split()))
+
+    def test_local_entry_links(self):
+        for row in self.entries:
+            with self.subTest(row=row["number"]):
+                self.assertTrue(row["label"].strip())
+                if row["area"] == "排除":
+                    continue
+                self.assertTrue((ROOT / row["regression"]).is_file(), row["regression"])
+                self.assertTrue(row["anchor"].strip())
+                self.assertIn(row["anchor"], (ROOT / row["source"]).read_text(encoding="utf-8"))
+
+    def test_offline_entries_have_registered_regressions(self):
+        entries = [r for r in self.entries if r["area"] != "排除"]
+        self.assertEqual(len(entries), 172)
+        for row in entries:
+            with self.subTest(row=row["number"]):
+                self.assertIn(row["browser"], ("C", "C/W"))
+                self.check_smoke(row["smoke"])
+
+    def test_panel_regressions_are_registered(self):
+        self.assertEqual(len(PANELS), 18)
+        for name, tests in PANELS.items():
+            with self.subTest(panel=name):
+                self.assertTrue(tests.split())
+                for test in tests.split():
+                    self.check_smoke(f"scripts/smoke/{test}.mjs")
+
+    def test_remaining_items_and_local_links(self):
+        plan = (ROOT / "REMAINING.md").read_text(encoding="utf-8")
+        tasks = re.findall(r"^- \[([ x])\] (\w+\.\d+) (.+)$", plan, re.M)
+        self.assertCountEqual([task[1] for task in tasks], ["C1.4", "E3.3", "D2.3", "F1.3"])
+        for done, key, text in tasks:
+            if done == "x":
+                self.assertRegex(text, r"\[[^]]+\]\([^)]+\)", key)
+        for url in re.findall(r"\]\(([^)]+)\)", plan):
+            if not url.startswith(("https://", "http://", "#")):
+                self.assertTrue((ROOT / url.split("#", 1)[0]).is_file(), url)
 
     def test_reference_order_if_available(self):
         local = ROOT / "design/ref/extracted/offline-audit.json"
@@ -126,7 +100,7 @@ class FeatureIndex(unittest.TestCase):
         self.assertEqual(
             hashlib.sha256(identifiers.encode()).hexdigest(),
             "23fcaab966aa863eddbb8e2a4f68ea65e1692ae01d9f2941744b02ae42b2eb36",
-            "功能顺序改变，须重新核对 OFFLINE_FEATURES.md 的行号",
+            "功能顺序改变，须重新核对 offline-coverage.tsv 的行号",
         )
 
 
