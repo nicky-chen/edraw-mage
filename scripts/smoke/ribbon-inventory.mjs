@@ -100,7 +100,9 @@ try {
               if (tab === "home") {
                 for (const action of ["copy", "cut", "bold", "fill", "line", "shadow"]) {
                   const control = rows.find((row) => row.label === t.ribbon[action]);
-                  assert.equal(control.disabled, state === "empty" || state === "locked", action);
+                  // 空选时粗体用于预设下一段文字。锁定选区既不能改内容也不能覆盖预设。
+                  const disabled = state === "locked" || (state === "empty" && action !== "bold");
+                  assert.equal(control.disabled, disabled, [lang, width, state, action].join("/"));
                 }
                 const colors = p.getByRole("group", { name: t.library.colorStrip, exact: true });
                 const swatches = colors.getByRole("button", { name: /^#[0-9a-f]{6}$/i });
@@ -114,7 +116,15 @@ try {
                   await p.locator("[data-canvas-viewport]").focus();
                   await p.keyboard.press(mod + "+c");
                   await p.keyboard.press(mod + "+x");
+                  const bold = bar.getByRole("button", { name: t.ribbon.bold, exact: true });
+                  const pressed = () => bold.getAttribute("aria-pressed");
+                  const beforeBold = await pressed();
                   await p.keyboard.press(mod + "+b");
+                  if (state === "empty") {
+                    assert.equal(await pressed(), String(beforeBold !== "true"));
+                    await p.keyboard.press(mod + "+b");
+                  }
+                  assert.equal(await pressed(), beforeBold);
                   if (state === "locked") {
                     await p.keyboard.press("F2");
                     await p.keyboard.press("Enter");

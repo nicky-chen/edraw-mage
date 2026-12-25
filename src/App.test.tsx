@@ -8477,13 +8477,17 @@ describe("自由曲线连接线与连接点工具", () => {
     );
     pointer(viewport, "up", undefined, 260, 200);
     await settle();
-    // 拖完回选择工具；开关还开着（再拖一笔仍是自由曲线）
+    // 拖完回选择工具，重新点主按钮才激活上次的线型。
     expect(mocks.endGesture).toHaveBeenLastCalledWith({
       x: 260,
       y: 200,
       zoom: 1,
       shift: false,
     });
+    fireEvent.click(menu);
+    expect(await screen.findByRole("menuitem",{name:"自由曲线连接线"})).not.toHaveAttribute("aria-current");
+    fireEvent.click(menu);
+    fireEvent.click(screen.getByRole("button", { name: "连接线" }));
     fireEvent.click(menu);
     expect(await screen.findByRole("menuitem",{name:"自由曲线连接线"})).toHaveAttribute("aria-current","true");
   });

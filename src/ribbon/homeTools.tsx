@@ -6,10 +6,10 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon, type IconName } from "@/components/icons/Icon";
-import { styleChange, useEditorActions, type DrawingShape } from "@/lib/editorActions";
+import { useEditorActions, type DrawingShape } from "@/lib/editorActions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
-import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
-import { allowsStyle, clipboardCaps, hasSelectableKind, selectionCaps } from "@/lib/selectionCaps";
+import { obstacleOption, textToolOptions, chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
+import { clipboardCaps, hasSelectableKind } from "@/lib/selectionCaps";
 import { cn } from "@/lib/utils";
 
 import { RibbonGroup } from "./RibbonControls";
@@ -302,11 +302,6 @@ function connectorGlyph(kind: ConnectorKind, size: number): ReactNode {
   return <Icon name="connector" size={size} />;
 }
 
-/** 部分开启时保留半选，下一次操作统一开启。 */
-function checkedState(values: boolean[]): boolean | "mixed" {
-  return values.every(Boolean) ? true : values.some(Boolean) ? "mixed" : false;
-}
-
 /**
  * 「工具」分组：选择 / 形状 / 文本 / 连接线四个分体按钮——主体用当前工具，箭头点开下拉：
  * 选择（套索、全选、按类型与层选择）、形状（矩形 / 椭圆 / 线条、重复当前工具）、
@@ -316,43 +311,12 @@ export function ToolsGroup() {
   const ports = usePortDefinition();
   const { t } = useTranslation();
   const actions = useEditorActions();
-  const { scene, tool, drawTool, connectorKind, repeatTool, avoidObstacles } = actions;
+  const { scene, tool, drawTool, connectorKind, repeatTool } = actions;
   const { freehandConnector } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
-  const { items: selected, connectorCount } = selectionCaps(scene);
-  const textItems = selected.filter(
-    (item) =>
-      item.kind === "shape" ||
-      item.kind === "text" ||
-      (item.kind === "connector" && item.text.length > 0),
-  );
-  const writable = textItems.filter((item) => allowsStyle(item, selected.length, "text"));
-  const targets = writable.length ? writable : textItems;
-  const hasText = !!writable.length || !selected.length;
-  const wrap = targets.length
-    ? checkedState(targets.map((item) => item.text_wrap !== false))
-    : actions.textDefaults?.wrap !== false;
-  const resizeWithText = targets.length
-    ? checkedState(targets.map((item) => item.auto_fit === "resize_shape"))
-    : actions.textDefaults?.auto_fit !== "none";
-  const applyText = (patch: NonNullable<typeof actions.textDefaults>) => {
-    if (targets.length) actions.setTextProps(patch);
-    else actions.setTextDefaults?.({ ...actions.textDefaults, ...patch });
-  };
-
-  // 自动避障：选中的全是连接线时反映那几条的现状，改的是它们（顺带记作新线的默认值）；
-  // 否则是新线默认值的开关
-  const connectorsOnly = connectorCount > 0 && selected.length === connectorCount;
-  const lines = connectorsOnly ? selected.filter((item) => allowsStyle(item, selected.length)) : [];
-  const avoidChecked = connectorsOnly
-    ? checkedState((lines.length ? lines : selected).map((item) => item.avoid ?? true))
-    : avoidObstacles;
-  const setAvoid = (avoid: boolean) => {
-    actions.setAvoidObstacles(avoid);
-    if (connectorsOnly) actions.setStyle({ ...styleChange({}), avoid });
-  };
-
+  const { hasText, wrap, resizeWithText, applyText } = textToolOptions(actions);
+  const avoid = obstacleOption(actions);
   const selectLabel = b("select");
   const shapesLabel = b("shapes");
   const textLabel = b("text");
@@ -512,7 +476,7 @@ export function ToolsGroup() {
             <RibbonMenuIconItem
               label={t("ribbon.tools.freehand")}
               iconNode={<Glyph name="freehand" />}
-              active={tool !== "ports" && freehandConnector}
+              active={tool === "connector" && freehandConnector}
               onPick={() => chooseConnector(actions, "freehand")}
             />
             <RibbonMenuIconItem
@@ -530,9 +494,9 @@ export function ToolsGroup() {
             />
             <RibbonMenuCheckItem
               label={t("ribbon.tools.avoid")}
-              disabled={connectorsOnly && !lines.length}
-              checked={avoidChecked}
-              onPick={() => setAvoid(avoidChecked !== true)}
+              disabled={avoid.disabled}
+              checked={avoid.checked}
+              onPick={avoid.toggle}
             />
           </RibbonMenu>
         </div>

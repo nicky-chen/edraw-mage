@@ -83,7 +83,7 @@ export function canArrange(scene: SceneDto | null, action: ArrangeAction) {
     case "lock":
       return caps.lock && !caps.locked;
     case "unlock":
-      return caps.lock && caps.locked;
+      return selection.items.some(item => !item.layer_locked && item.locked);
     case "reorder":
       return caps.position && canReorder(scene, action.order);
     case "flip":

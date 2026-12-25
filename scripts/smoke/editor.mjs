@@ -93,7 +93,7 @@ try {
       }
       const templates = await pane("模板");
       await templates.getByRole("searchbox").fill("订单");
-      await templates.getByRole("button", { name: "订单处理流程" }).click();
+      await templates.getByRole("button", { name: "订单处理流程", exact: true }).click();
       const diagram = await undoInsert();
       assert(diagram.items.some((i) => i.kind === "connector"));
       assert(diagram.items.some((i) => i.kind === "shape"));
@@ -110,15 +110,15 @@ try {
       assert.equal(await (await pane("模板")).getByRole("searchbox").inputValue(), "订单");
       const icons = await pane("图标");
       await icons.getByRole("searchbox").fill("邮件");
-      assert.equal(await icons.getByRole("button").count(), 1);
-      await drop(icons.getByRole("button", { name: "邮件" }));
+      assert.equal(await icons.getByRole("button", { name: "邮件", exact: true }).count(), 1);
+      await drop(icons.getByRole("button", { name: "邮件", exact: true }));
       assert.equal((await undoInsert()).items[0].kind, "image");
       const stickers = await pane("贴纸");
       await snap("sticker-panel");
-      await stickers.getByRole("button", { name: "爱心" }).click();
+      await stickers.getByRole("button", { name: "爱心", exact: true }).click();
       await figures.first().waitFor();
       const images = await pane("图片");
-      await images.getByRole("button", { name: "图片 1" }).click();
+      await images.getByRole("button", { name: "图片 1", exact: true }).click();
       await figures.nth(1).waitFor();
       await button("撤销").click();
       await figures.nth(1).waitFor({ state: "detached" });

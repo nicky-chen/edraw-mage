@@ -353,6 +353,15 @@ describe("功能区 · 工具分组", () => {
     expect(actions.setConnectorKind).toHaveBeenLastCalledWith("orthogonal");
   });
 
+  it("退出手绘后不把上次线型标成活动工具，点击主体仍可继续手绘", async () => {
+    const actions = mount(<ToolsGroup />, {tool:"select",freehandConnector:true});
+    const menu = await openMenu("连接线");
+    expect(menu.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
+    fireEvent.keyDown(document.activeElement!, {key:"Escape"});
+    fireEvent.click(screen.getByRole("button",{ name:"连接线" }));
+    expect(actions.setTool).toHaveBeenCalledWith("connector");
+  });
+
   it("连接点工具开启时，只高亮连接点，保留上次手绘模式", async () => {
     const actions = mount(<ToolsGroup />, {tool:"ports",freehandConnector:true});
     const menu = await openMenu("连接线");

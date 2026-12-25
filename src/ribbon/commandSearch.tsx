@@ -1,8 +1,9 @@
+import { protectionSections, protectionTargets, protectionCheck, canProtect, someProtection, type CheckState } from "@/lib/selectionCaps";
 import { autoExpand, displayOptions, moreViewOptions, showBackground, type ViewOption } from "@/lib/viewOptions";
 import type { ContextType } from "react";
 import type { ProjectContext } from "@/components/Projects";
 import { booleanActions } from "./booleanActions";
-import { chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
+import { textToolOptions, obstacleOption, chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
 import { brushState, pasteAvailable, toggleBrush } from "./clipboardTools";
 import { arrangeCaps, clipboardCaps, selectionCaps, canBoolean, canSmartShape, canSaveSymbol, hasSelectableKind, symbolEditCaps } from "@/lib/selectionCaps";
 import { ARRANGE_COMMANDS, canArrange } from "@/lib/arrangeCommands";
@@ -45,7 +46,7 @@ export interface CommandEntry {
   keywords?: string[];
   label?: string;
   available?: (actions: EditorActions, files?: CommandContext["files"]) => boolean;
-  checked?: (actions: EditorActions) => boolean;
+  checked?: (actions: EditorActions) => CheckState;
   shortcut?: string;
   openMenu?: boolean;
   /** 执行；导航型命令（要用户再选一步的，如主题画廊）只切到所在选项卡，这里留空。 */
@@ -144,6 +145,30 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     ...homeTool,
+    id: "home.avoid",
+    labelKey: "ribbon.tools.avoid",
+    available: a => !obstacleOption(a).disabled,
+    checked: a => obstacleOption(a).checked,
+    run: ({ actions }) => obstacleOption(actions).toggle(),
+  },
+  ...(["noResize", "fitText", "wrap"] as const).map<CommandEntry>(name => ({
+    ...homeTool,
+    id: "home.text." + name,
+    labelKey: "ribbon.tools." + name,
+    available: a => textToolOptions(a).hasText,
+    checked: a => {
+      const { wrap, resizeWithText } = textToolOptions(a);
+      if (name === "wrap") return wrap;
+      return resizeWithText === (name === "fitText");
+    },
+    run: ({ actions }) => {
+      const { wrap, applyText } = textToolOptions(actions);
+      applyText(name === "wrap" ? { wrap: wrap !== true } :
+        { auto_fit: name === "fitText" ? "resize_shape" : "none" });
+    },
+  })),
+  {
+    ...homeTool,
     id: "home.repeat",
     labelKey: "ribbon.tools.repeat",
     checked: (actions) => actions.repeatTool,
@@ -196,6 +221,25 @@ const COMMANDS: CommandEntry[] = [
     available: (a) => brushState(a).available,
     checked: (a) => brushState(a).active,
     run: ({ actions }) => toggleBrush(actions),
+  },
+  ...protectionSections.flatMap(([, aspects]) => aspects.map<CommandEntry>(aspect => ({
+    id: "home.protect." + aspect,
+    tab: "home",
+    groupKey: "ribbon.protection.title",
+    labelKey: "ribbon.protection." + aspect,
+    available: a => canProtect(protectionTargets(a.scene), aspect),
+    checked: a => protectionCheck(protectionTargets(a.scene), aspect),
+    run: ({ actions }) => actions.arrange({
+      kind: "set_protection", aspect, on: protectionCheck(protectionTargets(actions.scene), aspect) !== true,
+    }),
+  }))),
+  {
+    id: "home.clearProtection",
+    tab: "home",
+    groupKey: "ribbon.protection.title",
+    labelKey: "ribbon.protection.clearAll",
+    available: a => someProtection(protectionTargets(a.scene)),
+    run: ({ actions }) => actions.arrange({ kind: "clear_protection" }),
   },
   ...ARRANGE_COMMANDS.map(({ label, shortcut, action }): CommandEntry => ({
     id: "home." + label,
@@ -829,6 +873,17 @@ function SearchTrigger({
 }
 
 /** 结果浮层：一行一条命令，右侧标它所在的选项卡与分组；点击执行。 */
+function CommandCheck({ state }: { state: CheckState }) {
+  const { t } = useTranslation();
+  return (
+    <span role="img" className={cn("flex h-2 w-2 items-center rounded-full border border-current",
+      state === true && "bg-primary")}
+      aria-label={t(state === "mixed" ? "ribbon.style.mixedValues" : state ? "studio.enabled" : "studio.disabled")}>
+      {state === "mixed" && <span className="h-px w-full bg-current" />}
+    </span>
+  );
+}
+
 function SearchResults({
   actions,
   suggested,
@@ -888,7 +943,7 @@ function SearchResults({
           )}
         >
           <span className="min-w-0 flex-1 truncate py-1">{entry.label ?? t(entry.labelKey)}</span>
-          {entry.checked && <span role="img" className={cn("h-2 w-2 rounded-full border border-current", entry.checked(actions) && "bg-primary")} aria-label={entry.checked(actions) ? t("studio.enabled") : t("studio.disabled")} />}
+          {entry.checked && <CommandCheck state={entry.checked(actions)} />}
           {entry.shortcut && <kbd className="text-muted-foreground">{entry.shortcut}</kbd>}
           <span className="shrink-0 text-muted-foreground">
             {[...new Set([t(`tabs.${entry.tab}`), t(entry.groupKey)])].join(" · ")}

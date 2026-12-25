@@ -170,3 +170,9 @@ macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，�
 本机参考软件的系统视图菜单到八档显示比例为止，功能区的视图、显示和缩放入口另按 `design/ref/extracted/ui-tree.json` 核对。本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 在视图中也提供图层、网格、参考线和连接点。保留参考端系统菜单的首组顺序，额外提供显示和更多选项。扩展项不计为参考软件原有命令。
 
 [共享视图开关](src/lib/viewOptions.ts)覆盖 8 项显示及 8 项更多选项。命令搜索补齐嵌套选择、仅框选完全包含对象、路径高亮、页面导航、自定义缩放和放大，背景视图切到设计页。自动扩展沿用设计页的同一条搜索记录。已复测[命令搜索](src/ribbon/RibbonTop.test.tsx)、[页签](src/ribbon/OtherTabs.test.tsx)、[系统命令](src/editor/macCommands.test.ts)。Chrome、WebKit 检查视图显示、页面设置、键盘导航、三级菜单、19 档宽度、流向跟随与删除，以及选择工具。
+
+### 工具下拉、保护和最近命令
+
+本机参考索引 `design/ref/extracted/ui-tree.json` 记录选择、连接线、组合与保护条目。实机编辑菜单另核对空选状态，帮助菜单有键盘快捷键、视频教程、在线客服、图文教程、反馈、新功能。本项目提供快捷键、新功能及本地操作指南，未接入远程服务。另核对本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Actions.js` 的选择、锁定和组合命令。搜索半选与预设回显属于本项目改进。
+
+[命令搜索](src/ribbon/commandSearch.tsx)与工具下拉共用避障、三项文字设置和 18 项保护，锁定图层不参与。混选支持解除锁定。自由曲线绘制结束保留主按钮图标，重新启用才在菜单中标为当前工具。Chrome、WebKit 三语运行[搜索执行检查](scripts/smoke/search-tools.mjs)，逐项读取引擎结果，验证空选预设不写历史、所选线避障开关、全部保护、清除及撤销恢复。另复测[编辑器](scripts/smoke/editor.mjs)中的素材、样式和默认值。模板与素材按完整名称定位，避免误点同名收藏按钮。

@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectContext } from "@/components/Projects";
 import { EditorActionsContext, type RibbonTabId } from "@/lib/editorActions";
 import * as ipc from "@/lib/ipc";
-import { changeLanguage } from "@/i18n";
+import i18n, { changeLanguage } from "@/i18n";
+import { protectionSections } from "@/lib/selectionCaps";
 
 import { readQuickAccess } from "./QuickAccess";
 import { Ribbon } from "./Ribbon";
@@ -444,6 +445,71 @@ describe("功能区顶部 · 命令搜索", () => {
     await execute("背景视图");
     expect(actions.selectRibbonTab).toHaveBeenLastCalledWith("design");
     expect(actions.page).not.toHaveBeenCalled();
+  });
+
+  it("18 项保护均可搜索，混选显示半选并统一开启，解除锁定和清除保护各自独立", async () => {
+    const base = testScene().items[0];
+    const scene = testScene({
+      selection: { ids: ["s", "c", "locked-layer"] },
+      items: [
+        { ...base, id: "s", locked: true, raw_text: "A", protection: { width: true, height: true } },
+        { ...base, id: "c", kind: "connector", protection: { height: true } },
+        { ...base, id: "locked-layer", layer_locked: true, locked: true },
+      ],
+    });
+    const { actions } = renderRibbon({scene});
+    const choose = async (label: string, mixed = false) => {
+      fireEvent.change(search(), { target: { value: label } });
+      const list = await screen.findByRole("listbox");
+      const row = within(list).getAllByRole("option")[0];
+      expect(row).toHaveTextContent(label);
+      if (mixed) expect(within(row).getByRole("img", {name: "多种值"})).toBeInTheDocument();
+      fireEvent.click(row);
+    };
+    for (const [, aspects] of protectionSections) {
+      for (const aspect of aspects) {
+        await choose(i18n.t("ribbon.protection." + aspect), aspect === "width");
+        expect(actions.arrange).toHaveBeenLastCalledWith({
+          kind: "set_protection", aspect, on: aspect !== "height",
+        });
+      }
+    }
+    expect(actions.arrange).toHaveBeenCalledTimes(18);
+    await choose("取消所有保护");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "clear_protection" });
+    await choose("解除锁定");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "unlock" });
+  });
+
+  it("搜索文字选项在空选时只改预设", async () => {
+    const setTextDefaults = vi.fn();
+    renderRibbon({setTextDefaults});
+    const execute = async (value: string) => {
+      fireEvent.change(search(), {target: { value }});
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(search(), { key: "Enter" });
+    };
+    await execute("自动换行");
+    expect(setTextDefaults).toHaveBeenLastCalledWith({wrap:false});
+    await execute("根据文字调整文本框大小");
+    expect(setTextDefaults).toHaveBeenLastCalledWith({auto_fit:"resize_shape"});
+    await execute("不自动调整文本框大小");
+    expect(setTextDefaults).toHaveBeenLastCalledWith({auto_fit:"none"});
+  });
+
+  it("混选连接线时搜索避障与下拉共用勾选和样式", async () => {
+    const setAvoidObstacles = vi.fn();
+    const base = testScene().items[0];
+    const scene = testScene({
+      selection:{ids:["a","b"]},
+      items:[{...base,id:"a",kind:"connector",avoid:true},{...base,id:"b",kind:"connector",avoid:false}],
+    });
+    const { actions } = renderRibbon({scene, setAvoidObstacles});
+    fireEvent.change(search(), {target: {value:"自动避障"}});
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(search(), {key:"Enter"});
+    expect(setAvoidObstacles).toHaveBeenCalledWith(true);
+    expect(actions.setStyle).toHaveBeenCalledWith(expect.objectContaining({avoid:true}));
   });
 
   it("三语搜索切换绘图与线型，从自由曲线切回直角线清除自由绘制状态", async () => {

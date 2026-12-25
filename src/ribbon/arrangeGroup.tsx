@@ -18,6 +18,7 @@ import { NumberField } from "@/components/ui/NumberField";
 import { useEditorActions } from "@/lib/editorActions";
 import {
   canReorder,
+  protectionTargets,
   arrangeCaps,
   selectionCaps,
   type ArrangeCaps,
@@ -538,7 +539,7 @@ export function ArrangeGroup() {
   const h = (id: string) => t(`ribbon.hint.${id}`);
   const key = (id: ShortcutId) => shortcutLabel(id, isMac());
   const arrange = (action: ArrangeAction) => actions.arrange(action);
-  const lockTargets = sel.items.filter((item) => !item.layer_locked);
+  const lockTargets = protectionTargets(actions.scene);
   const anyLocked = lockTargets.some((item) => item.locked);
   const canGroup = caps.group || caps.grouped;
 

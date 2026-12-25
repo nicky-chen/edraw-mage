@@ -2,7 +2,13 @@ import { useTranslation } from "react-i18next";
 
 import { useRef } from "react";
 import { moveInPicker } from "./pickerGrid";
-import { protectionState, someProtection, type CheckState } from "@/lib/selectionCaps";
+import {
+  canProtect,
+  protectionSections,
+  protectionState,
+  someProtection,
+  type CheckState,
+} from "@/lib/selectionCaps";
 import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { cn } from "@/lib/utils";
@@ -69,19 +75,18 @@ export function ProtectionList({
   const close = useCloseRibbonMenu();
   const clear = useRef<HTMLButtonElement>(null);
   const p = (id: string) => t(`ribbon.protection.${id}`);
-  const state = protectionState(items);
-  // 全开才关：这一项在选区里全部元素都开着时，点一下是关
-  const row = (aspect: ProtectionAspect) => (
-    <CheckRow
-      key={aspect}
-      label={p(aspect)}
-      state={state[aspect]}
-      onToggle={() => onToggle(aspect, state[aspect] !== true)}
-    />
-  );
-  // 连接线专属的项只在选了连接线时出现；「阻止编辑文本」只在选了带文字的元素时出现
-  const hasConnector = items.some((item) => item.kind === "connector");
-  const hasText = items.some((item) => item.raw_text != null);
+  const checks = protectionState(items);
+  const row = (aspect: ProtectionAspect) => {
+    const state = checks[aspect];
+    return (
+      <CheckRow
+        key={aspect}
+        label={p(aspect)}
+        state={state}
+        onToggle={() => onToggle(aspect, state !== true)}
+      />
+    );
+  };
   return (
     <div>
       <div
@@ -93,21 +98,16 @@ export function ProtectionList({
           moveInPicker(event, 2, clear.current, commands?.[0]);
         }}
       >
-        <Section title={p("sizeSection")}>
-          {(["width", "height", "aspect", "x", "y", "rotation"] as const).map(row)}
-        </Section>
-        {hasConnector && (
-          <Section title={p("connectorSection")}>{(["start", "end"] as const).map(row)}</Section>
-        )}
-        <Section title={p("editSection")}>
-          {[...(hasText ? (["text"] as const) : []), "ungroup" as const].map(row)}
-        </Section>
-        <Section title={p("pickSection")}>
-          {(["select", "delete", "edge_pick", "connect"] as const).map(row)}
-        </Section>
-        <Section title={p("styleSection")}>
-          {(["style", "group_style", "group_fill", "theme"] as const).map(row)}
-        </Section>
+        {protectionSections.map(([section, aspects]) => {
+          const visible = aspects.filter((aspect) => canProtect(items, aspect));
+          return (
+            visible.length > 0 && (
+              <Section key={section} title={p(section)}>
+                {visible.map(row)}
+              </Section>
+            )
+          );
+        })}
       </div>
       <div role="separator" className="my-1 h-px bg-border" />
       <button

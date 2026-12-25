@@ -219,16 +219,39 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
 /** 复选框的三态：关 / 开 / 半选（选区里一部分开、一部分关）。 */
 export type CheckState = boolean | "mixed";
 
-/**
- * 保护清单在当前选择集上的回显（「锁定」下拉的复选框用）：每一项取选区里全部元素的最大值——
- * 全开是开，一部分开是半选，全关是关。元素没带 `protection`（旧场景数据）按全不保护算。
- */
+export const protectionSections = [
+  ["sizeSection", ["width", "height", "aspect", "x", "y", "rotation"]],
+  ["connectorSection", ["start", "end"]],
+  ["editSection", ["text", "ungroup"]],
+  ["pickSection", ["select", "delete", "edge_pick", "connect"]],
+  ["styleSection", ["style", "group_style", "group_fill", "theme"]],
+] as const satisfies readonly (readonly [string, readonly ProtectionAspect[]])[];
+
+// 搜索结果逐项取状态，同一选区只过滤一次锁定图层。
+const editableTargets = new WeakMap<SelectionCaps, RenderItem[]>();
+export function protectionTargets(scene: SceneDto | null) {
+  const caps = selectionCaps(scene);
+  const cached = editableTargets.get(caps);
+  if (cached) return cached;
+  const targets = caps.items.filter(item => !item.layer_locked);
+  editableTargets.set(caps, targets);
+  return targets;
+}
+
+/** 同一组可见项供锁定下拉和搜索使用。 */
+export function canProtect(items: RenderItem[], aspect: ProtectionAspect) {
+  if (aspect === "start" || aspect === "end") return items.some(item => item.kind === "connector");
+  if (aspect === "text") return items.some(item => item.raw_text != null);
+  return !!items.length;
+}
+
+export function protectionCheck(items: RenderItem[], aspect: ProtectionAspect): CheckState {
+  const first = !!items[0]?.protection?.[aspect];
+  return items.some(item => !!item.protection?.[aspect] !== first) ? "mixed" : first;
+}
+
 export function protectionState(items: RenderItem[]): Record<ProtectionAspect, CheckState> {
-  const of = (aspect: ProtectionAspect): CheckState => {
-    const on = items.filter((item) => item.protection?.[aspect] === true).length;
-    if (on === 0) return false;
-    return on === items.length ? true : "mixed";
-  };
+  const of = (aspect: ProtectionAspect) => protectionCheck(items, aspect);
   return {
     width: of("width"),
     height: of("height"),
