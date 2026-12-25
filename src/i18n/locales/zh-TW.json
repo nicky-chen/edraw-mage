@@ -3474,5 +3474,10 @@
     "emptyUsed": "本頁可重複使用的圖形會顯示在這裡。",
     "allResults": "在全部圖庫中尋找",
     "ports": "{{count}} 個連接點"
+  },
+  "desktopMenu": {
+    "edit": "編輯",
+    "window": "視窗",
+    "scale": "顯示比例"
   }
 }

@@ -1,0 +1,106 @@
+import { renderHook, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { changeLanguage } from "@/i18n";
+import { makeActions, testScene } from "@/ribbon/testActions";
+import { useMacMenu } from "./useMacMenu";
+
+const native = vi.hoisted(() => ({
+  items: new Map<string, { action: () => void; enabled: boolean; checked?: boolean }>(),
+  installed: false,
+}));
+vi.mock("./shortcuts", () => ({ isMacPlatform: () => true }));
+vi.mock("@tauri-apps/api/menu", () => {
+  class MenuItem {
+    static async new(opts: {
+      text: string;
+      action: () => void;
+      enabled: boolean;
+      checked?: boolean;
+    }) {
+      native.items.set(opts.text, opts);
+      return new this(opts);
+    }
+    constructor(public opts: { enabled: boolean; checked?: boolean }) {}
+    async setText() {}
+    async setEnabled(on: boolean) {
+      this.opts.enabled = on;
+    }
+    async setChecked(on: boolean) {
+      this.opts.checked = on;
+    }
+  }
+  class CheckMenuItem extends MenuItem {}
+  class Submenu {
+    static async new() {
+      return new Submenu();
+    }
+    async setText() {}
+    async insert() {}
+  }
+  class Menu {
+    static async default() {
+      return new Menu();
+    }
+    async items() {
+      return Array.from({ length: 6 }, () => new Submenu());
+    }
+    async remove() {}
+    async insert() {}
+    async close() {}
+    constructor(public system = false) {}
+    async setAsAppMenu() {
+      native.installed = !this.system;
+      return new Menu(!this.system);
+    }
+  }
+  return { Menu, MenuItem, CheckMenuItem, Submenu };
+});
+
+it("原生菜单切换到最新文档，输入框、模态窗、手势和离开编辑器时不向画布发命令", async () => {
+  vi.stubGlobal("isTauri", true);
+  const input = document.createElement("input");
+  const modal = document.createElement("div");
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  document.body.append(input);
+  try {
+    await changeLanguage("zh");
+    const extras = { settings: vi.fn(), table: vi.fn(), help: vi.fn() };
+    const first = makeActions();
+    const second = makeActions({ scene: testScene({ selection: { ids: ["e1"] } }), zoom: 1.5 });
+    const { rerender, unmount } = renderHook((a) => useMacMenu(a, extras, false), {
+      initialProps: first,
+    });
+    await waitFor(() => expect(native.installed).toBe(true));
+    const undo = native.items.get("撤销")!.action;
+    const copy = native.items.get("复制")!;
+    expect(copy.enabled).toBe(false);
+    undo();
+    expect(first.undo).toHaveBeenCalledOnce();
+    rerender(second);
+    await waitFor(() => expect(copy.enabled).toBe(true));
+    expect(native.items.get("150%")?.checked).toBe(true);
+    undo();
+    expect(second.undo).toHaveBeenCalledOnce();
+    input.focus();
+    undo();
+    await waitFor(() => expect(native.installed).toBe(false));
+    input.blur();
+    await waitFor(() => expect(native.installed).toBe(true));
+    document.body.append(modal);
+    undo();
+    modal.remove();
+    rerender(makeActions({ scene: testScene({ gesture_token: "drag" }) }));
+    undo();
+    rerender(second);
+    unmount();
+    undo();
+    await waitFor(() => expect(native.installed).toBe(false));
+    expect(first.undo).toHaveBeenCalledOnce();
+    expect(second.undo).toHaveBeenCalledOnce();
+  } finally {
+    input.remove();
+    modal.remove();
+    vi.unstubAllGlobals();
+  }
+});

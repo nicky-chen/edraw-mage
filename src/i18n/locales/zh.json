@@ -989,6 +989,11 @@
     "slides": "幻灯片",
     "properties": "属性"
   },
+  "desktopMenu": {
+    "edit": "编辑",
+    "window": "窗口",
+    "scale": "显示比例"
+  },
   "status": {
     "renderer": "画布渲染",
     "rendererFallback": "当前视图无法使用 GPU，已回退到 SVG",

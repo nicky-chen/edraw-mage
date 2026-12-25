@@ -13,6 +13,7 @@ import {
   RULER_UNITS,
   clampZoom,
   framedView,
+  revealTemplateView,
   expansionPan,
   fitBounds,
   fitWidthZoom,
@@ -411,6 +412,17 @@ it("小图形的悬停胶点给中心点选让位，放大后恢复", () => {
 describe("定位内容和选区", () => {
   const viewport = {width: 800, height: 600};
   const page = {width: 1200, height: 900};
+  it("插入时间线时只为被裁切的结果让出角标空间，已可见的不动", () => {
+    const view = { zoom: 1, pan: { x: 0, y: 0 } };
+    const inside = {min_x: 240, min_y: 180, max_x: 950, max_y: 650};
+    expect(revealTemplateView(inside, viewport, page, view)).toBeNull();
+    const wide = { ...inside, min_x: 150, max_x: 1050 };
+    const next = revealTemplateView(wide, viewport, page, view)!;
+    expect(next.zoom).toBeCloseTo((800 - 72) / 900);
+    const offCenter = { ...inside, min_x: 870, max_x: 1080, max_y: 300 };
+    expect(revealTemplateView(offCenter, viewport, page, view)?.zoom).toBe(1);
+    expect(revealTemplateView(wide, { width: 0, height: 0 }, page, view)).toBeNull();
+  });
   it("为工具条留白并居中内容", () => {
     const view = framedView({min_x: 200, min_y: 150, max_x: 1000, max_y: 750}, viewport, page);
     expect(view.zoom).toBeCloseTo((600 - 192) / 600);

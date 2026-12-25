@@ -1,3 +1,6 @@
+import { HelpDialogContext } from "@/ribbon/HelpMenu";
+import { useMacMenu } from "./useMacMenu";
+import { TableInsertDialog } from "@/ribbon/TablePicker";
 import { ZoomDialog } from "./ZoomDialog";
 import { rememberTemplate } from "@/lib/templateLists";
 import type { LinkClick } from "@/lib/types/bindings/LinkClick";
@@ -135,6 +138,7 @@ import {
   expansionPan,
   fitWidthZoom,
   framedView,
+  revealTemplateView,
   fitZoom,
   insertArea,
   pagePlacement,
@@ -207,6 +211,7 @@ export interface EditorViewProps {
    * 外壳给了就用外壳的（它还要收掉文档标签）。
    */
   onCloseDoc?: () => void;
+  onCloseAllDocs?: () => void;
   /**
    * 外壳要它打开某个右侧面板（首页的「帮助中心」进编辑器看操作指南）。带上每次不同的
    * `nonce`：同一个请求再发一次也要生效，不然上次停在样式面板时就切不回指南。
@@ -392,6 +397,7 @@ export function EditorView({
   onOpenSettings,
   onNewDoc,
   onCloseDoc,
+  onCloseAllDocs,
   showPanel,
   onOpenDialog,
   rememberedView,
@@ -481,6 +487,8 @@ export function EditorView({
   const [libraryOpen, setLibraryOpen] = useState(false);
   /** 带着这份文档上次的视口进来（多文档：切走再切回来照旧）；没有就从 1 倍、页面居中开始。 */
   const [surface, setSurface] = useState<SurfaceStatus>("svg");
+  const [helpDialog, showHelp] = useState<"keys" | "news" | "table" | null>(null);
+  const [menuTable, setMenuTable] = useState(false);
   const [zoomDialog, setZoomDialog] = useState(false);
   const [canvasScale, setZoom] = useState(rememberedView?.zoom);
   // 首次测量之前沿用场景初始比例，控件显示默认 100%。
@@ -979,10 +987,24 @@ export function EditorView({
   /** 插入符号：按符号的默认尺寸放到「页面 ∩ 可视区」的正中；与已有元素挨着时引擎只在那个范围里找空位。 */
   const pageSize = scene?.page ?? PAGE;
   const previousPaper = useRef(scene?.page);
+  const pendingTemplate = useRef(new WeakSet<NonNullable<typeof scene>>());
   useLayoutEffect(() => {
     const before = previousPaper.current;
     const after = scene?.page;
     previousPaper.current = after;
+    // 新模板和扩页可能同帧到达。按扩页后的坐标定位一次，避免重复平移。
+    if (scene?.selection && pendingTemplate.current.delete(scene)) {
+      const adjusted = before?.id === scene.page.id && (before.expansion_offset || scene.page.expansion_offset)
+        ? expansionPan(before, scene.page, zoom, pan) : pan;
+      const next = revealTemplateView(scene.selection.geometry.bounds, viewport, scene.page, { zoom, pan: adjusted });
+      if (next) {
+        setPreviousView({ zoom, pan: adjusted, page: scene.page.id, auto: autoFitTemplate.current });
+        autoFitTemplate.current = false;
+        setZoom(next.zoom);
+        setPan(next.pan);
+        return;
+      }
+    }
     if (!before || !after || before.id !== after.id ||
         (before.width === after.width && before.height === after.height) ||
         (!before.expansion_offset && !after.expansion_offset)) return;
@@ -990,7 +1012,7 @@ export function EditorView({
     if (autoFitTemplate.current && pan.x === 0 && pan.y === 0 &&
         zoom === Math.min(ACTUAL_SIZE, fitZoom(viewport.width, viewport.height, before))) return;
     setPan((pan) => expansionPan(before, after, zoom, pan));
-  }, [scene?.page, zoom, pan, viewport]);
+  }, [scene, zoom, pan, viewport]);
   /** 页面此刻在视口里的位置（含平移）：可视范围、缩放锚点都按它算。 */
   const placement = pagePlacement(viewport.width, viewport.height, zoom, pageSize, pan);
   const dockBelow=!!scene?.selection && placement.origin.y+scene.selection.geometry.center.y*zoom < viewport.height/2;
@@ -1805,10 +1827,21 @@ export function EditorView({
     insertTemplate:(template,at,values,timeline_count)=>{
       const {x,y}=placeAtVisibleCenter(0,0);
       void session.placeTemplate({template,at:at??{x,y},zoom,values,timeline_count}).then(result => {
-        if (result) rememberTemplate(template);
+        if (!result) return;
+        if (!at) pendingTemplate.current.add(result);
+        rememberTemplate(template);
       });
     },
   };
+
+  useMacMenu(actions, {
+    settings: onOpenSettings,
+    table: () => setMenuTable(true),
+    help: showHelp,
+    save: projects ? (as) => projects.save(as) : undefined,
+    importFile: projects ? () => projects.pick(true) : undefined,
+    closeAll: onCloseAllDocs,
+  }, !!(editingId || slideshow || capture || bitmapEdit || chart || verticalDoc));
 
   const saveEmbedded = (id?:string) => async ({name,data_url}:ImageContent) => {
     if(id) await replaceEmbeddedImage({id,name,data_url,zoom});
@@ -1821,6 +1854,17 @@ export function EditorView({
   /** 链接 / 注释对话框：正常视图与专注模式都要能开（画布右键菜单在两种视图里都在）。 */
   const metaDialogs = (
     <>
+      {menuTable && (
+        <TableInsertDialog
+          open
+          onClose={() => setMenuTable(false)}
+          onInsert={(rows, cols, header) => {
+            setMenuTable(false);
+            actions.insertTable(rows, cols, header);
+          }}
+        />
+      )}
+      {zoomDialog && <ZoomDialog zoom={viewZoom} apply={changeZoom} close={() => setZoomDialog(false)} />}
       {bitmapEdit && scene && sceneItem(scene.items, bitmapEdit.id)?.href === bitmapEdit.href && <CaptureDialog frame={bitmapEdit.frame}
         close={closeBitmap} applyEdit={saveEmbedded(bitmapEdit.id)} />}
       {chart && <EChartForm initial={chart.spec} editing={!!chart.id} close={()=>setChart(undefined)}
@@ -1946,19 +1990,21 @@ export function EditorView({
   return (
     <EditorActionsContext.Provider value={actions}>
       <div className="relative flex min-h-0 flex-1 flex-col" data-view="editor">
-        <Ribbon
-          activeTab={tab}
-          onTabChange={setTab}
-          onBack={onBack}
-          canUndo={scene?.doc.can_undo ?? false}
-          canRedo={scene?.doc.can_redo ?? false}
-          onUndo={() => void session.undo(zoom)}
-          onRedo={() => void session.redo(zoom)}
-          onOpenSettings={onOpenSettings}
-          history={scene?.history ?? null}
-          onUndoTo={(steps) => void session.undoTo(steps, zoom)}
-          onRedoTo={(steps) => void session.redoTo(steps, zoom)}
-        />
+        <HelpDialogContext.Provider value={{ dialog: helpDialog, show: showHelp }}>
+          <Ribbon
+            activeTab={tab}
+            onTabChange={setTab}
+            onBack={onBack}
+            canUndo={scene?.doc.can_undo ?? false}
+            canRedo={scene?.doc.can_redo ?? false}
+            onUndo={() => void session.undo(zoom)}
+            onRedo={() => void session.redo(zoom)}
+            onOpenSettings={onOpenSettings}
+            history={scene?.history ?? null}
+            onUndoTo={(steps) => void session.undoTo(steps, zoom)}
+            onRedoTo={(steps) => void session.redoTo(steps, zoom)}
+          />
+        </HelpDialogContext.Provider>
         <div className="flex min-h-0 flex-1">
           <LeftRail
             visible={rails.left}
@@ -2143,7 +2189,6 @@ export function EditorView({
         {smartOpen && scene && (!scene.selection || scene.selection.smart) && (
           <SmartShapeDialog info={scene.selection?.smart ?? null} center={placeAtVisibleCenter(0,0)} close={() => setSmartOpen(false)} />
         )}
-        {zoomDialog && <ZoomDialog zoom={viewZoom} apply={changeZoom} close={()=>setZoomDialog(false)} />}
         {manageRail && (
           <RailDialog {...manageRail} rails={rails} close={()=>setManageRail(undefined)}
             apply={next => {

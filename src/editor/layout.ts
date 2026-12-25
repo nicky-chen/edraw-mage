@@ -297,11 +297,11 @@ export function fitBounds(
 }
 
 /** 仅换算引擎给出的包围盒。窄窗仍给浮动工具条留出上下边距。 */
-export function framedView(bounds: Bounds, viewport: PageSize, page: PageSize): DocView {
+export function framedView(bounds: Bounds, viewport: PageSize, page: PageSize, maxZoom = canvasZoom(2)): DocView {
   const inset = Math.min(36, viewport.width / 6, viewport.height / 6);
   const vertical = Math.min(96, viewport.height / 4);
   const fit = fitBounds(bounds, viewport.width, viewport.height - 2 * (vertical - inset), inset);
-  const zoom = canvasZoom(Math.min(2, fit.scale / ACTUAL_SIZE));
+  const zoom = Math.min(maxZoom, canvasZoom(fit.scale / ACTUAL_SIZE));
   return {
     zoom,
     pan: panCenteredAt(viewport.width, viewport.height, zoom, page, {
@@ -309,6 +309,21 @@ export function framedView(bounds: Bounds, viewport: PageSize, page: PageSize): 
       y: (bounds.min_y + bounds.max_y) / 2,
     }),
   };
+}
+
+/** 只在插入结果被裁切时调整视口，不放大已可见的小图。 */
+export function revealTemplateView(
+  bounds: Bounds,
+  viewport: PageSize,
+  page: PageSize,
+  { zoom, pan }: DocView,
+): DocView | null {
+  if (!viewport.width || !viewport.height) return null;
+  const { origin } = pagePlacement(viewport.width, viewport.height, zoom, page, pan);
+  const area = visibleRect(viewport.width, viewport.height, zoom, page, origin);
+  if (bounds.min_x >= area.min_x && bounds.max_x <= area.max_x &&
+      bounds.min_y >= area.min_y && bounds.max_y <= area.max_y) return null;
+  return framedView(bounds, viewport, page, zoom);
 }
 
 /** 视口中心落在页面坐标 `center` 上时的平移偏移（能不能滚到那里由 `pagePlacement` 限制）。 */

@@ -967,8 +967,9 @@ try {
       await options.first().waitFor();
       await p.keyboard.press("Enter");
       const pane = p.locator("[data-pane=template]");
-      await pane.getByRole("button", { name: "箭头时间线" }).waitFor();
-      assert.equal(await pane.getByRole("button").count(), 11);
+      await pane.getByRole("button", { name: "箭头时间线", exact: true }).waitFor();
+      assert.equal(await pane.locator('button[draggable="true"]').count(), 11);
+      assert.equal(await pane.locator("button[data-star]").count(), 11);
       const placed = await scene();
       assert(placed.items.length > 10);
       await snap("timelinePlaced81");

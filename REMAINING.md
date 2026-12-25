@@ -147,3 +147,9 @@ Rust 改动补单测，命令同步注册桌面端和联调桥，并补 IPC 参�
 参考核对范围包括本机 `design/ref/extracted/offline-audit.json` 中的图示图表、嵌入图表、连接线和一键布局条目，以及 `/Users/chenxing/Documents/work/edraw/drawio/src/main/webapp/js/grapheditor/` 下的 `Menus.js` 排列子菜单与 `Graph.js` 手动折点处理。索引只证明入口，扇区、间距与折线路径由本项目独立计算。
 
 本轮另查本机索引的表格、图表、钢笔、布尔、文件导出和 AI 条目。对照本地 edraw 的 drawio 工程中 grapheditor/Graph.js 的符号注册与人工折点、grapheditor/Menus.js 的编辑和文件菜单、diagramly/EditorUi.js 的页面操作与放映，以及 next-ai-draw-io/components/model-selector.tsx 的模型可用状态。参考索引未提供方法体，行为证据以上述实测和本项目回归为准。
+
+### macOS 编辑器菜单和大模板落点
+
+参考软件桌面实查文件、编辑、插入三组菜单及空选禁用项。本机 `design/ref/extracted/ui-tree.json` 提供页码、日期、时间线与视图入口清单，未提供方法体。另核对本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 文件、编辑与缩放命令。参考端视图与窗口的系统菜单复查超时，不能按同项实测计。
+
+本项目独立测试客户端验证左栏拖入菱形只新增一个对象，一步撤销清空。系统菜单打开表格后取消，形状数和历史保持不变。键盘快捷键窗口正常打开，⌘W 仅关闭当前空白标签。见[菜单命令测试](src/editor/macCommands.test.ts)与[菜单切换测试](src/editor/useMacMenu.test.ts)。Chrome、WebKit 在[插入流程](scripts/smoke/insert.mjs)复测时间线、附件角标、页码日期和撤销。另用[左栏素材](scripts/smoke/left-materials.mjs)检查八类拖放，用[符号遍历](scripts/smoke/symbol-placement.mjs)逐项键盘插入和撤销 2340 个符号，检查 48 个图像素材。逐项键盘测试不代表每个符号都做过鼠标拖放。

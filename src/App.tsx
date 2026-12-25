@@ -435,6 +435,7 @@ export default function App() {
               onCloseDoc={() => {
                 if (currentId) void closeTab(currentId);
               }}
+              onCloseAllDocs={() => closeTabs(orderedTabs.map((doc) => doc.id))}
               onOpenDialog={openOpenDialog}
               rememberedView={mountedView}
               onViewChange={rememberView}

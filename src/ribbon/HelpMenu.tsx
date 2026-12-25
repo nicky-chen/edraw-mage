@@ -1,5 +1,5 @@
 import { pasteAvailable, toggleBrush } from "./clipboardTools";
-import { Fragment, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Keyboard, BookOpen, Sparkles } from "lucide-react";
@@ -108,11 +108,18 @@ function Trigger({ label, toggle, open }: RibbonMenuTriggerProps) {
   );
 }
 
+type HelpDialog = "keys" | "news" | "table" | null;
+export const HelpDialogContext = createContext<{
+  dialog: HelpDialog;
+  show: (next: HelpDialog) => void;
+} | null>(null);
+
 export function HelpMenu() {
   const { t } = useTranslation();
   const files = useContext(ProjectContext);
   const actions = useEditorActions();
-  const [dialog, show] = useState<"keys" | "news" | "table" | null>(null);
+  const [localDialog, setLocalDialog] = useState<HelpDialog>(null);
+  const { dialog, show } = useContext(HelpDialogContext) ?? { dialog: localDialog, show: setLocalDialog };
   const [bindings, setBindings] = useState<Keys>([]);
   const [loaded, setLoaded] = useState(false);
   const request = useRef(0);
@@ -169,7 +176,7 @@ export function HelpMenu() {
     }
     window.addEventListener("keydown", handle, true);
     return () => window.removeEventListener("keydown", handle, true);
-  }, [doc, dialog, actions, bindings, files]);
+  }, [doc, dialog, actions, bindings, files, show]);
   return (
     <>
       <RibbonMenu
