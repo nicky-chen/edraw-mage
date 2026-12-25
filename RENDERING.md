@@ -139,7 +139,7 @@ node scripts/smoke/preferences.mjs
 node scripts/smoke/selection-controls.mjs
 
 # 需要硬件 GPU 和足够的内存，单独运行
-cargo test --lib --locked -- --ignored --nocapture --test-threads=1
+cargo test --lib --release --locked canvas:: -- --ignored --nocapture --test-threads=1
 node scripts/smoke/window-controls.mjs
 node scripts/smoke/native-canvas.mjs
 EM_NATIVE=1 EM_GRID=100 EM_SNAP=1 node scripts/smoke/render-performance.mjs
@@ -401,3 +401,16 @@ macOS 15.5，Mac16,12，Apple M4，24 GiB，Chrome 1440×900。使用 `cargo bui
 前三列由 [Rust 测试](src-tauri/src/commands/doc.rs)把相同的工程包导入内存 SQLite 后单独采样。后三列来自文件库和联调桥，依次读 Resource Timing、首个目标图元的 DOM 变更和两次 requestAnimationFrame，图片页还等 8 个图片引用就绪。两组数值不能相加。回调只表示浏览器获得渲染机会，不能测出屏幕实际呈现时刻。首次从首页进入跳线文档时后三段为 231.4、91.7、11.9 ms，包含编辑器首次加载。
 
 同轮 5,000 图元回归中，完整场景 95 ms，40 次吸附手势往返中位数 0.46 ms，P95 为 1.03 ms，末帧只含 1 个图元，共 2,780 字节。平移 8 帧的间隔 P95 为 16.8 ms。500 节点和 499 条线的五种布局用时为纵树 7.41、横树 1.45、分层 1.31、网格 1.67、环形 0.87 ms，每种均低于 200 ms。复杂工程采样不设跨机耗时上限。
+
+### 发布版 GPU 复核与 Windows 构建
+
+同一轮在 M4 上执行上方 `canvas::` 的六项硬件专项。通过工作区裁剪、纸张和网格、文字层序、画刷与图片像素、路径复用，以及密集路由与大图测试。密集样本含 3,000 条连接线，分别检查关闭跳线和弧形跳线，另测 240 个含阴影和填充效果的对象。10 万图元样本中可见 54 个，引擎手势更新 P95 为 1.88 ms，GPU 读回中位数 4.97 ms。此处只选画布用例，复杂工程用例由上方脚本另行提供输入文件。
+
+另用 Chrome 和发布版联调桥的默认 GPU 路径核对平移、拾取、移动、撤销。WebUI 使用离屏 GPU，不能替代桌面直接呈现。下面两次采样与交叉编译并行。平移样本仅 8 帧和 7 帧，不据此推算持续帧率。
+
+| 图元数 | 吸附 | 启动到概览 | 平移间隔 P95 | 手势往返中位数 / P95 | 拖动后撤销 |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 5,000 | 开 | 1,801 ms | 16.8 ms | 1.25 / 2.85 ms | 通过 |
+| 100,000 | 关 | 4,174 ms | 16.8 ms | 0.93 / 1.65 ms | 通过 |
+
+Windows GNU x64 全目标 Clippy、发布构建、便携包解压检查、NSIS 解包比对均通过。两页测试文档在 macOS 的 `--restart-only` 检查中保存、重开、校验完整性与空撤销栈通过。安装程序未经签名，以上检查不包括 Windows 实际安装或升级。

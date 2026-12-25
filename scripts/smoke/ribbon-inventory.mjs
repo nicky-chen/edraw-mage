@@ -147,8 +147,10 @@ try {
                 await menu.waitFor().catch(() => {
                   throw Error(tag + " open");
                 });
-                // 系统字体异步装入，加载提示和当前字体不能代替完整列表。
-                await menu.locator('[aria-busy="true"]').first().waitFor({ state: "hidden" });
+                // 字体和符号目录各自异步装入，不能把占位或失败重试按钮当作已采集的菜单。
+                await menu.locator('[aria-busy="true"],[data-menu-pending]').first().waitFor({
+                  state: "hidden",
+                });
                 // 独立内存库没有个人样式，等读库完成再记录保存按钮的可用性。
                 if (tab === "home" && row.label === t.ribbon.stylesMore)
                   await menu.getByText(t.ribbon.stylesEmpty, { exact: true }).waitFor();
