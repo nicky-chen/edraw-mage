@@ -156,6 +156,11 @@ describe("插入选项卡", () => {
     expect(actions.insertImage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("menuitem",{name:"图片库"}));
     expect(actions.openMaterials).toHaveBeenCalledWith("image");
+    for (const [name, pane] of [["图标", "icon"], ["剪切画", "sticker"]]) {
+      menu("图片");
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+      expect(actions.openMaterials).toHaveBeenLastCalledWith(pane);
+    }
     menu("图片");
     expect(ai.open).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("menuitem",{name:"AI 图片生成"}));

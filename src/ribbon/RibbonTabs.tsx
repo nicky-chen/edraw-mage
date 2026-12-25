@@ -297,6 +297,8 @@ function InsertTab() {
           triggerProps={split("image", () => actions.insertImage())}>
           <RibbonMenuIconItem icon="insertImage" label={t("rail.insertImage")} onPick={() => actions.insertImage()} />
           <RibbonMenuIconItem icon="insertTemplate" label={t("insertMenu.images")} onPick={() => actions.openMaterials("image")} />
+          <RibbonMenuIconItem icon="railIcon" label={t("rail.icon")} onPick={() => actions.openMaterials("icon")} />
+          <RibbonMenuIconItem icon="railSticker" label={t("insertMenu.clipArt")} onPick={() => actions.openMaterials("sticker")} />
           <RibbonMenuIconItem icon="sparkles" label={t("insertAi.generate")} onPick={() => ai.open("generate")} />
         </RibbonMenu>
         <RibbonMenu icon="insertChart" label={b("chart")} trigger={BigSplitTrigger}

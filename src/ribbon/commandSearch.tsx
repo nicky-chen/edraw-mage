@@ -293,6 +293,21 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.openTimeline(),
   },
   {
+    id: "insert.icon",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "rail.icon",
+    run: ({ actions }) => actions.openMaterials("icon"),
+  },
+  {
+    id: "insert.clipArt",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "insertMenu.clipArt",
+    keywords: ["贴纸", "貼紙", "stickers", "clipart"],
+    run: ({ actions }) => actions.openMaterials("sticker"),
+  },
+  {
     id: "insert.chart",
     tab: "insert",
     groupKey: "ribbon.groups.illustration",

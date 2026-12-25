@@ -168,6 +168,37 @@ try {
       }
       await focused(button(t.rail.template));
       assert.deepEqual((await scene()).items, original.items);
+      await p.getByRole("tab", { name: t.tabs.insert, exact: true }).click();
+      const more = t.ribbon.moreOptionsNamed.replace("{{name}}", t.ribbon.image);
+      for (const [key, menu, label] of [
+        ["icon", t.rail.icon, t.rail.icons.mail],
+        ["sticker", t.insertMenu.clipArt, t.rail.icons.heart],
+      ]) {
+        await canvas.focus();
+        const before = await fire("selection_all", () =>
+          p.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a"),
+        );
+        await button(t.rail.collapse).click();
+        await button(more, p.locator("[data-ribbon-tab=insert]")).click();
+        await p.getByRole("menuitem", { name: menu, exact: true }).click();
+        const pane = p.locator('aside[data-pane="' + key + '"]');
+        const replace = pane.getByRole("checkbox", { name: t.rail.replaceImage });
+        await replace.check();
+        await pane.getByRole("searchbox").fill(label);
+        const changed = await fire("image_replace", () => button(label, pane).click());
+        assert.equal(changed.items.length, 1);
+        assert.notEqual(changed.items[0].href, before.items[0].href);
+        for (const field of ["id", "x", "y", "width", "height", "rotation"])
+          assert.equal(changed.items[0][field], before.items[0][field]);
+        assert.equal(changed.history.undo.length, before.history.undo.length + 1);
+        assert(!(await replace.isChecked()));
+        const undone = await fire("undo", () => button(t.qat.undo, p).first().click());
+        assert.deepEqual(undone.items, before.items);
+        const redone = await fire("redo", () => button(t.qat.redo, p).first().click());
+        assert.deepEqual(redone.items, changed.items);
+        await fire("undo", () => button(t.qat.undo, p).first().click());
+        console.log(lang, menu, "下拉直达、原位替换、撤销与重做通过");
+      }
       assert.deepEqual(errors, []);
       await p.close();
       console.log(lang, width, height, "八栏切换、收展、搜索、键盘插入、拖放与一步撤销通过");

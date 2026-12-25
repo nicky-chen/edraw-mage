@@ -8,28 +8,27 @@ import type { artwork } from "./vectorArt";
 export function ArtworkTile({
   item,
   source,
+  replace,
 }: {
   item: ReturnType<typeof artwork>[number];
+  replace?: { id: string; reset: () => void };
   source?: "icon" | "sticker";
 }) {
   const { t } = useTranslation();
-  const { insertImage } = useEditorActions();
+  const { insertImage, replaceImage } = useEditorActions();
   const label = t(`rail.icons.${item.id}`);
   const name = source ? t(`rail.${source}`) + " · " + label : label;
-  const insert = (at?: Point) =>
-    insertImage(
-      {
-        kind: "picked",
-        picked: {
-          name: label + ".svg",
-          mime: "image/svg+xml",
-          width: 96,
-          height: 96,
-          data_url: item.data_url,
-        },
-      },
-      at,
-    );
+  const pick = {
+    kind: "picked" as const,
+    picked: {
+      name: label + ".svg",
+      mime: "image/svg+xml",
+      width: 96,
+      height: 96,
+      data_url: item.data_url,
+    },
+  };
+  const insert = (at?: Point) => insertImage(pick, at);
   return (
     <button
       type="button"
@@ -38,7 +37,11 @@ export function ArtworkTile({
       aria-label={name}
       data-library-choice={source}
       {...draggableMaterial(insert)}
-      onClick={() => insert()}
+      onClick={() => {
+        if (!replace) return insert();
+        replace.reset();
+        replaceImage(replace.id, pick);
+      }}
     >
       <img src={item.data_url} alt="" draggable={false} className="h-9 w-9 max-w-full" />
     </button>

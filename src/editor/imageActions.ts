@@ -99,9 +99,9 @@ export function useImageActions({
   );
 
   const replaceImage = useCallback(
-    (id: string) => {
+    (id: string, pick?: ImagePick) => {
       void run(async () => {
-        const picked = await chooseImage();
+        const picked = pick ?? await chooseImage();
         if (!picked) return;
         const image = await readImagePick(picked);
         if (!isCurrent()) return;

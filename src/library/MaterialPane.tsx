@@ -229,6 +229,12 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
       if (matches(t(`template.${item.id}`))) templates.set(item.id, item);
     }
   }
+  const ids = actions.scene?.selection?.ids;
+  const imageId = (pane === "icon" || pane === "sticker") && ids?.length === 1
+    ? actions.scene?.items.find((item) => item.id === ids[0] && item.kind === "image")?.id
+    : undefined;
+  const [replacing, setReplacing] = useState<string>();
+  if (replacing && replacing !== imageId) setReplacing(undefined);
   const art =
     pane === "icon" || pane === "sticker"
       ? artwork(pane === "sticker").filter((a) => matches(t(`rail.icons.${a.id}`)))
@@ -257,6 +263,17 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
       className="flex w-library shrink-0 flex-col gap-3 bg-background px-3 pt-4 text-xs text-foreground"
     >
       <h2 className="pl-1 text-sm font-medium">{name}</h2>
+      {imageId && (
+        <label className="flex min-h-7 items-center gap-2 px-1">
+          <input
+            type="checkbox"
+            checked={replacing === imageId}
+            className="accent-primary"
+            onChange={(event) => setReplacing(event.target.checked ? imageId : undefined)}
+          />
+          {t("rail.replaceImage")}
+        </label>
+      )}
       {pane === "chart" && (
         <select
           aria-label={t("insertMenu.chartType")}
@@ -323,7 +340,11 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
           (art.length ? (
             <div className="grid grid-cols-4 gap-1">
               {art.map((a) => (
-                <ArtworkTile key={a.id} item={a} />
+                <ArtworkTile
+                  key={a.id}
+                  item={a}
+                  replace={replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined}
+                />
               ))}
             </div>
           ) : (

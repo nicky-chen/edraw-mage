@@ -351,7 +351,7 @@ export interface EditorActions {
    */
   insertImage: (pick?: ImagePick | ImagePick[], at?: Point) => void;
   /** 换掉一张图片的内容（图片工具条、样式面板的「替换图片」）：位置、尺寸、旋转、边框与阴影都不动。 */
-  replaceImage: (id: string) => void;
+  replaceImage: (id: string, pick?: ImagePick) => void;
   /** 打开「图层」对话框（视图选项卡的「图层」）：非模态的浮窗，开着的时候画布照常可用。 */
   openLayers: () => void;
   /** 当前页的图层（自下而上，第一个永远是默认层）。 */
@@ -413,7 +413,7 @@ export interface EditorActions {
   rulerUnit: RulerUnit;
   setRulerUnit: (unit: RulerUnit) => void;
   openLayout: () => void;
-  openMaterials: (pane: "template" | "chart" | "image" | "timeline" | "echarts") => void;
+  openMaterials: (pane: "template" | "chart" | "image" | "icon" | "sticker" | "timeline" | "echarts") => void;
   insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"], timelineCount?: TemplateInsertRequest["timeline_count"]) => void;
   textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit">;
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
