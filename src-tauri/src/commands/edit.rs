@@ -1738,6 +1738,33 @@ pub(crate) fn connection_target(
     )
 }
 
+/// 新拉直角线和重拖端点共用。自动周界点随指针变化，不能拿上一帧的位置作基准。
+fn snap_free_end(
+    page: &Page,
+    id: &str,
+    start_side: bool,
+    point: Point,
+    zoom: f64,
+) -> Option<Point> {
+    let line = connector_element(page, id).ok()?;
+    if line.connector != ConnectorKind::Orthogonal || !line.waypoints.is_empty() {
+        return None;
+    }
+    let fixed = if start_side { &line.end } else { &line.start };
+    if !matches!(
+        fixed,
+        Endpoint::Port {
+            port: PortRef::Index { .. } | PortRef::Ratio { .. } | PortRef::Flow { .. },
+            ..
+        }
+    ) {
+        return None;
+    }
+    let port = ports::resolve_endpoint(&page.elements, fixed, point)?;
+    let dir = ports::endpoint_direction(&page.elements, fixed, point)?;
+    routing::on_exit_axis(port, dir, point, SNAP_TOLERANCE_SCREEN / zoom.max(0.01))
+}
+
 /// 拖拐点时的吸附：和两端、别的拐点对齐（横平竖直的线才好看），容差按屏幕像素给。
 /// 自由曲线的采样点不吸附：手绘的点排得很密，吸到相邻点的横竖上会把线拧歪。
 fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f64) -> Point {
@@ -2243,7 +2270,15 @@ fn apply_gesture_geometry(
             let (endpoint, glue) = match editor.doc.pages.get(editor.doc.active_page) {
                 // 线条工具的直线：终点就是指针所在的位置，不钉到图形上
                 Some(_) if plain_line => (Endpoint::Free { point }, Vec::new()),
-                Some(page) => connection_target(page, id, point, zoom),
+                Some(page) => {
+                    let (mut end, glue) = connection_target(page, id, point, zoom);
+                    if modifiers.snap_allowed() && matches!(end, Endpoint::Free { .. }) {
+                        if let Some(point) = snap_free_end(page, id, start_side, point, zoom) {
+                            end = Endpoint::Free { point };
+                        }
+                    }
+                    (end, glue)
+                }
                 None => return,
             };
             let freehand_stroke = matches!(gesture, Gesture::Connect { .. })
@@ -5598,6 +5633,123 @@ mod tests {
         {
             Element::Connector(connector) => connector.clone(),
             _ => panic!("应是连接线"),
+        }
+    }
+
+    fn start_port_wire(state: &mut EngineState, index: u32, origin: Point, avoid: bool) {
+        let element_id = put_rect(state, 300., 200., 100., 100.);
+        begin(
+            state,
+            GestureKind::Connect {
+                start: Endpoint::Port {
+                    element_id,
+                    port: PortRef::Index { index },
+                },
+                connector: Some(ConnectorKind::Orthogonal),
+                plain: None,
+                avoid: Some(avoid),
+                freehand: None,
+            },
+            origin.x,
+            origin.y,
+        );
+    }
+
+    #[test]
+    fn port_wire_tracks_all_four_axes_in_preview_commit_and_redo() {
+        for (index, (dx, dy, marker)) in [
+            (0., -1., "M0 0 L2.4 6 L-2.4 6 Z"),
+            (1., 0., "M120 0 L114 2.4 L114 -2.4 Z"),
+            (0., 1., "M0 120 L-2.4 114 L2.4 114 Z"),
+            (-1., 0., "M0 0 L6 -2.4 L6 2.4 Z"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let dir = Point::new(dx, dy);
+            let start = Point::new(350., 250.).add(dir.scale(50.));
+            let end = start.add(dir.scale(120.));
+            for (zoom, offset, avoid) in [(0.5, -10., true), (1., -0.4, true), (2., 4., false)] {
+                let mut state = empty_doc();
+                start_port_wire(&mut state, index as u32, start, avoid);
+                let pointer = end.add(Point::new(dy, -dx).scale(offset));
+                let input = || GesturePoint {
+                    zoom,
+                    ..at(pointer.x, pointer.y)
+                };
+                let preview = handle_gesture_update(&mut state, input()).unwrap();
+                let commit = handle_gesture_end(&mut state, input()).unwrap();
+                assert_eq!(
+                    handle_undo(&mut state, SceneRequest { zoom })
+                        .unwrap()
+                        .items
+                        .len(),
+                    1
+                );
+                let redo = handle_redo(&mut state, SceneRequest { zoom }).unwrap();
+                for scene in [preview, commit, redo] {
+                    let wire = scene.items.last().unwrap();
+                    assert_eq!(wire.ends, [start, end]);
+                    assert_eq!(wire.path.as_ref().unwrap().matches('L').count(), 1);
+                    assert_eq!(wire.marker_path.as_ref().unwrap().trim(), marker);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn port_wire_keeps_exact_tips_elbows_and_target_ports() {
+        for avoid in [false, true] {
+            let mut state = empty_doc();
+            start_port_wire(&mut state, 2, Point::new(350., 300.), avoid);
+            let id = selection_ids(&state)[0].clone();
+            for (alt, snap) in [(true, true), (false, false)] {
+                let scene = handle_gesture_update(
+                    &mut state,
+                    GesturePoint {
+                        alt: Some(alt),
+                        snap: Some(snap),
+                        ..at(349.6, 420.)
+                    },
+                )
+                .unwrap();
+                let item = scene.items.last().unwrap();
+                assert_eq!(item.ends[1], Point::new(349.6, 420.));
+                assert_eq!(
+                    item.marker_path.as_ref().unwrap().trim(),
+                    "M0 120 L-2.4 114 L2.4 114 Z"
+                );
+            }
+            let elbow = handle_gesture_end(
+                &mut state,
+                GesturePoint {
+                    zoom: 2.,
+                    ..at(340., 420.)
+                },
+            )
+            .unwrap();
+            let wire = elbow.items.last().unwrap();
+            assert_eq!(wire.path.as_deref(), Some("M10 0 L10 120 L0 120"));
+            let drag = || GestureKind::Endpoint {
+                connector: id.clone(),
+                start_side: false,
+            };
+            begin(&mut state, drag(), 340., 420.);
+            let aligned = handle_gesture_end(&mut state, at(353., 420.)).unwrap();
+            assert_eq!(
+                aligned.items.last().unwrap().ends[1],
+                Point::new(350., 420.)
+            );
+            let target = put_rect(&mut state, 303., 450., 100., 50.);
+            begin(&mut state, drag(), 350., 420.);
+            handle_gesture_end(&mut state, at(353., 450.)).unwrap();
+            assert_eq!(
+                connector_of(&state, &id).end,
+                Endpoint::Port {
+                    element_id: target,
+                    port: PortRef::Index { index: 0 }
+                }
+            );
         }
     }
 

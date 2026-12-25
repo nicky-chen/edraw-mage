@@ -1880,7 +1880,23 @@ pub(super) fn indexed_route(
     let targets =
         |end: &Endpoint| index.map_or(page.elements.as_slice(), |idx| idx.targets(page, end));
     let (a, b) = (targets(&connector.start), targets(&connector.end));
-    let (start, end, start_dir, end_dir) = resolve_ends(a, b, connector);
+    let (start, end, mut start_dir, mut end_dir) = resolve_ends(a, b, connector);
+    if connector.connector == ConnectorKind::Orthogonal && connector.waypoints.is_empty() {
+        let style = &connector.style;
+        match (&connector.start, &connector.end, start_dir, end_dir) {
+            (Endpoint::Port { .. }, Endpoint::Free { .. }, Some(dir), _)
+                if style.end_arrow != Arrowhead::None =>
+            {
+                end_dir = routing::free_tip_direction(start, dir, end, arrow_sizes(style)[1]);
+            }
+            (Endpoint::Free { .. }, Endpoint::Port { .. }, _, Some(dir))
+                if style.begin_arrow != Arrowhead::None =>
+            {
+                start_dir = routing::free_tip_direction(end, dir, start, arrow_sizes(style)[0]);
+            }
+            _ => {}
+        }
+    }
     if let (Some([first, last]), Endpoint::Free { .. }, Endpoint::Free { .. }) =
         (connector.detached_dirs, &connector.start, &connector.end)
     {

@@ -256,6 +256,30 @@ fn axis_dir(dir: Point) -> Point {
     }
 }
 
+/// 沿端口的出线轴向外拖动时，只校正横向误差。短距离斜拖或朝背面拖不锁轴。
+pub(crate) fn on_exit_axis(port: Point, dir: Point, free: Point, tolerance: f64) -> Option<Point> {
+    let axis = axis_dir(dir);
+    let delta = free.sub(port);
+    let along = delta.dot(axis);
+    let across = delta.cross(axis).abs();
+    (along > across && across <= tolerance).then(|| {
+        if axis.x == 0. {
+            Point::new(port.x, free.y)
+        } else {
+            Point::new(free.x, port.y)
+        }
+    })
+}
+
+/// 已存的自由端或精确落点不能挪动。末段短到放不下箭头时，让两端相向出线，
+/// 由原来的双端布线器把偏差放到中段。短线没有两段引线的空间，仍按原规则走。
+pub(super) fn free_tip_direction(port: Point, dir: Point, free: Point, size: f64) -> Option<Point> {
+    let projected = on_exit_axis(port, dir, free, size)?;
+    let length = port.dist(projected);
+    (projected != free && length >= BOX_MARGIN + 2. * EXIT_STUB.max(size))
+        .then(|| axis_dir(dir).scale(-1.))
+}
+
 /// 绕开 `own`（起点、终点所在元素的外接框，自由端为 `None`）与 `others`（途中的障碍）的
 /// 直角折线：返回 `from` 之后（含）到 `to`（含）的点；找不到路返回 `None`。
 ///
