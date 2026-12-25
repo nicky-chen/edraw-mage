@@ -7461,7 +7461,7 @@ describe("多文档标签条", () => {
     expect(docTabs().some((tab) => tab.getAttribute("data-doc-id") === "d3")).toBe(false);
   });
 
-  it("拖动标签排序：拖到别的标签上就换到那个位置（只在本次运行有效）", async () => {
+  it("拖动标签排序：拖到别的标签上就换到那个位置（按本地偏好保存）", async () => {
     await newDocs(3);
     const dt = {
       data: {} as Record<string, string>,

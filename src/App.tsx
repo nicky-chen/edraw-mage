@@ -107,7 +107,7 @@ export default function App() {
 
   /**
    * 标签顺序：默认按引擎给的开着顺序；把标签拖到别处就按拖出来的顺序记着（记在本地，不碰库里的顺序）。
-   * 只在本次运行里有效——引擎的文档列表仍按打开先后排，「打开」对话框也照它。
+   * 顺序随 SQLite 偏好跨重启恢复，文档列表仍按打开先后排，「打开」对话框也照它。
    */
   const [tabOrder, setTabOrder] = useState<string[]>(() => {
     try {

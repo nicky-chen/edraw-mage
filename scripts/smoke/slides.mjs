@@ -83,14 +83,33 @@ try {
           ) < 0.001,
         b.width,
       );
-      await p.keyboard.press("ArrowRight");
-      await p.waitForFunction(
-        (w) =>
-          Math.abs(
-            Number(document.querySelector('[data-canvas="slide"]').viewBox.baseVal.width) - w,
-          ) < 0.001,
-        a.width,
-      );
+      const settle = async (width) => p.waitForFunction((w) => {
+        const view = document.querySelector('[data-canvas="slide"]').viewBox;
+        return [view.animVal.width, view.baseVal.width].every((v) => Math.abs(v - w) < 0.001);
+      }, width);
+      await settle(b.width);
+      const advance = async (key, target) => {
+        await p.keyboard.press(key);
+        await p.waitForFunction((w) =>
+          Math.abs(document.querySelector('[data-canvas="slide"]').viewBox.baseVal.width - w) < 0.001,
+        target);
+      };
+      await advance("ArrowRight", a.width);
+      await p.waitForFunction(([a, b]) => {
+        const w = document.querySelector('[data-canvas="slide"]').viewBox.animVal.width;
+        return w > Math.min(a, b) + 0.001 && w < Math.max(a, b) - 0.001;
+      }, [a.width, b.width]);
+      await settle(a.width);
+      await advance("ArrowLeft", b.width);
+      await advance("ArrowRight", a.width);
+      await settle(a.width);
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await advance("ArrowLeft", b.width);
+      assert.equal(await slide.locator("animate[attributeName=viewBox][from]").count(), 0);
+      await settle(b.width);
+      await advance("ArrowRight", a.width);
+      await settle(a.width);
+      await p.emulateMedia({ reducedMotion: "no-preference" });
       await snap("slides-show");
       const controls = p.locator("[data-slideshow-toolbar]");
       const tool = (name) => controls.getByRole("button", { name, exact:true });

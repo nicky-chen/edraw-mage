@@ -158,6 +158,38 @@ try {
     assert(svg.toString().includes("钢笔"));
     console.log("旋转表格、跨格、增删、分列、尺寸、单格样式、历史、重启与导出通过");
   });
+  let dragged;
+  await withBridge(db, async (call, url) => {
+    const original = await call("doc_restore", { zoom: 1 });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
+    p.setDefaultTimeout(6000);
+    await p.goto(url);
+    await p.locator(`[data-doc-id="${original.doc.id}"]`).click();
+    await p.locator(`[data-canvas=content] [data-element-id="${original.items[0].id}"]`).click();
+    await p.getByRole("button", { name: "编辑表格", exact: true }).click();
+    for (const [name, key] of [["行高", "height"], ["列宽", "width"]]) {
+      const slider = p.getByRole("slider", { name, exact: true });
+      await slider.scrollIntoViewIfNeeded();
+      const box = await slider.boundingBox();
+      const before = await call("scene_get", { zoom: 1 });
+      const resized = p.waitForResponse((r) => r.url().endsWith("/ipc/arrange"));
+      await p.mouse.move(box.x + box.width * 0.25, box.y + box.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(box.x + box.width * 0.55, box.y + box.height / 2, { steps: 6 });
+      await p.mouse.up();
+      const after = await (await resized).json();
+      assert.equal(after.history.undo.length, before.history.undo.length + 1);
+      assert(after.items[0][key] > before.items[0][key]);
+      assert.deepEqual((await call("undo", { zoom: 1 })).items, before.items);
+      dragged = (await call("redo", { zoom: 1 })).items;
+      assert.deepEqual(dragged, after.items);
+    }
+    await p.close();
+  });
+  await withBridge(db, async (call) => {
+    assert.deepEqual((await call("doc_restore", { zoom: 1 })).items, dragged);
+    console.log("行高列宽滑杆鼠标拖动、一步撤销、重做与重开通过");
+  });
   await withBridge(join(root, "files.db"), async (call, url) => {
     const name = "表格交换";
     const doc = await call("doc_new", { title: name });

@@ -96,6 +96,8 @@ try {
       await button("循环播放", bar).click();
       await button("上一页", bar).click();
       await check("丙", "3 / 3");
+      assert.equal(await slide.locator("animate[attributeName=viewBox][from]").count(), 0);
+      assert(await slide.evaluate((el) => el.viewBox.animVal.width === el.viewBox.baseVal.width));
       assert.equal((await slide.boundingBox()).width, initial.width);
       await bar.getByRole("combobox", { name: "间隔" }).selectOption("1");
       await button("自动播放", bar).click();

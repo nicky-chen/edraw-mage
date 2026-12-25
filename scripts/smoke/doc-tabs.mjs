@@ -89,6 +89,41 @@ try {
     assert.deepEqual(errors, []);
     console.log("窄窗滚动、标签右键、后台改名、拷贝名称、另存为、副本、关闭各范围与回首页通过");
   });
+  const orderDb = join(root, "order.db");
+  const order = [];
+  const openTabs = async (url, ids) => {
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1100, height: 700 } });
+    p.setDefaultTimeout(6500);
+    await p.goto(url);
+    const tabs = p.locator("[data-doc-strip] [data-doc-id]");
+    await tabs.nth(ids.length - 1).waitFor();
+    assert.deepEqual(await tabs.evaluateAll((nodes) => nodes.map((n) => n.dataset.docId)), ids);
+    return { p, tabs };
+  };
+  await withBridge(orderDb, async (call, url) => {
+    for (const title of ["A", "B", "C"]) {
+      const scene = await call("doc_new_from_template", { template: "order", title, zoom: 1 });
+      order.push(scene.doc.id);
+    }
+    const { p, tabs } = await openTabs(url, order);
+    order.unshift(order.pop());
+    const saved = p.waitForResponse((r) => r.url().endsWith("/ipc/view_preferences") &&
+      r.request().postDataJSON().req.edits.some(([key, value]) =>
+        key === "editor.tabOrder" && value === JSON.stringify(order)));
+    await tabs.nth(2).dragTo(tabs.first());
+    assert((await saved).ok());
+    await p.close();
+  });
+  await withBridge(orderDb, async (call, url) => {
+    const prefs = new Map(await call("view_preferences", { edits: [] }));
+    assert.deepEqual(JSON.parse(prefs.get("editor.tabOrder")), order);
+    await (await openTabs(url, order)).p.close();
+    await call("doc_close", { id: order[1], zoom: 1 });
+    await (await openTabs(url, [order[0], order[2]])).p.close();
+    await call("doc_open", { id: order[1], zoom: 1 });
+    await (await openTabs(url, order)).p.close();
+    console.log("拖动排序、同库重启、部分标签关闭与重开顺序通过");
+  });
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });
