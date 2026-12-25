@@ -77,10 +77,22 @@ try {
         await canvas.focus();
         await p.keyboard.press("Control+Alt+v");
         await cancel(3);
+        const sceneReplies = [];
+        const measure = (response) => {
+          if (/\/ipc\/(clipboard_import|scene_get)$/.test(response.url()))
+            sceneReplies.push(response);
+        };
+        p.on("response", measure);
         const inserted = await fire("clipboard_import", () => search(t.ribbon.paste, "paste"));
         assert.equal(inserted.items[0].raw_text, "Clipboard item");
         assert.equal(inserted.history.undo.length, 1);
         const copied = await fire("clipboard", () => search(t.ribbon.copy, "copy"));
+        p.off("response", measure);
+        const measured = await Promise.all(sceneReplies.map(async response =>
+          [response.url().split("/").pop(), (await response.body()).length],
+        ));
+        console.log(lang, gpu, "paste IPC bytes", measured);
+        assert.deepEqual(measured.map(([name]) => name), ["clipboard_import"]);
         assert.deepEqual(copied.history, inserted.history);
         assert.equal(copied.doc.can_paste, true);
         await search(t.ribbon.formatPainter, "formatPainter");

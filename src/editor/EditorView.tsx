@@ -1214,19 +1214,9 @@ export function EditorView({
   }, [repeatTool]);
   const setRepeatTool = useCallback((repeat: boolean) => setRepeatToolState(repeat), []);
 
-  /** 执行会话没有封装的命令，然后重取场景（会话没有对外暴露「执行并替换场景」的入口）。
-   *  返回命令有没有成功：失败时文档不变，调用方自己决定怎么退。 */
-  const runThenRefresh = useCallback(
-    async (run: () => Promise<unknown>) => {
-      let ok = true;
-      try {
-        await run();
-      } catch {
-        ok = false;
-      }
-      await session.loadScene(zoom);
-      return ok;
-    },
+  const runSceneCommand = useCallback(
+    async (run: Parameters<typeof session.runSceneCommand>[0]) =>
+      (await session.runSceneCommand(run, zoom)) !== "failed",
     [session, zoom],
   );
 
@@ -1258,8 +1248,8 @@ export function EditorView({
   /** 把纯文本粘成文本框（引擎按行拆）。 */
   const pasteText = useCallback(
     (text: string) =>
-      runThenRefresh(() => clipboardImport({ json: null, text, within: textPasteArea(), zoom, target: pasteTarget })),
-    [runThenRefresh, textPasteArea, zoom, pasteTarget],
+      runSceneCommand(() => clipboardImport({ json: null, text, within: textPasteArea(), zoom, target: pasteTarget })),
+    [runSceneCommand, textPasteArea, zoom, pasteTarget],
   );
 
   /** 粘贴：系统剪贴板里是我们的图形数据就交给引擎再粘；是别的纯文本就粘成文本框；
@@ -1277,7 +1267,7 @@ export function EditorView({
       return;
     }
     if (content?.kind === "elements") {
-      const imported = await runThenRefresh(() =>
+      const imported = await runSceneCommand(() =>
         clipboardImport({ json: content.json, text: null, within: null, zoom, target: pasteTarget }),
       );
       if (imported) return;
@@ -1285,7 +1275,7 @@ export function EditorView({
       return;
     }
     if (pasteIsCurrent()) await session.clipboard("paste", zoom, pasteTarget);
-  }, [runThenRefresh, pasteText, session, zoom, insertImage, pasteTarget, pasteIsCurrent]);
+  }, [runSceneCommand, pasteText, session, zoom, insertImage, pasteTarget, pasteIsCurrent]);
   useEffect(() => {
     clipboardActions.current = { copyOrCut, paste };
   }, [copyOrCut, paste]);
@@ -1470,7 +1460,7 @@ export function EditorView({
       else void session.clipboard(action, zoom);
     },
     // 「粘贴到此处」：剪贴板内容的中心落到右键的位置上，不逐次错位
-    pasteAt: (at) => void runThenRefresh(() => clipboardRequest({ action: "paste", zoom, at })),
+    pasteAt: (at) => void runSceneCommand(() => clipboardRequest({ action: "paste", zoom, at })),
     remove: () => void session.remove(zoom),
     // 进入文字编辑：编辑唯一选中的元素（保护清单里「阻止编辑文本」的进不去）
     editText: () => {
@@ -1571,7 +1561,7 @@ export function EditorView({
       setFormatBrushLocked(false);
     },
     selectAll: () => void session.selectAll(zoom),
-    selectByKind: (kinds, layers, scope) => void runThenRefresh(() => selectByKind({ kinds, zoom, ...(nestedPick ? { nested: true } : {}), ...(scope ? {scope} : {}), ...(layers ? {layer_ids:layers} : {}) })),
+    selectByKind: (kinds, layers, scope) => void runSceneCommand(() => selectByKind({ kinds, zoom, ...(nestedPick ? { nested: true } : {}), ...(scope ? {scope} : {}), ...(layers ? {layer_ids:layers} : {}) })),
     openSelectByKind: () => setSelectByKindOpen(true),
     nestedPick,
     setNestedPick,
@@ -1592,7 +1582,7 @@ export function EditorView({
     avoidObstacles,
     setAvoidObstacles,
     setTextProps: (patch) =>
-      void runThenRefresh(() =>
+      void runSceneCommand(() =>
         setTextStyleOf({
           style: textStylePatch({}),
           wrap: patch.wrap ?? undefined,
@@ -1994,7 +1984,7 @@ export function EditorView({
               </div>
             )}
             {scene&&selectionCount>1&&!scene.gesture_token&&!editingId&&!selectionFocus?.table_cell&&!scene.selection?.timeline&&!scene.selection?.smart?.rule&&tool==="select"&&
-              <SelectionFilter bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} scene={scene} edit={setEditingId} subtract={kind=>void runThenRefresh(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
+              <SelectionFilter bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} scene={scene} edit={setEditingId} subtract={kind=>void runSceneCommand(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
             {scene && selectionCount===1 && selectionFocus?.floor && !scene.gesture_token && !editingId && view.actionButton && tool==="select" && (
               <div role="toolbar" aria-label={t(selectionFocus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit rounded-md border bg-background p-1">
                 <Button size="sm" variant="ghost" onClick={()=>setMapOpen("floor")}>{t(selectionFocus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit")}</Button>

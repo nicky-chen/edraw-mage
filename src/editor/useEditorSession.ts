@@ -173,12 +173,12 @@ export function useEditorSession() {
     mods: GestureModifiers;
   } | null>(null);
 
-  // 缩放只刷新手柄，之后发起了选取、编辑或另一次缩放时，不再接收旧的只读快照。
+  // 缩放和完整场景回显在有后续操作时放弃旧响应。
   const requestSeq = useRef(0);
   /** 执行命令并替换场景；失败进 `error` 并返回 null。 */
-  const apply = useCallback(async (action: () => Promise<SceneDto>, epoch?: number, zoomOnly = false) => {
+  const apply = useCallback(async (action: () => Promise<SceneDto>, epoch?: number, latestOnly = false) => {
     const seq = ++requestSeq.current;
-    const stale = () => (zoomOnly && seq !== requestSeq.current)
+    const stale = () => (latestOnly && seq !== requestSeq.current)
       || (epoch !== undefined && epoch !== gestureEpoch.current);
     try {
       const next = await action();
@@ -250,6 +250,26 @@ export function useEditorSession() {
         : apply(() => getScene(zoom)),
     [apply, interact],
   );
+  /** 完整场景只接收一次。失败后重新同步，过期的粘贴不得再尝试应用内剪贴板。 */
+  const runSceneCommand = useCallback(
+    async (command: () => Promise<SceneDto>, zoom: number) => {
+      const epoch = gestureEpoch.current;
+      let failed = false;
+      const result = await apply(async () => {
+        const seq = requestSeq.current;
+        try {
+          return await command();
+        } catch (error) {
+          if (epoch !== gestureEpoch.current || seq !== requestSeq.current) throw error;
+          failed = true;
+          return getScene(zoom);
+        }
+      }, epoch, true);
+      return failed && result ? "failed" : result ? "applied" : "discarded";
+    },
+    [apply],
+  );
+
   /** 插入图形。`within` 是当前可视区（页面坐标）：引擎找空位时不出它的范围；null 表示不限。 */
   const insert = useCallback(
     (
@@ -664,6 +684,7 @@ export function useEditorSession() {
     createDoc,
     createFromTemplate: createFromTemplateWithDocs,
     loadScene,
+    runSceneCommand,
     insert,
     select,
     pick,

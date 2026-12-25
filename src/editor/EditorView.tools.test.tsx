@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -280,6 +280,42 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     await waitFor(() => expect(screen.getByRole("button", { name: "撤销" })).toBeEnabled());
   }
 
+  it("命令返回场景只应用一次，切页、换文档和取消手势后忽略迟到的成功与失败", async () => {
+    const { result } = renderHook(useEditorSession);
+    const page = (id: string) => sceneWithRect({ page: { id } }) as unknown as SceneDto;
+    const first = page("p1");
+    const second = page("p2");
+    act(() => result.current.adoptScene(first));
+    await act(async () => {
+      expect(await result.current.runSceneCommand(async () => second, 1)).toBe("applied");
+    });
+    expect(result.current.scene).toBe(second);
+    for (const kind of ["page", "document", "cancel"]) {
+      for (const failed of [false, true]) {
+        let finish!: () => void;
+        const pending = result.current.runSceneCommand(() => new Promise((resolve, reject) => {
+          finish = () => failed ? reject(new Error("late")) : resolve(first);
+        }), 1);
+        await act(async () => {
+          if (kind === "page") {
+            await result.current.runSceneCommand(async () => second, 1);
+          } else if (kind === "document") {
+            result.current.adoptScene(null);
+          } else {
+            mocks.cancelGesture.mockResolvedValueOnce(second as unknown as Awaited<ScenePromise>);
+            await result.current.cancel(1);
+          }
+          finish();
+          expect(await pending).toBe("discarded");
+        });
+        expect(result.current.scene).toBe(kind === "document" ? null : second);
+        act(() => result.current.adoptScene(second));
+      }
+    }
+    expect(mocks.getScene).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+  });
+
   it("按类型选择：默认未选，可组合图片与连接线",async()=>{
     await openEditor();
     await pick("选择","更多选择");
@@ -292,7 +328,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     fireEvent.click(dialog.getByRole("button",{name:"确定"}));
     await waitFor(()=>expect(mocks.selectByKind).toHaveBeenCalledWith({kinds:["image","connector"],zoom:1}));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(mocks.getScene).toHaveBeenCalled();
+    expect(mocks.getScene).not.toHaveBeenCalled();
   });
 
   it("更多选择单独管理标尺参考线，精确定位不改变图形选区", async () => {
@@ -377,6 +413,7 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mocks.getScene).toHaveBeenCalledTimes(1);
   });
 
   it("复制 / 剪切：应用内剪贴板成功后，把导出的图形数据写进系统剪贴板", async () => {

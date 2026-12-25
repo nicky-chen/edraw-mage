@@ -6452,7 +6452,8 @@ describe("右键菜单与状态栏", () => {
       "aria-disabled",
     );
 
-    // 粘贴 ▸ 粘贴到此处：落点（文档坐标）带给剪贴板命令，随后重取场景
+    // 粘贴 ▸ 粘贴到此处：落点（文档坐标）带给剪贴板命令，复用命令返回的场景
+    mocks.getScene.mockClear();
     expect(within(menu).getByRole("menuitem", { name: /^粘贴/ })).not.toHaveAttribute(
       "aria-disabled",
     );
@@ -6463,8 +6464,8 @@ describe("右键菜单与状态栏", () => {
       zoom: 1,
       at: { x: 60, y: 60 },
     });
-    await waitFor(() => expect(mocks.getScene).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(mocks.getScene).not.toHaveBeenCalled();
 
     // 本页仅有形状，连接线入口不可用。
     rightClick(viewport, 60, 60);

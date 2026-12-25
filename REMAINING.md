@@ -27,11 +27,12 @@
 
 [导出图片](src/lib/export.ts)按引擎输出的图片引用逐项读取、解码和内嵌，错误带页号和资源标识。[整份 PDF](src-tauri/src/commands/export.rs)对实际显示的正文图、卡片照片和背景图执行检查，缺图或解码失败时停止。参考索引仅确认导出入口，本地 edraw 的 `drawio/src/main/webapp/js/diagramly/EditorUi.js` 使用 convertImages 内嵌图片。[三语浏览器回归](scripts/smoke/image-export.mjs)在 Chrome 和 WebKit 验证坏页报错后能改选正常页。另用临时 SQLite 库分别破坏和删除第 2 页 PNG，PDF 两次均拒绝生成，页名及资源定位正确，原场景未改。自定义幻灯片仍按源页检查资源。
 
+[完整场景回显](src/editor/useEditorSession.ts)已覆盖按类型选取、移除一类、系统剪贴板粘贴、粘贴到此处、文本换行与自适应。参考索引确认 pasteActionTriggered，未展示请求开销。本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Actions.js` 将普通粘贴与指定落点交给同一入口。复测[粘贴命令](scripts/smoke/clipboard-entries.mjs)，简中单文本样例的场景响应由 2 次降到 1 次，SVG 从 9,446 降到 4,723 字节，GPU 从 9,348 降到 4,674 字节。Chrome、WebKit 三语均未重复取场景。另验失败回退、切页、切文档、取消手势、撤销和重做。
+
 ### 仍有实现差异
 
 | 范围 | 当前证据 | 后续操作 |
 | --- | --- | --- |
-| 手势以外的刷新 | [编辑器](src/editor/EditorView.tsx)的 runThenRefresh 在粘贴、按类型选取等调用后重新取场景，部分命令本身已返回完整场景。 | 记录 IPC 次数和响应字节，复用可直接接收的场景，保留换文档、手势取消与迟到响应的保护。验证成功、失败、撤销和跨页切换。 |
 | 复杂文件与布局 | 参考样例未覆盖所有外部语法、嵌套层、缺包、图片和字体组合。 | 复核符号包降级提示、含人工折点与锁定组的重排。分别记录密集跳线、中文长文本、多图多页的读取、序列化、前端提交与绘制耗时，补充 D2.3 的发布版数据。 |
 
 ### 需要参考实机确认
