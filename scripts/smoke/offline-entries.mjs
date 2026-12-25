@@ -261,6 +261,7 @@ try {
         });
         await click("文件");
         await choose("打印");
+        await click("打印", p.getByRole("dialog", {name:"打印"}));
         await p.waitForFunction(() => window.printed === 1);
       });
       console.log("173 打印 OK");

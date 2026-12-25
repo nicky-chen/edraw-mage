@@ -915,6 +915,7 @@
       "treeBefore": "在目前節點前插入同級",
       "fitContent": "符合全部內容",
       "fitSelection": "縮放至選取範圍",
+      "print": "列印",
       "quickSearch": "搜尋指令"
     },
     "option": {
@@ -1722,6 +1723,9 @@
     "scope": "範圍",
     "scopeCurrent": "目前頁面",
     "preview": "匯出預覽",
+    "printPreview": "列印預覽",
+    "choosePages": "請至少選擇一頁",
+    "printChanged": "頁面已變更，請重新開啟列印視窗。",
     "scopePages": "指定頁面",
     "scopeSelection": "已選圖形",
     "copy": "複製圖片",

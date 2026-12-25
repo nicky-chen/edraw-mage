@@ -33,6 +33,7 @@ export const SHORTCUTS = {
   editTextAlt: { key: "F2" },
   /** 从当前页开始放映。 */
   present: { key: "F5", shift: true },
+  print: { key: "p", mod: true },
   quickSearch: { key: "k", mod: true },
   fitContent: { key: "1", shift: true },
   fitSelection: { key: "2", shift: true },

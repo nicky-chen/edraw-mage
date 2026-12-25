@@ -916,6 +916,7 @@
       "treeBefore": "在当前节点前插入同级",
       "fitContent": "适应全部内容",
       "fitSelection": "放大到选区",
+      "print": "打印",
       "quickSearch": "搜索命令"
     },
     "option": {
@@ -1723,6 +1724,9 @@
     "scope": "范围",
     "scopeCurrent": "当前页",
     "preview": "导出预览",
+    "printPreview": "打印预览",
+    "choosePages": "请至少选择一页",
+    "printChanged": "页面已变更，请重新打开打印窗口。",
     "scopePages": "指定页面",
     "scopeSelection": "选中图形",
     "copy": "复制图片",

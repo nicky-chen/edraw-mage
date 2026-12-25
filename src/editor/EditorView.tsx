@@ -151,7 +151,7 @@ import {
 import { MaterialPane } from "@/library/MaterialPane";
 import { OutlinePane } from "./OutlinePane";
 import { LeftRail, type RailItemId } from "./LeftRail";
-import { PrintSheet } from "./PrintSheet";
+import { PrintDialog } from "./PrintDialog";
 import { readFormula, type FormulaSpec } from "@/lib/formulaSpec";
 import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
@@ -544,8 +544,9 @@ export function EditorView({
   /** 「导出为图片」的选项浮层是否打开。 */
   const [book,setBook]=useState<BookKind|null>(null);
   const [exportImageOpen, setExportImageOpen] = useState(false);
-  /** 打印视图是否挂着（`PrintSheet` 自己取页面、开打印对话框、完了收掉）。 */
-  const [printing, setPrinting] = useState(false);
+  /** 预览与系统打印属于同一份只读任务。 */
+  const [printing, setPrinting] = useState<string>();
+  if (printing && printing !== session.scene?.page.id) setPrinting(undefined);
   /** 页面装饰的对话框：边框和标题 / 水印（设计选项卡「背景」组）。 */
   const [decorationDialog, setDecorationDialog] = useState<"frame" | "watermark" | null>(null);
   /** 「Mermaid绘图」对话框是否打开（插入 → 插图 → Mermaid绘图）。 */
@@ -724,7 +725,10 @@ export function EditorView({
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || bitmapEdit || chart || verticalDoc || capture) return;
       if (slideshow || spelling || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || qrOpen || precision || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
-      if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) return; // 输入控件里的按键归输入处理（window 目标没有 closest）
+      if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) {
+        if (matchesEditorShortcut(event, "print", isMacPlatform())) event.preventDefault();
+        return;
+      } // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
         return;
@@ -737,6 +741,11 @@ export function EditorView({
       const mac = isMacPlatform();
       if (!event.defaultPrevented && !event.altKey && !event.isComposing && !session.inGesture()
           && !(target instanceof Element && target.closest("select,[role=listbox],[role=menu]"))) {
+        if (matchesEditorShortcut(event, "print", mac)) {
+          event.preventDefault();
+          if (!event.repeat) setPrinting(session.scene?.page.id);
+          return;
+        }
         if (!focusMode && matchesEditorShortcut(event, "quickSearch", mac)) {
           event.preventDefault();
           const field = document.querySelector<HTMLInputElement>("[data-command-search]");
@@ -1659,7 +1668,7 @@ export function EditorView({
       options: ImageExportOptions,
       onProgress?: (done: number, total: number) => void,
     ) => exportImages(options, exportContext(), onProgress),
-    print: () => setPrinting(true),
+    print: () => setPrinting(session.scene?.page.id),
     rulerUnit,
     setRulerUnit,
     // 自定义放映方案随场景下发（旧场景没有这一项时按没有方案算）；按方案放映就是按它的页面下标放
@@ -1906,6 +1915,11 @@ export function EditorView({
     </div>
   );
 
+  const printDialog = printing && scene && (
+    <PrintDialog current={scene.page} selection={scene.selection?.ids}
+      onClose={() => setPrinting(undefined)} />
+  );
+
   // 专注模式：只留画布（页面导航器照常可用），Esc 或 ⌃⌘F 退出；功能区、左右栏、面板、状态栏都不画
   if (focusMode) {
     return (
@@ -1916,6 +1930,7 @@ export function EditorView({
           data-focus-mode=""
         >
           {stage}
+          {printDialog}
           <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
           {metaDialogs}
           {slideshow && <Slideshow {...slideshow} onClose={() => setSlideshow(null)} />}
@@ -2315,12 +2330,7 @@ export function EditorView({
             onClose={() => setExportImageOpen(false)}
           />
         )}
-        {printing && (
-          <PrintSheet
-            onClose={() => setPrinting(false)}
-            onError={(message) => setActionError(message)}
-          />
-        )}
+        {printDialog}
         {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
         {!session.error && actionError && (
           <ErrorBanner message={actionError} onClose={() => setActionError(null)} />

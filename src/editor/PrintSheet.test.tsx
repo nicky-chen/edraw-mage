@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { pagesRenderMock } = vi.hoisted(() => ({ pagesRenderMock: vi.fn() }));
@@ -8,7 +8,8 @@ vi.mock("@/lib/ipc", () => ({
   assetGet: vi.fn().mockRejectedValue(new Error("missing")),
 }));
 
-import { PrintSheet } from "./PrintSheet";
+import { PrintDialog } from "./PrintDialog";
+import { changeLanguage } from "@/i18n";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 
 /** 两页的渲染结果：A4 横向 + A4 纵向，第二页带一个矩形。 */
@@ -67,7 +68,8 @@ const previews = (count = 2): PagePreview[] => {
 
 let printSpy: ReturnType<typeof vi.fn>;
 
-beforeEach(() => {
+beforeEach(async () => {
+  await changeLanguage("zh");
   pagesRenderMock.mockReset().mockResolvedValue(previews());
   printSpy = vi.fn().mockImplementation(() => undefined);
   vi.stubGlobal("print", printSpy);
@@ -76,10 +78,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const current = { index: 0, id: "p1" };
+async function submit() {
+  const button = screen.getByRole("button", { name: "打印" });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
+
 describe("打印视图", () => {
   it("页数 = 文档页数，每页一张纸：纸张尺寸跟随页面尺寸（命名 @page）", async () => {
     const onClose = vi.fn();
-    render(<PrintSheet onClose={onClose} />);
+    render(<PrintDialog current={current} onClose={onClose} />);
+    await submit();
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
 
     expect(document.querySelectorAll("[data-print-page]")).toHaveLength(2);
@@ -106,26 +116,32 @@ describe("打印视图", () => {
   });
 
   it("渲染项画在纸上：页面里的元素都渲染出来（复用画布的渲染节点）", async () => {
-    render(<PrintSheet onClose={vi.fn()} />);
+    render(<PrintDialog current={current} onClose={vi.fn()} />);
+    await submit();
     await waitFor(() => expect(printSpy).toHaveBeenCalled());
     expect(document.querySelectorAll("[data-print-root] [data-element-id]")).toHaveLength(2);
     expect(document.querySelector("[data-print-root]")?.childElementCount).toBe(3); // style + 两页
   });
 
-  it("打印结束后收掉：afterprint 与 print() 返回（兜底延时）取先到者", async () => {
+  it("普通浏览器异步打开面板时不在 100 ms 后提前清理", async () => {
     const onClose = vi.fn();
-    render(<PrintSheet onClose={onClose} />);
-    // print() 返回后 100ms 的兜底就会收（afterprint 有的引擎不发）
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 });
+    render(<PrintDialog current={current} onClose={onClose} />);
+    await submit();
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 170));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("afterprint 事件同样收掉，且只收一次", async () => {
     const onClose = vi.fn();
-    render(<PrintSheet onClose={onClose} />);
+    render(<PrintDialog current={current} onClose={onClose} />);
+    await submit();
     await waitFor(() => expect(printSpy).toHaveBeenCalled());
     fireEvent(window, new Event("afterprint"));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    // 兜底延时到期后不会多收一次
+    // 重复通知不重复清理
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -133,7 +149,8 @@ describe("打印视图", () => {
   it("系统打印面板异步打开，保留打印树到返回编辑器", async () => {
     printSpy.mockResolvedValue(undefined);
     const onClose = vi.fn();
-    render(<PrintSheet onClose={onClose} />);
+    render(<PrintDialog current={current} onClose={onClose} />);
+    await submit();
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(onClose).not.toHaveBeenCalled();
@@ -144,20 +161,18 @@ describe("打印视图", () => {
 
   it("系统拒绝打印时报告原因并允许重试", async () => {
     printSpy.mockRejectedValue(new Error("打印面板不可用"));
-    const onClose = vi.fn();
-    const onError = vi.fn();
-    render(<PrintSheet onClose={onClose} onError={onError} />);
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(onError).toHaveBeenCalledWith("打印面板不可用");
+    render(<PrintDialog current={current} onClose={vi.fn()} />);
+    await submit();
+    expect(await screen.findByRole("alert")).toHaveTextContent("打印面板不可用");
+    printSpy.mockReturnValue(undefined);
+    await submit();
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(2));
   });
 
-  it("取页面失败：消息报给界面并收起，不开打印对话框", async () => {
+  it("取页面失败：显示错误，不开打印对话框", async () => {
     pagesRenderMock.mockRejectedValue(new Error("尚未打开文档"));
-    const onClose = vi.fn();
-    const onError = vi.fn();
-    render(<PrintSheet onClose={onClose} onError={onError} />);
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(onError).toHaveBeenCalledWith("尚未打开文档");
+    render(<PrintDialog current={current} onClose={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("尚未打开文档");
     expect(printSpy).not.toHaveBeenCalled();
   });
 
@@ -174,8 +189,9 @@ describe("打印视图", () => {
     pagesRenderMock.mockResolvedValue(pages);
     const first = vi.fn(),
       last = vi.fn();
-    const view = render(<PrintSheet onClose={first} />);
-    view.rerender(<PrintSheet onClose={last} />);
+    const view = render(<PrintDialog current={current} onClose={first} />);
+    await submit();
+    view.rerender(<PrintDialog current={current} onClose={last} />);
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
     expect(pagesRenderMock).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-print-page] [data-decoration="frame"]')).toHaveAttribute(
@@ -188,15 +204,17 @@ describe("打印视图", () => {
   });
 
   it("缺失图片时提示错误并中止，不输出空框", async () => {
-    const pages = previews(1);
-    pages[0].items[0].href = "asset:missing";
+    const pages = previews(2);
+    pages[1].items[0].href = "asset:missing";
     pagesRenderMock.mockResolvedValue(pages);
-    const onClose = vi.fn(),
-      onError = vi.fn();
-    render(<PrintSheet onClose={onClose} onError={onError} />);
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(onError).toHaveBeenCalledTimes(1);
+    render(<PrintDialog current={current} onClose={vi.fn()} />);
+    await submit();
+    expect(await screen.findByRole("alert")).toHaveTextContent("页面-2");
     expect(printSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("radio", { name: "当前页" }));
+    await submit();
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    expect(document.querySelectorAll("[data-print-page]")).toHaveLength(1);
   });
 
   it("取页面时离开编辑器，迟到的结果不会触发打印", async () => {
@@ -207,27 +225,26 @@ describe("打印视图", () => {
       }),
     );
     const onClose = vi.fn();
-    const view = render(<PrintSheet onClose={onClose} />);
+    const view = render(<PrintDialog current={current} onClose={onClose} />);
     view.unmount();
     await act(async () => finish(previews()));
     expect(printSpy).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("系统打印异常结束时收起并报告错误", async () => {
-    const onClose = vi.fn(),
-      onError = vi.fn();
+  it("系统打印异常结束时报告错误", async () => {
     printSpy.mockImplementationOnce(() => {
       throw new Error("print failed");
     });
-    render(<PrintSheet onClose={onClose} onError={onError} />);
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(onError).toHaveBeenCalledWith("print failed");
+    render(<PrintDialog current={current} onClose={vi.fn()} />);
+    await submit();
+    expect(await screen.findByRole("alert")).toHaveTextContent("print failed");
   });
 
   it("五页的文档就是五张纸", async () => {
     pagesRenderMock.mockResolvedValue(previews(5));
-    render(<PrintSheet onClose={vi.fn()} />);
+    render(<PrintDialog current={current} onClose={vi.fn()} />);
+    await submit();
     await waitFor(() => expect(document.querySelectorAll("[data-print-page]")).toHaveLength(5));
     const style = document.querySelector("[data-print-root] style")?.textContent ?? "";
     expect(style).toContain("@page printpg4");

@@ -11,13 +11,9 @@
 - [ ] D2.3 显卡与屏幕。已有 [M4 内外屏采样](RENDERING.md#display-density)。在 Windows 和其他显卡上复测发布版，记录驱动、像素比、缩放、实际呈现路径、帧间隔 P95 和慢帧。覆盖五千与十万图元、平移折返、拖拽、快速缩放、连线播放、跨屏、GPU 初始化失败和恢复。检查纸面与图元同步、文字无闪动、纸外灰底和标尺不透底。模拟合成不抵实机。
 - [ ] F1.3 安装、升级与终验。macOS 已隔离升级并重开旧库，Windows x64 仅核过安装包内容。按[构建与检查](RENDERING.md#win-check)在 Windows 首装、从旧版本升级、重开既有库并校验内容，检查 WebView2 合成、输入法、剪贴板和原生文件框。另跑[托管安装测试](.github/workflows/windows.yml)，同版本重装不替代跨版本升级。完成下方全量回归并记录差异。
 
-## 下一批优先修复
+## 已修复，待原生复验
 
-| 优先级 | 可复现问题 | 验收条件 |
-| --- | --- | --- |
-| 高 | [打印](src/editor/PrintSheet.tsx)直接准备整份文档，第 173 行只验证单页调用。参考软件的 PrintWidget 提供范围选择。 | 可预览并选择全部页、当前页、不连续页面或选中图形。空范围不可提交，排除页的坏资源不阻断打印。验证取消、系统面板延迟返回、页面顺序和选区裁切。 |
-
-### 已修复，待原生文件框复验
+[打印预览](src/editor/PrintDialog.tsx)支持全部、当前、指定页和选中图形。参考软件本地 PrintWidget::updatePrintRange、PrintDialog::updatePreview 仅确认存在范围与预览逻辑。本地 edraw 的 `drawio/src/main/webapp/js/diagramly/EditorUi.js` 提供选区和分页处理参考。本项目沿用引擎的选区墨迹边界。Chrome 与 WebKit 三语[打印回归](scripts/smoke/print.mjs)已验证取消、空范围、指定第 1 和 3 页、选区裁切及文档不变。Chrome PDF 经 Poppler 复核纸型、水印、图片与底色。[组件回归](src/editor/PrintSheet.test.tsx)覆盖资源缺失、改选与延迟返回。新版原生面板及实际出纸随 E3.3 复验。
 
 桌面 PNG 和 JPG 批量导出的后续文件重名、另存时补扩展名后重名，均按最终路径重新打开系统另存框。取消保留已导出页数，停止生成后续页。自动命名的目标在写入期间被其他程序创建时也不覆盖。核对 C1.4 时，额外验证已有第二页文件、用户改名、明确替换、取消、只读目录及多个进程同时写入。见[保存逻辑与中断测试](src-tauri/src/commands/export.rs)和[进度测试](src/ribbon/ExportMenu.test.tsx)。
 

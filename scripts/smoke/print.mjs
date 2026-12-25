@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { launchSmokeBrowser } from "./browser.mjs";
-import { withBridge } from "./bridge.mjs";
+import { withBridge, useSvgFixture } from "./bridge.mjs";
 
 // 用 Poppler 独立复核浏览器打印输出。纸张边界经 CSS 像素取整，允许 1pt 偏差。
 function checkPaper(pdf) {
@@ -42,6 +42,7 @@ try {
     const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
     await withBridge(":memory:", async (call, url) => {
       const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+      await useSvgFixture(call);
       const initial = await run("doc_new", { title: "Print" });
       const page = (kind, props) => run("page", { action: { kind, ...props } });
       await page("resize", { width: 600, height: 400 });
@@ -59,8 +60,27 @@ try {
         "data:image/png;base64," + readFileSync("src-tauri/icons/128x128.png", "base64");
       await run("image_insert", { x: 100, y: 150, data_url });
       await page("add");
+      await page("resize", { width: 450, height: 450 });
+      await page("add");
       await page("resize", { width: 400, height: 600 });
       await page("background", { color: "#2266bb" });
+      await run("element_insert", {
+        shape: "ellipse",
+        x: 240,
+        y: 150,
+        width: 60,
+        height: 60,
+        exact: true,
+      });
+      const rect = await run("element_insert", {
+        shape: "rectangle",
+        x: 100,
+        y: 120,
+        width: 90,
+        height: 60,
+        exact: true,
+      });
+      const shape = rect.selection.ids[0];
       const p = await browser.newPage({
         locale: lang === "zh" ? "zh-CN" : lang,
         viewport: { width: lang === "zh" ? 1454 : 1100, height: 902 },
@@ -76,6 +96,11 @@ try {
             Array.from(root.querySelectorAll("[data-print-page]"), (node) => {
               const svg = node.querySelector("svg");
               return {
+                box: svg.getAttribute("viewBox"),
+                ids: Array.from(
+                  node.querySelectorAll("[data-element-id]"),
+                  (el) => el.dataset.elementId,
+                ),
                 ratio: svg.getBoundingClientRect().width / node.getBoundingClientRect().width,
                 watermark: node.querySelector("[data-decoration=watermark]")?.textContent,
                 image: !!node.querySelector('image[href^="data:image/"]'),
@@ -93,16 +118,84 @@ try {
       await p.goto(url);
       await p.locator('[data-doc-id="' + initial.doc.id + '"]').click();
       await p.locator("[data-canvas=page]").waitFor();
+      await p.locator('[data-canvas=content] [data-element-id="' + shape + '"]').waitFor();
       const before = await run("scene_get");
-      // 进入打印媒体后再测量，屏幕媒体下打印树本应完全隐藏。
+      assert.deepEqual(before.selection.ids, [shape]);
+      const dialog = p.getByRole("dialog", { name: t.qat.fileMenu.print, exact: true });
+      const submit = dialog.getByRole("button", { name: t.qat.fileMenu.print, exact: true });
+      const scope = (name) => dialog.getByRole("radio", { name, exact: true });
+      const preview = dialog
+        .getByRole("img", { name: t.export.printPreview })
+        .locator("svg")
+        .first();
+      const open = async () => {
+        await p.keyboard.press("Control+p");
+        await preview.waitFor();
+      };
+      const print = async (count) => {
+        await p.emulateMedia({ media: "print" });
+        await submit.click();
+        await p.waitForFunction((n) => window.jobs.length === n, count);
+        await dialog.waitFor({ state: "detached" });
+        await p.emulateMedia({ media: "screen" });
+      };
       await p.getByRole("button", { name: t.qat.export, exact: true }).click();
-      await p.emulateMedia({ media: "print" });
       await p.getByRole("menuitem", { name: t.qat.fileMenu.print, exact: true }).click();
-      await p.waitForFunction(() => window.jobs.length > 0);
+      await preview.waitFor();
+      assert(await scope(t.export.scopeAll).isChecked());
+      assert.equal(await preview.getAttribute("viewBox"), "0 0 600 400");
+      await dialog.getByRole("button", { name: t.editor.slideshow.next }).click();
+      assert.equal(await preview.getAttribute("viewBox"), "0 0 450 450");
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await p.evaluate(() => window.jobs.length), 0);
+      await open();
+      await print(1);
+      await open();
+      await scope(t.export.scopeCurrent).check();
+      await print(2);
+      await open();
+      await scope(t.export.scopeSelection).check();
+      await preview.waitFor();
+      const cropped = await preview.getAttribute("viewBox");
+      const [x, y, w, h] = cropped.split(" ").map(Number);
+      assert(
+        x > 90 && x < 100 && y > 110 && y < 120 && w > 90 && w < 110 && h > 60 && h < 80,
+        cropped,
+      );
+      await print(3);
+      await open();
+      await scope(t.export.scopePages).check();
+      const boxes = dialog.getByRole("checkbox");
+      await boxes.nth(2).uncheck();
+      assert(await submit.isDisabled());
+      await boxes.nth(2).check();
+      await boxes.nth(0).check();
+      await print(4);
       const jobs = await p.evaluate(() => window.jobs);
-      console.log(lang, JSON.stringify(jobs));
-      assert.equal(jobs.length, 1);
-      assert.equal(jobs[0].length, 2);
+      assert.deepEqual(
+        jobs[0].map((pg) => pg.box),
+        ["0 0 600 400", "0 0 450 450", "0 0 400 600"],
+      );
+      assert.deepEqual(
+        jobs[1].map((pg) => pg.box),
+        ["0 0 400 600"],
+      );
+      assert.deepEqual(
+        jobs[2].map((pg) => pg.box),
+        [cropped],
+      );
+      assert.deepEqual(jobs[2][0].ids, [shape]);
+      assert.deepEqual(
+        jobs[3].map((pg) => pg.box),
+        ["0 0 600 400", "0 0 400 600"],
+      );
+      console.log(
+        lang,
+        "all/current/selection/pages",
+        jobs.map((job) => job.length),
+        cropped,
+      );
       assert(jobs[0].every((pg) => Math.abs(pg.ratio - 1) < 0.001));
       assert(jobs[0][0].image);
       assert.equal(jobs[0][0].watermark, "PROOF");
@@ -112,7 +205,7 @@ try {
         assert.deepEqual(after[field], before[field]);
       if (process.env.EM_BROWSER !== "webkit") {
         await p.evaluate(() => document.body.appendChild(window.printCopy));
-        const pdf = await p.pdf({ preferCSSPageSize: true, printBackground: true });
+        await p.emulateMedia({ media: "print" });        const pdf = await p.pdf({ preferCSSPageSize: true, printBackground: true });
         checkPaper(pdf);
       }
       await p.close();

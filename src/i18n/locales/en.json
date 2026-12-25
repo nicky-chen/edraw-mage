@@ -915,6 +915,7 @@
       "treeBefore": "Add sibling before",
       "fitContent": "Fit content",
       "fitSelection": "Zoom to selection",
+      "print": "Print",
       "quickSearch": "Search commands"
     },
     "option": {
@@ -1722,6 +1723,9 @@
     "scope": "Range",
     "scopeCurrent": "Current page",
     "preview": "Export preview",
+    "printPreview": "Print preview",
+    "choosePages": "Select at least one page",
+    "printChanged": "The page changed. Reopen the print dialog.",
     "scopePages": "Choose pages",
     "scopeSelection": "Selection",
     "copy": "Copy image",

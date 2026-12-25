@@ -5081,8 +5081,16 @@ describe("设置 / 操作指南 / 放映", () => {
             const editor = screen.getByRole("textbox", { name: "文字编辑" });
             fireEvent.keyDown(editor, { key: "Escape" });
             await waitFor(() =>
-              expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument(),
+              expect(editor).not.toBeInTheDocument(),
             );
+            break;
+          }
+          case "print": {
+            expect(unhandled).toBe(false);
+            const dialog = screen.getByRole("dialog", { name: "打印" });
+            expect(fireEvent.keyDown(dialog, { key: "p", metaKey: true })).toBe(false);
+            fireEvent.keyDown(dialog, { key: "Escape" });
+            expect(dialog).not.toBeInTheDocument();
             break;
           }
           case "quickSearch": {

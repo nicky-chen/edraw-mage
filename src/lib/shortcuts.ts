@@ -44,6 +44,7 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
   { id: "editText", combo: ["enter"] },
   { id: "editText", combo: ["f2"] },
   { id: "deselect", combo: ["escape"] },
+  { id: "print", combo: ["mod", "p"] },
   { id: "quickSearch", combo: ["mod", "k"] },
   { id: "fitContent", combo: ["shift", "1"] },
   { id: "fitSelection", combo: ["shift", "2"] },
@@ -53,7 +54,7 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
 export const PASTE_SPECIAL = "mod+alt+v";
 
 export function commandKeys(
-  id: "copy" | "cut" | "paste" | "pasteSpecial" | "group" | "ungroup" | "selectAll",
+  id: "print" | "copy" | "cut" | "paste" | "pasteSpecial" | "group" | "ungroup" | "selectAll",
   mac = isMacPlatform(),
 ) {
   const combo = id === "pasteSpecial" ? PASTE_SPECIAL.split("+") : EDITOR_SHORTCUTS.find((s) => s.id === id)?.combo;

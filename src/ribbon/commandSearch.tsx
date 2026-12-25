@@ -681,6 +681,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "home",
     groupKey: "qat.file",
     labelKey: "qat.fileMenu.print",
+    shortcut: commandKeys("print"),
     run: ({ actions }) => actions.print(),
   },
   ...(["image", "pdf", ...MORE_FORMATS] as const).map((kind): CommandEntry => ({
