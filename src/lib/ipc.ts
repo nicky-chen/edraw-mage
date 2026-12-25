@@ -688,8 +688,8 @@ export function exportPdf(): Promise<Uint8Array> {
 }
 
 /**
- * 保存文件。桌面端弹系统「另存为」再写盘；入参给了 `path` 就不开对话框、直接写（多页导出的
- * 后续文件走它）。浏览器联调桥没有对话框：给了 `path` 才写盘，否则回「未保存」，界面改走下载。
+ * 保存文件。桌面端弹系统「另存为」再写盘；多页导出的后续文件使用 `path`，重名时再问一次。
+ * 浏览器联调桥没有对话框：给了 `path` 才写盘，否则回「未保存」，界面改走下载。
  */
 export function fileSave(req: FileSaveRequest): Promise<FileSaveResult> {
   return call<FileSaveResult>("file_save", { req });

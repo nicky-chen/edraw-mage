@@ -416,7 +416,7 @@ export function ExportImageDialog({
                 {error}
               </p>
             )}
-            {busy && progress && (
+            {progress && (busy || (!error && progress.done < progress.total)) && (
               <p role="status" className="text-xs text-tertiary">
                 {t("export.pagesDone", { done: progress.done, total: progress.total })}
               </p>

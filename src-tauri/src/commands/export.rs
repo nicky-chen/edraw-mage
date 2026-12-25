@@ -4,8 +4,8 @@
 //! 前两个是只读的导出：`handle_*` 只拿引擎状态，桌面 IPC 与联调桥调用同一份实现，返回原始字节
 //! （不走 JSON：SVG 是文本流、PDF 是二进制，塞进 JSON 数组体积要翻几倍）。
 //! `file_save` 是纯界面能力，不碰引擎状态：另存为对话框只在桌面端的命令薄封装里开（rfd），
-//! 联调桥下不开对话框、直接回「未保存」，界面改走浏览器下载。入参给了 `path` 时两边都不开对话框、
-//! 直接写盘（脚本化用；多页图片的后续文件也走它，不逐页弹框）。
+//! 联调桥下不开对话框、直接回「未保存」，界面改走浏览器下载。脚本指定路径时直接写盘。
+//! 桌面多页图片的自动路径若重名，重新打开另存框。
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -156,27 +156,98 @@ pub async fn save_with_dialog<R: tauri::Runtime>(
         data,
         path,
     } = req;
-    let chosen = match path {
-        Some(path) => Some(PathBuf::from(path)),
-        None => {
-            let mut dialog = rfd::AsyncFileDialog::new()
-                .set_title(&filter_name)
-                .set_file_name(&file_name)
-                .add_filter(&filter_name, &[extension.as_str()]);
-            if let Some(window) = parent {
-                dialog = dialog.set_parent(window);
-            }
-            // 取消时是 None
-            dialog
-                .save_file()
-                .await
-                .map(|file| file.path().to_path_buf())
-        }
-    };
-    save_to(chosen, &extension, &data)
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(&filter_name)
+        .set_file_name(&file_name)
+        .add_filter(&filter_name, &[extension.as_str()]);
+    if let Some(window) = parent {
+        dialog = dialog.set_parent(window);
+    }
+    let target = choose_target(dialog, path.map(PathBuf::from), &extension).await?;
+    match target {
+        Some(target) => target.write(&data),
+        None => save_to(None, &extension, &data),
+    }
 }
 
-/// 写盘的唯一入口。`path` 是落点（对话框选定的，或入参里给的）；`None` 表示没有落点
+/// 只有用户在系统另存框确认过的完整路径，或工程已关联的路径允许替换。
+pub(super) struct SaveTarget {
+    pub path: PathBuf,
+    replace: bool,
+}
+
+impl SaveTarget {
+    pub fn linked(path: PathBuf) -> Self {
+        Self {
+            path,
+            replace: true,
+        }
+    }
+
+    fn resolve(path: &Path, extension: &str, from_dialog: bool) -> AppResult<Self> {
+        if path.file_name().is_none() {
+            return Err(AppError::InvalidInput("保存路径为空".into()));
+        }
+        let full = with_extension(path, extension);
+        Ok(Self {
+            replace: from_dialog && full == path,
+            path: full,
+        })
+    }
+
+    fn needs_confirmation(&self) -> AppResult<bool> {
+        if self.replace {
+            return Ok(false);
+        }
+        match self.path.symlink_metadata() {
+            Ok(_) => Ok(true),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(AppError::Io(format!("{}: {err}", self.path.display()))),
+        }
+    }
+
+    pub fn write(&self, data: &[u8]) -> AppResult<FileSaveResult> {
+        publish_after_write(&self.path, self.replace, |file| file.write_all(data))
+            .map_err(|err| AppError::Io(format!("{}: {err}", self.path.display())))?;
+        Ok(FileSaveResult {
+            saved: true,
+            path: Some(self.path.display().to_string()),
+        })
+    }
+}
+
+pub(super) async fn choose_target(
+    dialog: rfd::AsyncFileDialog,
+    suggested: Option<PathBuf>,
+    extension: &str,
+) -> AppResult<Option<SaveTarget>> {
+    let mut picker = dialog.clone();
+    let mut next = suggested;
+    loop {
+        let target = if let Some(path) = next.take() {
+            SaveTarget::resolve(&path, extension, false)?
+        } else if let Some(file) = picker.save_file().await {
+            SaveTarget::resolve(file.path(), extension, true)?
+        } else {
+            return Ok(None);
+        };
+        if !target.needs_confirmation()? {
+            return Ok(Some(target));
+        }
+        picker = dialog
+            .clone()
+            .set_directory(target.path.parent().unwrap_or(Path::new(".")))
+            .set_file_name(
+                target
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy(),
+            );
+    }
+}
+
+/// 联调脚本或取消保存。`path` 是落点（对话框选定的，或入参里给的）；`None` 表示没有落点
 /// （对话框被取消、联调桥不开对话框）：什么都不写，回「未保存」。
 fn save_to(path: Option<PathBuf>, extension: &str, data: &[u8]) -> AppResult<FileSaveResult> {
     match path {
@@ -190,26 +261,22 @@ fn save_to(path: Option<PathBuf>, extension: &str, data: &[u8]) -> AppResult<Fil
 
 /// 把字节写进 `path`，必要时补上扩展名。先写同目录的临时文件再改名：写一半失败不会留下坏文件，
 /// 也不会把原来那个同名文件毁掉。
-pub(super) fn write_file(path: &Path, extension: &str, data: &[u8]) -> AppResult<FileSaveResult> {
+fn write_file(path: &Path, extension: &str, data: &[u8]) -> AppResult<FileSaveResult> {
     if path.as_os_str().is_empty() {
         return Err(AppError::InvalidInput("保存路径为空".to_string()));
     }
-    let path = with_extension(path, extension);
-    replace_after_write(&path, |file| file.write_all(data))
-        .map_err(|err| AppError::Io(format!("{}: {err}", path.display())))?;
-    Ok(FileSaveResult {
-        saved: true,
-        path: Some(path.display().to_string()),
-    })
+    SaveTarget::linked(with_extension(path, extension)).write(data)
 }
 
 /// 只清理由本次独占创建的文件。即使写入失败，也先释放文件句柄再尝试移除。
-fn replace_after_write(
+fn publish_after_write(
     path: &Path,
+    replace: bool,
     write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     use std::{fs, io};
     let previous = match fs::metadata(path) {
+        Ok(_) if !replace => return Err(io::ErrorKind::AlreadyExists.into()),
         Ok(meta) if meta.permissions().readonly() => {
             return Err(io::ErrorKind::PermissionDenied.into())
         }
@@ -240,15 +307,43 @@ fn replace_after_write(
         file.sync_all()
     })();
     drop(file);
-    let result = result.and_then(|()| fs::rename(&temp, path));
+    // 自动编号的目标在写临时文件期间也可能出现，最后一步仍须禁止覆盖。
+    let result = result.and_then(|()| {
+        if replace {
+            fs::rename(&temp, path)
+        } else {
+            publish_new(&temp, path)
+        }
+    });
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
     result
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn publish_new(temp: &Path, path: &Path) -> std::io::Result<()> {
+    use rustix::fs::{renameat_with, RenameFlags, CWD};
+    Ok(renameat_with(CWD, temp, CWD, path, RenameFlags::NOREPLACE)?)
+}
+
+#[cfg(windows)]
+fn publish_new(temp: &Path, path: &Path) -> std::io::Result<()> {
+    use windows::{core::HSTRING, Win32::Storage::FileSystem::MoveFileW};
+    let source = HSTRING::from(temp.as_os_str());
+    let destination = HSTRING::from(path.as_os_str());
+    // SAFETY: 两个路径由持有至调用结束的宽字符串提供。MoveFileW 不替换现有文件。
+    unsafe { MoveFileW(&source, &destination) }.map_err(std::io::Error::other)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn publish_new(temp: &Path, path: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(temp, path)?;
+    std::fs::remove_file(temp)
+}
+
 /// 对话框里的文件名可能被用户删掉了扩展名：末尾不是这个扩展名就补上（已有的不重复加）。
-pub(super) fn with_extension(path: &Path, extension: &str) -> PathBuf {
+fn with_extension(path: &Path, extension: &str) -> PathBuf {
     if extension.is_empty() {
         return path.to_path_buf();
     }
@@ -497,6 +592,45 @@ mod tests {
     }
 
     #[test]
+    fn inferred_save_destinations_require_confirmation_before_replacement() {
+        let dir = scratch_dir();
+        for (name, extension) in [("图-2.png", "png"), ("副本.emage", "emage")] {
+            let file = dir.join(name);
+            let numbered = SaveTarget::resolve(&file, extension, false).unwrap();
+            assert!(!numbered.needs_confirmation().unwrap());
+            numbered.write(b"original").unwrap();
+            assert!(numbered.needs_confirmation().unwrap());
+            let appended = SaveTarget::resolve(&file.with_extension(""), extension, true).unwrap();
+            assert!(appended.needs_confirmation().unwrap());
+            assert!(appended.write(b"unconfirmed").is_err());
+            let renamed = SaveTarget::resolve(&dir.join("renamed"), extension, true).unwrap();
+            assert!(!renamed.needs_confirmation().unwrap());
+            renamed.write(b"copy").unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), b"original");
+            let confirmed = SaveTarget::resolve(&file, extension, true).unwrap();
+            assert!(!confirmed.needs_confirmation().unwrap());
+            confirmed.write(b"confirmed").unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), b"confirmed");
+        }
+        assert_eq!(dir.read_dir().unwrap().count(), 4);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn numbered_export_does_not_replace_a_file_created_mid_write() {
+        let dir = scratch_dir();
+        let path = dir.join("report-3.png");
+        publish_after_write(&path, false, |f| {
+            f.write_all(b"new")?;
+            std::fs::write(&path, b"other")
+        })
+        .unwrap_err();
+        assert_eq!(std::fs::read(&path).unwrap(), b"other");
+        assert_eq!(dir.read_dir().unwrap().count(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn interrupted_project_write_preserves_reopenable_original_and_removes_partial_data() {
         use crate::engine::file_format::Project;
         let dir = scratch_dir();
@@ -508,7 +642,7 @@ mod tests {
         };
         let bytes = project.encode().unwrap();
         write_file(&path, "emage", &bytes).unwrap();
-        let error = replace_after_write(&path, |file| {
+        let error = publish_after_write(&path, true, |file| {
             file.write_all(&bytes[..bytes.len() / 2])?;
             Err(std::io::ErrorKind::Interrupted.into())
         })
@@ -531,7 +665,7 @@ mod tests {
         if std::env::var_os(CHILD).is_some() {
             let path = Path::new("原件.emage");
             let bytes = fs::read(path).unwrap();
-            replace_after_write(path, |file| {
+            publish_after_write(path, true, |file| {
                 file.write_all(&bytes[..bytes.len() / 2])?;
                 file.sync_all()?;
                 process::exit(86)

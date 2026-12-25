@@ -351,11 +351,28 @@ describe("export · 保存的分流", () => {
     expect(saveRequest(fileSaveMock.mock.calls, 2)["path"]).toBe("C:\\导出\\报告-3.png");
   });
 
-  it("桌面：后续文件没写进去就报写入失败", async () => {
+  it("桌面：后续重名取消后保留已完成进度，停止生成剩余页面", async () => {
     isTauriMock.mockReturnValue(true);
     fileSaveMock
       .mockResolvedValueOnce({ saved: true, path: "/tmp/a-1.png" })
       .mockResolvedValueOnce({ saved: false, path: null });
+    const progress = vi.fn();
+    const saved = await exportImages(
+      { scope: "all", scale: 1, transparent: false },
+      context({ pageCount: 3 }),
+      progress,
+    );
+    expect(saved).toBe(0);
+    expect(progress.mock.calls).toEqual([[1, 3]]);
+    expect(fileSaveMock).toHaveBeenCalledTimes(2);
+    expect(exportSvgMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("桌面：后续文件没写进去就报写入失败", async () => {
+    isTauriMock.mockReturnValue(true);
+    fileSaveMock
+      .mockResolvedValueOnce({ saved: true, path: "/tmp/a-1.png" })
+      .mockRejectedValueOnce(new ExportError("write"));
     const error = await exportImages(
       { scope: "all", scale: 1, transparent: false },
       context({ pageCount: 2 }),

@@ -2,8 +2,8 @@
 //
 // - 文件内容由后端出：PDF、SVG 是现成的字节。PNG 后端没有光栅化能力，逐页取 SVG，在 webview 里
 //   画到 canvas 再编码——文字用的是系统字体，与引擎排版度量的是同一套。
-// - 保存：桌面端（Tauri 壳）经 `fileSave` 弹系统「另存为」再写盘；多页时只有第一个文件弹框，
-//   其余的挨着它写进同一目录。浏览器联调桥没有系统对话框，走 Blob + `<a download>` 下载。
+// - 保存：桌面端（Tauri 壳）经 `fileSave` 弹系统「另存为」再写盘；多页默认只问第一份，
+//   后续文件重名时再次确认。浏览器联调桥没有系统对话框，走 Blob + `<a download>` 下载。
 //
 // 这个模块不进 i18n（架构策略里 lib 不依赖 i18n）：给用户看的文案——没标题时的文件名、
 // 「另存为」里的文件类型名、出错提示——由调用方按当前语言传进来。
@@ -289,8 +289,8 @@ interface ExportFile {
 export interface FileSink {
   /** 写第一个文件。返回 false 表示用户取消。 */
   open: (file: ExportFile) => Promise<boolean>;
-  /** 写后续文件：桌面端直接落盘，浏览器触发下载。 */
-  write: (file: ExportFile) => Promise<void>;
+  /** 后续文件如遇同名可取消，返回 false；写入失败仍抛出错误。 */
+  write: (file: ExportFile) => Promise<boolean>;
 }
 
 /** 浏览器连续触发下载之间隔一小会儿：挨得太紧有的浏览器会把后面的当成弹窗拦掉。 */
@@ -380,6 +380,7 @@ export function createFileSink(labels: ExportLabels): FileSink {
       write: async (file) => {
         await delay(DOWNLOAD_GAP_MS);
         download(file);
+        return true;
       },
     };
   }
@@ -402,7 +403,7 @@ export function createFileSink(labels: ExportLabels): FileSink {
       // 第一个文件没落盘就不会走到这里；真没有落点就再问一次，不悄悄丢掉这一页
       const path = template ? siblingPath(template, file.number ?? 0) : null;
       const result = await fileSave(request(file, path));
-      if (!result.saved) throw new ExportError("write");
+      return result.saved;
     },
   };
 }
@@ -442,7 +443,7 @@ export async function imageSource(options:ImageExportOptions, page?:number) {
 
 /**
  * TIFF 与 PS 合并多页，EPS 只写单页。PNG 与 JPG 逐页取 SVG、栅格化；第一个文件先问用户存到哪（桌面端弹「另存为」），
- * 取消了就不再往下做。返回保存了几个文件（0 = 用户取消）。
+ * 取消了就不再往下做。完整导出返回文件数，中途取消也返回 0，已完成数由进度回调保留。
  * 进度按已处理的页数报告，合并文件等全部页处理完后一次保存。
  */
 export async function exportImages(
@@ -500,7 +501,7 @@ export async function exportImages(
     if (index === 0) {
       if (!(await sink.open(file))) return 0;
     } else {
-      await sink.write(file);
+      if (!(await sink.write(file))) return 0;
     }
     onProgress?.(index + 1, total);
   }

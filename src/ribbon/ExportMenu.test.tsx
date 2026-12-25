@@ -120,7 +120,7 @@ describe("「导出为图片」选项浮层", () => {
     expect(transparent).toHaveAttribute("aria-checked", "true");
   });
 
-  it("导出中：进度按页报、按钮不能再点；取消（保存 0 个）浮层留着", async () => {
+  it("取消后续页的另存时保留已保存页数，浮层允许重试", async () => {
     let report: ((done: number, total: number) => void) | undefined;
     let finish: ((saved: number) => void) | undefined;
     const onExport = vi.fn<ExportHandler>(
@@ -146,6 +146,7 @@ describe("「导出为图片」选项浮层", () => {
     await act(async () => {
       finish?.(0);
     });
+    expect(screen.getByText("已导出 1 / 2 页")).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "导出" })).toBeEnabled();
   });

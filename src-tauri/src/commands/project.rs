@@ -260,23 +260,25 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
     })
 }
 
-async fn save_detached(state: &SharedState, name: &str, bytes: &[u8]) -> AppResult<ProjectReply> {
-    let Some(file) = rfd::AsyncFileDialog::new()
+async fn project_target(name: &str) -> AppResult<Option<super::export::SaveTarget>> {
+    let picker = rfd::AsyncFileDialog::new()
         .add_filter("emage", &["emage"])
-        .set_file_name(name)
-        .save_file()
-        .await
-    else {
+        .set_file_name(name);
+    super::export::choose_target(picker, None, "emage").await
+}
+
+async fn save_detached(state: &SharedState, name: &str, bytes: &[u8]) -> AppResult<ProjectReply> {
+    let Some(target) = project_target(name).await? else {
         return Ok(ProjectReply::Cancelled);
     };
-    let path = super::export::with_extension(file.path(), "emage");
+    let path = &target.path;
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
     if guard.db.linked_document(&path.to_string_lossy())?.is_some() {
         return Err(AppError::InvalidInput(
             "请另选未关联原文档的副本路径".into(),
         ));
     }
-    super::export::write_file(&path, "emage", bytes)?;
+    target.write(bytes)?;
     Ok(ProjectReply::Done)
 }
 
@@ -355,26 +357,21 @@ pub async fn project(
                 let guard = lock()?;
                 (capture(&guard, &id)?, guard.db.project_path(&id)?)
             };
-            let path = if let Some(path) = path.filter(|_| !save_as) {
-                std::path::PathBuf::from(path)
+            let target = if let Some(path) = path.filter(|_| !save_as) {
+                super::export::SaveTarget::linked(path.into())
             } else {
                 let name = format!(
                     "{}.emage",
                     document.doc.title.replace(['/', '\\', ':'], "_")
                 );
-                let Some(file) = rfd::AsyncFileDialog::new()
-                    .add_filter("emage", &["emage"])
-                    .set_file_name(&name)
-                    .save_file()
-                    .await
-                else {
+                let Some(target) = project_target(&name).await? else {
                     return Ok(ProjectReply::Cancelled);
                 };
-                file.path().to_path_buf()
+                target
             };
             let bytes = document.encode()?;
             let mut guard = lock()?;
-            let path = super::export::with_extension(&path, "emage");
+            let path = &target.path;
             if guard
                 .db
                 .linked_document(&path.to_string_lossy())?
@@ -385,7 +382,7 @@ pub async fn project(
             if guard.db.load_document(&id)?.is_none() {
                 return Err(missing());
             }
-            super::export::write_file(&path, "emage", &bytes)?;
+            target.write(&bytes)?;
             guard
                 .db
                 .link_project(&id, &path.to_string_lossy(), &bytes)?;
