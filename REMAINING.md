@@ -7,7 +7,7 @@
 用隔离安装目录、临时 SQLite 库和测试文档。每项记录系统与应用版本、设备、输入、预期、实际结果和复跑方法。只有所有条件满足才能勾选，附上证据链接。
 
 - [ ] C1.4 原生文件框与写入中断。在 Windows 打开、另存、取消、同名覆盖，测试只读目录、目录失效和写到一半终止进程。核对取消后标签和历史未变，失败后原件字节不变且能重开，重试后副本可编辑。macOS 已验文件框和异常保存，已有[中断回归](src-tauri/src/commands/export.rs)。
-- [ ] E3.3 导出与系统打印。在 Windows 核对参考软件当前版本是否有多页 TIFF、PS、EPS 入口，逐项复测选区、当前页、指定页、全部页、透明背景、倍率、离线 HTML 导航和横竖混排打印。macOS 已打印到 PDF，尚未实际出纸。Chrome、WebKit 与 Mac 客户端的输出边界见[文件互通](INTEROPERABILITY.md)。旧版搜索词条不能证明当前版本有入口。
+- [ ] E3.3 导出与系统打印。在 Windows 核对参考软件当前版本是否有多页 TIFF、PS、EPS 入口，逐项复测选区、当前页、指定页、全部页、透明背景、倍率、离线 HTML 导航和横竖混排打印。macOS 已打印到 PDF，尚未实际出纸。Chrome、WebKit 与 Mac 客户端的输出边界见[导出回归](scripts/smoke/export.mjs)。旧版搜索词条不能证明当前版本有入口。
 - [ ] D2.3 显卡与屏幕。已有 [M4 内外屏采样](RENDERING.md#display-density)。在 Windows 和其他显卡上复测发布版，记录驱动、像素比、缩放、实际呈现路径、帧间隔 P95 和慢帧。覆盖五千与十万图元、平移折返、拖拽、快速缩放、连线播放、跨屏、GPU 初始化失败和恢复。检查纸面与图元同步、文字无闪动、纸外灰底和标尺不透底。模拟合成不抵实机。
 - [ ] F1.3 安装、升级与终验。macOS 已隔离升级并重开旧库，Windows x64 仅核过安装包内容。按[构建与检查](RENDERING.md#win-check)在 Windows 首装、从旧版本升级、重开既有库并校验内容，检查 WebView2 合成、输入法、剪贴板和原生文件框。另跑[托管安装测试](.github/workflows/windows.yml)，同版本重装不替代跨版本升级。完成下方全量回归并记录差异。
 
@@ -77,33 +77,33 @@ python3 scripts/ref/ribbon_comparison.py "$report_dir/menu.json"
 
 ### 5 处实现差异
 
-- [ ] **P1-3 自动布局入口**。引擎已有向下树、向右树、分层、圆形、网格五种模式。[右键](src/editor/contextMenus.ts)、[设计页的一键美化下拉](src/ribbon/ThemeGallery.tsx)和命令搜索可用。原计划的「排列 → 自动布局」尚缺同名直达入口。复用现有对话框，核对单选、锁定、窄窗、一步撤销，避免重复命令。
-- [ ] **P2-2 用数列生成原生饼图**。[普通图表](src/library/MaterialPane.tsx)和[模板插入命令](src-tauri/src/commands/templates.rs)只接受柱状和折线数列。[固定饼图模板](src-tauri/src/engine/templates/chart.rs)与可回编的嵌入式图表已有。补齐按任意有效数列生成可分别选择的扇区和标注，检查零值、总量、角度闭合、重开及撤销。
+- [x] **P1-3 自动布局入口**。「开始 → 排列」右下角直接打开同一对话框。[启动器测试](src/ribbon/StyleArrange.test.tsx)覆盖空页和单选。[导入布局回归](scripts/smoke/layout-imports.mjs)核对预览、应用和撤销。
+- [x] **P2-2 用数列生成原生饼图**。[引擎测试](src-tauri/src/engine/templates/chart.rs)覆盖全零拒绝、零值图例、整圆、十二项和闭合。[素材栏](scripts/smoke/left-materials.mjs)验证三语操作，[命令回归](scripts/smoke/data-pie.mjs)验证独立元素、占比、一步撤销、重做、SVG、PDF 和同库重启。
 - [ ] **P2-5 AI 未配置时的可用状态**。[任务入口](src/components/LocalAi.tsx)按选区开放，[本机服务](src-tauri/src/commands/ai/mod.rs)已有配置、可选密钥、检测和报错。原计划要求未配置时禁用生成。区分未配置、缺少任务能力、服务暂时不可达，保留设置和重试入口。无需密钥的本机服务仍应能用。真实输出质量另按下文核验。
 - [ ] **P3-3 导出格式登记**。[更多格式](src/lib/export.ts)已有共享列表，图片、PDF 和工程文件仍分开维护。让[导出菜单](src/ribbon/ExportMenu.tsx)、文件菜单和[命令搜索](src/ribbon/commandSearch.tsx)共用格式名称、扩展名、作用范围及可用条件。保留保存工程、另存副本、输出图片各自的写入语义。
 - [ ] **P3-3 分体按钮**。[设计页大按钮](src/ribbon/designGroup.tsx)和[通用分体按钮](src/ribbon/RibbonMenu.tsx)仍分别实现主体与箭头。复核可共享的焦点、禁用、键盘和按下态，保留设计页的上下排布。三语宽窄窗检查箭头命中、主体动作、Esc 归焦和固定菜单。
 
 ### 6 组补验
 
-- [ ] **P1-3 布局性能和几何**。[500 节点单测](src-tauri/src/engine/layout.rs)本机调试版一次 54.09 ms，仅向下树、等尺寸且未预设边，代码只打印时间。将原计划的 200 ms 上限放进可复跑的性能检查。补带边、不同尺寸、人工折点和锁定组，逐模式断言间距、重叠、锚点和连线绕障。与 5,000 元素手势门槛分开。
+- [ ] **P1-3 布局性能和几何**。[500 节点和 499 条连线](src-tauri/src/engine/layout.rs)覆盖五种模式，检查不同尺寸、间距、锁定组及手工折线绕障。已修复重排后折返点消失和尾段穿过起点图形。发布版每模式 200 ms 上限随 EM_VERIFY_PERF 执行。
 - [ ] **P2-1 布尔和钢笔的输出一致性**。已有[六种布尔及撤销](scripts/smoke/boolean.mjs)、[锚点和曲柄](scripts/smoke/path.mjs)、命中和孔洞保存测试。补面积断言，并把相同的带孔、剪除和贝塞尔样例同时输出 SVG 与 PDF，独立渲染后核对轮廓、孔洞、填色和描边。
 - [ ] **P2-2 插入项逐项证据**。按[插入回归](scripts/smoke/insert.mjs)补齐图表、时间线、地图、模板元素、竖排文字、公式、页码、日期、附件、评论的组件与 IPC 测试对应表。确认形状和文本框都能竖排，页码日期随页序更新，附件重开可读，评论回复和解决不占撤销栈。仅有按钮或共用脚本不能证明每一项都已独立验证。
-- [ ] **P2-4 区域放映过渡**。[放映组件](src/editor/Slideshow.tsx)已有同页推近和减少动态效果分支。[现有回归](scripts/smoke/slides.mjs)核对的是 viewBox.baseVal 目标值。补测两内核播放时的 animVal 中间值和终点、快速连续翻页、跨页与减少动态效果，旧方案仍按整页打开。
-- [ ] **P3-1 标签顺序重启回读**。[标签顺序](src/App.tsx)已由 [SQLite 偏好](src/preferences/index.ts)保存，键为 editor.tabOrder。补拖动排序后退出进程、同库重启、关闭再打开部分标签的顺序断言，修正[旧测试](src/App.test.tsx)中「只在本次运行有效」的说明。表格行高列宽已有[数值与滑杆拖动](src/editor/TableTools.tsx)，补鼠标拖动后的单步撤销与重开。
+- [x] **P2-4 区域放映过渡**。[区域放映](scripts/smoke/slides.mjs)在 Chrome 和 WebKit 均读到 animVal 中间值与终点，连续翻页和减少动态效果通过。[整页跨页](scripts/smoke/slideshow.mjs)无残余动画。
+- [x] **P3-1 标签顺序重启回读**。[标签拖动](scripts/smoke/doc-tabs.mjs)检查偏好落库、同库重启和部分标签关闭重开。[行高列宽](scripts/smoke/table.mjs)检查实际鼠标拖动、一步撤销、重做与重启。Chrome、WebKit 均通过。
 - [ ] **P3-2 连续端到端回归与 M5 门禁**。[联调桥](scripts/smoke/bridge.mjs)、[编辑器用例](scripts/smoke/editor.mjs)、[导出用例](scripts/smoke/export.mjs)及可选的 [5,000 元素门槛](scripts/verify.mjs)已有。补同一临时文档从新建、拖形状、连线、录入文字、撤销到读取导出文件的连续断言，确认该场景在交付检查中实际运行。常规 pnpm verify 未执行整套 pnpm smoke。
 
 ### 已落实的范围和原计划的开放问题
 
 - P0-1、P0-2 已有[设计断言](src/lib/designBaseline.test.ts)、[背景图与 PDF 冒烟](scripts/smoke/export.mjs)和仓库验证说明。本轮复跑 57 个模板、三种背景摆放、图片内嵌、撤销重做和高密度平铺通过。
 - P1-1 使用 [ZIP 工程包](src-tauri/src/engine/file_format.rs)，上限 50 MiB，含清单和资源。[往返测试](scripts/smoke/projects.mjs)覆盖导回与错误回滚。P1-2 [外部图导入](src-tauri/src/engine/drawio/mod.rs)按几何可编辑、样式子集交付，上限 100 页、每页 5,000 个单元、展开后 16 MiB。复杂样例沿用前文补验。
-- P2-3 已有[默认样式和作用范围说明](src/ribbon/DesignDefaults.tsx)。P2-5 已有离线 HTML，在线短链和托管发布继续排除。P3-1 的渐进 JPEG、GIF、WebP、SVG、背景平铺、表格合并与局部样式、二维码标志及配色、类图、状态图和 ER 图均已有实现，格式边界见[文件互通](INTEROPERABILITY.md)。
+- P2-3 已有[默认样式和作用范围说明](src/ribbon/DesignDefaults.tsx)。P2-5 已有离线 HTML，在线短链和托管发布继续排除。P3-1 的渐进 JPEG、GIF、WebP、SVG、背景平铺、表格合并与局部样式、二维码标志及配色、类图、状态图和 ER 图均已有实现，格式边界见[导出回归](scripts/smoke/export.mjs)。
 - P2-1 的「保留原图形副本」仍是原计划中的开放选择。现行为替换并支持撤销，尚无保留开关。是否增加开关及默认值尚未决定，不列作已承诺的缺陷。原计划提出的具体命令名、数据库列名和外部服务方案均不单独计缺口。
 
 ## 已知限制和补测范围
 
 - **浏览器证据**。参考版本 15.1.9 的 175 个入口中，172 个有离线回归记录，另核对 18 组专业面板。原记录中 116 项有 Mac Chrome 与 WebKit 两种结果，56 项仅记 Chrome，见[回归索引](scripts/ref/offline-coverage.tsv)的 browser 列。C 为 Chrome，C/W 为 Chrome 与 WebKit。第 68、158–163 项原测试只覆盖任务入口，真实本机模型限固定样例。第 157 项使用合成画面。继续复查表格上下文、思维导图标记与分支样式、系统字体差异和下列功能区差异。
 - **数据与图种**。本地数据刷新需重新选文件。表格上限 20 × 20，汇总为静态值。图表最多 100 类、8 个系列。甘特图最多 24 个月、512 项、16 层。数据地图覆盖 34 个省级地区，普通地图城市为点位。矩形房间一门一窗，墙段不会自动闭合。代码图只支持已实现的语法子集。
-- **互通与保真**。外部符号缺包时可能回退为矩形，复杂分组与富文本需逐样例比对。图片编辑后保存为静态 PNG。Office 和 Visio 输出多以整页图片呈现，无法逐个编辑图元。详见[格式说明](INTEROPERABILITY.md)。
+- **互通与保真**。外部符号缺包时可能回退为矩形，复杂分组与富文本需逐样例比对。图片编辑后保存为静态 PNG。Office 和 Visio 输出多以整页图片呈现，无法逐个编辑图元。详见[多页导出实现](src/lib/exportBook.ts)。
 - **性能**。四个按需字形模块仍超过 500 kB。大纸张采用分区补画，密集连线只局部优化。不同设备须分别测量首次打开、峰值内存、手势延迟和掉帧。
 - **范围**。触控按用户决定暂缓。第 67、174、175 项为联网图库、在线分享、托管发布，排除在离线验收之外。
 
@@ -116,3 +116,5 @@ python3 scripts/ref/ribbon_comparison.py "$report_dir/menu.json"
 Rust 改动补单测，命令同步注册桌面端和联调桥，并补 IPC 参数与注册测试。类型变化运行 `pnpm bindings:gen` 并提交生成物。界面文案运行 `pnpm i18n:sync` 并核对三语。
 
 运行 `python3 scripts/ref/test_offline_audit.py` 检查索引与回归脚本。每批定向回归及 `pnpm verify` 通过后单独本地提交。最终从干净构建运行 `pnpm verify`、`pnpm smoke`、`EM_VERIFY_PERF=1 pnpm verify`，附平台、样例、结果和未验证范围。
+
+参考核对范围包括本机 `design/ref/extracted/offline-audit.json` 中的图示图表、嵌入图表、连接线和一键布局条目，以及 `/Users/chenxing/Documents/work/edraw/drawio/src/main/webapp/js/grapheditor/` 下的 `Menus.js` 排列子菜单与 `Graph.js` 手动折点处理。索引只证明入口，扇区、间距与折线路径由本项目独立计算。

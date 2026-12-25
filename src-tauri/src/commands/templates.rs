@@ -146,8 +146,13 @@ pub fn handle_template_insert(
         Some(_) if req.timeline_count.is_some() => {
             return Err(AppError::InvalidInput("时间线不能带图表数列".into()))
         }
-        Some(values) if matches!(req.template.as_str(), "chart_line" | "chart_bar") => {
-            data_chart(&values, req.template == "chart_line")
+        Some(values)
+            if matches!(
+                req.template.as_str(),
+                "chart_line" | "chart_bar" | "chart_pie"
+            ) =>
+        {
+            data_chart(&values, &req.template)
                 .ok_or_else(|| AppError::InvalidInput("无效的图表数据".into()))?
         }
         Some(_) => return Err(AppError::InvalidInput("该模板不支持数列".into())),

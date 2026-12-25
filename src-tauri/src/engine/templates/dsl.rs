@@ -499,6 +499,21 @@ impl Sketch {
         }
     }
 
+    pub(super) fn chart_mark(&mut self, index: usize, outline: Option<String>) {
+        let palette = self.theme.default_scheme().accents;
+        let color = palette[index % palette.len()];
+        let Some(Element::Shape(shape)) = self.elements.last_mut() else {
+            unreachable!("色标须紧随图形创建")
+        };
+        shape.style.fill.color = if index < palette.len() {
+            Some(color.to_owned())
+        } else {
+            theme::tint_shade(color, 0.4)
+        };
+        shape.style.stroke.width = 0.;
+        shape.outline = outline.map(String::into_boxed_str);
+    }
+
     pub(super) fn group_last(&mut self, group: String) {
         let e = self.elements.last_mut().expect("组成员须紧随元素创建");
         ops::set_group(e, Some(group));

@@ -278,7 +278,7 @@ pub(super) fn chart_gantt() -> Sketch {
 }
 
 /// 数据图用现有图形、文字和直线，插入后各项仍然可编辑。
-pub(crate) fn data_chart(values: &[f64], line: bool) -> Option<crate::engine::model::Page> {
+pub(crate) fn data_chart(values: &[f64], kind: &str) -> Option<crate::engine::model::Page> {
     if !(2..=12).contains(&values.len())
         || values
             .iter()
@@ -290,6 +290,12 @@ pub(crate) fn data_chart(values: &[f64], line: bool) -> Option<crate::engine::mo
     if max == 0.0 {
         return None;
     }
+    let line = match kind {
+        "chart_pie" => return Some(data_pie(values)),
+        "chart_line" => true,
+        "chart_bar" => false,
+        _ => return None,
+    };
     let mut b = Sketch::landscape(THEME);
     let step = 600.0 / values.len() as f64;
     b.line(0., 0., 600., 0., 1.5, Paint::Deep);
@@ -331,4 +337,130 @@ pub(crate) fn data_chart(values: &[f64], line: bool) -> Option<crate::engine::mo
         b.text(x - step / 2., 5., step, 20., t((i + 1).to_string()));
     }
     Some(b.finish())
+}
+
+/// 单位框里顺时针画扇区。长弧分段，避免接近整圆时首尾舍入成同一点。
+fn sector(start: f64, end: f64, full: bool) -> String {
+    use crate::engine::{geom::Point, shapes::path::PathCmd, stencil::emit_unit};
+    let rim = |turn: f64| {
+        let angle = turn * std::f64::consts::TAU;
+        Point::new(0.5 + 0.5 * angle.sin(), 0.5 - 0.5 * angle.cos())
+    };
+    let mut path = if full {
+        vec![PathCmd::Move(rim(0.))]
+    } else {
+        vec![
+            PathCmd::Move(Point::new(0.5, 0.5)),
+            PathCmd::Line(rim(start)),
+        ]
+    };
+    let steps = ((end - start) * 4.).ceil().max(1.) as usize;
+    for i in 1..=steps {
+        path.push(PathCmd::Arc {
+            rx: 0.5,
+            ry: 0.5,
+            rotation: 0.,
+            large: false,
+            sweep: true,
+            to: rim(if i == steps {
+                end
+            } else {
+                start + (end - start) * i as f64 / steps as f64
+            }),
+        });
+    }
+    path.push(PathCmd::Close);
+    emit_unit(&path)
+}
+
+fn data_pie(values: &[f64]) -> crate::engine::model::Page {
+    let mut b = Sketch::landscape(THEME);
+    let total: f64 = values.iter().sum();
+    let full = values.iter().filter(|&&v| v > 0.).count() == 1;
+    let mut sum = 0.;
+    for (i, &v) in values.iter().enumerate() {
+        if v > 0. {
+            let start = sum / total;
+            sum += v;
+            b.put_at(
+                n(Rectangle, "").sized(312., 312.).paint(Paint::Accent),
+                0.,
+                0.,
+            );
+            b.chart_mark(i, Some(sector(start, sum / total, full)));
+        }
+        let y = 156. + (i as f64 - (values.len() - 1) as f64 / 2.) * 26.;
+        b.put(
+            n(Rectangle, "").sized(13., 13.).paint(Paint::Accent),
+            352.,
+            y,
+        );
+        b.chart_mark(i, None);
+        let mut number = v.to_string();
+        if number.len() > 13 {
+            number = format!("{v:.6e}");
+        }
+        let label = format!("{}.  {number}  ({:.1}%)", i + 1, v / total * 100.);
+        b.text(368., y - 11., 262., 22., t(label).left());
+    }
+    b.finish()
+}
+
+#[cfg(test)]
+mod data_tests {
+    use super::*;
+    use crate::engine::{
+        model::Element,
+        shapes::path::{parse_strict, PathCmd},
+    };
+
+    #[test]
+    fn pie_is_closed_and_preserves_zero_legend_and_individual_marks() {
+        for invalid in [
+            &[0., 0.][..],
+            &[1.],
+            &[1., -1.],
+            &[f64::NAN, 1.],
+            &[1e10, 1.],
+            &[1.; 13],
+        ] {
+            assert!(data_chart(invalid, "chart_pie").is_none());
+        }
+        for values in [&[0., 3.][..], &[3., 0., 1.], &[1.; 12], &[1e9, 0.0001]] {
+            let page = data_chart(values, "chart_pie").unwrap();
+            let positive = values.iter().filter(|&&v| v > 0.).count();
+            assert_eq!(page.elements.len(), 2 * values.len() + positive);
+            let mut prev = crate::engine::geom::Point::new(0.5, 0.);
+            let mut elements = page.elements.iter();
+            for &v in values {
+                let fill = if v > 0. {
+                    let Some(Element::Shape(s)) = elements.next() else {
+                        panic!()
+                    };
+                    let path = parse_strict(s.outline.as_deref().unwrap()).unwrap();
+                    if positive == 1 {
+                        assert_eq!(path[0], PathCmd::Move(prev));
+                    } else {
+                        assert_eq!(path[1], PathCmd::Line(prev));
+                    }
+                    assert_eq!(path.last(), Some(&PathCmd::Close));
+                    let PathCmd::Arc { to, .. } = path[path.len() - 2] else {
+                        panic!()
+                    };
+                    prev = to;
+                    Some(&s.style.fill.color)
+                } else {
+                    None
+                };
+                let Some(Element::Shape(mark)) = elements.next() else {
+                    panic!()
+                };
+                if let Some(color) = fill {
+                    assert_eq!(color, &mark.style.fill.color);
+                }
+                assert!(matches!(elements.next(), Some(Element::Text(_))));
+            }
+            assert_eq!(prev, crate::engine::geom::Point::new(0.5, 0.));
+        }
+    }
 }

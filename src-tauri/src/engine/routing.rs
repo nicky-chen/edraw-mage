@@ -79,7 +79,7 @@ pub fn route(
                     start, start_dir, end, end_dir, waypoints,
                 ));
             }
-            Route::Polyline(cleanup_polyline(points))
+            Route::Polyline(cleanup_with_waypoints(points, waypoints))
         }
         ConnectorKind::Bezier => {
             let [a, b] = match waypoints {
@@ -120,7 +120,7 @@ pub fn route_around_boxes(
         return route(kind, start.point, start.dir, end.point, end.dir, waypoints);
     }
     // 两端落在同一个框里：那个框是这次的背景（容器 / 底板），不绕
-    let others: Vec<Bounds> = obstacles
+    let mut others: Vec<Bounds> = obstacles
         .iter()
         .copied()
         .filter(|box_| !box_.contains_point(start.point) && !box_.contains_point(end.point))
@@ -158,6 +158,16 @@ pub fn route_around_boxes(
         let own = [current.obstacle, target.obstacle];
         // 头一段与最后一段绕开途中的障碍；中间的段听用户的
         let avoid_others = index == 0 || last;
+        // 渲染器已排除两端图形。分段后另一端的框仍然是障碍，不能从中穿过。
+        let opposite = if last { start.obstacle } else { end.obstacle };
+        let count = others.len();
+        if avoid_others {
+            others.extend(
+                opposite.filter(|b| {
+                    !b.contains_point(current.point) && !b.contains_point(target.point)
+                }),
+            );
+        }
         let leg = if avoid_others && (own.iter().any(Option::is_some) || !others.is_empty()) {
             route_around(
                 current.point,
@@ -165,7 +175,7 @@ pub fn route_around_boxes(
                 target.point,
                 target.dir,
                 &own,
-                if avoid_others { &others } else { &[] },
+                &others,
             )
         } else {
             None
@@ -173,10 +183,11 @@ pub fn route_around_boxes(
         .unwrap_or_else(|| {
             orthogonal_segments(current.point, current.dir, target.point, target.dir, &[])
         });
+        others.truncate(count);
         points.extend(leg);
         current = target;
     }
-    Route::Polyline(cleanup_polyline(points))
+    Route::Polyline(cleanup_with_waypoints(points, waypoints))
 }
 
 /// 两端元素外接框的外扩边距，以及出线后先走的一小段（pt）。小段不短于最长的箭头
@@ -919,6 +930,10 @@ fn cubic_point(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point {
 
 /// 清理折线：去掉重合点，合并同轴的连续共线点。
 fn cleanup_polyline(points: Vec<Point>) -> Vec<Point> {
+    cleanup_with_waypoints(points, &[])
+}
+
+fn cleanup_with_waypoints(points: Vec<Point>, waypoints: &[Point]) -> Vec<Point> {
     let mut deduped: Vec<Point> = Vec::with_capacity(points.len());
     for point in points {
         if deduped.last().is_none_or(|last| last.dist(point) > 1e-6) {
@@ -935,7 +950,8 @@ fn cleanup_polyline(points: Vec<Point>) -> Vec<Point> {
             let (a, b, c) = (merged[i - 1], merged[i], merged[i + 1]);
             let collinear = ((a.x - b.x).abs() < 1e-6 && (b.x - c.x).abs() < 1e-6)
                 || ((a.y - b.y).abs() < 1e-6 && (b.y - c.y).abs() < 1e-6);
-            if !collinear {
+            // 折返的人工拐点不是冗余点，移除后整段将不再经过它。
+            if !collinear || (b.sub(a).dot(c.sub(b)) < 0. && waypoints.contains(&b)) {
                 compacted.push(b);
             }
         }

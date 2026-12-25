@@ -24,6 +24,7 @@ const STEPS = [
 
 if (process.env.EM_VERIFY_PERF === "1") {
   STEPS.push(
+    ["五种布局各 500 个节点", "cargo", ["test", "--lib", "--release", "--locked", "layout::tests::five_hundred_nodes", "--", "--nocapture"], { EM_LAYOUT_GATE: "1" }],
     ["性能测试前端", pnpm, ["exec", "vite", "build"]],
     ["性能测试引擎", "cargo", ["build", "--release", "--locked"]],
     ["5000 元素场景与吸附手势", "node", ["scripts/smoke/render-performance.mjs"], {

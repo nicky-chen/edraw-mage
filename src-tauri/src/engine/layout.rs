@@ -210,7 +210,11 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
             );
             let Some(bottom) = taken
                 .iter()
-                .filter(|b| b.intersects(target.expand(1.)))
+                .filter(|b| {
+                    let x = (target.min_x - b.max_x).max(b.min_x - target.max_x).max(0.);
+                    let y = (target.min_y - b.max_y).max(b.min_y - target.max_y).max(0.);
+                    x * x + y * y < plan.gap * plan.gap - 1e-7
+                })
                 .map(|b| b.max_y)
                 .reduce(f64::max)
             else {
@@ -690,26 +694,103 @@ mod tests {
                 height: 595.,
             },
         );
-        for _ in 0..500 {
-            page.elements.push(Element::Shape(ShapeElement::new(
+        use crate::engine::{
+            geom::element_bounds,
+            model::{ConnectorElement, ConnectorKind, ElementBase, PortRef},
+            render,
+            routing::Route,
+        };
+        for i in 0..500 {
+            let mut node = ShapeElement::new(
                 0.,
                 0.,
-                90.,
-                40.,
+                80. + (i % 5) as f64 * 8.,
+                40. + (i % 3) as f64 * 5.,
                 ShapeKind::Rectangle,
-            )));
+            );
+            if i < 2 {
+                node.base.group_id = Some("anchor".into());
+                node.base.locked = i == 0;
+                node.base.x = 90. * i as f64;
+            }
+            page.elements.push(Element::Shape(node));
         }
-        let start = std::time::Instant::now();
-        let change = arrange(
-            &page,
-            &[],
-            &LayoutPlan {
-                mode: LayoutMode::TreeDown,
-                gap: 32.,
-            },
-        )
-        .unwrap();
-        assert_eq!(change.elements.len(), 500);
-        println!("500 nodes: {:?}", start.elapsed());
+        for i in 1..500 {
+            let port = |id: usize| Endpoint::Port {
+                element_id: page.elements[id].base().id.clone(),
+                port: PortRef::Auto,
+            };
+            page.elements.push(Element::Connector(ConnectorElement {
+                base: ElementBase::new(0., 0., 1., 1.),
+                connector: ConnectorKind::Orthogonal,
+                start: port((i - 1) / 2),
+                end: port(i),
+                waypoints: if i == 3 {
+                    vec![Point::new(8., -64.)]
+                } else {
+                    vec![]
+                },
+                style: Default::default(),
+                text: None,
+                avoid: true,
+                added: None,
+                lane_divider: None,
+                topic_relation: None,
+                detached_dirs: None,
+                parallel: None,
+                samples: vec![],
+            }));
+        }
+        for mode in [
+            LayoutMode::TreeDown,
+            LayoutMode::TreeRight,
+            LayoutMode::Layered,
+            LayoutMode::Grid,
+            LayoutMode::Circle,
+        ] {
+            let start = std::time::Instant::now();
+            let change = arrange(&page, &[], &LayoutPlan { mode, gap: 32. }).unwrap();
+            let elapsed = start.elapsed();
+            println!("{mode:?} 500 nodes, 499 edges: {elapsed:?}");
+            if std::env::var_os("EM_LAYOUT_GATE").is_some() {
+                assert!(
+                    elapsed <= std::time::Duration::from_millis(200),
+                    "{mode:?} {elapsed:?}"
+                );
+            }
+            let mut next = page.clone();
+            ops::apply_elements(&mut next.elements, &change.elements);
+            assert_eq!(next.elements[..2], page.elements[..2]);
+            assert_eq!(next.elements[500..], page.elements[500..]);
+            let boxes = next.elements[..500]
+                .iter()
+                .map(|e| element_bounds(e.base()))
+                .collect::<Vec<_>>();
+            for i in 2..500 {
+                let a = boxes[i];
+                for b in &boxes[..i] {
+                    let x = (a.min_x - b.max_x).max(b.min_x - a.max_x).max(0.);
+                    let y = (a.min_y - b.max_y).max(b.min_y - a.max_y).max(0.);
+                    assert!(x.hypot(y) >= 31.99999, "{mode:?} {a:?} {b:?}");
+                }
+            }
+            let Element::Connector(c) = &next.elements[502] else {
+                panic!()
+            };
+            let Route::Polyline(path) = render::route_of(&next, c) else {
+                panic!()
+            };
+            assert!(
+                crate::engine::geom::hit::distance_to_polyline(c.waypoints[0], &path) < 1e-6,
+                "{mode:?} {path:?}"
+            );
+            for segment in path.windows(2) {
+                let edge = Bounds::from_points(segment.iter().copied()).unwrap();
+                assert!(
+                    !boxes.iter().any(|b| b.expand(-0.01).intersects(edge)),
+                    "{mode:?} {edge:?}"
+                );
+            }
+        }
     }
 }

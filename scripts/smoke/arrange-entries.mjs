@@ -46,6 +46,15 @@ try {
         const option = (id) => p.locator('[role=option][id$="-home.' + id + '"]');
         const button = (name, parent = p) =>
           parent.getByRole("button", { name, exact: true }).first();
+        const preview = p.waitForResponse((r) => r.url().endsWith("/ipc/layout_preview"));
+        await button(t.autoLayout.title).click();
+        const layout = p.getByRole("dialog", { name: t.autoLayout.title });
+        await layout.waitFor();
+        assert((await preview).ok());
+        await button(t.common.cancel, layout).click();
+        await layout.waitFor({ state: "detached" });
+        assert.equal(requests.length, 0);
+        assert.deepEqual((await run("scene_get")).items, original.items);
         const keys = (combo) => async () => {
           await canvas.focus();
           await p.keyboard.press(mod + "+" + combo);

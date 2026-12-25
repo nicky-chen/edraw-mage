@@ -543,7 +543,15 @@ export function ArrangeGroup() {
   const canGroup = caps.group || caps.grouped;
 
   return (
-    <RibbonGroup label={t("ribbon.groups.arrange")}>
+    <RibbonGroup
+      label={t("ribbon.groups.arrange")}
+      launcher={{
+        label: t("autoLayout.title"),
+        dialog: true,
+        disabled: !actions.scene?.items.length,
+        onClick: actions.openLayout,
+      }}
+    >
       <div className="arrange-actions grid grid-flow-row grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
         <RibbonMenu
           icon="position"

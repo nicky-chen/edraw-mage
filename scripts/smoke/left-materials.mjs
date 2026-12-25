@@ -88,7 +88,17 @@ try {
         const search = pane.getByRole("searchbox");
         await tab.press("ArrowRight");
         await focused(search);
-        if (key === "chart") await pane.getByRole("textbox").fill("2 3 7");
+        if (key === "chart") {
+          const input = pane.getByRole("textbox");
+          const pie = button(t.insertMenu.pie, pane).first();
+          await input.fill("0，0;");
+          assert(await pie.isDisabled());
+          await input.fill("2 3 7;");
+          const chart = await fire(cmd, () => pie.click());
+          assert.equal(chart.selection.ids.length, 9);
+          assert.deepEqual((await fire("undo", () => button(t.qat.undo, p).first().click())).items, original.items);
+          await input.fill("2 3 7");
+        }
         await search.fill("absentXYZ123");
         assert.equal(await pane.locator("button[draggable=true]:visible").count(), 0);
         await search.press("ArrowDown");

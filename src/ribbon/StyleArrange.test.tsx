@@ -326,6 +326,7 @@ function setup(items: RenderItem[], options: Options = {}) {
   const actions = {
     setStyle: vi.fn(),
     arrange: vi.fn(),
+    openLayout: vi.fn(),
     openPanel: vi.fn(),
     openStyleTab: vi.fn(),
     rememberLastUsed: vi.fn(),
@@ -554,14 +555,22 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
     }
   });
 
-  it("样式组的启动器打开右侧样式面板；排列组不带启动器", () => {
+  it("样式与排列启动器分别打开面板和自动布局", () => {
     const actions = setup([shape()]);
     fireEvent.click(button("打开样式面板"));
     expect(actions.openPanel).toHaveBeenCalledWith("style");
     const groupOf = (label: string) =>
       screen.getByText(label).closest("div.relative") as HTMLElement;
     expect(groupOf("样式").querySelectorAll(":scope > button")).toHaveLength(1);
-    expect(groupOf("排列").querySelectorAll(":scope > button")).toHaveLength(0);
+    expect(groupOf("排列").querySelectorAll(":scope > button")).toHaveLength(1);
+    fireEvent.click(button("自动布局"));
+    expect(actions.openLayout).toHaveBeenCalledTimes(1);
+    expect(actions.arrange).not.toHaveBeenCalled();
+  });
+
+  it("空页禁用自动布局", () => {
+    setup([]);
+    expect(button("自动布局").hasAttribute("disabled")).toBe(true);
   });
 });
 

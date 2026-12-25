@@ -144,6 +144,7 @@ function DataChart({ values, change }: { values: string; change: (s: string) => 
   const data = values
     .trim()
     .split(/[\s,，;；]+/)
+    .filter(Boolean)
     .map(Number);
   const valid =
     data.length >= 2 &&
@@ -167,8 +168,8 @@ function DataChart({ values, change }: { values: string; change: (s: string) => 
           {t("rail.valueHint")}
         </p>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        {(["bar", "line"] as const).map((type) => {
+      <div className="grid grid-cols-3 gap-1">
+        {(["bar", "line", "pie"] as const).map((type) => {
           const insert = (at?: Point) => insertTemplate("chart_" + type, at, data);
           return (
             <button
@@ -178,7 +179,7 @@ function DataChart({ values, change }: { values: string; change: (s: string) => 
               {...(valid ? draggableMaterial(insert) : {})}
               onClick={() => insert()}
             >
-              {t(`rail.${type}`)}
+              {type === "pie" ? t("insertMenu.pie") : t(`rail.${type}`)}
             </button>
           );
         })}
