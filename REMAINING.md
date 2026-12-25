@@ -1,6 +1,6 @@
 # 离线编辑器遗留事项
 
-原 11 组 34 个子项已验收 30 项，剩下 4 项需要 Windows 实机证据。下面另列复查时发现的产品缺口与范围限制，避免把入口可用当成整个流程已验收。
+原 11 组 34 个子项已验收 30 项，剩下 4 项需要 Windows 实机证据。[实施计划复查](#实施计划复查)另列 5 处实现差异与 6 组补验。下文区分产品缺口与范围限制，避免把入口可用当成整个流程已验收。
 
 ## 待验收的 4 项
 
@@ -63,6 +63,42 @@ python3 scripts/ref/ribbon_inventory.py "$report_dir/menu.json"
 python3 scripts/ref/ribbon_comparison.py "$report_dir/menu.json"
 ```
 
+## 实施计划复查
+
+沿用 2026-12-20 实施计划的 13 个编号。P0 为收尾，P1 为主要功能，P2 为交互对齐，P3 为质量与工程。按实际操作和已有测试判断完成情况。下列 5 处实现差异、6 组补验独立跟踪，不与上面的 34 项相加。P1-2、P1-3 共用「复杂文件与布局」样例，P2-1、P2-5 共用「需要参考实机确认」的样例。
+
+| 原里程碑 | 复查范围 | 当前判断 |
+| --- | --- | --- |
+| M1 | P0-1、P0-2 | 背景图和图片导出已有设计断言与回归。 |
+| M2 | P1-1、P1-2 | 工程往返和外部图导入已有样例，复杂文件继续按前文核对。 |
+| M3 | P1-3、P2-3 | 默认样式已接入，布局入口、几何与性能按下列条件验收。 |
+| M4 | P2-1、P2-2 | 补原生饼图数列、路径输出对照和插入项测试。 |
+| M5 | P2-4、P2-5、P3-1 至 P3-3 | 复验放映、模型能力、持久化和连续操作，收口导出格式和分体按钮。 |
+
+### 5 处实现差异
+
+- [ ] **P1-3 自动布局入口**。引擎已有向下树、向右树、分层、圆形、网格五种模式。[右键](src/editor/contextMenus.ts)、[设计页的一键美化下拉](src/ribbon/ThemeGallery.tsx)和命令搜索可用。原计划的「排列 → 自动布局」尚缺同名直达入口。复用现有对话框，核对单选、锁定、窄窗、一步撤销，避免重复命令。
+- [ ] **P2-2 用数列生成原生饼图**。[普通图表](src/library/MaterialPane.tsx)和[模板插入命令](src-tauri/src/commands/templates.rs)只接受柱状和折线数列。[固定饼图模板](src-tauri/src/engine/templates/chart.rs)与可回编的嵌入式图表已有。补齐按任意有效数列生成可分别选择的扇区和标注，检查零值、总量、角度闭合、重开及撤销。
+- [ ] **P2-5 AI 未配置时的可用状态**。[任务入口](src/components/LocalAi.tsx)按选区开放，[本机服务](src-tauri/src/commands/ai/mod.rs)已有配置、可选密钥、检测和报错。原计划要求未配置时禁用生成。区分未配置、缺少任务能力、服务暂时不可达，保留设置和重试入口。无需密钥的本机服务仍应能用。真实输出质量另按下文核验。
+- [ ] **P3-3 导出格式登记**。[更多格式](src/lib/export.ts)已有共享列表，图片、PDF 和工程文件仍分开维护。让[导出菜单](src/ribbon/ExportMenu.tsx)、文件菜单和[命令搜索](src/ribbon/commandSearch.tsx)共用格式名称、扩展名、作用范围及可用条件。保留保存工程、另存副本、输出图片各自的写入语义。
+- [ ] **P3-3 分体按钮**。[设计页大按钮](src/ribbon/designGroup.tsx)和[通用分体按钮](src/ribbon/RibbonMenu.tsx)仍分别实现主体与箭头。复核可共享的焦点、禁用、键盘和按下态，保留设计页的上下排布。三语宽窄窗检查箭头命中、主体动作、Esc 归焦和固定菜单。
+
+### 6 组补验
+
+- [ ] **P1-3 布局性能和几何**。[500 节点单测](src-tauri/src/engine/layout.rs)本机调试版一次 54.09 ms，仅向下树、等尺寸且未预设边，代码只打印时间。将原计划的 200 ms 上限放进可复跑的性能检查。补带边、不同尺寸、人工折点和锁定组，逐模式断言间距、重叠、锚点和连线绕障。与 5,000 元素手势门槛分开。
+- [ ] **P2-1 布尔和钢笔的输出一致性**。已有[六种布尔及撤销](scripts/smoke/boolean.mjs)、[锚点和曲柄](scripts/smoke/path.mjs)、命中和孔洞保存测试。补面积断言，并把相同的带孔、剪除和贝塞尔样例同时输出 SVG 与 PDF，独立渲染后核对轮廓、孔洞、填色和描边。
+- [ ] **P2-2 插入项逐项证据**。按[插入回归](scripts/smoke/insert.mjs)补齐图表、时间线、地图、模板元素、竖排文字、公式、页码、日期、附件、评论的组件与 IPC 测试对应表。确认形状和文本框都能竖排，页码日期随页序更新，附件重开可读，评论回复和解决不占撤销栈。仅有按钮或共用脚本不能证明每一项都已独立验证。
+- [ ] **P2-4 区域放映过渡**。[放映组件](src/editor/Slideshow.tsx)已有同页推近和减少动态效果分支。[现有回归](scripts/smoke/slides.mjs)核对的是 viewBox.baseVal 目标值。补测两内核播放时的 animVal 中间值和终点、快速连续翻页、跨页与减少动态效果，旧方案仍按整页打开。
+- [ ] **P3-1 标签顺序重启回读**。[标签顺序](src/App.tsx)已由 [SQLite 偏好](src/preferences/index.ts)保存，键为 editor.tabOrder。补拖动排序后退出进程、同库重启、关闭再打开部分标签的顺序断言，修正[旧测试](src/App.test.tsx)中「只在本次运行有效」的说明。表格行高列宽已有[数值与滑杆拖动](src/editor/TableTools.tsx)，补鼠标拖动后的单步撤销与重开。
+- [ ] **P3-2 连续端到端回归与 M5 门禁**。[联调桥](scripts/smoke/bridge.mjs)、[编辑器用例](scripts/smoke/editor.mjs)、[导出用例](scripts/smoke/export.mjs)及可选的 [5,000 元素门槛](scripts/verify.mjs)已有。补同一临时文档从新建、拖形状、连线、录入文字、撤销到读取导出文件的连续断言，确认该场景在交付检查中实际运行。常规 pnpm verify 未执行整套 pnpm smoke。
+
+### 已落实的范围和原计划的开放问题
+
+- P0-1、P0-2 已有[设计断言](src/lib/designBaseline.test.ts)、[背景图与 PDF 冒烟](scripts/smoke/export.mjs)和仓库验证说明。本轮复跑 57 个模板、三种背景摆放、图片内嵌、撤销重做和高密度平铺通过。
+- P1-1 使用 [ZIP 工程包](src-tauri/src/engine/file_format.rs)，上限 50 MiB，含清单和资源。[往返测试](scripts/smoke/projects.mjs)覆盖导回与错误回滚。P1-2 [外部图导入](src-tauri/src/engine/drawio/mod.rs)按几何可编辑、样式子集交付，上限 100 页、每页 5,000 个单元、展开后 16 MiB。复杂样例沿用前文补验。
+- P2-3 已有[默认样式和作用范围说明](src/ribbon/DesignDefaults.tsx)。P2-5 已有离线 HTML，在线短链和托管发布继续排除。P3-1 的渐进 JPEG、GIF、WebP、SVG、背景平铺、表格合并与局部样式、二维码标志及配色、类图、状态图和 ER 图均已有实现，格式边界见[文件互通](INTEROPERABILITY.md)。
+- P2-1 的「保留原图形副本」仍是原计划中的开放选择。现行为替换并支持撤销，尚无保留开关。是否增加开关及默认值尚未决定，不列作已承诺的缺陷。原计划提出的具体命令名、数据库列名和外部服务方案均不单独计缺口。
+
 ## 已知限制和补测范围
 
 - **浏览器证据**。参考版本 15.1.9 的 175 个入口中，172 个有离线回归记录，另核对 18 组专业面板。原记录中 116 项有 Mac Chrome 与 WebKit 两种结果，56 项仅记 Chrome，见[回归索引](scripts/ref/offline-coverage.tsv)的 browser 列。C 为 Chrome，C/W 为 Chrome 与 WebKit。第 68、158–163 项原测试只覆盖任务入口，真实本机模型限固定样例。第 157 项使用合成画面。继续复查表格上下文、思维导图标记与分支样式、系统字体差异和下列功能区差异。
@@ -76,5 +112,7 @@ python3 scripts/ref/ribbon_comparison.py "$report_dir/menu.json"
 每次补缺先查本机参考软件的逆向资料及源码映射（索引在 `design/ref/extracted/`），再查 `/Users/chenxing/Documents/work/edraw` 对应实现、测试和样例。记录实际路径、证据边界和采用的行为。只有类名、词条或静态图时明确说明，不推断方法体。独立实现，不引入未授权素材。
 
 交互改动先更新 [设计契约](DESIGN.md)。在 1100 宽和 1454 × 902 窗口核对简中、繁中、英文，画布操作覆盖 Chrome、WebKit 的 SVG 和 GPU。读操作核对页面、选区与历史未变，写操作复查取消、撤销、重做和重开。固定预览 4213 的用户原图只读。
+
+Rust 改动补单测，命令同步注册桌面端和联调桥，并补 IPC 参数与注册测试。类型变化运行 `pnpm bindings:gen` 并提交生成物。界面文案运行 `pnpm i18n:sync` 并核对三语。
 
 运行 `python3 scripts/ref/test_offline_audit.py` 检查索引与回归脚本。每批定向回归及 `pnpm verify` 通过后单独本地提交。最终从干净构建运行 `pnpm verify`、`pnpm smoke`、`EM_VERIFY_PERF=1 pnpm verify`，附平台、样例、结果和未验证范围。
