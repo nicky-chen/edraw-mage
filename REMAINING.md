@@ -150,7 +150,7 @@ Rust 改动补单测，命令同步注册桌面端和联调桥，并补 IPC 参�
 
 ### macOS 编辑器菜单和大模板落点
 
-参考软件桌面实查文件、编辑、插入三组菜单及空选禁用项。本机 `design/ref/extracted/ui-tree.json` 提供页码、日期、时间线与视图入口清单，未提供方法体。另核对本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 文件、编辑与缩放命令。参考端视图与窗口的系统菜单复查超时，不能按同项实测计。
+参考软件桌面实查文件、编辑、插入三组菜单及空选禁用项。本机 `design/ref/extracted/ui-tree.json` 提供页码、日期、时间线与视图入口清单，未提供方法体。另核对本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 文件、编辑与缩放命令。后续已在参考端展开系统编辑、视图和窗口菜单。空选时剪切、复制、位置四项、组合两项和一键锁定均不可用。视图含两个放映起点、专注、页宽、整页及 400% 至 25% 八档比例。窗口含最小化、窗口缩放和单文档时置灰的前后文档命令。
 
 本项目独立测试客户端验证左栏拖入菱形只新增一个对象，一步撤销清空。系统菜单打开表格后取消，形状数和历史保持不变。键盘快捷键窗口正常打开，⌘W 仅关闭当前空白标签。见[菜单命令测试](src/editor/macCommands.test.ts)与[菜单切换测试](src/editor/useMacMenu.test.ts)。Chrome、WebKit 在[插入流程](scripts/smoke/insert.mjs)复测时间线、附件角标、页码日期和撤销。另用[左栏素材](scripts/smoke/left-materials.mjs)检查八类拖放，用[符号遍历](scripts/smoke/symbol-placement.mjs)逐项键盘插入和撤销 2340 个符号，检查 48 个图像素材。逐项键盘测试不代表每个符号都做过鼠标拖放。
 
@@ -159,3 +159,8 @@ Rust 改动补单测，命令同步注册桌面端和联调桥，并补 IPC 参�
 参考软件本机 `design/ref/extracted/ui-tree.json` 的连接线菜单只提供线型清单，不能确定吸附容差。另核对本地 edraw 的 `drawio/src/main/webapp/mxgraph/src/shape/mxConnector.js`，其中 `createMarker` 从相邻两点取方向。实测旧版从底边向下拉 120 pt、横向偏差 −0.4 pt 就会让箭头朝左。新拉和重拖自由端复用已有 8 屏幕像素容差，目标图形连接点优先。按 Alt 或关闭粘附时保留自由坐标。已有长直角线把短于箭头的末端偏移放到中段，避免箭头横转，保留手工折点与避障设置。
 
 macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，箭头朝下，两个端点坐标不变。Chrome 和 WebKit 在 1100、1454 宽、三语、SVG 和 GPU 下完成[四向拖线](scripts/smoke/connector-directions.mjs)，检查预览、落位、重拖、箭头尖端和撤销。另跑选中控件、折线编辑、流向跟随及删除回归。Rust 的 `port_wire` 用例覆盖不同缩放、避障开关、重做、精确落点、明确转弯和连接到新图形。
+
+
+### 多文档窗口切换
+
+本机参考菜单确认上一个、下一个文档的名称与单文档禁用状态。参考索引 `design/ref/extracted/ui-tree.json` 和本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Menus.js` 可核对显示与缩放，未给出跨文档排序算法。这里与 Ctrl+Tab 共用实际标签顺序并首尾循环。原生菜单保留系统窗口操作。见[原生回调测试](src/editor/useMacMenu.test.ts)、[快捷键与重排测试](src/App.test.tsx)和[窄窗口标签回归](scripts/smoke/doc-tabs.mjs)。Chrome 和 WebKit 已复测文档与标签操作。

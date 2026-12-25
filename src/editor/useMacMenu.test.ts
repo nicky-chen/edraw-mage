@@ -36,6 +36,7 @@ vi.mock("@tauri-apps/api/menu", () => {
     }
     async setText() {}
     async insert() {}
+    async append() {}
   }
   class Menu {
     static async default() {
@@ -67,22 +68,39 @@ it("原生菜单切换到最新文档，输入框、模态窗、手势和离开�
     await changeLanguage("zh");
     const extras = { settings: vi.fn(), table: vi.fn(), help: vi.fn() };
     const first = makeActions();
+    const stepDocument = vi.fn();
     const second = makeActions({ scene: testScene({ selection: { ids: ["e1"] } }), zoom: 1.5 });
-    const { rerender, unmount } = renderHook((a) => useMacMenu(a, extras, false), {
-      initialProps: first,
-    });
+    const { rerender, unmount } = renderHook(
+      (a) =>
+        useMacMenu(a, { ...extras, stepDocument: a === second ? stepDocument : undefined }, false),
+      {
+        initialProps: first,
+      },
+    );
     await waitFor(() => expect(native.installed).toBe(true));
     const undo = native.items.get("撤销")!.action;
     const copy = native.items.get("复制")!;
     expect(copy.enabled).toBe(false);
+    const previous = native.items.get("显示上一个文档")!;
+    const next = native.items.get("显示下一个文档")!;
+    expect(previous.enabled).toBe(false);
+    expect(next.enabled).toBe(false);
+    next.action();
+    expect(stepDocument).not.toHaveBeenCalled();
     undo();
     expect(first.undo).toHaveBeenCalledOnce();
     rerender(second);
     await waitFor(() => expect(copy.enabled).toBe(true));
     expect(native.items.get("150%")?.checked).toBe(true);
+    expect(previous.enabled && next.enabled).toBe(true);
+    previous.action();
+    next.action();
+    expect(stepDocument.mock.calls).toEqual([[-1], [1]]);
     undo();
     expect(second.undo).toHaveBeenCalledOnce();
     input.focus();
+    next.action();
+    expect(stepDocument).toHaveBeenCalledTimes(2);
     undo();
     await waitFor(() => expect(native.installed).toBe(false));
     input.blur();

@@ -307,6 +307,14 @@ export default function App() {
     [currentId],
   );
 
+  const stepDocument = useCallback((delta: -1 | 1) => {
+    const at = orderedTabs.findIndex((doc) => doc.id === currentId);
+    const count = orderedTabs.length;
+    if (!count) return;
+    const index = at < 0 ? (delta === 1 ? 0 : count - 1) : (at + delta + count) % count;
+    void showDoc(orderedTabs[index].id);
+  }, [currentId, orderedTabs, showDoc]);
+
   /**
    * 标签快捷键：Ctrl / Cmd + W 关当前标签，Ctrl + Tab / Ctrl + Shift + Tab 在标签之间切换。
    * 焦点在输入框、可编辑区里时让给它们（打字时不抢键）。
@@ -334,17 +342,12 @@ export default function App() {
         return;
       }
       if (event.key !== "Tab" || orderedTabs.length === 0) return;
-      const ids = orderedTabs.map((doc) => doc.id);
-      const at = currentId == null ? -1 : ids.indexOf(currentId);
-      const delta = event.shiftKey ? -1 : 1;
-      const next = ids[(at + delta + ids.length) % ids.length] ?? ids[0];
-      if (!next) return;
       event.preventDefault();
-      void showDoc(next);
+      stepDocument(event.shiftKey ? -1 : 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [currentId, orderedTabs, closeTab, showDoc, view, saveProject]);
+  }, [currentId, orderedTabs, closeTab, stepDocument, view, saveProject]);
 
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
@@ -435,6 +438,7 @@ export default function App() {
               onCloseDoc={() => {
                 if (currentId) void closeTab(currentId);
               }}
+              onStepDocument={orderedTabs.length > 1 && currentId ? stepDocument : undefined}
               onCloseAllDocs={() => closeTabs(orderedTabs.map((doc) => doc.id))}
               onOpenDialog={openOpenDialog}
               rememberedView={mountedView}

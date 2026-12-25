@@ -3478,6 +3478,8 @@
   "desktopMenu": {
     "edit": "編輯",
     "window": "視窗",
-    "scale": "顯示比例"
+    "scale": "顯示比例",
+    "previous": "顯示上一個文件",
+    "next": "顯示下一個文件"
   }
 }

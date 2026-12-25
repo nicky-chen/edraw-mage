@@ -212,6 +212,7 @@ export interface EditorViewProps {
    */
   onCloseDoc?: () => void;
   onCloseAllDocs?: () => void;
+  onStepDocument?: (delta: -1 | 1) => void;
   /**
    * 外壳要它打开某个右侧面板（首页的「帮助中心」进编辑器看操作指南）。带上每次不同的
    * `nonce`：同一个请求再发一次也要生效，不然上次停在样式面板时就切不回指南。
@@ -398,6 +399,7 @@ export function EditorView({
   onNewDoc,
   onCloseDoc,
   onCloseAllDocs,
+  onStepDocument,
   showPanel,
   onOpenDialog,
   rememberedView,
@@ -1841,6 +1843,7 @@ export function EditorView({
     save: projects ? (as) => projects.save(as) : undefined,
     importFile: projects ? () => projects.pick(true) : undefined,
     closeAll: onCloseAllDocs,
+    stepDocument: onStepDocument,
   }, !!(editingId || slideshow || capture || bitmapEdit || chart || verticalDoc));
 
   const saveEmbedded = (id?:string) => async ({name,data_url}:ImageContent) => {

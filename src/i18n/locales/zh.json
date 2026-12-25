@@ -992,6 +992,8 @@
   "desktopMenu": {
     "edit": "编辑",
     "window": "窗口",
+    "previous": "显示上一个文档",
+    "next": "显示下一个文档",
     "scale": "显示比例"
   },
   "status": {

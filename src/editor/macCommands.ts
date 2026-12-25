@@ -17,6 +17,7 @@ export type MacBranch = { label: string; children: (MacBranch | MacCommand | nul
 export type MacExtras = {
   importFile?: () => void;
   closeAll?: () => void;
+  stepDocument?: (delta: -1 | 1) => void;
   save?: (as: boolean) => void;
   settings: () => void;
   table: () => void;
@@ -189,5 +190,11 @@ export function macCommands(a: EditorActions, t: TFunction, extras: MacExtras) {
       reveal(() => a.openPanel("guide")),
     ),
   );
-  return { file, edit, insert, view, help, window: t("desktopMenu.window") };
+  const window = branch(
+    "desktopMenu.window",
+    null,
+    command("desktopMenu.previous", () => extras.stepDocument?.(-1), !!extras.stepDocument),
+    command("desktopMenu.next", () => extras.stepDocument?.(1), !!extras.stepDocument),
+  );
+  return { file, edit, insert, view, help, window };
 }

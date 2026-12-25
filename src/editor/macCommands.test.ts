@@ -98,7 +98,7 @@ describe("桌面系统菜单", () => {
   it.each(LANGUAGES)("所有命令使用 %s 词条", (lang) => {
     const { a, extras } = fixture();
     const m = macCommands(a, i18n.getFixedT(lang), extras);
-    for (const row of [m.file, m.edit, m.insert, m.view, m.help].flatMap(commands)) {
+    for (const row of [m.file, m.edit, m.insert, m.view, m.help, m.window].flatMap(commands)) {
       expect(row.label).toBeTruthy();
       expect(row.label).not.toMatch(/^[a-zA-Z]+\.[a-zA-Z]+/);
       expect(row.run).toBeTypeOf("function");

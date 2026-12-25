@@ -15,7 +15,7 @@ function entries(m: Model) {
     result.push(item);
     if ("children" in item) item.children.forEach(add);
   }
-  [m.file, m.edit, m.insert, m.view, m.help].forEach(add);
+  [m.file, m.edit, m.insert, m.view, m.help, m.window].forEach(add);
   return result;
 }
 
@@ -65,7 +65,8 @@ async function build(model: Model) {
       slots.push({ handle, label: node.label, disabled: false });
       const list = [];
       for (const child of node.children) list.push(await create(child));
-      await handle.insert(list, 0);
+      if (handle === win) await handle.append(list);
+      else await handle.insert(list, 0);
       return handle;
     }
     const checkable = node.checked !== undefined;
@@ -97,15 +98,10 @@ async function build(model: Model) {
   await menu.insert([await create(model.edit), await create(model.insert)], 2);
   await create(model.view, view);
   await create(model.help, help);
-  await win.setText(model.window);
-  let windowTitle = model.window;
+  await create(model.window, win);
   return {
     menu,
     async update(next: NonNullable<typeof current>) {
-      if (windowTitle !== next.model.window) {
-        await win.setText(next.model.window);
-        windowTitle = next.model.window;
-      }
       await Promise.all(
         next.rows.map(async (row, i) => {
           const slot = slots[i];
