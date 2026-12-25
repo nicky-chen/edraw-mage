@@ -1615,7 +1615,7 @@ export function CanvasStage({
           };
       const next = await session.insertTextBox(box.x, box.y, box.width, box.height, zoom, {
         ...actions.textDefaults,
-        ...(vertical && { style: textStylePatch({writing_mode: "vertical_rl"}) }),
+        ...(vertical && { style: textStylePatch({ ...actions.textDefaults?.style, writing_mode: "vertical_rl" }) }),
       });
       onEditingChange(next?.selection?.ids[0] ?? null);
       return;

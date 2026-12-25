@@ -17,7 +17,7 @@ import { Icon } from "@/components/icons/Icon";
 import { ViewGroups } from "./ViewGroups";
 import { ThemeGallery } from "./ThemeGallery";
 import documentColors from "@/lib/documentColors.json";
-import { textStylePatch, useEditorActions, type RibbonTabId } from "@/lib/editorActions";
+import { useEditorActions, type RibbonTabId } from "@/lib/editorActions";
 import { ZOOM_PRESETS, zoomOfPreset, zoomPresetOf } from "@/lib/zoomPresets";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +44,7 @@ import {
   ListStyleSplitButton,
   PathLabelMenu,
   TextAlignMenu,
+  MAX_FONT_SIZE,
   useTextFormat,
 } from "./fontGroup";
 import { hideCaptureKey, nativeCapture } from "@/lib/screenCapture";
@@ -101,6 +102,7 @@ function HomeTab() {
   const [editingText, setEditingText] = useState<"font" | "paragraph" | null>(null);
   const caps = selectionCaps(scene);
   const hasSelection = caps.items.some((item) => allowsStyle(item, caps.count, "text"));
+  const canFormat = hasSelection || (!!scene && !scene.selection?.ids.length);
   // 文字的当前值：字体 / 字号各自混合时留空，增减按第一项（它自己的文字样式，设了样式还没输入文字也给，
   // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
   // 对齐方式要全部一致才标当前格
@@ -112,7 +114,7 @@ function HomeTab() {
         label: t("ribbon.typeset.title"),
         triggerRef: textTrigger,
         dialog: true,
-        disabled: !hasSelection,
+        disabled: !canFormat,
         onClick: () => { loadFonts(); setEditingText("font"); },
       }}>
         <Stack className="home-fonts gap-2.5 pt-1">
@@ -120,36 +122,30 @@ function HomeTab() {
             <FontFamilyCombo
               value={fontFamily}
               fonts={fonts}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onOpen={loadFonts}
               onPick={(font_family) => text({ font_family })}
             />
-            <FontSizeCombo value={mixedSize ? null : fontSize} disabled={!hasSelection} onPick={(font_size) => text({ font_size })} />
+            <FontSizeCombo value={mixedSize ? null : fontSize} disabled={!canFormat} onPick={(font_size) => text({ font_size })} />
             <SmallButton
               icon="fontUp"
               label={b("fontIncrease")}
               iconOnly
-              disabled={!hasSelection}
-              onClick={() =>
-                actions.setTextStyle(textStylePatch({ font_size: fontSize + FONT_STEP }))
-              }
+              disabled={!canFormat || fontSize >= MAX_FONT_SIZE}
+              onClick={() => text({ font_size: Math.min(MAX_FONT_SIZE, fontSize + FONT_STEP) })}
             />
             <SmallButton
               icon="fontDown"
               label={b("fontDecrease")}
               iconOnly
-              disabled={!hasSelection || fontSize <= FONT_STEP}
-              onClick={() =>
-                actions.setTextStyle(
-                  textStylePatch({ font_size: Math.max(FONT_STEP, fontSize - FONT_STEP) }),
-                )
-              }
+              disabled={!canFormat || fontSize <= 1}
+              onClick={() => text({ font_size: Math.max(1, fontSize - FONT_STEP) })}
             />
             {/* 文本对齐：水平 × 垂直十二格，一点同时定两个方向 */}
             <TextAlignMenu
               align={align}
               vAlign={vAlign}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onMore={() => { loadFonts(); setEditingText("paragraph"); }}
               onPick={(align, v_align) => text({ align, v_align })}
             />
@@ -162,7 +158,7 @@ function HomeTab() {
               label={b("bold")}
               iconOnly
               active={every((item) => item.bold)}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onClick={() => text({ bold: !every((item) => item.bold) })}
             />
             <SmallButton
@@ -170,7 +166,7 @@ function HomeTab() {
               label={b("italic")}
               iconOnly
               active={every((item) => item.italic)}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onClick={() => text({ italic: !every((item) => item.italic) })}
             />
             <SmallButton
@@ -178,7 +174,7 @@ function HomeTab() {
               label={b("underline")}
               iconOnly
               active={every((item) => item.underline)}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onClick={() => text({ underline: !every((item) => item.underline) })}
             />
             <SmallButton
@@ -186,7 +182,7 @@ function HomeTab() {
               label={b("strike")}
               iconOnly
               active={every((item) => item.strike)}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onClick={() => text({ strike: !every((item) => item.strike) })}
             />
             <SmallButton
@@ -216,7 +212,7 @@ function HomeTab() {
             <PathLabelMenu label={b("textOnPath")} disabled={!hasSelection || caps.connectorCount !== caps.count} />
             <LineSpacingMenu
               value={lineHeight}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onPick={(line_height) => text({ line_height })}
             />
             {/* 项目符号或编号：主体切换默认项目符号，箭头选样式 */}
@@ -230,20 +226,20 @@ function HomeTab() {
               noneLabel={m("noHighlight")}
               themeColors={documentColors.highlight.theme}
               standardColors={documentColors.highlight.presets}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onChange={(color) => text({ highlight: { color } })}
             />
             <ColorMenuButton
               label={b("fontColor")}
               look="bar"
               value={textStyle?.color ?? null}
-              disabled={!hasSelection}
+              disabled={!canFormat}
               onChange={(color) => text({ color })}
             />
           </Row>
         </Stack>
       </RibbonGroup>
-      {editingText && scene && hasSelection && (
+      {editingText && scene && canFormat && (
         <TextSettingsDialog
           initialPage={editingText}
           initial={textStyle ?? scene.text_defaults}

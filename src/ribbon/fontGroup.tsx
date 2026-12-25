@@ -12,6 +12,8 @@ import { Icon } from "@/components/icons/Icon";
 import listFormats from "@/lib/listFormats.json";
 import {
   everyTextStyle,
+  mergeTextPreset,
+  textPresetPreview,
   selectionTextStyles,
   textStylePatch,
   useEditorActions,
@@ -44,7 +46,7 @@ const ICON_BUTTON = cn(TOOL_BUTTON, "w-7 gap-1 rounded-md px-0");
 
 /** 「字体和段落」分组共用的当前值与动作。 */
 export interface TextFormat {
-  /** 第一个选中元素的文字样式：元素自己的样式（设了样式还没输入文字也给），没有文字样式为 undefined。 */
+  /** 空选时回显新文本预设，否则取第一个选中元素的文字样式：元素自己的样式（设了样式还没输入文字也给），没有文字样式为 undefined。 */
   style: TextStyle | undefined;
   /** 没选中、或选中元素没有文字样式时，字体 / 字号显示新文字的默认值。 */
   fontFamily: string;
@@ -52,7 +54,7 @@ export interface TextFormat {
   mixedSize: boolean;
   /** 全部选中元素都满足才为真（多选的混合态不亮）；切换样式的目标值取它的反面。 */
   every: (predicate: (style: TextStyle) => boolean) => boolean;
-  /** 全部选中元素一致的对齐方式；不一致（或没选中）为 undefined——对齐宫格里就不标当前格。 */
+  /** 全部选中元素一致的对齐方式；不一致为 undefined——对齐宫格里就不标当前格。 */
   align: TextAlign | undefined;
   vAlign: VAlign | undefined;
   lineHeight: number | undefined;
@@ -62,8 +64,11 @@ export interface TextFormat {
 
 /** 功能区「字体和段落」分组的当前值：从编辑器动作里取场景算出来。 */
 export function useTextFormat(): TextFormat {
-  const { scene, setTextStyle } = useEditorActions();
-  const styles = selectionTextStyles(scene);
+  const { scene, setTextStyle, textDefaults, setTextDefaults } = useEditorActions();
+  const preset = scene && !scene.selection?.ids.length;
+  const styles = preset
+    ? [textPresetPreview(scene.text_defaults, textDefaults?.style)]
+    : selectionTextStyles(scene);
   const style = styles[0];
   const family = style?.font_family ?? scene?.text_defaults.font_family ?? "";
   const size = style?.font_size ?? scene?.text_defaults.font_size ?? 10;
@@ -85,7 +90,13 @@ export function useTextFormat(): TextFormat {
     every: (predicate) => everyTextStyle(styles, predicate),
     align: style && sameForAll("align") ? style.align : undefined,
     vAlign: style && sameForAll("v_align") ? style.v_align : undefined,
-    text: (patch) => setTextStyle(textStylePatch(patch)),
+    text: (patch) => {
+      if (preset) {
+        setTextDefaults?.({ ...textDefaults, style: mergeTextPreset(textDefaults?.style, patch) });
+      } else {
+        setTextStyle(textStylePatch(patch));
+      }
+    },
   };
 }
 
@@ -732,9 +743,10 @@ function LineSpacingOptions({
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
   const [custom, setCustom] = useState(false);
-  const { scene, setTextStyle } = useEditorActions();
+  const { scene } = useEditorActions();
+  const { style, text } = useTextFormat();
   const styles = selectionTextStyles(scene);
-  const distance = styles[0]?.letter_spacing ?? 0;
+  const distance = style?.letter_spacing ?? 0;
   const same = styles.every((s) => (s?.letter_spacing ?? 0) === distance);
   const [letters, setLetters] = useState(false);
   const [letterDraft, setLetterDraft] = useState(String(distance));
@@ -744,7 +756,7 @@ function LineSpacingOptions({
     letterDraft.trim() !== "" && Number.isFinite(spacing) && spacing >= -20 && spacing <= 100;
   const setDistance = (letter_spacing: number) => {
     close();
-    setTextStyle(textStylePatch({ letter_spacing }));
+    text({ letter_spacing });
   };
   const [draft, setDraft] = useState(String(value ?? 1));
   const factor = Number(draft);

@@ -43,6 +43,24 @@ try {
       await p.goto(url);
       await p.locator('[data-doc-id="' + doc.id + '"]').click();
       await p.locator('[data-ribbon-tab="home"]').waitFor();
+      const tabList = p.getByRole("tablist", { name: t.qat.tabs });
+      const home = tabList.getByRole("tab", { name: t.tabs.home, exact: true });
+      const view = tabList.getByRole("tab", { name: t.tabs.view, exact: true });
+      const collapse = p.locator("[data-ribbon-collapse]");
+      const canvasTop = async () => (await p.locator("[data-canvas-viewport]").boundingBox()).y;
+      const top = await canvasTop();
+      await home.dblclick();
+      assert.equal(await collapse.getAttribute("aria-expanded"), "false");
+      const folded = await canvasTop();
+      assert(folded < top);
+      await view.click();
+      await p.locator('[data-ribbon-tab="view"]').waitFor();
+      assert.equal(await canvasTop(), folded);
+      await p.keyboard.press("Escape");
+      await p.locator('[data-ribbon-tab="view"]').waitFor({ state: "hidden" });
+      await home.dblclick();
+      assert.equal(await collapse.getAttribute("aria-expanded"), "true");
+      assert.equal(await canvasTop(), top);
       const baseline = new Map();
       for (const mixed of [false, true]) {
         if (mixed) {

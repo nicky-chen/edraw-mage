@@ -1974,10 +1974,11 @@ describe("编辑会话接线", () => {
     });
   });
 
-  it("没选中元素时：排列、样式、剪贴板按钮都不可用", async () => {
+  it("空选区允许预设文字，排列、图形样式、复制和剪切仍禁用", async () => {
     mocks.newDocument.mockImplementation(() => Promise.resolve(sceneWithRect({ selection: null })));
     await openEditor();
 
+    expect(screen.getByRole("button", { name: "加粗" })).toBeEnabled();
     for (const name of [
       "位置",
       "组合",
@@ -1989,7 +1990,6 @@ describe("编辑会话接线", () => {
       "线条",
       "复制",
       "剪切",
-      "加粗",
       "快速样式 1",
     ]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
@@ -2967,11 +2967,14 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("上标 / 下标 / 文本高光：作用于选中元素的整段文字，没选中时不可用", async () => {
+  it("上下标需要选区，高光还可预设给新文本", async () => {
     const empty = await openEditorWith({ selection: null });
     expect(screen.getByRole("button", { name: "上标" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "下标" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "文本高光颜色" })).toBeDisabled();
+    const highlight = screen.getByRole("button", { name: "文本高光颜色" });
+    expect(highlight).toBeEnabled();
+    fireEvent.click(highlight);
+    expect(mocks.setTextStyleOf).not.toHaveBeenCalled();
     empty.unmount();
 
     await openEditorWith({ selection: selectionOfRect });
@@ -4692,7 +4695,7 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
     expect(lastStyle()).toEqual({ ...emptyTextPatch, bold: false });
   });
 
-  it("没选中元素时快捷键什么都不做（不改默认文字样式）", async () => {
+  it("空选区格式快捷键同步按钮，仅预设新文本，不发选区命令", async () => {
     await openEditorWith({ selection: null });
     for (const [key, extra] of [
       ["b", { metaKey: true }],
@@ -4701,6 +4704,13 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
     ] as const) {
       fireEvent.keyDown(window, { key, ...extra });
     }
+    for (const name of ["加粗", "斜体", "下划线"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    }
+    fireEvent.keyDown(window, { key: "b", metaKey: true, repeat: true });
+    expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute("aria-pressed", "false");
     expect(mocks.setTextStyleOf).not.toHaveBeenCalled();
   });
 
@@ -6028,6 +6038,19 @@ describe("工具与剪贴板", () => {
     drag(viewport, [200, 200], [260, 240], svg);
     await waitFor(() => expect(mocks.insertShape).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(main("形状")).toHaveAttribute("aria-pressed", "false"));
+  });
+
+  it("竖排文本框插入时保留开始页预设，文字方向和样式一起提交", async () => {
+    const { container } = await openEditorWith({ selection: null });
+    fireEvent.click(main("加粗"));
+    fireEvent.click(screen.getByRole("tab", { name: "插入" }));
+    await pick("竖排文本", "在画布上绘制竖排文本");
+    const { svg, viewport } = canvasNodes(container);
+    drag(viewport, [100, 100], [140, 260], svg);
+    await waitFor(() => expect(mocks.insertText).toHaveBeenCalledWith(expect.objectContaining({
+      style: expect.objectContaining({ bold: true, writing_mode: "vertical_rl" }),
+    })));
+    expect(mocks.setTextStyleOf).not.toHaveBeenCalled();
   });
 
   it("文本工具：按下拖动时只有橡皮筋，松手按拖出来的大小放文本框并进入编辑", async () => {

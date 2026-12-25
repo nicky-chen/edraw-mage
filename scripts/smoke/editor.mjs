@@ -603,11 +603,21 @@ try {
         console.log("铅笔、八种绘图工具、保存符号与重新插入通过");
       }
       await button("选择").click();
+      const initialText = await call("scene_get", {zoom: 1});
+      const customSize = p.getByRole("textbox", { name: "自定义字号" });
+      const originalSize = await customSize.inputValue();
+      await customSize.fill("17.5");
+      await customSize.press("Enter");
+      await button("加粗").click();
+      await p.keyboard.press("Control+i");
+      for (const label of ["加粗", "斜体"])
+        assert.equal(await button(label).getAttribute("aria-pressed"), "true");
       const textMenu = await open("文本");
       await textMenu.getByText("自动换行").click();
       await open("文本");
       await textMenu.getByText("不自动调整文本框大小").click();
       const beforeTextBox = await call("scene_get", {zoom:1});
+      assert.deepEqual(beforeTextBox.history, initialText.history);
       await button("文本").click();
       await p.mouse.move(540, 370);
       await p.mouse.down();
@@ -615,6 +625,10 @@ try {
       await p.mouse.up();
       await p.locator("[data-canvas-viewport] [contenteditable=true]").waitFor();
       const textScene = await call("scene_get", { zoom: 1 });
+      const insertedStyle = textScene.items[0].text_style;
+      assert.equal(insertedStyle.font_size, 17.5);
+      assert.equal(insertedStyle.bold, true);
+      assert.equal(insertedStyle.italic, true);
       assert.equal(textScene.items[0].text_wrap, false);
       assert.equal(textScene.items[0].auto_fit ?? "none", "none");
       assert.equal(textScene.history.undo.length, 1);
@@ -627,6 +641,12 @@ try {
       const afterTextBox = await call("scene_get", {zoom:1});
       assert.deepEqual(afterTextBox.history, beforeTextBox.history);
       assert.deepEqual(afterTextBox.items, beforeTextBox.items);
+      assert.equal(await customSize.inputValue(), "17.5");
+      await customSize.fill(originalSize);
+      await customSize.press("Enter");
+      await button("加粗").click();
+      await p.keyboard.press("Control+i");
+      console.log("空选预设与快捷键同步，插入文本框一步生效，取消后保留预设和历史");
       await button("选择").click();
       const arrangement = async (name) => {
         await button(name).click();

@@ -589,6 +589,28 @@ describe("功能区顶部 · 命令搜索", () => {
 });
 
 describe("功能区顶部 · 最小化", () => {
+  it("双击只切页一次，折叠和固定展开与右侧按钮共享状态", () => {
+    const view = renderRibbon();
+    const twice = (name: string) => {
+      const tab = screen.getByRole("tab", { name });
+      fireEvent.click(tab, { detail: 1 });
+      fireEvent.click(tab, { detail: 2 });
+      fireEvent.doubleClick(tab);
+    };
+    expect(tabpanel()).not.toHaveClass("shadow-md");
+    twice("开始");
+    expect(view.onTabChange).toHaveBeenCalledTimes(1);
+    expect(isCollapsed()).toBe(true);
+    expect(tabpanel()).toBeNull();
+    expect(screen.getByRole("button", { name: "展开功能区" })).toHaveAttribute("aria-expanded", "false");
+    twice("视图");
+    expect(view.onTabChange).toHaveBeenCalledTimes(2);
+    expect(isCollapsed()).toBe(false);
+    fireEvent.pointerDown(screen.getByTestId("outside"));
+    expect(tabpanel()).toHaveTextContent("幻灯片");
+    expect(screen.getByRole("button", { name: "最小化功能区" })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("最小化后内容不占位置；点任一选项卡临时展开那一页；状态记在本地", () => {
     const view = renderRibbon();
     expect(tabpanel()).toBeInTheDocument();
@@ -599,6 +621,7 @@ describe("功能区顶部 · 最小化", () => {
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
     expect(view.onTabChange).toHaveBeenCalledWith("view");
     expect(tabpanel()).toHaveTextContent("幻灯片");
+    expect(tabpanel()).toHaveClass("absolute", "shadow-md");
     // 临时展开不改变最小化状态
     expect(isCollapsed()).toBe(true);
     expect(screen.getByRole("button", { name: "展开功能区" })).toBeInTheDocument();

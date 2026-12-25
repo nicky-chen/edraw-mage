@@ -405,7 +405,7 @@ export function Ribbon({
   });
 
   return (
-    <div ref={rootRef} className="shrink-0" onClick={onActionClick}>
+    <div ref={rootRef} className="relative shrink-0" onClick={onActionClick}>
       <RibbonHint host={rootRef} />
       <div className="editor-commands flex h-8 items-center whitespace-nowrap bg-secondary">
         <QatButton icon="back" label={t("qat.back")} onClick={afterAction(onBack)} />
@@ -470,7 +470,12 @@ export function Ribbon({
                   onClick={(event) => {
                     // 切选项卡不算「执行动作」：临时展开的面板正是靠它展开的
                     event.stopPropagation();
-                    clickTab(id);
+                    // 双击的第一次 click 已经切页，第二次不再开关临时面板。
+                    if (event.detail < 2) clickTab(id);
+                  }}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    toggleCollapsed();
                   }}
                   className={cn(
                     "relative flex h-full items-center gap-0.5 px-2 text-xs text-foreground hover:text-primary",
@@ -538,7 +543,7 @@ export function Ribbon({
             onClick={toggleCollapsed}
             className="flex h-6 w-6 items-center justify-center rounded-sm text-foreground hover:bg-background"
           >
-            <Icon name={collapsed ? "chevronsDown" : "chevronsUp"} size={16} />
+            <Icon name={collapsed ? "caretDown" : "caretUp"} size={16} />
           </button>
         </div>
       </div>
@@ -567,11 +572,12 @@ export function Ribbon({
               }}
               data-ribbon-tab={tab}
               hidden={!shown}
-              className={
+              className={cn(
                 shown
                   ? "flex h-ribbon items-stretch overflow-x-auto border-b border-border bg-background"
-                  : "hidden"
-              }
+                  : "hidden",
+                shown && collapsed && "absolute inset-x-0 top-full z-20 shadow-md",
+              )}
             >
               {Content ? <Content /> : null}
             </div>

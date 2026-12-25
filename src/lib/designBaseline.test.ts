@@ -340,6 +340,7 @@ describe("设计基线 · 海拔", () => {
       "src/components/ui/Modal.tsx": /^shadow-lg$/,
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
       "src/ribbon/RibbonMenu.tsx": /^shadow-md$/,
+      "src/ribbon/Ribbon.tsx": /^shadow-md$/, // 折叠后临时展开的浮层
       "src/components/PropertyFields.tsx": /^shadow-md$/,
       "src/ribbon/SheetCombo.tsx": /^shadow-md$/,
       "src/ribbon/MapDialog.tsx": /^shadow-md$/, // 地名搜索候选浮层

@@ -415,8 +415,8 @@ export interface EditorActions {
   openLayout: () => void;
   openMaterials: (pane: "template" | "chart" | "image" | "icon" | "sticker" | "timeline" | "echarts") => void;
   insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"], timelineCount?: TemplateInsertRequest["timeline_count"]) => void;
-  textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit">;
-  setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit">) => void;
+  textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style">;
+  setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style">) => void;
   saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;
   fontsLoading: boolean;
   openGridSetup: () => void;
@@ -669,6 +669,22 @@ export function textStylePatch(patch: Partial<TextStylePatch>): TextStylePatch {
     script: patch.script ?? null,
     highlight: patch.highlight ?? null,
   };
+}
+
+/** 空选区的预设只覆盖实际调整过的字段。false、0 和显式清除高光都要保留。 */
+function changedTextFields(patch: Partial<TextStylePatch>) {
+  return Object.fromEntries(Object.entries(patch).filter(([, value]) => value != null));
+}
+
+export function mergeTextPreset(previous: TextStylePatch | undefined, patch: Partial<TextStylePatch>) {
+  return textStylePatch({ ...previous, ...changedTextFields(patch) });
+}
+
+/** 仅用于预设的工具栏回显。实际插入时由引擎按当时的文档默认值应用补丁。 */
+export function textPresetPreview(base: TextStyle, patch?: TextStylePatch): TextStyle {
+  if (!patch) return base;
+  const { highlight, ...fields } = patch;
+  return { ...base, ...changedTextFields(fields), highlight: highlight ? highlight.color : base.highlight };
 }
 
 /**

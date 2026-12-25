@@ -58,6 +58,7 @@ import {
   everyTextStyle,
   formatShortcutField,
   formatToggle,
+  mergeTextPreset,
   selectionTextStyles,
   textStylePatch,
   type DrawTool,
@@ -765,10 +766,7 @@ export function EditorView({
         }
       }
       const nudge = !mod && ARROW_NUDGES[event.key];
-      // 文字格式快捷键（Cmd / Ctrl + B / I / U）改的字段；有选中元素时才管（不改默认文字样式）
-      const formatField = session.scene?.selection?.ids.length
-        ? formatShortcutField(event)
-        : undefined;
+      const formatField = session.scene ? formatShortcutField(event) : undefined;
       // 回车 / F2 进入文字编辑的对象：唯一选中的那个元素（图形 / 文字 / 连接线都能带文字；
       // 图片走各自的编辑器）
       const selected = session.scene?.selection?.ids;
@@ -845,7 +843,15 @@ export function EditorView({
         // 文字格式快捷键（Cmd / Ctrl + B / I / U）：作用于选中元素的整段文字。全部选中元素都开着
         // 才关，否则开（混合态按一下全开，再按一下全关）
         event.preventDefault();
-        const caps = selectionCaps(session.scene);
+        const current = session.scene;
+        if (current && !current.selection?.ids.length) {
+          if (!event.repeat) setTextDefaults((defaults) => {
+            const on = defaults.style?.[formatField] ?? current.text_defaults[formatField];
+            return { ...defaults, style: mergeTextPreset(defaults.style, formatToggle(formatField, !on)) };
+          });
+          return;
+        }
+        const caps = selectionCaps(current);
         if (!caps.items.some((item) => allowsStyle(item, caps.count, "text"))) return;
         const on = everyTextStyle(
           selectionTextStyles(session.scene),

@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { changeLanguage } from "@/i18n";
 import documentColors from "@/lib/documentColors.json";
-import type { EditorActions } from "@/lib/editorActions";
-import { EditorActionsContext } from "@/lib/editorActions";
+import type { TextStyle } from "@/lib/types/bindings/TextStyle";
+import { type EditorActions, EditorActionsContext, mergeTextPreset, textPresetPreview, textStylePatch } from "@/lib/editorActions";
 
 import { makeActions } from "./testActions";
 import { clearRecentColors } from "@/lib/recentColors";
@@ -14,7 +14,7 @@ import { Ribbon } from "./Ribbon";
 import { FontSizeCombo } from "./fontGroup";
 
 /** 新文字的默认样式（与引擎的 `TextStyle::default()` 一致）。 */
-const TEXT_DEFAULTS = {
+const TEXT_DEFAULTS: TextStyle = {
   font_family: "Microsoft YaHei",
   font_size: 10,
   color: "#191919",
@@ -666,29 +666,48 @@ describe("功能区「字体和段落」分组", () => {
     expect(screen.queryByRole("menuitemradio")).toBeNull();
   });
 
-  it("没选中元素时整组禁用（不改默认文字样式）", () => {
-    renderHome(sceneOf([itemOf()], []));
+  it("空选时预设新文字，路径、上下标和列表仍需要选区", () => {
+    const setTextDefaults = vi.fn();
+    const { setTextStyle } = renderHome(sceneOf([itemOf()], []), {
+      setTextDefaults,
+      textDefaults: { wrap: false, style: textStylePatch({ font_size: 18, bold: true }) },
+    });
     for (const name of [
-      "字体",
-      "字号",
-      "增大字号",
-      "减小字号",
-      "文本对齐",
-      "加粗",
-      "斜体",
-      "下划线",
-      "删除线",
-      "上标",
-      "下标",
-      "行间距",
-      "项目符号或编号",
-      "项目符号或编号选项",
-      "文本高光颜色",
-      "字体颜色",
-    ]) {
+      "字体", "字号", "增大字号", "减小字号", "文本对齐", "加粗", "斜体", "下划线",
+      "删除线", "行间距", "文本高光颜色", "字体颜色", "文本设置",
+    ]) expect(button(name), name).toBeEnabled();
+    for (const name of ["上标", "下标", "文本在路径上", "项目符号或编号", "项目符号或编号选项"])
       expect(button(name), name).toBeDisabled();
-    }
-    // 字体 / 字号显示新文字的默认值
-    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("10");
+    expect(screen.getByRole("textbox", { name: "自定义字号" })).toHaveValue("18");
+    expect(button("加粗")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(button("加粗"));
+    expect(setTextDefaults.mock.lastCall?.[0]).toMatchObject({
+      wrap: false, style: { font_size: 18, bold: false },
+    });
+    expect(setTextStyle).not.toHaveBeenCalled();
   });
+
+  it.each([{kind: "image"}, {locked: true}, {protection: {style: true}}])(
+    "不可写选区不会误入新文字预设 %o", (item) => {
+      renderHome(sceneOf([itemOf(item)]));
+      for (const name of ["加粗", "字号", "行间距", "文本设置"]) expect(button(name)).toBeDisabled();
+    },
+  );
+
+  it("预设合并保留未改项，允许取消高光、加粗和字距", () => {
+    const first = textStylePatch({ bold: true, color: "#223344", highlight: { color: "#abcdff" }, letter_spacing: 2 });
+    const next = mergeTextPreset(first, textStylePatch({ bold: false, highlight: { color: null }, letter_spacing: 0 }));
+    expect(textPresetPreview(TEXT_DEFAULTS, next)).toMatchObject({
+      bold: false, color: "#223344", letter_spacing: 0, highlight: null, font_size: 10,
+    });
+    expect(textPresetPreview(TEXT_DEFAULTS, first).highlight).toBe("#abcdff");
+  });
+
+  it.each([[399, "增大字号", 400], [2, "减小字号", 1]] as const)(
+    "字号 %s 从按钮调整时与输入框范围一致", (font_size, name, expected) => {
+      const { lastPatch } = renderHome(sceneOf([itemOf({ text_style: { ...TEXT_DEFAULTS, font_size } })]));
+      fireEvent.click(button(name));
+      expect(lastPatch()).toMatchObject({ font_size: expected });
+    },
+  );
 });
