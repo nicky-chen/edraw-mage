@@ -179,7 +179,7 @@ export function DesignDefaults() {
   const { loadFonts } = useEditorActions();
   return (
     <>
-      <RibbonMenu
+      <RibbonMenu searchCommand="design.connectorStyle"
         label={t("ribbon.connectorStyle")}
         icon="connectorStyle"
         pinTitle={t("ribbon.defaults.connector")}
@@ -187,7 +187,7 @@ export function DesignDefaults() {
       >
         <ConnectorChoices />
       </RibbonMenu>
-      <RibbonMenu
+      <RibbonMenu searchCommand="design.textStyle"
         label={t("ribbon.textStyle")}
         icon="textStyle"
         pinTitle={t("ribbon.defaults.font")}

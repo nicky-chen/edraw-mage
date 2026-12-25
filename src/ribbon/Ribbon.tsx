@@ -263,13 +263,16 @@ export function Ribbon({
     // 已经临时展开的又是这一页：再点一下收回去
     setPoppedOut((open) => !(open && id === activeTab));
   };
-  // 需要第二步的搜索结果在目标面板挂载后打开原下拉，沿用它的键盘导航和归焦。
+  // 目标面板挂载后打开原下拉或窗口，分体按钮只触发箭头。
   const [searchMenu, setSearchMenu] = useState<{ id: string }>();
   useLayoutEffect(() => {
     if (!searchMenu) return;
-    const trigger = activePanel.current?.querySelector<HTMLButtonElement>(
-      `[data-search-command="${searchMenu.id}"] button[aria-haspopup="menu"]`,
+    const control = activePanel.current?.querySelector<HTMLElement>(
+      `[data-search-command="${searchMenu.id}"]`,
     );
+    const trigger = control instanceof HTMLButtonElement
+      ? control
+      : control?.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
     if (!trigger || trigger.disabled) return;
     trigger.focus();
     if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();

@@ -68,6 +68,7 @@ export function PageFieldMenu({ kind }: { kind: "number" | "date" }) {
   const { t } = useTranslation();
   return (
     <RibbonMenu
+      searchCommand={kind === "number" ? "insert.pageNumber" : "insert.date"}
       trigger={BigButtonTrigger}
       label={t(kind === "number" ? "ribbon.pageNumber" : "ribbon.date")}
       icon={kind === "number" ? "insertNumber" : "insertDate"}

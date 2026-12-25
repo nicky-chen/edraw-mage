@@ -40,12 +40,14 @@ export function BigButton({
   compact = false,
   expanded,
   description,
-}: RibbonButtonProps & { iconSize?: number; tall?: boolean; compact?: boolean }) {
+  searchCommand,
+}: RibbonButtonProps & { searchCommand?: string; iconSize?: number; tall?: boolean; compact?: boolean }) {
   return (
     <button
       type="button"
       title={description ? undefined : label}
       data-big-command={icon}
+      data-search-command={searchCommand}
       aria-description={description}
       aria-label={label}
       aria-pressed={active}

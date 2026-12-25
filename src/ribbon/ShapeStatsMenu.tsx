@@ -126,6 +126,7 @@ export function ShapeStatsMenu() {
     <>
       <BigButton
         icon="statistics"
+        searchCommand="advanced.shapeStats"
         label={t("ribbon.shapeStats")}
         onClick={(event) => {
           // WebKit 鼠标点击按钮不会自动聚焦，窗口关闭时仍应回到入口。

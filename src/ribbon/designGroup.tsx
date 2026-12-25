@@ -122,7 +122,7 @@ export function BorderTitleButton() {
   const pageName = scene?.page.name ?? "";
   const label = t("ribbon.borderTitle");
   return (
-    <RibbonMenu
+    <RibbonMenu searchCommand="design.borderTitle"
       label={label}
       icon="borderTitle"
       disabled={!scene}
@@ -205,7 +205,7 @@ export function BackgroundImageButton() {
     });
   };
   return (
-    <RibbonMenu
+    <RibbonMenu searchCommand="design.bgImage"
       label={label}
       icon="bgImage"
       disabled={!scene}
@@ -245,7 +245,7 @@ export function WatermarkButton() {
   const presetOf = (id: (typeof WATERMARK_PRESET_IDS)[number]) =>
     watermarkPreset(t(`ribbon.watermarkMenu.presets.${id}`));
   return (
-    <RibbonMenu
+    <RibbonMenu searchCommand="design.watermark"
       label={label}
       icon="watermark"
       disabled={!scene}

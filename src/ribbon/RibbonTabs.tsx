@@ -284,7 +284,7 @@ function InsertTab() {
       </RibbonGroup>
       <RibbonGroup label={g("table")}>
         {/* 表格：下拉是 8×8 网格选择器，底部「插入表格选项…」打完整对话框 */}
-        <RibbonMenu icon="insertTable" label={b("table")} trigger={BigButtonTrigger}>
+        <RibbonMenu searchCommand="insert.table" icon="insertTable" label={b("table")} trigger={BigButtonTrigger}>
           <TablePicker onInsert={insertTable} onOpenOptions={() => setTableDialog(true)} />
         </RibbonMenu>
       </RibbonGroup>
@@ -313,10 +313,10 @@ function InsertTab() {
       </RibbonGroup>
       <RibbonGroup label={g("parts")}>
         {/* 容器 / 形状：带下拉的大按钮，浮层是符号选择器（容器只列「标题栏与容器」分类） */}
-        <RibbonMenu icon="insertContainer" label={b("container")} trigger={BigButtonTrigger}>
+        <RibbonMenu searchCommand="insert.container" icon="insertContainer" label={b("container")} trigger={BigButtonTrigger}>
           <SymbolPicker category="frame" onPick={actions.insertSymbol} />
         </RibbonMenu>
-        <RibbonMenu icon="insertShape" label={b("shapePart")} trigger={BigButtonTrigger}>
+        <RibbonMenu searchCommand="insert.shape" icon="insertShape" label={b("shapePart")} trigger={BigButtonTrigger}>
           <SymbolPicker onPick={actions.insertSymbol} />
         </RibbonMenu>
       </RibbonGroup>
@@ -328,7 +328,7 @@ function InsertTab() {
           <RibbonMenuIconItem icon="verticalText" label={t(actions.scene?.selection?.ids.some(id=>actions.scene?.items.some(item=>item.id===id && item.kind!=="image")) ? "vertical.direction" : "vertical.draw")} onPick={actions.toggleVerticalText}/>
         </RibbonMenu>
         <BigButton icon="formula" label={b("formula")} onClick={actions.openFormula} />
-        <RibbonMenu
+        <RibbonMenu searchCommand="insert.symbolFont"
           icon="pageNumber"
           label={b("symbolFont")}
           trigger={BigButtonTrigger}
@@ -472,7 +472,7 @@ function DesignTab() {
             onClick={() => setGridBackground(actions, mode === "bgGrid")}
           />
         ))}
-        <RibbonMenu
+        <RibbonMenu searchCommand="design.bgColor"
           icon="bgColor"
           label={b("bgColor")}
           trigger={BigButtonTrigger}

@@ -166,7 +166,7 @@ export function ThemeGallery({ quick = false }: { quick?: boolean }) {
     );
   }
   return (
-    <RibbonMenu label={t("ribbon.theme")} disabled={!themes.length} trigger={ExpandThemes}>
+    <RibbonMenu searchCommand="design.theme" label={t("ribbon.theme")} disabled={!themes.length} trigger={ExpandThemes}>
       <RibbonMenuHeading>{t("personalTheme.recommended")}</RibbonMenuHeading>
       <Themes expanded />
       <RibbonMenuIconItem label={t("personalTheme.mine")} icon="theme" onPick={() => openThemeStudio(true)} />

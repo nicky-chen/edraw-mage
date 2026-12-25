@@ -606,6 +606,55 @@ describe("功能区顶部 · 命令搜索", () => {
       expect(view.actions.openExport).toHaveBeenLastCalledWith(kind);
     }
   });
+  it.each(["insert.table", "insert.container", "insert.pageNumber", "design.watermark",
+    "design.borderTitle", "design.pageSize", "design.orientation", "design.jumper", "design.unit"])(
+    "最小化时搜索 %s 直接打开原菜单，分体按钮不触发默认操作", async id => {
+      window.localStorage.setItem(COLLAPSED_KEY, "true");
+      const { actions } = renderRibbon();
+      fireEvent.change(search(), { target: { value: i18n.t("ribbon." + id.split(".")[1]) } });
+      const list = await screen.findByRole("listbox");
+      const row = within(list).getAllByRole("option").find(el => el.id.endsWith("-" + id));
+      expect(row).toBeDefined();
+      fireEvent.click(row!);
+      const trigger = document.querySelector(`[data-search-command="${id}"] button[aria-haspopup=menu]`);
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      expect(actions.page).not.toHaveBeenCalled();
+      expect(actions.insertTable).not.toHaveBeenCalled();
+      expect(actions.insertSymbol).not.toHaveBeenCalled();
+      expect(isCollapsed()).toBe(true);
+    },
+  );
+
+  it("统计窗口从最小化的功能区打开，只查询一次", async () => {
+    window.localStorage.setItem(COLLAPSED_KEY, "true");
+    const { actions } = renderRibbon();
+    fireEvent.change(search(), { target: { value: "形状统计" } });
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(await screen.findByRole("dialog", { name: "形状数量统计" })).toBeVisible();
+    expect(actions.pageStats).toHaveBeenCalledTimes(1);
+  });
+
+  it("搜索超链接、附件和注释时要求选区，模板打开左栏", async () => {
+    const empty = renderRibbon();
+    for (const key of ["hyperlink","attachment","annotation"]) {
+      fireEvent.change(search(), {target:{value:i18n.t("ribbon." + key)}});
+      await screen.findByRole("listbox");
+      expect(document.querySelector(`[id$="-insert.${key}"]`)).toBeNull();
+    }
+    empty.unmount();
+    const { actions } = renderRibbon({scene:testScene({selection:{ids:["e1"]}})});
+    for (const key of ["hyperlink","attachment","annotation","template"]) {
+      fireEvent.change(search(), {target:{value:i18n.t("ribbon." + key)}});
+      await screen.findByRole("listbox");
+      fireEvent.click(document.querySelector(`[id$="-insert.${key}"]`)!);
+    }
+    expect(actions.openLinkDialog).toHaveBeenCalledOnce();
+    expect(actions.openAttachments).toHaveBeenCalledOnce();
+    expect(actions.openNoteDialog).toHaveBeenCalledOnce();
+    expect(actions.openMaterials).toHaveBeenCalledWith("template");
+  });
+
   it("输入即筛：输入「主题」出结果，含 设计 / 主题；回车执行并切到它所在的选项卡", async () => {
     const view = renderRibbon();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
@@ -616,10 +665,12 @@ describe("功能区顶部 · 命令搜索", () => {
       .map((option) => option.textContent);
     expect(texts[0]).toBe("主题设计 · 美化");
     expect(texts.some((text) => text.startsWith("一键美化"))).toBe(true);
-    // 第一条是导航型的「主题」：回车只切到设计选项卡
+    // 直接展开画廊，浏览不改变主题。
     fireEvent.keyDown(search(), { key: "Enter" });
     expect(view.onTabChange).toHaveBeenCalledWith("design");
-    // 执行后清空并收起
+    expect(document.querySelector('[data-search-command="design.theme"] button[aria-haspopup=menu]'))
+      .toHaveAttribute("aria-expanded", "true");
+    expect(view.actions.applyTheme).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
     expect(search()).toHaveValue("");
   });

@@ -28,7 +28,7 @@ export function ThemeSchemeMenu() {
     );
   }
   return (
-    <RibbonMenu icon="color" label={label}>
+    <RibbonMenu searchCommand="design.color" icon="color" label={label}>
       <RibbonMenuHeading>{t(`theme.${current.id}`)}</RibbonMenuHeading>
       <div role="group" aria-label={label} className="px-1 py-0.5">
         {schemes.map((scheme, index) => (

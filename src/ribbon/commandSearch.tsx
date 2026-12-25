@@ -48,8 +48,8 @@ export interface CommandEntry {
   available?: (actions: EditorActions, files?: CommandContext["files"]) => boolean;
   checked?: (actions: EditorActions) => CheckState;
   shortcut?: string;
-  openMenu?: boolean;
-  /** 执行；导航型命令（要用户再选一步的，如主题画廊）只切到所在选项卡，这里留空。 */
+  openControl?: boolean;
+  /** 需要二次选择时由功能区打开原控件，其他命令直接执行。 */
   run?: (ctx: CommandContext) => void;
 }
 
@@ -270,7 +270,7 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "home.replaceShape",
-    openMenu: true,
+    openControl: true,
     available: ({ scene }) => arrangeCaps(selectionCaps(scene)).replaceShape,
     tab: "home",
     groupKey: "ribbon.groups.replace",
@@ -380,13 +380,37 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => actions.addPage(),
   },
   {
+    id: "insert.table", tab: "insert", groupKey: "ribbon.groups.table",
+    labelKey: "ribbon.table", openControl: true,
+  },
+  {
+    id: "insert.template", tab: "insert", groupKey: "ribbon.groups.illustration",
+    labelKey: "ribbon.template", run: ({ actions }) => actions.openMaterials("template"),
+  },
+  ...["pageNumber", "date"].map<CommandEntry>(key => ({
+    id: "insert." + key, tab: "insert", groupKey: "ribbon.groups.text",
+    labelKey: "ribbon." + key, openControl: true,
+  })),
+  ...(["hyperlink", "attachment", "annotation"] as const).map<CommandEntry>(key => ({
+    id: "insert." + key, tab: "insert", groupKey: "ribbon.groups.other",
+    labelKey: "ribbon." + key,
+    available: a => !!a.scene?.selection?.ids.length,
+    run: ({ actions }) => {
+      if (key === "hyperlink") actions.openLinkDialog();
+      else if (key === "attachment") actions.openAttachments();
+      else actions.openNoteDialog();
+    },
+  })),
+  {
     id: "insert.shape",
+    openControl: true,
     tab: "insert",
     groupKey: "ribbon.groups.parts",
     labelKey: "ribbon.shapePart",
   },
   {
     id: "insert.container",
+    openControl: true,
     tab: "insert",
     groupKey: "ribbon.groups.parts",
     labelKey: "ribbon.container",
@@ -414,11 +438,23 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "insert.symbolFont",
+    openControl: true,
     tab: "insert",
     groupKey: "ribbon.groups.text",
     labelKey: "ribbon.symbolFont",
   },
   // 设计
+  ...([
+    ["beautify", ["color", "connectorStyle", "textStyle"]],
+    ["background", ["bgImage", "borderTitle", "watermark"]],
+    ["pageSetup", ["jumper", "unit"]],
+  ] as const).flatMap(([group, keys]) => keys.map<CommandEntry>(key => ({
+    id: "design." + key, tab: "design", groupKey: "ribbon.groups." + group,
+    labelKey: "ribbon." + key, openControl: true,
+    available: a => key === "color"
+      ? !!a.themes.find(item => item.id === (a.theme ?? "default"))?.schemes.length
+      : !!a.scene,
+  }))),
   {
     id: "design.colors", tab: "design", groupKey: "ribbon.groups.beautify",
     labelKey: "replaceColors.title", available: a => !!a.scene?.items.length,
@@ -443,6 +479,8 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "design.theme",
+    openControl: true,
+    available: a => !!a.themes.length,
     tab: "design",
     groupKey: "ribbon.groups.beautify",
     labelKey: "ribbon.theme",
@@ -472,6 +510,7 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "design.bgColor",
+    openControl: true,
     tab: "design",
     groupKey: "ribbon.groups.background",
     labelKey: "ribbon.bgColor",
@@ -493,12 +532,14 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "design.orientation",
+    openControl: true,
     tab: "design",
     groupKey: "ribbon.groups.pageSetup",
     labelKey: "ribbon.orientation",
   },
   {
     id: "design.pageSize",
+    openControl: true,
     tab: "design",
     groupKey: "ribbon.groups.pageSetup",
     labelKey: "ribbon.pageSize",
@@ -718,6 +759,7 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "advanced.shapeStats",
+    openControl: true,
     tab: "advanced",
     groupKey: "ribbon.groups.other",
     labelKey: "ribbon.shapeStats",
@@ -1034,10 +1076,10 @@ export function CommandSearch({
     if (entry.available && !entry.available(context.actions, context.files)) return;
     setQuery("");
     setHighlight(0);
-    if (entry.id !== "symbols.results" && !entry.id.startsWith("file.") && (entry.run || entry.openMenu))
+    if (entry.id !== "symbols.results" && !entry.id.startsWith("file.") && (entry.run || entry.openControl))
       setRecent(recentCommands.push(entry.id));
     document.querySelector<HTMLElement>("[data-canvas-viewport]")?.focus({preventScroll:true});
-    onNavigate(entry.tab, entry.openMenu ? entry.id : undefined);
+    onNavigate(entry.tab, entry.openControl ? entry.id : undefined);
     entry.run?.(context);
   };
 

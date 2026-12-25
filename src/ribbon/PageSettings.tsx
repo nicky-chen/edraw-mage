@@ -73,7 +73,7 @@ function OrientationMenu() {
     });
   };
   return (
-    <RibbonMenu icon="orientation" label={t("ribbon.orientation")} trigger={BigButtonTrigger}>
+    <RibbonMenu searchCommand="design.orientation" icon="orientation" label={t("ribbon.orientation")} trigger={BigButtonTrigger}>
       <DirectionChoices
         direction={orientation}
         onPick={setOrientation}
@@ -234,7 +234,7 @@ function PageSizeMenu() {
     <RibbonMenu
       onOpen={() => setEditing(false)}
       popupClassName="!w-rotate-popup px-1 py-1"
-      icon="pageSize"
+      searchCommand="design.pageSize" icon="pageSize"
       label={t("ribbon.pageSize")}
       trigger={BigButtonTrigger}
     >
@@ -402,7 +402,7 @@ function LineJumpMenu() {
     ...JUMP_STYLES.map((value) => ({ value, label: t(`ribbon.lineJump.${value}`) })),
   ];
   return (
-    <RibbonMenu
+    <RibbonMenu searchCommand="design.jumper"
       popupClassName="min-w-40"
       icon="jumper"
       label={t("ribbon.jumper")}
@@ -435,7 +435,7 @@ function UnitMenu() {
   const { t } = useTranslation();
   const { rulerUnit, setRulerUnit } = useEditorActions();
   return (
-    <RibbonMenu icon="unit" label={t("ribbon.unit")} trigger={BigButtonTrigger}>
+    <RibbonMenu searchCommand="design.unit" icon="unit" label={t("ribbon.unit")} trigger={BigButtonTrigger}>
       {RULER_UNITS.map((unit) => (
         <RibbonMenuRadioItem
           key={unit}

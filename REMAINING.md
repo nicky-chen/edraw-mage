@@ -176,3 +176,9 @@ macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，�
 本机参考索引 `design/ref/extracted/ui-tree.json` 记录选择、连接线、组合与保护条目。实机编辑菜单另核对空选状态，帮助菜单有键盘快捷键、视频教程、在线客服、图文教程、反馈、新功能。本项目提供快捷键、新功能及本地操作指南，未接入远程服务。另核对本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Actions.js` 的选择、锁定和组合命令。搜索半选与预设回显属于本项目改进。
 
 [命令搜索](src/ribbon/commandSearch.tsx)与工具下拉共用避障、三项文字设置和 18 项保护，锁定图层不参与。混选支持解除锁定。自由曲线绘制结束保留主按钮图标，重新启用才在菜单中标为当前工具。Chrome、WebKit 三语运行[搜索执行检查](scripts/smoke/search-tools.mjs)，逐项读取引擎结果，验证空选预设不写历史、所选线避障开关、全部保护、清除及撤销恢复。另复测[编辑器](scripts/smoke/editor.mjs)中的素材、样式和默认值。模板与素材按完整名称定位，避免误点同名收藏按钮。
+
+### 插入、设计与统计的二级入口
+
+按参考软件本机 `design/ref/extracted/ui-tree.json` 对照表格、形状、容器、页码、日期、主题、背景和页面设置。另核对本地 edraw 的 `drawio/src/main/webapp/js/grapheditor/Actions.js` 中 pageSetup 与 backgroundColor 打开选择器的方式。索引没有提供搜索的执行逻辑。这里让搜索打开原面板，分体按钮只展开箭头。超链接、附件和注释随选区可用，模板直达左栏。
+
+[二级入口回归](scripts/smoke/search-panels.mjs)覆盖 6 个插入菜单、12 个设计菜单、形状统计窗口。Chrome、WebKit 各跑三语和两种功能区状态，验证搜索后实际展开、窄窗横向边界、Esc 逐级退出和图纸历史不变。见[搜索与最小化测试](src/ribbon/RibbonTop.test.tsx)。
