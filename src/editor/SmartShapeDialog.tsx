@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { listenLibraryPointer, pressLibraryItem } from "@/library/libraryPointer";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -52,19 +53,41 @@ export function SmartShapeDialog({
   const [target, setTarget] = useState<Slot>(!info || info.main ? "repeated" : "main");
   const [over, setOver] = useState<Slot>();
   const [picked, setPicked] = useState<Partial<Record<Slot, SymbolSummary>>>({});
-  const choose = (key: Slot, symbol: SymbolSummary) => {
+  const choose = useCallback((key: Slot, symbol: SymbolSummary) => {
     setTarget(key);
     setPicked((previous) => ({ ...previous, [key]: symbol }));
-  };
+  }, []);
   const [source, setSource] = useState(info?.source ?? null);
   const main = info ? (source === info.source ? info.main : info.source) : null;
   const swap = !!main && !info?.rule;
   const [rule, setRule] = useState<SmartRule>(() => info?.rule ?? initial);
-  const exchange = () => {
+  const exchange = useCallback(() => {
     if (!main || !swap) return;
     setSource(main);
     setPicked(({ main, repeated }) => ({ main: repeated, repeated: main }));
-  };
+  }, [main, swap]);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const scope = body.current;
+    if (!creating || !scope) return;
+    return listenLibraryPointer<Slot>({
+      scope,
+      hit(element) {
+        if (!scope.contains(element)) return null;
+        const key = element.closest<HTMLElement>("[data-smart-slot]")?.dataset.smartSlot;
+        return key === "repeated" || key === "main" ? key : null;
+      },
+      clear: () => setOver(undefined),
+      over: (item, _event, key) => setOver("slot" in item && item.slot === key ? undefined : key),
+      drop(item, _event, key) {
+        if ("slot" in item && item.slot !== key) exchange();
+        if ("symbol" in item) {
+          const symbol = gallery?.symbols.find((s) => s.id === item.symbol);
+          if (symbol) choose(key, symbol);
+        }
+      },
+    });
+  }, [creating, gallery, choose, exchange]);
   const { x, y } = center;
   const request = useMemo(() => {
     const main_symbol = picked.main && splitSymbolId(picked.main.id);
@@ -122,6 +145,10 @@ export function SmartShapeDialog({
           aria-label={label}
           aria-pressed={creating && target === key}
           onClick={() => setTarget(key)}
+          data-smart-slot={key}
+          onPointerDown={(event) => {
+            if (swap) pressLibraryItem(event, { slot: key });
+          }}
           draggable={swap}
           onDragStart={(e) => {
             if (swap && id) e.dataTransfer.setData("text/plain", id);
@@ -256,7 +283,7 @@ export function SmartShapeDialog({
       onClose={close}
       className={cn(creating ? "w-full max-w-5xl" : "w-dialog-w max-w-full", "max-h-full")}
     >
-      <div className="flex min-h-0">
+      <div ref={body} className="flex min-h-0">
         {creating && gallery && (
           <aside
             aria-label={t("library.title")}

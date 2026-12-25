@@ -114,13 +114,14 @@ export function useLibraryDrop(
   useLayoutEffect(() => {
     if (!page || zoom <= 0 || !viewport.current) return;
     return listenLibraryPointer({
-      viewport: viewport.current,
+      hit: (el) => (viewport.current?.contains(el) ? el : null),
       over(item, e) {
-        if (!("insert" in item)) latest.current.over(point(e.clientX, e.clientY), item);
+        if ("role" in item || "symbol" in item)
+          latest.current.over(point(e.clientX, e.clientY), item);
       },
       clear,
       drop(item, e) {
-        latest.current.drop(item, point(e.clientX, e.clientY));
+        if (!("slot" in item)) latest.current.drop(item, point(e.clientX, e.clientY));
       },
     });
   }, [clear, page, point, viewport, zoom]);

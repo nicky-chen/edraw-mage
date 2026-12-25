@@ -4,19 +4,14 @@ import type { LibraryStructure, SymbolDragPayload } from "./symbolDrag";
 
 export type LibraryItem =
   SymbolDragPayload | { role: LibraryStructure } | { insert: (at: Point) => void };
-type Press = { button: HTMLElement; down: PointerEvent; item: LibraryItem };
+type PointerItem = LibraryItem | { slot: "repeated" | "main" };
+type Press = { button: HTMLElement; down: PointerEvent; item: PointerItem };
 const PRESS = "library-pointer-press";
 
-// 桌面宿主会接管原生文件拖放。只在左栏走窗口内指针，保留对话框槽位的 HTML 拖放。
-export function pressLibraryItem(event: ReactPointerEvent<HTMLElement>, item: LibraryItem) {
+// 桌面宿主会接管原生文件拖放。左栏和智能形状对话框各自接收窗口内指针。
+export function pressLibraryItem(event: ReactPointerEvent<HTMLElement>, item: PointerItem) {
   const button = event.currentTarget;
-  if (
-    event.button !== 0 ||
-    !event.isPrimary ||
-    event.pointerType === "touch" ||
-    !button.closest("aside[data-pane]")
-  )
-    return;
+  if (event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return;
   button.dispatchEvent(
     new CustomEvent<Press>(PRESS, {
       bubbles: true,
@@ -25,14 +20,16 @@ export function pressLibraryItem(event: ReactPointerEvent<HTMLElement>, item: Li
   );
 }
 
-type Target = {
-  viewport: HTMLElement;
-  over: (item: LibraryItem, e: PointerEvent) => void;
+type Target<Zone> = {
+  scope?: HTMLElement;
+  hit: (element: Element) => Zone | null;
+  over: (item: PointerItem, e: PointerEvent, zone: Zone) => void;
   clear: () => void;
-  drop: (item: LibraryItem, e: PointerEvent) => void;
+  drop: (item: PointerItem, e: PointerEvent, zone: Zone) => void;
 };
 
-export function listenLibraryPointer(target: Target) {
+export function listenLibraryPointer<Zone>(target: Target<Zone>) {
+  const scope = target.scope ?? document;
   let active: AbortController | undefined;
   // 捕获指针后，松手可能在源按钮补发 click。只拦截本次指针，不影响键盘和下一次点击。
   let suppressed: HTMLElement | undefined;
@@ -48,6 +45,9 @@ export function listenLibraryPointer(target: Target) {
   };
   const start = (event: Event) => {
     const { button, down, item } = (event as CustomEvent<Press>).detail;
+    // 内层接收自己的图库与槽位交换，不让落点透过弹窗命中画布。
+    if (!target.scope && (!button.closest("aside[data-pane]") || "slot" in item)) return;
+    event.stopPropagation();
     active?.abort();
     const controller = new AbortController();
     active = controller;
@@ -91,18 +91,19 @@ export function listenLibraryPointer(target: Target) {
         }
         return;
       }
-      const hit = target.viewport.contains(document.elementFromPoint(e.clientX, e.clientY));
+      const element = document.elementFromPoint(e.clientX, e.clientY);
+      const zone = element && target.hit(element);
       if (up) {
         cancel();
-        if (hit) target.drop(item, e);
+        if (zone !== null) target.drop(item, e, zone);
       } else {
         if (badge) {
-          badge.hidden = hit && !("insert" in item);
+          badge.hidden = zone !== null && !("insert" in item);
           badge.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 12}px)`;
         }
-        if (hit) target.over(item, e);
+        if (zone !== null) target.over(item, e, zone);
         else if (inside) target.clear();
-        inside = hit;
+        inside = zone !== null;
       }
     };
     window.addEventListener("pointermove", track, options);
@@ -135,11 +136,11 @@ export function listenLibraryPointer(target: Target) {
   };
   window.addEventListener("pointerdown", reset, true);
   window.addEventListener("click", click, true);
-  document.addEventListener(PRESS, start);
+  scope.addEventListener(PRESS, start);
   return () => {
     window.removeEventListener("pointerdown", reset, true);
     window.removeEventListener("click", click, true);
-    document.removeEventListener(PRESS, start);
+    scope.removeEventListener(PRESS, start);
     active?.abort();
   };
 }

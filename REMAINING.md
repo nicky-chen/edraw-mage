@@ -21,6 +21,8 @@
 
 ## 项目与功能区复查
 
+[智能形状回归](scripts/smoke/smart-shape.mjs)在屏蔽 HTML 拖放事件的环境下，双内核均能从弹窗图库拖入槽位，拖动交换主要元素与重复元素，再反向换回。拖动中 Esc 保留窗口，取消后画布不变，确定后一次撤销还原。另用[行业图库回归](scripts/smoke/industry.mjs)覆盖三语和 SVG、GPU 画布下专业符号的拖入、预览和取消。
+
 左侧模板与首页共用收藏和最近使用，双列优先显示最近两项，目录失败可重试。右栏默认带属性，隐藏设置可保存与还原。[素材测试](scripts/smoke/left-materials.mjs)与[侧栏测试](scripts/smoke/rail-settings.mjs)覆盖三语、窄窗、重载和键盘。视图及状态栏均可输入缩放比例，[功能区测试](scripts/smoke/ribbon-widths.mjs)覆盖七个选项卡、19 档窗口宽度，另测 137% 输入、非法值及取消后保留比例和选区。
 
 Mac 桌面左栏拖放已复验。旧版拖菱形未落图，改用窗口内指针后从基本形状和最近使用拖入菱形与椭圆，中心分别落在松手位置。拖至功能区不插入，单击一次后形状数为 3，逐步撤销回 0。[图库回归](scripts/smoke/symbol-placement.mjs)另拦截浏览器拖放事件，检查快速释放、拖回源、失焦、中断和预览落点。[容器回归](scripts/smoke/container-drop.mjs)核对框内放置与随动。

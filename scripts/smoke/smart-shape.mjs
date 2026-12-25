@@ -10,6 +10,18 @@ const db = join(dir, "test.db");
 const browser = await launchSmokeBrowser();
 const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 902 } });
 p.setDefaultTimeout(5500);
+await p.addInitScript(() => {
+  for (const name of ["dragstart", "dragover", "drop"]) {
+    window.addEventListener(
+      name,
+      (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
+  }
+});
 const btn = (name) => p.getByRole("button", { name, exact: true }).first();
 const shot = async (name) => {
   if (process.env.EM_SHOTS)
@@ -96,6 +108,27 @@ try {
     const before = await open(url);
     const preview = await after("smart_preview", () => btn("创建智能形状").click());
     assert.equal(preview.items.length, 5);
+    const from = dialog.getByRole("button", { name: "重复元素（必填）" });
+    const to = dialog.getByRole("button", { name: "主要元素（选填）" });
+    const center = async (el) => {
+      const box = await el.boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    await p.mouse.move(...(await center(from)));
+    await p.mouse.down();
+    await p.mouse.move(...(await center(to)), { steps: 6 });
+    await p.locator("[data-library-drag]").waitFor({ state: "attached" });
+    await p.keyboard.press("Escape");
+    await p.mouse.up();
+    assert(await dialog.isVisible());
+    assert.equal(await p.locator("[data-library-drag]").count(), 0);
+    const swapped = await after("smart_preview", () => from.dragTo(to));
+    assert.equal(swapped.items.at(-1).shape, "diamond");
+    const reversed = await after("smart_preview", () => to.dragTo(from));
+    assert.deepEqual(
+      reversed.items.map((i) => i.shape),
+      preview.items.map((i) => i.shape),
+    );
     await click("取消");
     assert.deepEqual((await call("scene_get", { zoom: 1 })).items, before.items);
     await btn("创建智能形状").click();
