@@ -79,7 +79,23 @@ try {
       assert.equal(await size.inputValue(), "48");
       await pane.getByLabel("图标风格").selectOption("multi");
       assert.equal(await icons.count(), 48);
-      await pane.getByLabel("图标颜色").fill("#f54791");
+      const tint = button(pane, "图标颜色");
+      await tint.click();
+      const colors = p.getByRole("menu", { name: "图标颜色" });
+      await colors.getByRole("menuitem", { name: "取色器" }).waitFor();
+      await p.keyboard.press("Escape");
+      await colors.waitFor({ state: "hidden" });
+      assert(await tint.evaluate((el) => el === document.activeElement));
+      await tint.click();
+      await colors.getByRole("menuitem", { name: "更多颜色…" }).click();
+      const picker = p.getByRole("dialog", { name: "更多颜色" });
+      const hex = picker.getByLabel("十六进制");
+      await hex.fill("#f54791");
+      await hex.press("Enter");
+      await button(picker, "确定").click();
+      await picker.waitFor({ state: "hidden" });
+      assert.equal(await tint.getAttribute("title"), "#f54791");
+
       for (const n of [16, 24, 32, 48, 64, 128]) {
         await size.selectOption(String(n));
         const data = await icons.first().locator("img").getAttribute("src");
@@ -91,8 +107,22 @@ try {
       await choose("贴纸", "sticker");
       assert.equal(await pane.locator("details").count(), 6);
       assert.equal(await icons.count(), 48);
+      const finance = pane.locator("details").filter({ has: p.getByText("金融", { exact: true }) });
+      await finance.locator("summary").click();
+      assert.equal(await finance.getAttribute("open"), null);
+      await choose("图标", "icon");
+      await choose("贴纸", "sticker");
+      assert.equal(await finance.getAttribute("open"), null);
       await search.fill("金融");
+      assert.notEqual(await finance.getAttribute("open"), null);
       assert.equal(await pane.locator("details").count(), 1);
+      await finance.locator("summary").press("Enter");
+      assert.equal(await finance.getAttribute("open"), null);
+      await search.fill("");
+      await search.fill("金融");
+      assert.notEqual(await finance.getAttribute("open"), null);
+      await search.fill("");
+      assert.equal(await finance.getAttribute("open"), null);
       await choose("图标", "icon");
       assert.equal(await size.inputValue(), "128");
       await button(pane, "重置筛选").click();
@@ -117,6 +147,11 @@ try {
       await pane
         .locator("img")
         .evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+      await button(pane, "AI 图片生成").click();
+      const ai = p.locator("[data-local-ai]");
+      await ai.locator("strong").filter({ hasText: "图片生成" }).first().waitFor();
+      await button(ai, "关闭").click();
+      await ai.waitFor({ state: "hidden" });
       await search.fill("科技");
       assert.equal(await icons.count(), 2);
       const image = await fire("image_insert", icons.first());
@@ -167,13 +202,11 @@ try {
         const file = await download;
         const buffer = await readFile(await file.path());
         await cell.fill("21");
-        await dock
-          .locator("input[type=file]")
-          .setInputFiles({
-            name: file.suggestedFilename(),
-            mimeType: "application/octet-stream",
-            buffer,
-          });
+        await dock.locator("input[type=file]").setInputFiles({
+          name: file.suggestedFilename(),
+          mimeType: "application/octet-stream",
+          buffer,
+        });
         await dock.locator('input[value="68"]').waitFor();
         assert.equal(await cell.inputValue(), "68");
       }

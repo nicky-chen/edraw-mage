@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { PropertyColor } from "@/components/PropertyFields";
+import { MaterialGroup } from "./MaterialGroup";
 import { RotateCcw } from "lucide-react";
 import colors from "@/lib/documentColors.json";
 import { artwork, themes, type ArtOptions } from "./vectorArt";
@@ -16,7 +18,7 @@ export function IconFilters({
   const select = "min-w-0 flex-1 rounded-sm border border-border bg-background px-1";
   return (
     <>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between border-b border-border pb-2">
         <h2 className="font-medium">{t("shelf.local")}</h2>
         <button
           type="button"
@@ -28,7 +30,7 @@ export function IconFilters({
           <RotateCcw size={14} />
         </button>
       </div>
-      <div className="flex h-7 shrink-0 gap-2">
+      <div className="my-2 flex h-7 shrink-0 gap-2">
         <select
           className={select}
           aria-label={t("shelf.iconStyle")}
@@ -61,13 +63,12 @@ export function IconFilters({
             </option>
           ))}
         </select>
-        <input
-          type="color"
-          className="h-7 w-7 cursor-pointer rounded-sm border border-border bg-background px-0.5"
-          aria-label={t("shelf.tint")}
-          title={t("shelf.tint")}
-          value={options.color ?? colors.palette[1]}
-          onChange={(e) => change({ ...options, color: e.target.value })}
+        <PropertyColor
+          compact={options.color ? "color" : "auto"}
+          label={t("shelf.tint")}
+          themeColors={colors.ribbon.standard}
+          color={options.color ?? colors.palette[1]}
+          onPick={(color) => change({ ...options, color })}
         />
       </div>
     </>
@@ -120,10 +121,9 @@ export function ArtShelf({
         const filtered = items.filter((item) => ids.includes(item.id));
         return (
           filtered.length > 0 && (
-            <details key={key} open>
-              <summary className="cursor-pointer py-2 font-medium">{t(`shelf.${key}`)}</summary>
+            <MaterialGroup key={key} id={key} title={t(`shelf.${key}`)}>
               {grid(filtered)}
-            </details>
+            </MaterialGroup>
           )
         );
       })}

@@ -59,7 +59,9 @@ def interaction_anchor(name, value):
     if name == "LeftDockWidget" and value in {"左侧工具栏", "模板", "符号", "文字", "图片", "图标", "贴纸", "图表", "组件"}:
         return "左栏入口实测", "left-materials.mjs 三语切换、点击、拖放、撤销。入口可用不代表库内容相同"
     if name == "IconFontWidget" and value in {"全部", "单色", "多色", "搜索想要的图标", "取色器", "更多颜色"}:
-        return "本地素材对应", "48 种图案，单色和多色，六档插入尺寸，系统选色。未接入在线资源"
+        return "本地素材对应", "48 种图案，单色和多色，六档插入尺寸，色板和更多颜色。屏幕取色不可用时切到精确选色。未接入在线资源"
+    if name == "PictureWidget" and value == "AI生成图片":
+        return "图片生成入口对应", "material-shelves.mjs 验证从图片页打开并关闭生成工作区，未发送生成请求"
     if name == "PluginsWidget" and value in {"图表小组件", "容器", "公式", "图片吸附框", "地图", "二维码", "搜索组件", "时间线", "水印"}:
         return "组件入口对应", "material-shelves.mjs 覆盖打开、取消、插入，单图拖入空框和撤销"
     if name == "PictureWidget" and value in {"动物", "动漫", "建筑", "背景", "商务", "车", "城市", "教育", "花", "人物", "搜索想要的图片", "天空", "雪", "星空", "科技", "旅游"}:

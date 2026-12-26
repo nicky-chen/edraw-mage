@@ -3,16 +3,19 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ColorPickerDialog } from "./ColorPickerDialog";
+import { ColorMenu } from "./ColorMenu";
 import { PaletteGrid } from "./PaletteGrid";
 import { NumberField } from "./ui/NumberField";
 
 export function PropertyColor({
+  compact,
   label: customLabel,
   color,
   mixed,
   themeColors,
   onPick,
 }: {
+  compact?: "auto" | "color";
   label?: string;
   color: string;
   mixed?: boolean;
@@ -90,22 +93,43 @@ export function PropertyColor({
     };
   }, [open, close]);
   return (
-    <div className="flex h-6 items-center justify-between text-menu">
-      <span>{label}</span>
+    <div className={compact ? "shrink-0" : "flex h-6 items-center justify-between text-menu"}>
+      {!compact && <span>{label}</span>}
       <button
         ref={trigger}
         type="button"
         aria-label={label}
-        title={mixed ? t("ribbon.style.mixedValues") : color}
+        title={compact === "auto" ? label : mixed ? t("ribbon.style.mixedValues") : color}
         aria-expanded={open === "grid"}
         aria-haspopup="menu"
-        className="h-6 w-16 rounded-md border border-border p-0.5 hover:border-primary"
+        className={
+          compact
+            ? "flex size-7 items-center justify-center rounded-sm border border-border hover:border-primary aria-expanded:border-primary"
+            : "h-6 w-16 rounded-md border border-border p-0.5 hover:border-primary"
+        }
         onClick={() => setOpen(open ? null : "grid")}
       >
-        {mixed ? "—" : <span
-          className="block h-full rounded-sm border border-border"
-          style={{ backgroundColor: color }}
-        />}
+        {compact ? (
+          <span
+            aria-hidden
+            className="size-4 rounded-full border border-border"
+            style={
+              compact === "auto"
+                ? {
+                    background:
+                      "conic-gradient(" + themeColors.join(",") + "," + themeColors[0] + ")",
+                  }
+                : { backgroundColor: color }
+            }
+          />
+        ) : mixed ? (
+          "—"
+        ) : (
+          <span
+            className="block h-full rounded-sm border border-border"
+            style={{ backgroundColor: color }}
+          />
+        )}
       </button>
       {open === "grid" &&
         createPortal(
@@ -115,12 +139,22 @@ export function PropertyColor({
             aria-label={label}
             className="fixed z-50 w-gallery overflow-auto rounded-md bg-background pb-2 text-menu shadow-md ring-1 ring-border/50"
           >
-            <PaletteGrid
-              current={mixed ? null : color}
-              themeColors={themeColors}
-              onColor={pick}
-              onMore={() => setOpen("dialog")}
-            />
+            {compact ? (
+              <ColorMenu
+                value={compact === "auto" ? null : color}
+                onChange={(value) => {
+                  if (value) pick(value);
+                }}
+                onMore={() => setOpen("dialog")}
+              />
+            ) : (
+              <PaletteGrid
+                current={mixed ? null : color}
+                themeColors={themeColors}
+                onColor={pick}
+                onMore={() => setOpen("dialog")}
+              />
+            )}
           </div>,
           document.body,
         )}

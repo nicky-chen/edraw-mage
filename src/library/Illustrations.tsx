@@ -1,3 +1,4 @@
+import {MaterialGroup} from "./MaterialGroup";
 import { useTranslation } from "react-i18next";
 import colors from "@/lib/documentColors.json";
 import { useEditorActions } from "@/lib/editorActions";
@@ -89,8 +90,7 @@ export function IllustrationGroup({ topic, images }: ReturnType<typeof illustrat
   const { insertImage } = useEditorActions();
   const title = t(`shelf.${topic}`);
   return (
-    <details open>
-      <summary className="cursor-pointer py-2 font-medium">{title}</summary>
+    <MaterialGroup id={topic} title={title}>
       <div className="grid grid-cols-2 gap-2">
         {images.map(({ id, data_url }, i) => {
           const name = t("shelf.variant", { topic: title, n: i + 1 });
@@ -123,6 +123,6 @@ export function IllustrationGroup({ topic, images }: ReturnType<typeof illustrat
           );
         })}
       </div>
-    </details>
+    </MaterialGroup>
   );
 }

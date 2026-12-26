@@ -1,3 +1,5 @@
+import { AiContext } from "@/components/LocalAi";
+import { MaterialGroup, MaterialGroups } from "./MaterialGroup";
 import { useMaterialPreview } from "./MaterialPreview";
 import { emptyFrame } from "@/lib/dropFrame";
 import { TemplateStar } from "@/components/TemplateStar";
@@ -5,7 +7,7 @@ import { favoriteTemplates, useRecentTemplates } from "@/lib/templateLists";
 import { cn } from "@/lib/utils";
 import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { timelineTemplates } from "@/lib/timeline";
-import { useState, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
+import { useContext, useState, useRef, useLayoutEffect, useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useEditorActions } from "@/lib/editorActions";
 import { useImageAsset } from "@/lib/imageSources";
@@ -33,10 +35,12 @@ import {
   Stamp,
   CodeXml,
   ImagePlus,
+  Sparkles,
 } from "lucide-react";
 
 type Pane = "template" | "chart" | "component" | "icon" | "sticker" | "image";
 export type MaterialView = {
+  collapsed?: string[];
   options?: ArtOptions;
   sub?: string;
   shelf?: "recent" | "saved";
@@ -89,6 +93,7 @@ function ExistingImage({ href, name }: { href: string; name: string }) {
 const gallery = illustrations();
 function Images({ matches, searching }: { matches: (s: string) => boolean; searching: boolean }) {
   const { t } = useTranslation();
+  const ai = useContext(AiContext);
   const { scene, insertImage, replaceImage } = useEditorActions();
   const selected = scene?.selection?.ids;
   const image =
@@ -123,6 +128,16 @@ function Images({ matches, searching }: { matches: (s: string) => boolean; searc
         </button>
         <p className="text-tertiary">{t("rail.dropImage")}</p>
       </div>
+      {!searching && (
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-1 rounded-md border border-border py-1.5 text-primary hover:bg-accent"
+          onClick={() => ai.open("generate")}
+        >
+          <Sparkles size={14} aria-hidden />
+          {t("insertAi.generate")}
+        </button>
+      )}
       {image && (
         <button className={action} onClick={() => replaceImage(image.id)}>
           {t("rail.replaceImage")}
@@ -359,7 +374,9 @@ export function MaterialPane({
       aria-label={name}
       ref={panel}
       data-pane={pane}
-      onKeyDown={materialKeys}
+      onKeyDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) materialKeys(event);
+      }}
       className={cn(
         "flex w-library shrink-0 flex-col gap-2 bg-background px-4 pt-4 text-xs text-foreground",
         pane === "template" && "xl:w-template-panel",
@@ -497,99 +514,116 @@ export function MaterialPane({
         onScroll={(e) => memory.set(pane, { ...view, offset: e.currentTarget.scrollTop })}
         className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3"
       >
-        {charts && <ChartShelf matches={matches} open={onChart} />}
-        {pane === "chart" && !charts && !query && (
-          <DataChart values={view.values} change={(values) => setView({ ...view, values })} />
-        )}
-        {catalog &&
-          (error ? (
-            <div role="alert" className="space-y-2 break-words">
-              <p>{error}</p>
-              <button className={action} type="button" onClick={() => setError("")}>
-                {t("start.retry")}
-              </button>
-            </div>
-          ) : !categories ? (
-            <p>{t("rail.loading")}</p>
-          ) : featured.length || results.length ? (
+        <MaterialGroups.Provider
+          value={{
+            collapsed: view.collapsed ?? [],
+            query,
+            toggle: (id) =>
+              setView((previous) => {
+                const collapsed = previous.collapsed ?? [];
+                return {
+                  ...previous,
+                  offset: scroll.current?.scrollTop ?? previous.offset,
+                  collapsed: collapsed.includes(id)
+                    ? collapsed.filter((key) => key !== id)
+                    : [...collapsed, id],
+                };
+              }),
+          }}
+        >
+          {charts && <ChartShelf matches={matches} open={onChart} />}
+          {pane === "chart" && !charts && !query && (
+            <DataChart values={view.values} change={(values) => setView({ ...view, values })} />
+          )}
+          {catalog &&
+            (error ? (
+              <div role="alert" className="space-y-2 break-words">
+                <p>{error}</p>
+                <button className={action} type="button" onClick={() => setError("")}>
+                  {t("start.retry")}
+                </button>
+              </div>
+            ) : !categories ? (
+              <p>{t("rail.loading")}</p>
+            ) : featured.length || results.length ? (
+              <>
+                {featured.length > 0 && (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <h3>{t("studio.recent")}</h3>
+                      <button
+                        type="button"
+                        className="h-7 rounded-sm px-2 text-primary hover:bg-accent"
+                        onClick={() => setView({ ...view, shelf: "recent", offset: 0 })}
+                      >
+                        {t("rail.all")}
+                      </button>
+                    </div>
+                    <DiagramCards items={featured} favorites={favorites} />
+                    {!!results.length && <h3>{t("rail.all")}</h3>}
+                  </>
+                )}
+                <DiagramCards
+                  items={results}
+                  favorites={pane === "template" ? favorites : undefined}
+                />
+              </>
+            ) : view.shelf && !query && !view.category ? (
+              <p role="status" className="p-2 text-center text-tertiary">
+                {t(view.shelf === "recent" ? "studio.noRecent" : "studio.noSaved")}
+              </p>
+            ) : (
+              empty
+            ))}
+          {pane === "image" && <Images matches={matches} searching={!!query} />}
+          {(pane === "icon" || pane === "sticker") && (
+            <ArtShelf
+              sticker={pane === "sticker"}
+              options={view.options ?? {}}
+              matches={matches}
+              replace={
+                replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined
+              }
+            />
+          )}
+          {pane === "component" && (
             <>
-              {featured.length > 0 && (
-                <>
-                  <div className="flex items-center justify-between">
-                    <h3>{t("studio.recent")}</h3>
+              {!!tools.length && (
+                <div className="grid grid-cols-2 gap-2">
+                  {tools.map(({ name, glyph: Glyph, run, drag }) => (
                     <button
                       type="button"
-                      className="h-7 rounded-sm px-2 text-primary hover:bg-accent"
-                      onClick={() => setView({ ...view, shelf: "recent", offset: 0 })}
+                      data-material-action=""
+                      key={name}
+                      {...(drag ? draggableMaterial(drag) : {})}
+                      onClick={() => run()}
+                      title={name}
+                      className="flex min-w-0 flex-col items-center gap-2 rounded-md bg-secondary/60 p-2 hover:bg-accent"
                     >
-                      {t("rail.all")}
+                      <Glyph size={22} className="text-primary" aria-hidden />
+                      <span className="w-full break-words">{name}</span>
                     </button>
-                  </div>
-                  <DiagramCards items={featured} favorites={favorites} />
-                  {!!results.length && <h3>{t("rail.all")}</h3>}
-                </>
+                  ))}
+                </div>
               )}
-              <DiagramCards
-                items={results}
-                favorites={pane === "template" ? favorites : undefined}
-              />
+              {matches(tableName) && (
+                <button
+                  className={action}
+                  {...draggableMaterial((at) => actions.insertTable(3, 3, true, at))}
+                  onClick={() => actions.insertTable(3, 3, true)}
+                >
+                  {tableName}
+                </button>
+              )}
+              {components.map(({ category, label, symbols }) => (
+                <MaterialGroup key={category} id={category} title={label}>
+                  <SymbolGrid symbols={symbols} onInsert={(s) => actions.insertSymbol(s.id)} />
+                </MaterialGroup>
+              ))}
+              {!components.length && !tools.length && !matches(tableName) && empty}
             </>
-          ) : view.shelf && !query && !view.category ? (
-            <p role="status" className="p-2 text-center text-tertiary">
-              {t(view.shelf === "recent" ? "studio.noRecent" : "studio.noSaved")}
-            </p>
-          ) : (
-            empty
-          ))}
-        {pane === "image" && <Images matches={matches} searching={!!query} />}
-        {(pane === "icon" || pane === "sticker") && (
-          <ArtShelf
-            sticker={pane === "sticker"}
-            options={view.options ?? {}}
-            matches={matches}
-            replace={
-              replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined
-            }
-          />
-        )}
-        {pane === "component" && (
-          <>
-            {!!tools.length && (
-              <div className="grid grid-cols-2 gap-2">
-                {tools.map(({ name, glyph: Glyph, run, drag }) => (
-                  <button
-                    type="button"
-                    data-material-action=""
-                    key={name}
-                    {...(drag ? draggableMaterial(drag) : {})}
-                    onClick={() => run()}
-                    title={name}
-                    className="flex min-w-0 flex-col items-center gap-2 rounded-md bg-secondary/60 p-2 hover:bg-accent"
-                  >
-                    <Glyph size={22} className="text-primary" aria-hidden />
-                    <span className="w-full break-words">{name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {matches(tableName) && (
-              <button
-                className={action}
-                {...draggableMaterial((at) => actions.insertTable(3, 3, true, at))}
-                onClick={() => actions.insertTable(3, 3, true)}
-              >
-                {tableName}
-              </button>
-            )}
-            {components.map(({ category, label, symbols }) => (
-              <details key={category} open>
-                <summary className="cursor-pointer py-2">{label}</summary>
-                <SymbolGrid symbols={symbols} onInsert={(s) => actions.insertSymbol(s.id)} />
-              </details>
-            ))}
-            {!components.length && !tools.length && !matches(tableName) && empty}
-          </>
-        )}
+          )}
+        </MaterialGroups.Provider>
       </div>
       {preview}
     </aside>
