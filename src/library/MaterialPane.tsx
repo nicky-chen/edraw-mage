@@ -20,7 +20,7 @@ import type { TemplateSummary } from "@/lib/types/bindings/TemplateSummary";
 import { draggableMaterial } from "./materialDrag";
 import { SymbolGrid } from "./SymbolGrid";
 import { ArtShelf, IconFilters } from "./ArtShelf";
-import type { ArtOptions } from "./vectorArt";
+import { artworkPick, correctedSticker, type ArtOptions } from "./vectorArt";
 import { ChartShelf } from "./ChartShelf";
 import type { InsertChart } from "./ChartShelf";
 import { IllustrationGroup, illustrations } from "./Illustrations";
@@ -335,10 +335,13 @@ export function MaterialPane({
         ? ordered(saved)
         : Array.from(templates.values()).filter((item) => !featured.includes(item));
   const ids = actions.scene?.selection?.ids;
-  const imageId =
+  const selectedImage =
     (pane === "icon" || pane === "sticker") && ids?.length === 1
-      ? actions.scene?.items.find((item) => item.id === ids[0] && item.kind === "image")?.id
+      ? actions.scene?.items.find((item) => item.id === ids[0] && item.kind === "image")
       : undefined;
+  const imageId = selectedImage?.id;
+  const asset = useImageAsset(pane === "sticker" ? selectedImage?.href : null);
+  const correction = correctedSticker(asset?.data_url);
   const [replacing, setReplacing] = useState<string>();
   if (replacing && replacing !== imageId) setReplacing(undefined);
   const frame = (at?: Point) => actions.insertImage(emptyFrame(t("shelf.frame")), at);
@@ -464,6 +467,20 @@ export function MaterialPane({
             ))}
           </div>
         </div>
+      )}
+      {imageId && correction && (
+        <button
+          type="button"
+          className={cn(action, "flex shrink-0 items-center justify-center gap-2")}
+          onClick={() => {
+            setReplacing(undefined);
+            actions.replaceImage(imageId, artworkPick(correction, t(`rail.icons.${correction.id}`)));
+            panel.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+          }}
+        >
+          <img src={correction.data_url} alt="" draggable={false} className="size-6" />
+          {t("rail.straightenSticker")}
+        </button>
       )}
       {imageId && (
         <label className="flex min-h-7 items-center gap-2 px-1">

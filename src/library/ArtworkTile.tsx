@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useEditorActions } from "@/lib/editorActions";
 import type { Point } from "@/lib/types/bindings/Point";
 import { draggableMaterial } from "./materialDrag";
-import type { artwork } from "./vectorArt";
+import { artworkPick, type artwork } from "./vectorArt";
 
 /** 图标、贴纸和符号搜索共用同一份矢量素材及插入方式。 */
 export function ArtworkTile({
@@ -22,16 +22,7 @@ export function ArtworkTile({
     : item.multi
       ? label + " · " + t("shelf.multi")
       : label;
-  const pick = {
-    kind: "picked" as const,
-    picked: {
-      name: label + ".svg",
-      mime: "image/svg+xml",
-      width: item.size,
-      height: item.size,
-      data_url: item.data_url,
-    },
-  };
+  const pick = artworkPick(item, label);
   const insert = (at?: Point) => insertImage(pick, at);
   return (
     <button
@@ -48,7 +39,13 @@ export function ArtworkTile({
         replaceImage(replace.id, pick);
       }}
     >
-      <img src={item.data_url} alt="" draggable={false} className="h-7 w-7 max-w-full" />
+      <img
+        data-drag-preview
+        src={item.data_url}
+        alt=""
+        draggable={false}
+        className="size-7 max-w-full object-contain"
+      />
     </button>
   );
 }

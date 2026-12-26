@@ -13,13 +13,22 @@ try {
     ["en", 820, 520],
   ]) {
     await withBridge(":memory:", async (call, url) => {
-      await useSvgFixture(call);
+      const gpu = process.env.EM_GPU === "1";
+      if (gpu) {
+        await call("view_preferences", {
+          edits: [["editor.view", JSON.stringify({ nativeCanvas: true })]],
+        });
+      } else await useSvgFixture(call);
       const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
       const doc = await call("doc_new", { title: "Left rail" });
+      // 已经保存在旧文档中的贴纸，文件名与素材名称无关。
       const data_url =
         "data:image/svg+xml;base64," +
         Buffer.from(
-          '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="16"/></svg>',
+          '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-4 -4 32 32">' +
+            '<path d="M-1 2Q0 -3 6 -2L22 -1Q27 0 26 7L25 22Q24 27 18 26L2 25Q-3 24 -2 18Z" fill="#017fff"/>' +
+            '<circle cx="23" cy="1" r="3" fill="#e74c3c"/>' +
+            '<path d="M2 11L12 3L22 11M5 9V21H10V14H14V21H19V9" fill="none" stroke="#ffffff" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/></svg>',
         ).toString("base64");
       await call("image_insert", {
         x: doc.page.width / 2,
@@ -55,7 +64,8 @@ try {
       await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
       await canvas.waitFor();
       // 只需建立一个已知选区。首次适配期间图片仍在移动，点击可能落到空白并异步清选。
-      await p.locator('[data-canvas="content"] [data-element-id]').first().waitFor();
+      if (gpu) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+      else await p.locator('[data-canvas="content"] [data-element-id]').first().waitFor();
       await canvas.focus();
       const original = await fire("selection_all", () =>
         p.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a"),
@@ -144,6 +154,31 @@ try {
           assert.deepEqual(untouched.items, original.items);
           assert.deepEqual(untouched.selection.ids, original.selection.ids);
         }
+        if (key === "sticker") {
+          const before = await scene();
+          await tile.hover();
+          const tip = p.getByRole("tooltip").filter({ hasText: label });
+          await tip.waitFor();
+          assert.equal(
+            await tip.locator("img").getAttribute("src"),
+            await tile.locator("img").getAttribute("src"),
+          );
+          await p.mouse.down();
+          await p.mouse.move(width - 2, height - 2, { steps: 8 });
+          await tip.waitFor({ state: "hidden" });
+          const badge = p.locator("[data-library-drag]");
+          await badge.waitFor();
+          const bounds = await badge.boundingBox();
+          assert(bounds.x >= 0 && bounds.x + bounds.width < width - 2);
+          assert(bounds.y >= 0 && bounds.y + bounds.height < height - 2);
+          await p.keyboard.press("Escape");
+          await p.mouse.up();
+          await badge.waitFor({ state: "detached" });
+          const canceled = await scene();
+          assert.deepEqual(canceled.items, before.items);
+          assert.deepEqual(canceled.history, before.history);
+          await tile.focus();
+        }
         for (const drag of [false, true]) {
           const inserted = await fire(cmd, async () => {
             if (!drag) await p.keyboard.press("Enter");
@@ -157,7 +192,16 @@ try {
                 steps: 15,
               });
               await p.mouse.move(box.x + box.width * 0.69, box.y + box.height * 0.55);
+              if (key === "sticker" || key === "icon") {
+                const badge = p.locator("[data-library-drag]");
+                assert.equal(
+                  await badge.locator("img").getAttribute("src"),
+                  await tile.locator("img").getAttribute("src"),
+                );
+                assert.equal(await badge.textContent(), label);
+              }
               await p.mouse.up();
+              assert.equal(await p.locator("[data-library-drag]").count(), 0);
             }
           });
           assert(inserted.items.length > original.items.length);
@@ -237,6 +281,27 @@ try {
         await fire("undo", () => button(t.qat.undo, p).first().click());
         console.log(lang, menu, "下拉直达、原位替换、撤销与重做通过");
       }
+      await canvas.focus();
+      const selected = await fire("selection_all", () =>
+        p.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a"),
+      );
+      const stickers = p.locator('aside[data-pane="sticker"]');
+      const fix = button(t.rail.straightenSticker, stickers);
+      await fix.waitFor();
+      const after = await fire("image_replace", () => fix.click());
+      await fix.waitFor({ state: "hidden" });
+      assert.equal(after.items.length, 1);
+      for (const field of ["id", "x", "y", "width", "height", "rotation"])
+        assert.equal(after.items[0][field], selected.items[0][field]);
+      await stickers.getByRole("searchbox").fill(t.rail.icons.home);
+      const home = button(t.rail.icons.home, stickers);
+      const asset = await call("asset_get", { id: after.items[0].href.slice(6) });
+      assert.equal(asset.data_url, await home.locator("img").getAttribute("src"));
+      const undone = await fire("undo", () => button(t.qat.undo, p).first().click());
+      assert.deepEqual(undone.items, selected.items);
+      const redone = await fire("redo", () => button(t.qat.redo, p).first().click());
+      assert.deepEqual(redone.items, after.items);
+      console.log(lang, "旧贴纸原位校正、内容比对及撤销重做通过");
       assert.deepEqual(errors, []);
       await p.close();
       console.log(lang, width, height, "八栏切换、收展、搜索、键盘插入、拖放与一步撤销通过");

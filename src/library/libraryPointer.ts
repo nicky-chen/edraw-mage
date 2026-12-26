@@ -65,6 +65,8 @@ export function listenLibraryPointer<Zone>(target: Target<Zone>) {
     let dragging = false;
     let inside = false;
     let badge: HTMLElement | undefined;
+    let badgeWidth = 0;
+    let badgeHeight = 0;
     const draggable = button.draggable;
     button.setPointerCapture(id);
     button.draggable = false;
@@ -90,7 +92,17 @@ export function listenLibraryPointer<Zone>(target: Target<Zone>) {
         badge.className =
           "pointer-events-none fixed left-0 top-0 z-50 max-w-xs truncate rounded-sm border border-border bg-background px-2 py-1 text-xs text-foreground";
         badge.textContent = button.getAttribute("aria-label") || button.textContent;
+        const source = button.querySelector<HTMLImageElement>("img[data-drag-preview]");
+        if (source) {
+          const preview = document.createElement("img");
+          preview.src = source.src;
+          preview.alt = "";
+          preview.className = "mr-2 inline-block size-8 object-contain align-middle";
+          badge.prepend(preview);
+        }
         document.body.append(badge);
+        badgeWidth = badge.offsetWidth;
+        badgeHeight = badge.offsetHeight;
       }
       if (!dragging) {
         if (up) {
@@ -110,7 +122,15 @@ export function listenLibraryPointer<Zone>(target: Target<Zone>) {
       } else {
         if (badge) {
           badge.hidden = zone !== null && !("insert" in item);
-          badge.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 12}px)`;
+          const x =
+            e.clientX + 12 + badgeWidth > window.innerWidth
+              ? e.clientX - 12 - badgeWidth
+              : e.clientX + 12;
+          const y =
+            e.clientY + 12 + badgeHeight > window.innerHeight
+              ? e.clientY - 12 - badgeHeight
+              : e.clientY + 12;
+          badge.style.transform = `translate(${Math.max(0, x)}px, ${Math.max(0, y)}px)`;
         }
         if (zone !== null) target.over(item, e, zone);
         else if (inside) target.clear();

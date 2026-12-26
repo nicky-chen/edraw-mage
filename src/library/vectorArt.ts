@@ -61,6 +61,8 @@ export const themes = {
   tech: "cloud adjust graph upload download",
 };
 export type ArtOptions = { size?: number; style?: "mono" | "multi"; color?: string };
+const stickerBase = '<rect x="-2" y="-2" width="28" height="28" rx="5"';
+const svgPrefix = "data:image/svg+xml;base64,";
 export function artwork(sticker: boolean, options: ArtOptions = {}) {
   const swatches = [8, 11, 16, 18, 14, 9];
   const size = sticker ? 96 : (options.size ?? 48);
@@ -72,7 +74,8 @@ export function artwork(sticker: boolean, options: ArtOptions = {}) {
       const accent = colors.palette[swatches[(index + 2) % swatches.length]];
       const multi = style === "multi";
       const bg = sticker
-        ? '<rect x="-2" y="-2" width="28" height="28" rx="5" fill="' +
+        ? stickerBase +
+          ' fill="' +
           color +
           '"/><circle cx="23" cy="1" r="3" fill="' +
           accent +
@@ -94,7 +97,35 @@ export function artwork(sticker: boolean, options: ArtOptions = {}) {
         '" stroke-linejoin="round" stroke-linecap="round" stroke-width="' +
         (sticker ? 2.2 : 1.7) +
         '"/></svg>';
-      return { id, multi, size, data_url: "data:image/svg+xml;base64," + btoa(svg) };
+      return { id, multi, size, data_url: svgPrefix + btoa(svg) };
     }),
   );
+}
+
+// 只和旧版内置贴纸的完整字节匹配，不能仅凭文件名或相同底板替换用户自己的图片。
+const oldBase = '<path d="M-1 2Q0 -3 6 -2L22 -1Q27 0 26 7L25 22Q24 27 18 26L2 25Q-3 24 -2 18Z"';
+let corrections: Map<string, ReturnType<typeof artwork>[number]> | undefined;
+export function correctedSticker(src?: string) {
+  if (!src || src.length > 4096 || !src.startsWith(svgPrefix)) return;
+  if (!corrections) {
+    corrections = new Map();
+    for (const item of artwork(true)) {
+      const svg = atob(item.data_url.slice(svgPrefix.length));
+      corrections.set(svgPrefix + btoa(svg.replace(stickerBase, oldBase)), item);
+    }
+  }
+  return corrections.get(src);
+}
+
+export function artworkPick(item: ReturnType<typeof artwork>[number], label: string) {
+  return {
+    kind: "picked" as const,
+    picked: {
+      name: label + ".svg",
+      mime: "image/svg+xml",
+      width: item.size,
+      height: item.size,
+      data_url: item.data_url,
+    },
+  };
 }

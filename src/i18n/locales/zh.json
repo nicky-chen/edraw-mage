@@ -771,6 +771,7 @@
     "insertImage": "本地图片",
     "reuse": "本页图片",
     "replaceImage": "更换选中图片",
+    "straightenSticker": "校正贴纸底板",
     "dropImage": "拖入图片或从本地选择",
     "values": "柱状图和折线图数据",
     "valueHint": "输入 2 至 12 个非负数，用空格分隔，至少一个大于零",
