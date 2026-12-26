@@ -739,6 +739,41 @@ describe("FillEditor · 图案 / 纹理填充", () => {
     });
   });
 
+  it("重按保留自定义渐变，换类型从主色继承亮度与透明度，混选可统一", () => {
+    const onChange = vi.fn();
+    const props = { fallbackColor: "#ffffff", themeColors: [], standardColors: [], onChange };
+    const tone = { base: "#000000", percent: 10 };
+    const value: Fill = {
+      kind: "gradient", color: "#191919", opacity: 0.4, tone,
+      gradient: { to: "#ffaabb", angle: 37 },
+    };
+    const { rerender } = render(<FillEditor {...props} value={value} />);
+    const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "终止颜色" }));
+    pick("渐变填充");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "终止颜色" })).toHaveAttribute("aria-pressed", "true");
+    pick("单色填充");
+    expect(onChange).toHaveBeenLastCalledWith({ ...solid("#191919"), tone, opacity: 0.4 });
+    pick("单色渐变填充");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      tone, opacity: 0.4, gradient: expect.objectContaining({ angle: 37 }),
+    }));
+    rerender(<FillEditor {...props} value={value} mixed />);
+    pick("渐变填充");
+    expect(onChange).toHaveBeenLastCalledWith(value);
+    const pattern = { ...PATTERN, opacity: 0.4, tone, end_tone: { base: "#ffffff", percent: -5 } };
+    rerender(<FillEditor {...props} value={pattern} />);
+    fireEvent.click(screen.getByRole("button", { name: "背景色" }));
+    pick("纹理填充");
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...pattern, kind: "texture", tile: { style: "weave", background: "#fff8ef" },
+    });
+    pick("渐变填充");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ tone, opacity: 0.4, color: "#191919" }));
+    expect(onChange.mock.lastCall?.[0]).not.toHaveProperty("end_tone");
+  });
+
   it("右侧六种填充入口按序排列，单色渐变跟随基色", () => {
     const onChange = vi.fn();
     const { rerender } = render(
@@ -768,7 +803,7 @@ describe("FillEditor · 图案 / 纹理填充", () => {
       color: "#191919",
       opacity: 1,
       gradient: null,
-      tile: { style: "dots", background: "#fff8ef" },
+      tile: { style: "weave", background: "#fff8ef" },
     });
     rerender(
       <FillEditor

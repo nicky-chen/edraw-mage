@@ -679,7 +679,7 @@ export function FillEditor({
     ? end === "background"
       ? "background"
       : "foreground"
-    : !mono && end === "to"
+    : gradient && !mono && end === "to"
       ? "to"
       : "from";
   const foregroundFallback = fallbackForeground ?? TILE_DEFAULT_FOREGROUND;
@@ -724,34 +724,40 @@ export function FillEditor({
     }
   };
   const pickKind = (kind: FillKind | "mono") => {
-    setEnd("from");
-    if (kind === "mono") {
-      onChange({ ...gradientFill(baseColor, monoEnd(baseColor)), opacity: value?.opacity ?? 1 });
+    if (!value || off) return;
+    const currentKind = mono ? "mono" : value.kind;
+    if (kind === currentKind) {
+      // 混选允许用回显对象统一外观，单选重按则保留正在编辑的色端。
+      if (mixed) onChange(value);
       return;
     }
+    setEnd("from");
     if (kind === "none") {
       onChange({ kind: "none", color: null, opacity: 1, gradient: null });
-    } else if (kind === "solid") {
-      onChange(solidFill(baseColor, value?.opacity ?? 1));
-    } else if (kind === "gradient") {
-      onChange(gradientFill(baseColor, shadeColor(baseColor, -45), GRADIENT_DEFAULT_ANGLE));
+      return;
+    }
+    const primary = value.color ?? fallbackColor;
+    const retain = (next: Fill) => {
+      next.opacity = value.opacity;
+      if (value.tone && next.color === value.color) next.tone = value.tone;
+      onChange(next);
+    };
+    if (kind === "solid") {
+      retain(solidFill(primary));
+    } else if (kind === "gradient" || kind === "mono") {
+      const to = kind === "mono" ? monoEnd(primary) : shadeColor(primary, -45);
+      retain(gradientFill(primary, to, gradient?.angle ?? GRADIENT_DEFAULT_ANGLE));
     } else {
-      // 图案 / 纹理：前景色沿用当前填充色、背景用主题填充色；样式沿用当前的（对不上族时引擎按
-      // 种类的默认样式归一）。前后景撞成同一个色（默认白底切过来）图案就看不见了：
-      // 前景退回主题线条色
-      const background = value?.tile?.background ?? fallbackColor;
-      const foreground = value?.color ?? foregroundFallback;
+      // 纹理与图案的样式目录互不相通，换族时仅复用前后景。
+      const background = tiled?.tile?.background ?? fallbackColor;
+      const foreground = value.color ?? foregroundFallback;
       const sameColor =
         normalizeHexColor(foreground) !== null &&
         normalizeHexColor(foreground) === normalizeHexColor(background);
-      onChange(
-        tiledFill(
-          kind,
-          value?.tile?.style ?? defaultTileStyleOf(kind),
-          sameColor ? foregroundFallback : foreground,
-          background,
-        ),
-      );
+      const next = tiledFill(kind, defaultTileStyleOf(kind),
+        sameColor ? foregroundFallback : foreground, background);
+      if (tiled?.end_tone) next.end_tone = tiled.end_tone;
+      retain(next);
     }
   };
   const pickTileStyle = (style: TileStyle) => {
