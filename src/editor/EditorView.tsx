@@ -12,6 +12,8 @@ import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
 import { FormatToolbar } from "./FormatToolbar";
 import type { ToolbarPlacement } from "./ToolbarFrame";
+import { readFlowOptions } from "@/lib/flowOptions";
+import { FlowSettingsDialog } from "@/ribbon/FlowSettings";
 import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
 import { alwaysOpenLibraries, rememberSymbol } from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
@@ -335,12 +337,18 @@ function readViewSettings(): ViewSettings {
     const stored: unknown = JSON.parse(preferences.getItem(VIEW_KEY) ?? "null");
     if (typeof stored !== "object" || stored === null) return view;
     const record = stored as Record<string, unknown>;
+    view.flowOptions = readFlowOptions(record.flowOptions);
     view.gridNumbers = readGridNumbers(record.gridNumbers);
     if (record.noteDisplay === "expand" || record.noteDisplay === "hide") {
       view.noteDisplay = record.noteDisplay;
     }
     for (const key of PERSISTED_VIEW) {
       if (typeof record[key] === "boolean") view[key] = record[key];
+    }
+    if (view.flowOptions.startup !== undefined) {
+      if (view.animateFlow && !view.flowOptions.startup && !view.fullFlow) view.highlightFlow = false;
+      view.animateFlow = view.flowOptions.startup;
+      if (view.animateFlow) view.highlightFlow = true;
     }
   } catch {
     // 存坏了就按默认值
@@ -544,6 +552,7 @@ export function EditorView({
   );
   /** 正在进行的幻灯片演示（要播放的页面下标）；null 表示没在演示。 */
   const [slideshow, setSlideshow] = useState<SlideshowState | null>(null);
+  const [flowSettings, setFlowSettings] = useState(false);
   const [gridSetup, setGridSetup] = useState(false);
   const [customSlideshow, setCustomSlideshow] = useState(false);
   /** 专注模式：只留画布，功能区、左右栏、面板、状态栏都不画；Esc 或 ⌃⌘F 退出。 */
@@ -918,6 +927,7 @@ export function EditorView({
           void session.cancel(zoom);
           return;
         }
+        if (formatBrush) return;
         // 专注模式里按 Esc：先退出专注模式，选择集不动
         if (focusMode) {
           setFocusMode(false);
@@ -931,6 +941,7 @@ export function EditorView({
     return () => window.removeEventListener("keydown", onKey);
   }, [
     session,
+    formatBrush,
     setFlowPaused,
     requestImageEdit,
     bitmapEdit,
@@ -1090,6 +1101,7 @@ export function EditorView({
       VIEW_KEY,
       JSON.stringify({
         ...Object.fromEntries(PERSISTED_VIEW.map((key) => [key, view[key]])),
+        flowOptions: view.flowOptions,
         gridNumbers: view.gridNumbers,
         noteDisplay: view.noteDisplay,
       }),
@@ -1220,15 +1232,18 @@ export function EditorView({
   // 格式刷：吸取样式后，选中一变就把样式套到新选中的元素上——单击的用完即收，
   // 双击锁定的不收，接着套到后面选中的元素上
   const selectionKey = scene?.selection?.ids.join(",") ?? "";
+  const brushed = useRef("");
+  const { copyStyle } = session;
   useEffect(() => {
-    if (!formatBrush || !selectionKey) return;
+    // 记住已消费的选择。套用返回的场景、缩放及连续手势帧都不是新目标。
+    if (!formatBrush || scene?.gesture_token || brushed.current === selectionKey) return;
+    brushed.current = selectionKey;
+    if (!selectionKey) return;
     const targets = selectionKey.split(",").filter((id) => id !== formatBrush);
-    if (targets.length === 0) return;
-    const locked = formatBrushLocked;
-    void session.copyStyle(formatBrush, targets, zoom).then(() => {
-      if (!locked) setFormatBrush(null);
-    });
-  }, [selectionKey, formatBrush, formatBrushLocked, session, zoom]);
+    if (!targets.length) return;
+    if (!formatBrushLocked) setFormatBrush(null);
+    void copyStyle(formatBrush, targets, zoom);
+  }, [selectionKey, formatBrush, formatBrushLocked, scene?.gesture_token, copyStyle, zoom]);
   // 源元素没了（删掉 / 撤销 / 换了页）：格式刷自动退出。场景到手了才判断（还没拿到场景时不算没）
   const brushSourceGone =
     scene !== null && formatBrush !== null && !scene.items.some((item) => item.id === formatBrush);
@@ -1568,6 +1583,7 @@ export function EditorView({
     fonts: session.fonts,
     loadFonts: session.loadFonts,
     fontsLoading: session.fontsLoading,
+    openFlowSettings: () => setFlowSettings(true),
     openGridSetup: () => setGridSetup(true),
     pagePreview,
     togglePagePreview: () => setPagePreview((shown) => !shown),
@@ -1604,6 +1620,7 @@ export function EditorView({
     formatBrush,
     armFormatBrush: () => {
       const [only] = scene?.selection?.ids ?? [];
+      brushed.current = selectionKey;
       if (only) setFormatBrush(only);
     },
     cancelFormatBrush: () => {
@@ -1644,8 +1661,10 @@ export function EditorView({
     // 双击 = 锁定：接着用当前选中的元素当源（已经吸取过就沿用）
     lockFormatBrush: () => {
       const [only] = scene?.selection?.ids ?? [];
+      if (!only) return;
+      brushed.current = selectionKey;
       setFormatBrushLocked(true);
-      if (only) setFormatBrush(only);
+      setFormatBrush(only);
     },
     openPasteSpecial: () => void openPasteSpecial(),
     pasteSpecial: (format) => {
@@ -2367,6 +2386,7 @@ export function EditorView({
             onClose={() => setQrOpen(undefined)}
           />
         )}
+        {flowSettings && <FlowSettingsDialog onClose={() => setFlowSettings(false)} />}
         {gridSetup && <GridSetupDialog onClose={() => setGridSetup(false)} />}
         {customSlideshow && (
           <CustomSlideshow

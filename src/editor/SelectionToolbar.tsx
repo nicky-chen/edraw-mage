@@ -1,3 +1,4 @@
+import { FlowSettingsButton } from "@/ribbon/FlowSettings";
 import { isMacPlatform } from "@/lib/shortcuts";
 import { shortcutLabel } from "@/lib/styleOptions";
 import { ALIGNMENTS } from "@/lib/arrangeCommands";
@@ -207,6 +208,7 @@ export function SelectionToolbar({
           flow.toggle(caps.items.filter((item) => item.kind === "connector").map((item) => item.id))
         }
       />
+      {caps.connectorCount > 0 && <FlowSettingsButton inline />}
       <Tool
         compact={bar.compact}
         icon={PencilLine}

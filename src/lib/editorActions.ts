@@ -134,6 +134,7 @@ export interface ViewSettings {
   highlightFlow?: boolean;
   fullFlow?: boolean;
   animateFlow?: boolean;
+  flowOptions?: import("./flowOptions").FlowOptions;
   canvasQuickTools: boolean;
 }
 
@@ -421,6 +422,7 @@ export interface EditorActions {
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style">) => void;
   saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;
   fontsLoading: boolean;
+  openFlowSettings: () => void;
   openGridSetup: () => void;
   pagePreview: boolean;
   togglePagePreview: () => void;
@@ -586,6 +588,7 @@ const EMPTY_ACTIONS: EditorActions = {
   setTextDefaults: noop,
   saveStyleDefault: async () => false,
   fontsLoading: false,
+  openFlowSettings: noop,
   openGridSetup: noop,
   pagePreview: false,
   togglePagePreview: noop,

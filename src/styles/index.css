@@ -430,7 +430,7 @@ html:lang(en) .save-symbol-label { display: none; }
   @apply stroke-current text-foreground;
 }
 .view-checks { @apply gap-x-1 gap-y-3.5 pr-1; grid-template-columns: repeat(4,max-content); }
-.view-checks > button > span:first-child, .view-more > [role="checkbox"] > span:first-child { @apply h-3 w-3 rounded-swatch; }
+.view-checks > button > span:first-child, .view-more [role="checkbox"] > span:first-child { @apply h-3 w-3 rounded-swatch; }
 .view-groups button.h-design-action:not([data-big-command]) { @apply pt-1; }
 .view-checks > button { @apply gap-1 px-1 text-menu; }
 .view-zoom { @apply gap-y-2.5 pt-1 text-menu; grid-template-columns: max-content max-content; }

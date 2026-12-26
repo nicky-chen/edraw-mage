@@ -1,3 +1,4 @@
+import { FlowSettingsButton } from "@/ribbon/FlowSettings";
 import { createContext, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -49,6 +50,7 @@ function FormatButton({
   disabled,
   active,
   run,
+  doubleClick,
   open,
 }: {
   glyph: LucideIcon;
@@ -56,6 +58,7 @@ function FormatButton({
   disabled?: boolean;
   active?: boolean;
   run: () => void;
+  doubleClick?: () => void;
   open?: boolean;
 }) {
   const { t } = useTranslation();
@@ -73,6 +76,7 @@ function FormatButton({
       aria-expanded={open}
       aria-haspopup={open === undefined ? undefined : "menu"}
       onClick={run}
+      onDoubleClick={doubleClick}
     >
       <Icon size={17} strokeWidth={1.7} aria-hidden />
       <span>{label}</span>
@@ -188,6 +192,7 @@ export function FormatToolbar({
           active={brush.active}
           disabled={!brush.available}
           run={() => toggleBrush(a)}
+          doubleClick={a.lockFormatBrush}
         />
         <RibbonMenu
           label={t("ribbon.groups.styles")}
@@ -210,6 +215,7 @@ export function FormatToolbar({
             run={() => flow.toggle([item.id])}
           />
         )}
+        {connector && <FlowSettingsButton inline />}
         <div data-format-secondary="" className="flex items-center">
           {(shape || connector) && (
             <FormatButton

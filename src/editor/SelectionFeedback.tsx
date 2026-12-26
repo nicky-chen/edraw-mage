@@ -1,3 +1,5 @@
+import { FlowPulse } from "@/components/FlowPulse";
+import { defaultFlow } from "@/lib/flowOptions";
 import documentColors from "@/lib/documentColors.json";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -49,6 +51,8 @@ export function RelatedPaths({
   zoom?: number;
   idsOverride?: string[];
 }) {
+  const options = useEditorActions().view.flowOptions ?? defaultFlow;
+  if (play && !idsOverride && options.trigger === "selection" && !scene.selection) return null;
   const related = scene.selection?.related_lines;
   const selected = new Set(scene.selection?.ids);
   const lines =
@@ -71,7 +75,8 @@ export function RelatedPaths({
           line.path && (
             <g key={line.id} transform={itemTransform(line, true)}>
               <path
-                className={play ? "flow-static stroke-primary" : "stroke-primary"}
+                className={play ? (options.color ? "flow-static" : "flow-static stroke-primary") : "stroke-primary"}
+                stroke={play ? options.color : undefined}
                 strokeOpacity={0.85}
                 d={line.path}
                 strokeDasharray={line.stroke_dasharray ?? undefined}
@@ -79,6 +84,7 @@ export function RelatedPaths({
               />
               {play && (
                 <FlowPulse
+                  options={options}
                   path={line.path}
                   unit={pulseScale / zoom}
                   width={Math.min(line.stroke_width, 1.25 * pulseScale / zoom)}
@@ -95,47 +101,6 @@ export function RelatedPaths({
     </g>
   );
 }
-/** 沿真实路径播放，仅移动一段短引线和一个亮点。 */
-function FlowPulse({
-  path,
-  unit,
-  reverse,
-  width,
-}: {
-  path: string;
-  unit: number;
-  reverse: boolean;
-  width: number;
-}) {
-  const direction = reverse ? "1;0" : "0;1";
-  const duration = "1.6s";
-  return (
-    <g className="flow-pulse" pointerEvents="none">
-      <path
-        className="flow-direction stroke-primary"
-        pathLength={100}
-        d={path}
-        strokeWidth={width}
-        strokeLinecap="round"
-        strokeDasharray="12 200"
-      >
-        <animate
-          attributeName="stroke-dashoffset"
-          from={reverse ? -100 : 12}
-          to={reverse ? 0 : -88}
-          dur={duration}
-          repeatCount="indefinite"
-        />
-      </path>
-      <circle data-flow-head="" r={2.1 * unit} className="fill-primary stroke-background"
-        strokeWidth={0.8 * unit}>
-        <animateMotion dur={duration} repeatCount="indefinite" path={path}
-          calcMode="linear" keyTimes="0;1" keyPoints={direction} />
-      </circle>
-    </g>
-  );
-}
-
 /** 仅描出同一行或同一显式组合中的渲染项。 */
 export function LinkedItems({ scene, item }: { scene: SceneDto; item?: RenderItem }) {
   const cell = item?.table_cell,

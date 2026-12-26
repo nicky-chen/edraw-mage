@@ -1,3 +1,4 @@
+import { FlowSettingsButton } from "@/ribbon/FlowSettings";
 import { displayOptions, moreViewOptions, playFlow, showBackground } from "@/lib/viewOptions";
 import { preferences } from "@/preferences";
 import { SymbolBoolean } from "./SymbolBoolean";
@@ -644,11 +645,14 @@ function ViewTab() {
               checked={option.checked(actions)} onPick={() => option.run(actions)} />
           ))}
         </RibbonMenu>
-        <CheckItem
-          label={t("interaction.play")}
-          checked={!!view.animateFlow}
-          onToggle={() => playFlow.run(actions)}
-        />
+        <div className="flex items-center gap-1">
+          <CheckItem
+            label={t("interaction.play")}
+            checked={!!view.animateFlow}
+            onToggle={() => playFlow.run(actions)}
+          />
+          <FlowSettingsButton />
+        </div>
         {view.animateFlow && (
           <span role="status" className="hidden text-muted-foreground motion-reduce:block">
             {t("interaction.reducedFlow")}

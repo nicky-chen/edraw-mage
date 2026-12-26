@@ -626,6 +626,13 @@ const COMMANDS: CommandEntry[] = [
     .map(option => viewSwitch(option, "ribbon.groups.display")),
   ...moreViewOptions.map(option => viewSwitch(option, "ribbon.moreView")),
   {
+    id: "view.flowSettings",
+    tab: "view",
+    groupKey: "ribbon.moreView",
+    labelKey: "flowSettings.title",
+    run: ({ actions }) => actions.openFlowSettings(),
+  },
+  {
     id: "view.customZoom",
     tab: "view",
     groupKey: "ribbon.groups.zoom",

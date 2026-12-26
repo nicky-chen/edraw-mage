@@ -342,6 +342,7 @@ const ACTION_NAMES: Record<string, true> = {
   openLayout:true,
   insertTemplate:true,
   openMaterials:true,
+  openFlowSettings: true,
   openGridSetup: true,
   togglePagePreview: true,
   saveStyleDefault: true,
