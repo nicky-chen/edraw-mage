@@ -2009,6 +2009,8 @@ export function EditorView({
           />
         </HelpDialogContext.Provider>
         <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1">
           <LeftRail
             visible={rails.left}
             onManage={() => setManageRail({side:"left"})}
@@ -2123,6 +2125,12 @@ export function EditorView({
               <LayersDialog className="right-6 top-8 w-72" onClose={closeLayers} />
             </div>
           )}
+          </div>
+          {pagePreview && scene && (
+            <PagePreviewStrip scene={scene} close={() => setPagePreview(false)}
+              choose={(index) => void session.page({kind:"switch", index}, zoom)} />
+          )}
+          </div>
           {!ai.task && visiblePanel && (
             <aside data-editor-panel={panel} className={cn("flex shrink-0 flex-col border-l border-border bg-background",
               panel === "properties" || (workspace && panel==="guide") ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
@@ -2139,15 +2147,13 @@ export function EditorView({
               ) : panel === "guide" ? (
                 <GuidePanel insertChart={spec=>setChart({spec})} />
               ) : (
-                scene&&selectionCount===0?<PageInspector/>:<StylePanel tab={styleTab} onTabChange={setStyleTab} />
+                <StylePanel tab={styleTab} onTabChange={setStyleTab}>
+                  {scene && selectionCount === 0 && <PageInspector />}
+                </StylePanel>
               )}
             </aside>
           )}
         </div>
-        {pagePreview && scene && (
-          <PagePreviewStrip scene={scene} close={() => setPagePreview(false)}
-            choose={(index) => void session.page({kind:"switch", index}, zoom)} />
-        )}
         <StatusBar
           surface={surface}
           zoom={viewZoom}

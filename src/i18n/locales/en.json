@@ -1015,6 +1015,7 @@
     "focusOff": "Exit focus mode",
     "zoomMenu": "Zoom menu",
     "actualSize": "Actual size",
+    "togglePreview": "Toggle page preview",
     "pagesMenu": "Choose a page",
     "pageNavHint": "Drag inside the small window at the bottom right to pan the canvas",
     "presentCurrent": "Play from the current page",

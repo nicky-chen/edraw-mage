@@ -1015,6 +1015,7 @@
     "focusOff": "退出專注模式",
     "zoomMenu": "縮放選單",
     "actualSize": "實際大小",
+    "togglePreview": "切換頁面預覽",
     "pagesMenu": "選擇頁面",
     "pageNavHint": "在右下角的小窗裡拖曳來平移畫布",
     "presentCurrent": "從目前頁面開始放映",

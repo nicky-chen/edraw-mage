@@ -579,14 +579,16 @@ describe("应用外壳", () => {
     expect(screen.getByRole("heading", { name: "如何制作流程图？" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "样式" }));
+    expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "线条" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "阴影" })).toBeInTheDocument();
+    const fill = screen.getByRole("button", { name: "单色填充" });
     if (selected) {
-      expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
-      expect(screen.getByRole("tab", { name: "线条" })).toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: "阴影" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "单色填充" })).toBeEnabled();
+      expect(fill).toBeEnabled();
+      expect(screen.queryByRole("heading", { name: "页面和画布" })).toBeNull();
     } else {
       expect(screen.getByRole("heading", { name: "页面和画布" })).toBeInTheDocument();
-      expect(screen.queryByRole("tab", { name: "填充" })).not.toBeInTheDocument();
+      expect(fill).toBeDisabled();
     }
     expect(screen.queryByRole("heading", { name: "如何制作流程图？" })).not.toBeInTheDocument();
 
@@ -7255,7 +7257,15 @@ describe("右键菜单与状态栏", () => {
     await openEditor({ selection: selectionOfRect });
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
     const toggle = screen.getByRole("button", { name: "页面预览" });
+    const footerToggle = screen.getByRole("button", { name: "切换页面预览" });
+    expect(footerToggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(footerToggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("menu", { name: "选择页面" })).toBeNull();
     fireEvent.click(toggle);
+    expect(footerToggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(footerToggle).toHaveAttribute("aria-pressed", "true");
     const strip = await screen.findByRole("region", { name: "页面预览" });
     expect(strip.querySelector('[aria-current="page"] svg')).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "页面导航器" })).toBeNull();

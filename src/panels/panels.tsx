@@ -577,9 +577,11 @@ function ShadowTab() {
  * 选择集里没有这一类元素时（只选了连接线时的填充与阴影）也置灰。
  */
 export function StylePanel({
+  children,
   tab,
   onTabChange,
 }: {
+  children?: ReactNode;
   tab: StyleTab;
   onTabChange: (tab: StyleTab) => void;
 }) {
@@ -623,8 +625,11 @@ export function StylePanel({
           />
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-2" data-style-tab={tab}>
-        {tab === "fill" ? <FillTab /> : tab === "line" ? <LineTab /> : <ShadowTab />}
+      <div className="min-h-0 flex-1 overflow-y-auto" key={tab}>
+        <div className="px-4 pb-4 pt-2" data-style-tab={tab}>
+          {tab === "fill" ? <FillTab /> : tab === "line" ? <LineTab /> : <ShadowTab />}
+        </div>
+        {children && <div className="border-t border-border">{children}</div>}
       </div>
     </div>
   );

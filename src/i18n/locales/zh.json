@@ -1025,6 +1025,7 @@
     "zoomRange": "请输入 {{min}}% 至 {{max}}% 之间的整数",
     "zoomMenu": "缩放菜单",
     "actualSize": "实际大小",
+    "togglePreview": "切换页面预览",
     "pagesMenu": "选择页面",
     "pageNavHint": "在右下角的小窗里拖动来平移画布",
     "presentCurrent": "从当前页开始放映",

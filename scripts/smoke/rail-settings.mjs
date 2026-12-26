@@ -57,6 +57,43 @@ try {
       const tab = p.locator('[data-doc-id="' + original.doc.id + '"]');
       await p.goto(url);
       await tab.click();
+      const preview = button(t.status.togglePreview);
+      const choose = button(t.status.pagesMenu);
+      const strip = p.getByRole("region", { name: t.ribbon.pagePreview, exact: true });
+      for (const control of [preview, choose, button(t.status.addPage)]) {
+        assert(await control.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return r.width >= 24 && el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+        }), await control.getAttribute("aria-label"));
+      }
+      await choose.click();
+      await p.getByRole("menu", { name: t.status.pagesMenu }).waitFor();
+      assert.equal(await preview.getAttribute("aria-pressed"), "false");
+      await p.keyboard.press("Escape");
+      const style = button(t.panel.style, right);
+      const wasOpen = await style.getAttribute("aria-pressed") === "true";
+      if (!wasOpen) await style.click();
+      const pane = p.locator('[data-editor-panel="style"]');
+      await pane.waitFor();
+      const tabs = pane.getByRole("tab");
+      assert.equal(await tabs.count(), 3);
+      await tabs.first().focus();
+      for (const key of ["fill", "line", "shadow"]) {
+        const group = pane.locator('[data-style-tab="' + key + '"]');
+        await group.waitFor();
+        assert(await group.locator(":disabled").count() > 0, key);
+        assert(await button(t.interaction.size, pane).isEnabled());
+        await p.keyboard.press("ArrowRight");
+      }
+      await pane.locator('[data-style-tab="fill"]').waitFor();
+      const originalPane = await pane.boundingBox();
+      await preview.click();
+      await strip.waitFor();
+      const box = await strip.boundingBox();
+      assert.deepEqual(await pane.boundingBox(), originalPane);
+      assert.equal(box.x + box.width, originalPane.x);
+      await preview.click();
+      if (!wasOpen) await style.click();
       let dialog = await open(t.rail.manageLeft);
       const boxes = dialog.getByRole("checkbox");
       assert.equal(await boxes.count(), 8);

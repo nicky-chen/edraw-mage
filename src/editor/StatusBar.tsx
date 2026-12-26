@@ -1,4 +1,4 @@
-import { ScanSearch, Undo2, CirclePlay, Map, Minus, Plus, PanelLeft, Scan, Layers2, Maximize } from "lucide-react";
+import { ScanSearch, Undo2, CirclePlay, Map, Minus, Plus, GalleryHorizontal, Scan, Layers2, Maximize } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/icons/Icon";
 import {
   ContextMenu,
@@ -403,7 +404,7 @@ export function StatusBar({
   const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { openLayers, view, setView,scene,frameView,canRestoreView,openZoomDialog } = useEditorActions();
+  const { openLayers, view, setView, scene, frameView, canRestoreView, openZoomDialog, pagePreview, togglePagePreview } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -415,6 +416,13 @@ export function StatusBar({
   const rendererButton = useRef<HTMLButtonElement>(null);
   const zoomMenu = useContextMenuAnchor();
   const zoomButton = useRef<HTMLButtonElement>(null);
+  const focusPreview = useRef(false);
+  useLayoutEffect(() => {
+    if (pagePreview && focusPreview.current) {
+      document.querySelector<HTMLElement>('[data-preview-page][aria-current="page"]')?.focus();
+    }
+    focusPreview.current = false;
+  }, [pagePreview]);
   const currentPage = pages[activePage];
   /** 提示里带上快捷键：「进入专注模式（⌃⌘F）」。 */
   const withShortcut = (text: string, id: "present" | "focusMode") =>
@@ -471,19 +479,33 @@ export function StatusBar({
   return (
     <footer className="flex h-8 shrink-0 items-stretch bg-secondary text-xs text-foreground">
       <div className="flex min-w-0 flex-1 items-center">
+        <Button
+          size="icon"
+          variant="ghost"
+          title={t("status.togglePreview")}
+          aria-label={t("status.togglePreview")}
+          aria-pressed={pagePreview}
+          className="shrink-0 rounded-none border-r border-border aria-pressed:bg-background aria-pressed:text-primary lg:w-12 focus-visible:ring-inset"
+          onClick={(event) => {
+            focusPreview.current = !pagePreview && event.detail === 0;
+            togglePagePreview();
+          }}
+        >
+          <GalleryHorizontal aria-hidden size={18} />
+        </Button>
         {/* 当前页名 + 跳页下拉 */}
         <button
           ref={pagesButton}
           type="button"
           title={t("status.pagesMenu")}
+          aria-label={t("status.pagesMenu")}
           aria-haspopup="menu"
           aria-expanded={pagesMenu.open}
           onPointerDown={pagesMenu.onPress}
           onClick={(event) => pagesMenu.toggle(event.currentTarget)}
-          className="flex h-full w-28 shrink-0 items-center gap-2 border-r border-border px-3 text-menu text-foreground hover:bg-background xl:w-44"
+          className="flex h-full w-8 shrink-0 items-center justify-center gap-2 border-r border-border text-menu text-foreground hover:bg-background sm:w-20 sm:px-2 xl:w-32 xl:px-3"
         >
-          <PanelLeft aria-hidden size={17} />
-          <span className="flex-1 truncate text-left">
+          <span className="hidden flex-1 truncate text-left sm:block">
             {currentPage?.name ?? t("status.pages")}
           </span>
           <Icon name="caretDown" size={10} className="text-tertiary" />

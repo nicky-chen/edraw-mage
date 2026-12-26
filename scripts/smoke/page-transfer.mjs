@@ -82,7 +82,29 @@ try {
       assert.equal((await call("doc_list")).length, 2);
       assert.deepEqual((await run("scene_get")).history, original.history);
       await role("tab", t.tabs.view).click();
-      await role("button", t.ribbon.pagePreview).click();
+      const footer = role("button", t.status.togglePreview);
+      const ribbon = role("button", t.ribbon.pagePreview);
+      const strip = role("region", t.ribbon.pagePreview);
+      const previewState = async (on) => {
+        await strip.waitFor({ state: on ? "visible" : "hidden" });
+        for (const toggle of [footer, ribbon])
+          assert.equal(await toggle.getAttribute("aria-pressed"), String(on));
+      };
+      const prior = await run("scene_get");
+      await footer.focus();
+      await p.keyboard.press("Space");
+      await previewState(true);
+      assert(await strip.locator('[aria-current="page"]').evaluate(el => el === document.activeElement));
+      await ribbon.click();
+      await previewState(false);
+      await ribbon.click();
+      await previewState(true);
+      await footer.click();
+      await previewState(false);
+      const after = await run("scene_get");
+      for (const key of ["page", "selection", "history"])
+        assert.deepEqual(after[key], prior[key]);
+      await footer.click();
       await save(p.locator('[data-preview-page="' + other.page.id + '"]'), 1);
       const cards = p.locator("[data-preview-page]");
       const confirmDelete = role("dialog", t.status.deletePage);
