@@ -82,7 +82,8 @@ it("排序以第一系列为准，类别和其它系列跟随，原始值不改�
     ],
   });
   expect(readChart(asset(spec))).toEqual(spec);
-  expect(changeChartType(spec, "line").display?.series[0].type).toBe("default");
+  expect(changeChartType(spec, "line")).toBe(spec);
+  expect(changeChartType(spec, "area").display?.series[0].type).toBe("default");
   expect(spec.data).toBe("20 15 40\n2 3 4");
   expect(readChart(asset({ ...spec, display: { ...defaultDisplay, inner: 300 } }))).toBeUndefined();
   expect(
@@ -204,4 +205,60 @@ it("标签格式保留于图表，表格导出不做数字格式化", () => {
   expect(chartValue(readChart(asset(spec))!, 12345.6)).toBe("12,345.60元");
   expect(chartSheet(spec, "类别", String)?.[1][1]).toBe("12345.6");
   expect(readChart(asset({ ...spec, display: { ...spec.display, decimals: 99 } }))).toBeUndefined();
+});
+
+it("逐类排除当前转换目标，仅展示可调设置", async () => {
+  const { chartSettings, chartVariants } = await import("./chartSpec");
+  for (const kind of kinds) {
+    const variants = chartVariants(kind);
+    expect(variants).not.toContain(kind);
+    expect(new Set(variants).size).toBe(variants.length);
+    const options = chartSettings(kind);
+    expect(options.includes("axes")).toBe(!["pie", "ring", "rose", "funnel"].includes(kind));
+    expect(options.includes("labels")).toBe(kind !== "gauge");
+    expect(options.includes("legend")).toBe(kind !== "gauge");
+  }
+});
+
+it("回编只接收合法标题、刻度、范围、间距、标签与线型", async () => {
+  const { defaultSeries } = await import("./chartSpec");
+  const valid: ChartSpec = {
+    ...sampleChart("line"),
+    display: {
+      ...defaultDisplay,
+      title: "Sales",
+      titleColor: "#ace012",
+      minimum: 10,
+      maximum: 50,
+      splits: 4,
+      ticks: false,
+      categoryGap: 0,
+      seriesGap: 200,
+      sliceLabel: "nameValue",
+      series: [{ ...defaultSeries, lineWidth: 12, lineStyle: "dashed" }],
+    },
+  };
+  expect(readChart(asset(valid))).toEqual(valid);
+  const amend = (patch: object) =>
+    readChart(asset({ ...valid, display: { ...valid.display!, ...patch } }));
+  for (const patch of [
+    { title: "a".repeat(81) },
+    { title: "a\nb" },
+    { titleColor: "url(x)" },
+    { minimum: 50 },
+    { minimum: -1 },
+    { splits: 21 },
+    { splits: 1.5 },
+    { ticks: 0 },
+    { categoryGap: 91 },
+    { seriesGap: -1 },
+    { sliceLabel: "custom" },
+    ...[{ lineWidth: 0 }, { lineWidth: 13 }, { lineStyle: "xyz" }].map((extra) => ({
+      series: [{ ...defaultSeries, ...extra }],
+    })),
+  ])
+    expect(amend(patch)).toBeUndefined();
+  expect(amend({ extra: 1, series: [{ ...valid.display!.series[0], extra: true }] })).toEqual(
+    valid,
+  );
 });

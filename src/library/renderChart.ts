@@ -8,7 +8,7 @@ import {
   ScatterChart,
   FunnelChart,
 } from "echarts/charts";
-import { RadarComponent, GridComponent, LegendComponent } from "echarts/components";
+import { TitleComponent, RadarComponent, GridComponent, LegendComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import {
@@ -33,6 +33,7 @@ use([
   ScatterChart,
   FunnelChart,
   GridComponent,
+  TitleComponent,
   LegendComponent,
   SVGRenderer,
 ]);
@@ -58,33 +59,45 @@ export function renderChart(
     const bottom = legend === "bottomCenter";
     const horizontal = isHorizontal(kind);
     const percent = isPercent(kind);
+    const header = d.title?.trim() ? 34 : 0;
+    const plotHeight = height - header;
+    const centerY = (ratio: number) => header + plotHeight * ratio;
+    const maximum = Math.max(...rows.flat());
+    const min = percent ? 0 : (d.minimum ?? 0);
+    const max = percent ? 100 : d.maximum || (min >= maximum ? min + 1 : undefined);
+    const divisions = d.splits ? { splitNumber: d.splits } : {};
     const axis = {
       type: "category",
       data: categories,
       axisLine: { show: d.axisLine },
-      axisTick: { show: d.axisLine },
+      axisTick: { show: d.ticks ?? d.axisLine },
       axisLabel: { show: d.axisLabels, hideOverlap: true },
     };
     const values = {
       type: "value",
-      max: percent ? 100 : d.maximum || undefined,
+      min,
+      max,
+      ...divisions,
+      ...(max && d.splits ? { interval: (max - min) / d.splits } : {}),
+      ...(d.ticks !== undefined ? { axisTick: { show: d.ticks } } : {}),
       axisLine: { show: spec.display ? d.axisLine : false },
       splitLine: { show: d.grid },
       axisLabel: { show: d.axisLabels, formatter: (value: number) => chartValue(spec, value) },
     };
-    const maximum = Math.max(...rows.flat());
     const gauges = () => {
       const row = rows[0];
       const cols = Math.min(row.length, 3);
       const count = Math.ceil(row.length / cols);
       return row.map((value, index) => ({
         type: "gauge",
-        max: d.maximum || Math.max(100, maximum),
+        min,
+        max: d.maximum || Math.max(100, maximum, min + 1),
+        ...divisions,
         center: [
           (((index % cols) + 0.5) * width) / cols,
-          ((Math.floor(index / cols) + 0.5) * height) / count,
+          centerY((Math.floor(index / cols) + 0.5) / count),
         ],
-        radius: Math.min(width / cols, height / count) * 0.42,
+        radius: Math.min(width / cols, plotHeight / count) * 0.42,
         axisLine: { lineStyle: { width: 8 } },
         progress: { show: true, width: 8 },
         axisTick: { show: false },
@@ -108,6 +121,10 @@ export function renderChart(
     };
     const series = rows.map((row, i) => {
       const overrides = d.series[i];
+      const lineStyle = {
+        ...(overrides?.lineWidth ? { width: overrides.lineWidth } : {}),
+        ...(overrides?.lineStyle ? { type: overrides.lineStyle } : {}),
+      };
       const markers = overrides ? { symbol: overrides.symbol, symbolSize: overrides.size } : {};
       const name = names[i] || seriesName(i + 1);
       const label = {
@@ -128,6 +145,7 @@ export function renderChart(
       if (isRadar(kind))
         return {
           type: "radar",
+          lineStyle,
           ...markers,
           name,
           label,
@@ -154,7 +172,7 @@ export function renderChart(
             name,
             data,
             label,
-            top: top ? 46 : 20,
+            top: header + (top ? 46 : 20),
             ...(left ? { left: 145 } : {}),
             right: right ? 145 : 55,
             bottom: bottom ? 50 : 20,
@@ -163,9 +181,38 @@ export function renderChart(
           type: "pie",
           name,
           data,
-          label: { ...label, formatter: "{b}: {d}%" },
-          center: [centerX, bottom ? "44%" : top ? "56%" : "50%"],
-          radius: kind === "ring" ? [String((72 * d.inner) / 100) + "%", "72%"] : "72%",
+          label: {
+            ...label,
+            formatter: ({
+              name,
+              value,
+              percent,
+            }: {
+              name: string;
+              value: number;
+              percent: number;
+            }) => {
+              const formatted = chartValue(spec, value);
+              const share = String(percent) + "%";
+              switch (d.sliceLabel) {
+                case "category":
+                  return name;
+                case "value":
+                  return formatted;
+                case "nameValue":
+                  return name + ": " + formatted;
+                case "share":
+                  return share;
+                default:
+                  return name + ": " + share;
+              }
+            },
+          },
+          center: [centerX, centerY(bottom ? 0.44 : top ? 0.56 : 0.5)],
+          radius:
+            kind === "ring"
+              ? [(plotHeight * 0.36 * d.inner) / 100, plotHeight * 0.36]
+              : plotHeight * 0.36,
           roseType: kind === "rose" ? "area" : undefined,
         };
       }
@@ -184,7 +231,14 @@ export function renderChart(
         name,
         label,
         data: row,
-        ...(type === "bar" ? { itemStyle: { borderRadius: d.round } } : markers),
+        ...(type === "bar"
+          ? {
+              itemStyle: { borderRadius: d.round },
+              ...(d.categoryGap !== undefined && { barCategoryGap: d.categoryGap + "%" }),
+              ...(d.seriesGap !== undefined && { barGap: d.seriesGap + "%" }),
+            }
+          : markers),
+        ...(type === "line" && { lineStyle }),
         stack: (percent || stacked) && type !== "scatter" ? "total" : undefined,
         smooth: actual === "smooth",
         step: actual === "step" || actual === "stepArea" ? "middle" : undefined,
@@ -194,6 +248,14 @@ export function renderChart(
     chart.setOption({
       animation: false,
       color: spec.colors,
+      ...(header && {
+        title: {
+          text: d.title,
+          left: "center",
+          top: 2,
+          textStyle: { width: width - 32, overflow: "truncate", fontSize: 18, color: d.titleColor },
+        },
+      }),
       legend: {
         show: legend !== "hidden" && kind !== "gauge",
         orient: left || right ? "vertical" : "horizontal",
@@ -202,15 +264,16 @@ export function renderChart(
               ...(left ? { left: 6 } : { right: 6 }),
               ...(legend.startsWith("bottom")
                 ? { bottom: 6 }
-                : { top: legend.startsWith("middle") ? "middle" : 6 }),
+                : { top: legend.startsWith("middle") ? "middle" : header + 6 }),
             }
           : top
-            ? { left: "center", top: 4 }
+            ? { left: "center", top: header + 4 }
             : { left: "center", bottom: 2 }),
       },
       ...(isRadar(kind)
         ? {
             radar: {
+              ...divisions,
               shape: d.radarShape ? "circle" : "polygon",
               splitLine: { show: d.grid },
               splitArea: { show: d.grid },
@@ -218,10 +281,11 @@ export function renderChart(
               axisLine: { show: d.axisLine },
               indicator: categories.map((name) => ({
                 name,
-                max: percent ? 100 : d.maximum || maximum * 1.1,
+                min,
+                max: max ?? maximum * 1.1,
               })),
-              center: [centerX, bottom ? "46%" : top ? "54%" : "50%"],
-              radius: "66%",
+              center: [centerX, centerY(bottom ? 0.46 : top ? 0.54 : 0.5)],
+              radius: plotHeight * 0.33,
             },
           }
         : single
@@ -230,7 +294,7 @@ export function renderChart(
               grid: {
                 left: (d.yTitle ? 84 : 64) + (left ? 104 : 0),
                 right: right ? 140 : 36,
-                top: top ? 62 : 28,
+                top: header + (top ? 62 : 28),
                 bottom: (bottom ? 68 : 42) + (d.xTitle ? 20 : 0),
                 containLabel: true,
               },
@@ -258,7 +322,7 @@ export function renderChart(
                   : {
                       ...item,
                       itemStyle: { ...("itemStyle" in item ? item.itemStyle : {}), opacity: 0.18 },
-                      lineStyle: { opacity: 0.18 },
+                      lineStyle: { ...("lineStyle" in item ? item.lineStyle : {}), opacity: 0.18 },
                       areaStyle:
                         "areaStyle" in item && item.areaStyle ? { opacity: 0.04 } : undefined,
                       label: { ...item.label, show: false },

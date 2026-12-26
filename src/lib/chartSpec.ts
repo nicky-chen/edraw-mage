@@ -43,7 +43,7 @@ const families: ChartKind[][] = [
 ];
 export function chartVariants(kind: ChartKind) {
   const family = families.find((set) => set.includes(kind)) ?? [];
-  return [...new Set([...family.filter((k) => k !== kind), "line" as const, "bar" as const])];
+  return [...new Set([...family, "line" as const, "bar" as const])].filter((k) => k !== kind);
 }
 export const labelPositions = ["hidden", "top", "inside", "bottom"] as const;
 export const legendPositions = [
@@ -60,13 +60,33 @@ export const legendPositions = [
 export const symbols = ["emptyCircle", "circle", "rect", "triangle", "diamond", "none"] as const;
 export const orders = ["original", "ascending", "descending"] as const;
 export const seriesTypes = ["default", "bar", "line", "smooth", "area", "scatter"] as const;
+export const lineStyles = ["solid", "dashed", "dotted"] as const;
+export const sliceLabels = ["namePercent", "nameValue", "category", "value", "share"] as const;
+export const isSlice = (kind: ChartKind) => ["pie", "rose", "ring"].includes(kind);
+const settings = ["heading", "labels", "legend", "axes", "series"] as const;
+export type ChartSetting = (typeof settings)[number];
+export function chartSettings(kind: ChartKind) {
+  return settings.filter((k) =>
+    kind === "gauge" ? k !== "legend" && k !== "labels" : k !== "axes" || !isSingle(kind),
+  );
+}
 type SeriesStyle = {
+  lineWidth?: number;
+  lineStyle?: (typeof lineStyles)[number];
   symbol: (typeof symbols)[number];
   size: number;
   type: (typeof seriesTypes)[number];
 };
 export const defaultSeries: SeriesStyle = { symbol: "emptyCircle", size: 6, type: "default" };
 interface ChartDisplay {
+  title?: string;
+  titleColor?: string;
+  minimum?: number;
+  splits?: number;
+  ticks?: boolean;
+  categoryGap?: number;
+  seriesGap?: number;
+  sliceLabel?: (typeof sliceLabels)[number];
   decimals?: number;
   grouping?: boolean;
   order: (typeof orders)[number];
@@ -103,6 +123,17 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
   const d = value as ChartDisplay;
   const valid = (v: number, max: number) => Number.isInteger(v) && v >= 0 && v <= max;
   if (
+    (d.title !== undefined &&
+      (typeof d.title !== "string" || d.title.length > 80 || /[\r\n]/.test(d.title))) ||
+    (d.titleColor !== undefined &&
+      (typeof d.titleColor !== "string" || !/^#[0-9a-f]{6}$/i.test(d.titleColor))) ||
+    (d.minimum !== undefined &&
+      (!valid(d.minimum, 1e9 - 1) || (d.maximum !== 0 && d.minimum >= d.maximum))) ||
+    (d.splits !== undefined && !valid(d.splits, 20)) ||
+    (d.ticks !== undefined && typeof d.ticks !== "boolean") ||
+    (d.categoryGap !== undefined && !valid(d.categoryGap, 90)) ||
+    (d.seriesGap !== undefined && !valid(d.seriesGap, 200)) ||
+    (d.sliceLabel !== undefined && !sliceLabels.includes(d.sliceLabel)) ||
     (d.decimals !== undefined && d.decimals !== -1 && !valid(d.decimals, 8)) ||
     (d.grouping !== undefined && typeof d.grouping !== "boolean") ||
     !orders.includes(d.order) ||
@@ -116,6 +147,8 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
     !d.series.every(
       (v) =>
         v &&
+        (v.lineWidth === undefined || (valid(v.lineWidth, 12) && v.lineWidth > 0)) &&
+        (v.lineStyle === undefined || lineStyles.includes(v.lineStyle)) &&
         symbols.includes(v.symbol) &&
         seriesTypes.includes(v.type) &&
         valid(v.size, 48) &&
@@ -148,9 +181,23 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
     radarShape,
     inner,
     round,
+    ...(d.title !== undefined && { title: d.title }),
+    ...(d.titleColor !== undefined && { titleColor: d.titleColor }),
+    ...(d.minimum !== undefined && { minimum: d.minimum }),
+    ...(d.splits !== undefined && { splits: d.splits }),
+    ...(d.ticks !== undefined && { ticks: d.ticks }),
+    ...(d.categoryGap !== undefined && { categoryGap: d.categoryGap }),
+    ...(d.seriesGap !== undefined && { seriesGap: d.seriesGap }),
+    ...(d.sliceLabel !== undefined && { sliceLabel: d.sliceLabel }),
     ...(d.decimals !== undefined && { decimals: d.decimals }),
     ...(d.grouping !== undefined && { grouping: d.grouping }),
-    series: d.series.map(({ symbol, size, type }) => ({ symbol, size, type })),
+    series: d.series.map(({ symbol, size, type, lineWidth, lineStyle }) => ({
+      symbol,
+      size,
+      type,
+      ...(lineWidth !== undefined && { lineWidth }),
+      ...(lineStyle !== undefined && { lineStyle }),
+    })),
   };
 }
 
@@ -360,6 +407,7 @@ export function templateChart(template: string, t: (key: string) => string): Cha
 }
 
 export function changeChartType(spec: ChartSpec, kind: ChartKind): ChartSpec {
+  if (kind === spec.kind) return spec;
   const next = { ...spec, kind, stacked: stackedKind(kind) };
   if (spec.display)
     next.display = {

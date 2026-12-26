@@ -3,6 +3,8 @@ import { useState, useEffect, useMemo, useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
   chartValue,
+  chartSettings,
+  type ChartSetting,
   chartVariants,
   chartLabelKey,
   chartData,
@@ -101,7 +103,7 @@ export function ChartVariantTools({
   open,
 }: {
   spec: ChartSpec;
-  open: (s: ChartSpec) => void;
+  open: (s: ChartSpec, setting?: ChartSetting) => void;
 }) {
   const { t } = useTranslation();
   const [hover, show] = useState<ChartKind>();
@@ -152,7 +154,8 @@ export function ChartVariantTools({
             className="rounded-sm px-2 py-1 hover:bg-menu-hover focus-visible:ring-1 focus-visible:ring-primary"
             aria-keyshortcuts={action !== "edit" && action !== spec.kind ? "ArrowDown" : undefined}
             onPointerEnter={(e) => {
-              if (!pendingFocus.current && document.activeElement !== slider.current) display(e.currentTarget);
+              if (!pendingFocus.current && document.activeElement !== slider.current)
+                display(e.currentTarget);
             }}
             onFocus={(e) => display(e.currentTarget)}
             onKeyDown={(e) => {
@@ -173,6 +176,19 @@ export function ChartVariantTools({
           </button>
         );
       })}
+      {chartSettings(spec.kind).map((key) => (
+        <button
+          key={key}
+          type="button"
+          aria-haspopup="dialog"
+          className="rounded-sm px-2 py-1 hover:bg-menu-hover focus-visible:ring-1 focus-visible:ring-primary"
+          onPointerEnter={() => show(undefined)}
+          onFocus={() => show(undefined)}
+          onClick={() => open(spec, key)}
+        >
+          {t(`chartEdit.${key}`)}
+        </button>
+      ))}
       {hover && (
         <Compare
           key={hover}

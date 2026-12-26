@@ -66,14 +66,17 @@ it("非仪表图逐项验证八方图例、隐藏、导出坐标与源数据回�
       const svg = atob(image.data_url.split(",")[1]);
       expect(svg).not.toMatch(/NaN|Infinity/);
       // 读取实际 SVG 图例的命中区，避免只写了 metadata 而呈现仍是旧方位。
-      const hit = svg.match(/<path [^>]*pointer-events="visible"[^>]*ecmeta_ssr_type="legend"[^>]*>/)?.[0];
+      const hit = svg.match(
+        /<path [^>]*pointer-events="visible"[^>]*ecmeta_ssr_type="legend"[^>]*>/,
+      )?.[0];
       if (legend === "hidden") {
         expect(hit).toBeUndefined();
         continue;
       }
       const point = hit?.match(/translate\(([\d.]+) ([\d.]+)\)/);
       expect(point, kind + legend).toBeDefined();
-      const x = Number(point![1]), y = Number(point![2]);
+      const x = Number(point![1]),
+        y = Number(point![2]);
       if (legend.endsWith("Left")) expect(x).toBeLessThan(20);
       if (legend.endsWith("Right")) expect(x).toBeGreaterThan(500);
       if (legend.endsWith("Center")) expect(x > 100 && x < 320).toBe(true);
@@ -81,5 +84,77 @@ it("非仪表图逐项验证八方图例、隐藏、导出坐标与源数据回�
       if (legend.startsWith("bottom")) expect(y).toBeGreaterThan(205);
       if (legend.startsWith("middle")) expect(y > 90 && y < 190).toBe(true);
     }
+  }
+});
+
+it("图种逐一校验标题与范围，轴刻度、分组间距、系列线型和扇区标签实际改变 SVG", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const { renderChart } = await import("./renderChart");
+  const { defaultDisplay, defaultSeries, isSlice, sliceLabels } = await import("@/lib/chartSpec");
+  const svgOf = (spec: ReturnType<typeof sampleChart>, highlight?: number) => {
+    const url = renderChart(spec, String, highlight).data_url;
+    expect(readChart(url)).toEqual(spec);
+    return atob(url.split(",")[1]).split("<metadata")[0];
+  };
+  const display = {
+    ...defaultDisplay,
+    title: "A & B",
+    titleColor: "#ae0219",
+    minimum: 5,
+    maximum: 65,
+    splits: 4,
+    ticks: true,
+  };
+  for (const kind of kinds) {
+    const spec = { ...sampleChart(kind), display, legend: "topCenter" as const };
+    const svg = svgOf(spec);
+    expect(svg, kind).toContain("A &amp; B");
+    expect(svg, kind).toContain("#ae0219");
+    expect(svg, kind).not.toMatch(/NaN|Infinity/);
+    if (isSlice(kind)) {
+      for (const sliceLabel of sliceLabels) {
+        const text = svgOf({
+          ...spec,
+          categories: "Alpha,Beta",
+          data: "10 30",
+          labels: "inside",
+          display: { ...display, sliceLabel },
+        });
+        expect(text).toContain(
+          ">" +
+            {
+              namePercent: "Alpha: 25%",
+              nameValue: "Alpha: 10",
+              category: "Alpha",
+              value: "10",
+              share: "25%",
+            }[sliceLabel] +
+            "<",
+        );
+      }
+    }
+  }
+  const line = {
+    ...sampleChart("line"),
+    data: "10 20 25\n20 30 40",
+    display: {
+      ...display,
+      series: [{ ...defaultSeries, lineWidth: 7, lineStyle: "dashed" as const }, defaultSeries],
+    },
+  };
+  const svg = svgOf(line);
+  for (const n of [5, 20, 35, 50, 65]) expect(svg).toContain(">" + n + "<");
+  const paths = (s: string) => s.match(/<path [^>]+>/g);
+  expect(paths(svg)).not.toEqual(
+    paths(svgOf({ ...line, display: { ...line.display, ticks: false } })),
+  );
+  for (const mode of [undefined, 1]) {
+    const stroke = paths(svgOf(line, mode))?.find((path) => path.includes('stroke-width="7"'));
+    expect(stroke).toContain("stroke-dasharray");
+  }
+  const bar = { ...sampleChart("bar"), data: line.data, display };
+  const bars = paths(svgOf(bar));
+  for (const patch of [{ categoryGap: 55 }, { seriesGap: 70 }]) {
+    expect(paths(svgOf({ ...bar, display: { ...display, ...patch } }))).not.toEqual(bars);
   }
 });

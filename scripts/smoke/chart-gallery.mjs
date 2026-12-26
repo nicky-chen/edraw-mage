@@ -40,18 +40,84 @@ try {
           tested.add(type);
           const legend = dialog.getByRole("button", { name: t.chartEdit.legend, exact: true });
           const position = dialog.getByRole("combobox", { name: t.chartPosition.legendPosition });
-          const positions = ["hidden", "topLeft", "topCenter", "topRight", "middleLeft",
-            "middleRight", "bottomLeft", "bottomCenter", "bottomRight"];
+          const positions = [
+            "hidden",
+            "topLeft",
+            "topCenter",
+            "topRight",
+            "middleLeft",
+            "middleRight",
+            "bottomLeft",
+            "bottomCenter",
+            "bottomRight",
+          ];
           const chosen = positions[i % positions.length];
           if (type === "gauge") {
             assert.equal(await legend.count(), 0);
           } else {
             await legend.click();
-            assert.deepEqual(await position.getByRole("option").allTextContents(),
-              positions.map((id) => t.chartPosition[id]));
+            assert.deepEqual(
+              await position.getByRole("option").allTextContents(),
+              positions.map((id) => t.chartPosition[id]),
+            );
             await position.selectOption(chosen);
             await legend.click();
           }
+          const c = t.chartEdit;
+          const setting = (name) => dialog.getByRole("button", { name, exact: true });
+          const num = (name) => dialog.getByRole("textbox", { name, exact: true });
+          const number = async (name, value) => {
+            await num(name).fill(String(value));
+            await num(name).press("Enter");
+            assert.equal(await num(name).inputValue(), String(value));
+          };
+          await setting(c.heading).click();
+          await num(c.heading).fill(type + " ABC");
+          await dialog.getByLabel(c.titleColor, { exact: true }).fill("#234567");
+          const axes = !["pie", "rose", "ring", "funnel"].includes(type);
+          const slice = ["pie", "rose", "ring"].includes(type);
+          const line = [
+            "line",
+            "smooth",
+            "percentLine",
+            "area",
+            "stepArea",
+            "step",
+            "radar",
+            "outlineRadar",
+            "percentRadar",
+          ].includes(type);
+          if (axes) {
+            await setting(c.axes).click();
+            if (!type.startsWith("percent")) {
+              await number(c.minimum, 3);
+              await number(c.maximum, 90);
+            } else assert.equal(await num(c.minimum).count(), 0);
+            await number(c.splits, 6);
+            if (type !== "gauge" && !/radar/i.test(type)) {
+              const tick = dialog.getByRole("checkbox", { name: c.ticks, exact: true });
+              await dialog.getByRole("checkbox", { name: c.axisLine, exact: true }).uncheck();
+              assert(await tick.isChecked());
+              await tick.uncheck();
+            }
+          } else if (slice) {
+            await setting(c.labels).click();
+            await dialog
+              .getByRole("combobox", { name: t.chartPosition.labelPosition })
+              .selectOption("inside");
+            await dialog.getByRole("combobox", { name: c.sliceLabel }).selectOption("nameValue");
+          }
+          if (line || type === "bar") {
+            await setting(c.series).click();
+            if (line) {
+              await dialog.getByRole("combobox", { name: c.lineStyle }).selectOption("dashed");
+              await number(c.lineWidth, 5);
+            } else {
+              await number(c.categoryGap, 42);
+              assert(await num(c.seriesGap).isDisabled());
+            }
+          }
+          await p.keyboard.press("Escape");
           await button(t.chartEdit.sheet).click();
           const grid = get("dialog", t.chartEdit.sheet);
           const cell = (row, col) =>
@@ -78,6 +144,49 @@ try {
           assert.match(await get("textbox", t.chartEdit.categories).inputValue(), /^"A,B"/);
           await p.keyboard.press("Escape");
           await dialog.waitFor({ state: "hidden" });
+          const toolbar = get("toolbar", c.type);
+          const quick = (name) => toolbar.getByRole("button", { name, exact: true });
+          if (type === "bar" || type === "line") assert.equal(await quick(c[type]).count(), 0);
+          const target =
+            line || type === "bar" ? c.series : axes ? c.axes : slice ? c.labels : c.heading;
+          await quick(target).click();
+          const expanded = setting(target);
+          await dialog.locator("button[aria-expanded=true]").waitFor();
+          assert.equal(await expanded.getAttribute("aria-expanded"), "true");
+          assert(await dialog.locator("[role=group] :focus").count());
+          if (line) {
+            assert.equal(await num(c.lineWidth).inputValue(), "5");
+            assert.equal(
+              await dialog.getByRole("combobox", { name: c.lineStyle }).inputValue(),
+              "dashed",
+            );
+          } else if (type === "bar") assert.equal(await num(c.categoryGap).inputValue(), "42");
+          else if (axes) assert.equal(await num(c.splits).inputValue(), "6");
+          else if (slice)
+            assert.equal(
+              await dialog.getByRole("combobox", { name: c.sliceLabel }).inputValue(),
+              "nameValue",
+            );
+          await p.keyboard.press("Escape");
+          assert(await expanded.evaluate((el) => el === document.activeElement));
+          await setting(c.heading).click();
+          assert.equal(await num(c.heading).inputValue(), type + " ABC");
+          assert.equal(
+            await dialog.getByLabel(c.titleColor, { exact: true }).inputValue(),
+            "#234567",
+          );
+          await num(c.heading).fill(type + " XYZ");
+          await p.keyboard.press("Escape");
+          await setting(c.update).click();
+          await dialog.waitFor({ state: "hidden" });
+          const saved = await call("scene_get", { zoom: 1 });
+          assert.equal(saved.history.undo.length, 2);
+          await button(t.qat.undo).click();
+          await quick(c.heading).click();
+          assert.equal(await num(c.heading).inputValue(), type + " ABC");
+          await p.keyboard.press("Escape");
+          await p.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
           await button(t.qat.undo).click();
           await chart.waitFor({ state: "hidden" });
           const after = await call("scene_get", { zoom: 1 });
@@ -86,7 +195,7 @@ try {
         }
         assert.equal(tested.size, 22);
         assert.deepEqual(errors, []);
-        console.log(lang, "22 种图表逐一修改数据、插入、双击核对源值和类别、取消并撤销通过");
+        console.log(lang, "22 种图表逐一修改数据与样式、插入、双击核对、浮栏更新与两步撤销通过");
         await p.close();
       },
       undefined,

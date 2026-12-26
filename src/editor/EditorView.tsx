@@ -171,7 +171,7 @@ import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { ImageContent } from "@/lib/imageAssets";
 import { ChartVariantTools } from "./ChartVariantTools";
-import { sampleChart, readChart, type ChartSpec } from "@/lib/chartSpec";
+import { sampleChart, readChart, type ChartSetting, type ChartSpec } from "@/lib/chartSpec";
 import { loadImageAsset, useImageAsset } from "@/lib/imageSources";
 import { insertImage as insertEmbeddedImage, replaceImage as replaceEmbeddedImage } from "@/lib/ipc";
 import { SymbolData } from "./SymbolData";
@@ -440,7 +440,7 @@ export function EditorView({
   };
   const [vectorOpen, setVectorOpen] = useState(false);
   const [verticalDoc,setVerticalDoc]=useState<{id?:string;spec?:VerticalDraft}>();
-  const [chart,setChart]=useState<{id?:string;spec?:ChartSpec}>();
+  const [chart,setChart]=useState<{id?:string;spec?:ChartSpec;setting?:ChartSetting}>();
   const [formulaOpen, setFormulaOpen] = useState<{id?:string;spec?:FormulaSpec}>();
   const [precision,setPrecision] = useState<{tool: PrecisionTool; at?: Point}>();
   const [mapOpen, setMapOpen] = useState<boolean | "data" | "floor">(false);
@@ -1917,7 +1917,7 @@ export function EditorView({
       {zoomDialog && <ZoomDialog zoom={viewZoom} apply={changeZoom} close={() => setZoomDialog(false)} />}
       {bitmapEdit && scene && sceneItem(scene.items, bitmapEdit.id)?.href === bitmapEdit.href && <CaptureDialog frame={bitmapEdit.frame}
         close={closeBitmap} applyEdit={saveEmbedded(bitmapEdit.id)} />}
-      {chart && <EChartForm initial={chart.spec} editing={!!chart.id} close={()=>setChart(undefined)}
+      {chart && <EChartForm initialSetting={chart.setting} initial={chart.spec} editing={!!chart.id} close={()=>setChart(undefined)}
         save={saveEmbedded(chart.id)}/>}
       {verticalDoc && <VerticalDialog initial={verticalDoc.spec} close={()=>setVerticalDoc(undefined)}
         save={saveEmbedded(verticalDoc.id)}/>}
@@ -2163,8 +2163,8 @@ export function EditorView({
                 </Button>
               </div>
             )}
-            {selectedChart && selectionFocus && !scene?.gesture_token && !editingId && tool==="select" && !chart && !selectionFocus.protection?.style && (
-              <ChartVariantTools key={selectionFocus.id} spec={selectedChart} open={spec=>setChart({id:selectionFocus.id,spec})} />
+            {selectedChart && selectionFocus && !scene?.gesture_token && !editingId && tool==="select" && !chart && !selectionFocus.protection?.select && !selectionFocus.protection?.style && (
+              <ChartVariantTools key={selectionFocus.id} spec={selectedChart} open={(spec,setting)=>setChart({id:selectionFocus.id,spec,setting})} />
             )}
             {symbolSheetOpen&&scene&&(
               <SymbolData items={scene.items} key={scene.page.id+selectionFocus?.id}
