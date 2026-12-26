@@ -179,6 +179,74 @@ try {
               name: t.chartEdit.cell.replace("{{row}}", row).replace("{{col}}", col),
               exact: true,
             });
+          const action = (name) => grid.getByRole("button", { name, exact: true });
+          const focused = async (r, col) =>
+            assert(await cell(r, col).evaluate((el) => el === document.activeElement));
+          if (type === "stacked" || type === "pie" || type === "gauge") {
+            const original = p.viewportSize();
+            await p.setViewportSize({ width: 390, height: 590 });
+            assert(
+              await grid.evaluate(
+                (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+              ),
+            );
+            await action(c.addCategory).click();
+            await action(c.dropCategory).click();
+            await p.setViewportSize(original);
+            await cell(2, 2).click();
+            if (type !== "gauge") {
+              await p.keyboard.press("Enter");
+              await focused(3, 2);
+              await p.keyboard.press("Shift+Enter");
+              await focused(2, 2);
+              await p.keyboard.press("ArrowDown");
+              await focused(3, 2);
+              await action(c.categoryUp).click();
+              await focused(2, 2);
+              assert.equal(await cell(2, 2).inputValue(), "25");
+              await p.keyboard.press("Control+z");
+              assert.equal(await cell(2, 2).inputValue(), "12");
+              await p.keyboard.press("Control+Shift+z");
+              assert.equal(await cell(2, 2).inputValue(), "25");
+              await action(c.categoryDown).click();
+            }
+            await cell(2, 2).fill("123");
+            await action(c.sampleData).click();
+            assert.equal(await cell(2, 2).inputValue(), type === "gauge" ? "72" : "12");
+            await action(t.qat.undo).click();
+            assert.equal(await cell(2, 2).inputValue(), "123");
+            await action(t.qat.redo).click();
+            if (type === "stacked") {
+              const seriesColor = (n) => grid.getByLabel(c.color + " " + n, { exact: true });
+              await seriesColor(2).fill("#a70b23");
+              await cell(2, 3).click();
+              await action(c.seriesLeft).click();
+              await focused(2, 2);
+              assert.equal(await seriesColor(1).inputValue(), "#a70b23");
+              assert.equal(await cell(2, 2).inputValue(), "15");
+              await action(t.common.apply).click();
+              await setting(c.series).click();
+              await combo(c.series).selectOption("0");
+              assert.equal(await combo(c.axisSide).inputValue(), "right");
+              assert.equal(await combo(c.seriesType).inputValue(), "line");
+              await p.keyboard.press("Escape");
+              await setting(c.sheet).click();
+              await cell(2, 2).click();
+              await action(c.seriesRight).click();
+              await action(c.dropSeries).click();
+              await action(c.addSeries).click();
+              assert.equal(await cell(2, 3).inputValue(), "0");
+              await action(t.qat.undo).click();
+              await action(t.qat.undo).click();
+              assert.equal(await seriesColor(2).inputValue(), "#a70b23");
+            } else {
+              assert.equal(await action(c.addSeries).count(), 0);
+              const category = grid.getByLabel(c.categoryColor + " 1", { exact: true });
+              await category.fill("#b905aa");
+              assert.equal(await category.inputValue(), "#b905aa");
+            }
+            assert.equal((await call("scene_get", { zoom: 1 })).history.undo.length, 0);
+          }
           await cell(2, 1).fill("A,B");
           await cell(2, 2).fill("12.50");
           await button(t.common.apply).click();

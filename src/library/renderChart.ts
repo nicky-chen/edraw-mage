@@ -14,6 +14,7 @@ import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import {
   defaultDisplay,
   chartValue,
+  chartColor,
   usesRightAxis,
   isHorizontal,
   isPercent,
@@ -140,7 +141,7 @@ export function renderChart(
         axisTick: { show: false },
         splitLine: { length: 5 },
         axisLabel: { show: row.length < 3, distance: 10 },
-        itemStyle: { color: spec.colors[index] },
+        itemStyle: { color: chartColor(spec, parsed.indices[index]) },
         pointer: { width: 4 },
         title: {
           offsetCenter: [0, "82%"],
@@ -204,7 +205,11 @@ export function renderChart(
           })),
         };
       if (single) {
-        const data = row.map((value, index) => ({ value, name: categories[index] }));
+        const data = row.map((value, index) => ({
+          value,
+          name: categories[index],
+          itemStyle: { color: chartColor(spec, parsed.indices[index]) },
+        }));
         if (kind === "funnel")
           return {
             type: "funnel",

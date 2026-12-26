@@ -226,3 +226,33 @@ it("不同量级系列独立绘制、标签按轴取单位，转为百分比或�
     paths(svgOf({ ...rose, display: { ...defaultDisplay, roseType: "radius" } })),
   );
 });
+
+it("单系列图显示排序按源类别取色，超过八项的自定义配色可回编", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const { renderChart } = await import("./renderChart");
+  const { defaultDisplay } = await import("@/lib/chartSpec");
+  for (const kind of ["pie", "ring", "rose", "funnel", "gauge"] as const) {
+    const gauge = kind === "gauge";
+    const base = sampleChart(kind);
+    const spec = {
+      ...base,
+      data: gauge ? "1 2 3" : "1 2 3 4 5 6 7 8 9",
+      colors: gauge ? base.colors : [...base.colors, "#bb1122"],
+      display: { ...defaultDisplay, order: "descending" as const },
+    };
+    const url = renderChart(spec, String).data_url;
+    expect(readChart(url)).toEqual(spec);
+    const svg = atob(url.split(",")[1]);
+    const paths = svg.match(/<(?:path|polygon) [^>]+>/g)!;
+    const first = paths.find(
+      (p) =>
+        p.includes('ecmeta_data_index="0"') &&
+        p.includes('ecmeta_series_index="0"') &&
+        p.includes('fill="#'),
+    );
+    expect(first, kind).toContain(gauge ? spec.colors[2] : "#bb1122");
+    expect(
+      readChart(renderChart({ ...spec, colors: Array(101).fill("#cc0044") }, String).data_url),
+    ).toBeUndefined();
+  }
+});

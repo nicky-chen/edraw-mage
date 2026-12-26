@@ -276,6 +276,13 @@ export function joinChartNames(list: string[]) {
     .join(",");
 }
 
+export const defaultChartColors = () =>
+  [8, 11, 14, 18, 16, 6, 12, 17].map((i) => colors.palette[i]);
+
+export function chartColor(spec: ChartSpec, index: number) {
+  return spec.colors[index] ?? spec.colors[index % 8];
+}
+
 export function sampleChart(kind: ChartKind): ChartSpec {
   const multi = stackedKind(kind) || isPercent(kind);
   return {
@@ -288,7 +295,7 @@ export function sampleChart(kind: ChartKind): ChartSpec {
     distance: 5,
     legend: multi ? "bottomCenter" : "hidden",
     stacked: stackedKind(kind),
-    colors: [8, 11, 14, 18, 16, 6, 12, 17].map((i) => colors.palette[i]),
+    colors: defaultChartColors(),
   };
 }
 /** 只解析模板明确标出的阶段，不用手绘形状的位置猜测数据。 */
@@ -340,6 +347,7 @@ export function chartData(spec: ChartSpec) {
       ? ordered.map((row) => row.map((value, i) => (totals[i] ? (value / totals[i]) * 100 : 0)))
       : ordered,
     names,
+    indices,
     categories: indices.map((index) => categories[index] || String(index + 1)),
   };
 }
@@ -380,7 +388,8 @@ export function readChart(url?: string): ChartSpec | undefined {
       distance < 0 ||
       distance > 20 ||
       !Array.isArray(colors) ||
-      colors.length !== 8 ||
+      colors.length < 8 ||
+      colors.length > 100 ||
       !colors.every((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
     )
       return;
