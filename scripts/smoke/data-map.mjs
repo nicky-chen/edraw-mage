@@ -144,6 +144,37 @@ try {
       const svg = (await call("export_svg", {})).toString();
       assert(svg.includes(region(first).fill));
       await page.setViewportSize({ width: 1454, height: 902 });
+      // 原图已覆盖右上、纵排、75%。其余每种组合都落图，再撤销至同一份基准。
+      for (const vertical of [false, true]) {
+        for (const corner of ["topLeft", "topRight", "bottomLeft", "bottomRight"]) {
+          for (const size of [75, 90, 100]) {
+            if (vertical && corner === "topRight" && size === 75) continue;
+            d = await open(true);
+            await control("checkbox", "vertical").setChecked(vertical);
+            await control("combobox", "legend").selectOption(corner);
+            await control("combobox", "size").selectOption(String(size));
+            const changed = await apply(d, true);
+            const start = region(changed, "legend0");
+            const end = region(changed, "legend4");
+            const top = corner.startsWith("top"), right = corner.endsWith("Right");
+            assert.deepEqual(start.map_part.display, {
+              ...region(first).map_part.display, vertical, top, right, size,
+            });
+            const initial = region(first, "legend0");
+            assert(Math.abs(start.width / initial.width - size / 75) < 0.001);
+            assert(Math.abs(start.height / initial.height - size / 75) < 0.001);
+            assert(Math.abs(end.x - start.x - (vertical ? 0 : start.width * 4)) < 0.001);
+            assert(Math.abs(end.y - start.y - (vertical ? start.height * 4 : 0)) < 0.001);
+            assert.deepEqual(region(changed).map_part.value, 0);
+            assert.equal(changed.history.undo.length, 2);
+            const reverted = page.waitForResponse((r) => r.url().endsWith("/undo"));
+            await button(t.qat.undo).click();
+            assert((await reverted).ok());
+            assert.deepEqual((await scene()).items, first.items);
+          }
+        }
+      }
+      console.log(language, "图例四角、横竖、三档大小共 24 种组合通过");
       d = await open(true);
       assert.equal(await field().inputValue(), "0");
       assert.equal(await control("spinbutton", "low").inputValue(), "-2");
@@ -239,7 +270,7 @@ try {
       assert.equal(third.history.undo.length, 4);
       assert.deepEqual(errors, []);
       await page.close();
-    });
+    }, undefined, 180000);
     await withBridge(db, async (call) => {
       const restored = await call("doc_restore", { zoom: 1 });
       assert.equal(region(restored).map_part.value, 12);

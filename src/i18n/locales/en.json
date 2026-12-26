@@ -2783,9 +2783,13 @@
     "top": "Top",
     "inside": "Inside",
     "bottom": "Bottom",
+    "topLeft": "Top left",
     "topCenter": "Top center",
     "topRight": "Top right",
+    "middleLeft": "Middle left",
     "middleRight": "Middle right",
+    "bottomLeft": "Bottom left",
+    "bottomRight": "Bottom right",
     "bottomCenter": "Bottom center"
   },
   "vertical": {

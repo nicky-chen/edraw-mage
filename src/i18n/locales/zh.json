@@ -2791,9 +2791,13 @@
     "top": "顶部",
     "inside": "内部",
     "bottom": "底部",
+    "topLeft": "左侧顶部",
     "topCenter": "顶部中间",
     "topRight": "右侧顶部",
+    "middleLeft": "左侧中间",
     "middleRight": "右侧中间",
+    "bottomLeft": "左侧底部",
+    "bottomRight": "右侧底部",
     "bottomCenter": "底部中间"
   },
   "vertical": {

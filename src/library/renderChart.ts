@@ -51,7 +51,9 @@ export function renderChart(
   const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height });
   try {
     const single = isSingle(kind);
-    const side = legend === "topRight" || legend === "middleRight";
+    const left = legend.endsWith("Left");
+    const right = legend.endsWith("Right");
+    const centerX = left ? "60%" : right ? "40%" : "50%";
     const top = legend === "topCenter";
     const bottom = legend === "bottomCenter";
     const horizontal = isHorizontal(kind);
@@ -153,7 +155,8 @@ export function renderChart(
             data,
             label,
             top: top ? 46 : 20,
-            right: side ? 145 : 55,
+            ...(left ? { left: 145 } : {}),
+            right: right ? 145 : 55,
             bottom: bottom ? 50 : 20,
           };
         return {
@@ -161,7 +164,7 @@ export function renderChart(
           name,
           data,
           label: { ...label, formatter: "{b}: {d}%" },
-          center: [side ? "40%" : "50%", bottom ? "44%" : top ? "56%" : "50%"],
+          center: [centerX, bottom ? "44%" : top ? "56%" : "50%"],
           radius: kind === "ring" ? [String((72 * d.inner) / 100) + "%", "72%"] : "72%",
           roseType: kind === "rose" ? "area" : undefined,
         };
@@ -193,9 +196,14 @@ export function renderChart(
       color: spec.colors,
       legend: {
         show: legend !== "hidden" && kind !== "gauge",
-        orient: side ? "vertical" : "horizontal",
-        ...(side
-          ? { right: 6, top: legend === "middleRight" ? "middle" : 6 }
+        orient: left || right ? "vertical" : "horizontal",
+        ...(left || right
+          ? {
+              ...(left ? { left: 6 } : { right: 6 }),
+              ...(legend.startsWith("bottom")
+                ? { bottom: 6 }
+                : { top: legend.startsWith("middle") ? "middle" : 6 }),
+            }
           : top
             ? { left: "center", top: 4 }
             : { left: "center", bottom: 2 }),
@@ -212,7 +220,7 @@ export function renderChart(
                 name,
                 max: percent ? 100 : d.maximum || maximum * 1.1,
               })),
-              center: [side ? "40%" : "50%", bottom ? "46%" : top ? "54%" : "50%"],
+              center: [centerX, bottom ? "46%" : top ? "54%" : "50%"],
               radius: "66%",
             },
           }
@@ -220,8 +228,8 @@ export function renderChart(
           ? {}
           : {
               grid: {
-                left: d.yTitle ? 84 : 64,
-                right: side ? 140 : 36,
+                left: (d.yTitle ? 84 : 64) + (left ? 104 : 0),
+                right: right ? 140 : 36,
                 top: top ? 62 : 28,
                 bottom: (bottom ? 68 : 42) + (d.xTitle ? 20 : 0),
                 containLabel: true,

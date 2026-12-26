@@ -2783,9 +2783,13 @@
     "top": "頂部",
     "inside": "內部",
     "bottom": "底部",
+    "topLeft": "左側頂部",
     "topCenter": "頂部中間",
     "topRight": "右側頂部",
+    "middleLeft": "左側中間",
     "middleRight": "右側中間",
+    "bottomLeft": "左側底部",
+    "bottomRight": "右側底部",
     "bottomCenter": "底部中間"
   },
   "vertical": {

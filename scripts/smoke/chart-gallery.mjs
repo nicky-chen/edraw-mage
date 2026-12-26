@@ -38,6 +38,20 @@ try {
           await samples.nth(i).click();
           const type = await kind.inputValue();
           tested.add(type);
+          const legend = dialog.getByRole("button", { name: t.chartEdit.legend, exact: true });
+          const position = dialog.getByRole("combobox", { name: t.chartPosition.legendPosition });
+          const positions = ["hidden", "topLeft", "topCenter", "topRight", "middleLeft",
+            "middleRight", "bottomLeft", "bottomCenter", "bottomRight"];
+          const chosen = positions[i % positions.length];
+          if (type === "gauge") {
+            assert.equal(await legend.count(), 0);
+          } else {
+            await legend.click();
+            assert.deepEqual(await position.getByRole("option").allTextContents(),
+              positions.map((id) => t.chartPosition[id]));
+            await position.selectOption(chosen);
+            await legend.click();
+          }
           await button(t.chartEdit.sheet).click();
           const grid = get("dialog", t.chartEdit.sheet);
           const cell = (row, col) =>
@@ -55,6 +69,11 @@ try {
           const box = await chart.boundingBox();
           await p.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
           assert.equal(await kind.inputValue(), type);
+          if (type !== "gauge") {
+            await legend.click();
+            assert.equal(await position.inputValue(), chosen);
+            await legend.click();
+          }
           assert.equal(await values.inputValue(), raw);
           assert.match(await get("textbox", t.chartEdit.categories).inputValue(), /^"A,B"/);
           await p.keyboard.press("Escape");

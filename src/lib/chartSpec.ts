@@ -48,10 +48,14 @@ export function chartVariants(kind: ChartKind) {
 export const labelPositions = ["hidden", "top", "inside", "bottom"] as const;
 export const legendPositions = [
   "hidden",
+  "topLeft",
   "topCenter",
   "topRight",
+  "middleLeft",
   "middleRight",
+  "bottomLeft",
   "bottomCenter",
+  "bottomRight",
 ] as const;
 export const symbols = ["emptyCircle", "circle", "rect", "triangle", "diamond", "none"] as const;
 export const orders = ["original", "ascending", "descending"] as const;
