@@ -223,6 +223,7 @@ export function ExportImageDialog({
   pages,
   selection,
   currentPage = 0,
+  initialScope = "current",
   onExport,
   onClose,
 }: {
@@ -231,6 +232,7 @@ export function ExportImageDialog({
   pages?: PageSummary[];
   selection?: string[];
   currentPage?: number;
+  initialScope?: "current" | "selection";
   /** 执行导出；返回保存的文件数（0 = 用户取消），失败抛出。 */
   onExport: (
     options: ImageExportOptions,
@@ -239,7 +241,7 @@ export function ExportImageDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [options, setOptions] = useState<ImageExportOptions>(DEFAULT_IMAGE_OPTIONS);
+  const [options, setOptions] = useState<ImageExportOptions>({ ...DEFAULT_IMAGE_OPTIONS, scope: initialScope });
   const [picked, setPicked] = useState([currentPage]);
   const format = options.format ?? "png";
   const spec = IMAGE_FORMATS.find((item) => item.extension === format)!;

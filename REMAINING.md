@@ -211,3 +211,9 @@ macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，�
 
 参考软件底栏实机展开图层，核对固定图标、名称、数量、可见、锁定、当前层和打印控件。另查本地参考索引和 edraw 工作区 grapheditor/Dialogs.js 的 LayersWindow。保留本地排序和移入操作，图层可见与打印分别设置。Chrome、WebKit 的[导入图层](scripts/smoke/import-layers.mjs)检查隐藏层计数、固定与点外关闭、解锁和撤销。[打印](scripts/smoke/print.mjs)三语验证四种范围和选区全被排除，Chrome 另用 PDF 检查纸张。未发送到实体打印机。
 [命令测试](src-tauri/src/commands/layers.rs)覆盖图层打印设置的撤销、重做、重复设置、存储和重开。Mac 隔离客户端核对空选样式、5 个图元和固定后切换预览，4213 核对 16 个图元和单页菜单。打印开关的持久化及输出规则按本地设计验证，未改参考端图纸。
+
+### 当前页、选区导出与跨图层右键操作
+
+本地参考索引 MainWindow、PageWidget、PagePreviewWidget 中核对选区导出、当前页导出、发送至图层和页面操作，同时参考 edraw 工作区的 grapheditor/Dialogs.js 图层子菜单及 diagramly/Pages.js 页签。参考端页面菜单的项序未获实机确认。项目将图片导出接到当前页签和当前页缩略图，未激活的页面只保留原有另存与转移操作。选区右键直接以选中范围预览导出，单对象可打开属性，多图层可移动选区。
+
+[图片回归](scripts/smoke/image-export.mjs)在 Chrome 和 WebKit 三语核对当前、非当前页签和选区的默认范围与取消，原有多格式下载及尺寸检查通过。[图层回归](scripts/smoke/import-layers.mjs)在两内核从画布右键打开数据面板、核对隐藏层和锁定层禁用、移入默认层并撤销。Mac 隔离客户端从页签实测导出当前页，4213 从当前页缩略图打开导出预览并取消，原图内容和历史不变。

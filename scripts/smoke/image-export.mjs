@@ -112,6 +112,25 @@ try {
         }
         return info;
       }
+      const context = (name) => p.getByRole("menuitem", { name, exact: true });
+      const clickRight = (target) => target.click({ button: "right" });
+      const activeTab = p.locator('[data-page-tab="1"]');
+      await clickRight(p.locator('[data-page-tab="0"]'));
+      await context(t.transfer.savePage).waitFor();
+      assert.equal(await context(t.menu.exportCurrent).count(), 0);
+      await p.keyboard.press("Escape");
+      await clickRight(activeTab);
+      await context(t.menu.exportCurrent).click();
+      await dialog.getByText("1000 × 800 px").waitFor();
+      assert.equal(await radio(t.export.scopeCurrent).getAttribute("aria-checked"), "true");
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden"});
+      await clickRight(p.locator('[data-canvas=content] [data-element-id="' + id + '"]'));
+      await context(t.menu.exportSelection).click();
+      await preview.waitFor();
+      assert.equal(await radio(t.export.scopeSelection).getAttribute("aria-checked"), "true");
+      await p.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden"});
       await open();
       await dialog.getByText("1000 × 800 px").waitFor();
       await radio(t.export.scopeSelection).click();

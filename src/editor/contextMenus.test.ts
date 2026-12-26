@@ -200,6 +200,28 @@ describe("buildElementMenu · 出项", () => {
     await i18n.changeLanguage("zh");
   });
 
+  it("右键按原来选中的对象发送至图层、打开数据属性或导出", () => {
+    const scene = sceneWith([rect], { ids: ["a"] });
+    scene.page.layers = [
+      { id: null, name: "", visible: true, locked: false, active: true },
+      { id: "b", name: "标注", visible: true, locked: false, active: false },
+      { id: "c", name: "参考", visible: false, locked: false, active: false },
+      { id: "d", name: "背景", visible: true, locked: true, active: false },
+    ];
+    const actions = elementActions({ moveToLayer: vi.fn(), openExport: vi.fn() });
+    const menu = buildElementMenu({ scene, canPaste: false, at, mod: "⌘", t, actions });
+    const move = byId(menu, "send-to-layer");
+    if (move.kind !== "submenu") throw new Error();
+    expect(labelsOf(move.items)).toEqual(["背景", "参考", "标注", "默认图层"]);
+    expect(disabledIds(move.items)).toEqual(["layer-id-d", "layer-id-c"]);
+    pick(move.items, "layer-id-b");
+    expect(actions.moveToLayer).toHaveBeenCalledWith("b", ["a"]);
+    pick(menu, "shape-data");
+    expect(actions.openPanel).toHaveBeenCalledWith("properties");
+    pick(menu, "export-selection");
+    expect(actions.openExport).toHaveBeenCalledWith("image", "selection");
+  });
+
   it("空选区不出菜单", () => {
     expect(elementMenu([rect], null)).toEqual([]);
   });
@@ -222,6 +244,7 @@ describe("buildElementMenu · 出项", () => {
       "reorder-backward",
       "replace-shape",
       "lock",
+      "shape-data",
       "format",
     ]);
     // 快捷键提示按平台格式化

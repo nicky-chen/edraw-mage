@@ -93,6 +93,29 @@ try {
     assert.equal((await action("撤销", "undo")).items[0].raw_text, "面板");
     await action("撤销", "undo");
     check(await action("撤销", "undo"));
+    const rightClickTask = async () => {
+      const bounds = await p.locator("[data-canvas=page]").boundingBox();
+      const task = first.items[3];
+      await p.mouse.click(
+        bounds.x + (task.x + task.width / 2) * bounds.width / first.page.width,
+        bounds.y + (task.y + task.height / 2) * bounds.height / first.page.height,
+        { button: "right" },
+      );
+    };
+    const menuItem = name => p.getByRole("menuitem", { name, exact: true });
+    await rightClickTask();
+    await menuItem("形状数据").click();
+    await p.locator('[data-editor-panel="properties"]').waitFor();
+    await btn("收起面板").click();
+    await rightClickTask();
+    await menuItem("发送至图层").click();
+    for (const name of ["注释", "框架"])
+      assert.equal(await menuItem(name).getAttribute("aria-disabled"), "true");
+    const pending = p.waitForResponse(r => r.url().endsWith("/ipc/layer_move_elements"));
+    await menuItem("默认图层").click();
+    const moved = await (await pending).json();
+    assert.deepEqual(moved.page.layers.map(l => l.count), [1,2,1,2]);
+    check(await action("撤销", "undo"));
     assert.deepEqual(errors, []);
     await p.close();
     const archive = await call("project", { kind: "export", id: first.doc.id });

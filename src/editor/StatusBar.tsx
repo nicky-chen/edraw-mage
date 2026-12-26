@@ -105,7 +105,7 @@ function PageTab({
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
-  const { page: pageAction, transferPage, savePage } = useEditorActions();
+  const { page: pageAction, transferPage, savePage, openExport } = useEditorActions();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(page.name);
   const composing = useRef(false);
@@ -133,7 +133,13 @@ function PageTab({
   const menuItems = buildPageMenu({
     index,
     pageCount,
-    actions: { page: pageAction, rename: enterRename, save: () => savePage(page.id), transfer: () => transferPage(page.id) },
+    actions: {
+      page: pageAction,
+      rename: enterRename,
+      save: () => savePage(page.id),
+      transfer: () => transferPage(page.id),
+      exportCurrent: active ? () => openExport("image") : undefined,
+    },
     t,
   });
 

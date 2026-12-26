@@ -39,7 +39,9 @@ export interface ElementMenuActions {
   editText: () => void;
   arrange: (action: ArrangeAction) => void;
   setStyle: (req: StyleChange) => void;
-  openPanel: (panel: "style" | "guide" | null) => void;
+  openPanel: (panel: "style" | "guide" | "properties" | null) => void;
+  openExport?: (kind: "image", scope: "selection") => void;
+  moveToLayer?: (layer: string | null, ids: string[]) => void;
   /** 把选中的元素存成「我的库」里的符号；编辑器没有这个能力时不出这一项。 */
   saveSelectionAsSymbol?: () => void;
   /** 打开符号库目录对话框；没有这个动作时不出「打开符号所在的库」。 */
@@ -102,6 +104,7 @@ export interface PageMenuContext {
     page: (action: PageAction) => void;
     transfer?: () => void;
     save?: () => void;
+    exportCurrent?: () => void;
     /** 进入这个标签的内联重命名。 */
     rename: () => void;
   };
@@ -134,10 +137,7 @@ function pasteMenu({ scene, actions, t, mod, canPaste, at }: Pick<CanvasMenuCont
 
 const CONNECTOR_KINDS: ConnectorKind[] = ["orthogonal", "curved", "straight"];
 
-/**
- * 图形上的右键菜单：按选择集的构成出项。参考软件里我们做不了的项（AI、云符号库、形状数据、注释、
- * 发送至图层、导出选中内容、可折叠泳道）不摆占位，直接不出。
- */
+/** 图形上的右键菜单按右键拾取后的选择集和当前页的图层建模。 */
 export function buildElementMenu({
   scene,
   canPaste,
@@ -432,6 +432,19 @@ export function buildElementMenu({
       : null,
     menuSeparator,
     ...reorderItems(),
+    actions.moveToLayer && (scene.page.layers?.length ?? 0) > 1 && {
+      kind: "submenu",
+      id: "send-to-layer",
+      label: t("menu.sendToLayer"),
+      disabled: !caps.movableCount,
+      items: [...(scene.page.layers ?? [])].reverse().map((layer): MenuItem => ({
+        kind: "item",
+        id: layer.id === null ? "layer-default" : "layer-id-" + layer.id,
+        label: layer.id === null ? t("layer.defaultName") : layer.name,
+        disabled: layer.locked || !layer.visible,
+        onPick: () => actions.moveToLayer?.(layer.id, ids),
+      })),
+    },
     menuSeparator,
     // 唯一选中且是图形：换成别的形状（位置与尺寸不变）
     only?.kind === "shape" && replaceShape,
@@ -455,6 +468,18 @@ export function buildElementMenu({
           onPick: () => actions.arrange({ kind: "lock" }),
         },
     menuSeparator,
+    only && {
+      kind: "item",
+      id: "shape-data",
+      label: t("ribbon.dataShapes"),
+      onPick: () => actions.openPanel("properties"),
+    },
+    actions.openExport && {
+      kind: "item",
+      id: "export-selection",
+      label: t("menu.exportSelection"),
+      onPick: () => actions.openExport?.("image", "selection"),
+    },
     {
       kind: "item",
       id: "format",
@@ -588,6 +613,12 @@ export function buildPageMenu({
       label: t("transfer.savePage"),
       disabled: false,
       onPick: actions.save,
+    }] : []),
+    ...(actions.exportCurrent ? [{
+      kind: "item" as const,
+      id: "page-export",
+      label: t("menu.exportCurrent"),
+      onPick: actions.exportCurrent,
     }] : []),
     ...(actions.transfer ? [{
       kind: "item" as const,

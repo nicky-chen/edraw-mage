@@ -558,7 +558,7 @@ export function EditorView({
   const [layersDoc, setLayersDoc] = useState<string | null>(null);
   /** 「导出为图片」的选项浮层是否打开。 */
   const [book,setBook]=useState<BookKind|null>(null);
-  const [exportImageOpen, setExportImageOpen] = useState(false);
+  const [imageScope, setImageScope] = useState<"current" | "selection" | null>(null);
   /** 预览与系统打印属于同一份只读任务。 */
   const [printing, setPrinting] = useState<string>();
   if (printing && printing !== session.scene?.page.id) setPrinting(undefined);
@@ -1670,15 +1670,20 @@ export function EditorView({
     layers: scene?.page.layers ?? [],
     currentLayer: scene?.page.active_layer ?? null,
     layerAction,
+    moveToLayer: (layer, ids) => {
+      void layerAction({ kind: "move_elements", layer, ids }).catch((error: unknown) =>
+        setActionError(error instanceof Error ? error.message : String(error)),
+      );
+    },
     // 自由曲线连接线：开关只改「接下来画的是不是自由曲线」，不落库
     freehandConnector,
     setFreehandConnector: setFreehandConnectorState,
     // 连接点工具的修改（画布的加 / 删 / 拖与样式面板的「重置连接点」都走它）
     editPorts: (action) => void session.editPorts(action, zoom),
     // 导出与打印：选项浮层挂在这里，流程在 lib/export（桌面另存为 / 浏览器下载的分流也在那）
-    openExport: (kind) => {
+    openExport: (kind, scope = "current") => {
       if (kind === "image") {
-        setExportImageOpen(true);
+        setImageScope(scope);
         return;
       }
       if (kind !== "pdf") {
@@ -2389,14 +2394,15 @@ export function EditorView({
         {book && scene && (
           <BookDialog kind={book} pages={scene.pages} context={exportContext()} onClose={()=>setBook(null)}/>
         )}
-        {exportImageOpen && (
+        {imageScope && (
           <ExportImageDialog
+            initialScope={imageScope}
             pageCount={scene?.doc.page_count ?? 1}
             pages={scene?.pages}
             currentPage={scene?.page.index}
             selection={scene?.selection?.ids}
             onExport={(options, onProgress) => actions.exportImage(options, onProgress)}
-            onClose={() => setExportImageOpen(false)}
+            onClose={() => setImageScope(null)}
           />
         )}
         {printDialog}

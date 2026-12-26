@@ -325,6 +325,7 @@ const ACTION_NAMES: Record<string, true> = {
   replaceImage: true,
   openLayers: true,
   layerAction: true,
+  moveToLayer: true,
   setFreehandConnector: true,
   editPorts: true,
   openExport: true,

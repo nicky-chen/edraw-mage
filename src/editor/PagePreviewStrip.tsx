@@ -99,7 +99,7 @@ export function PagePreviewStrip({
   const { previews, failed } = usePagePreviews(scene);
   const active = useRef<HTMLButtonElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
-  const { page: act, transferPage, savePage } = useEditorActions();
+  const { page: act, transferPage, savePage, openExport } = useEditorActions();
   const { drop, markBefore, swallowClickRef, handlers } = usePageReorder(scene.pages, (index, to) =>
     act({ kind: "move", index, to }),
   );
@@ -229,6 +229,7 @@ export function PagePreviewStrip({
                 page: act,
                 rename: () => rename(current.id),
                 save: () => savePage(current.id),
+                exportCurrent: current.id === scene.page.id ? () => openExport("image") : undefined,
                 transfer: () => transferPage(current.id),
               },
             })}

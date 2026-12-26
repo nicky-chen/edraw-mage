@@ -373,7 +373,7 @@ export interface EditorActions {
    * 导出：`image` 打开「导出为图片」的选项浮层；`pdf` / `svg` 直接走保存流程
    * （桌面端弹「另存为」，浏览器下载）。
    */
-  openExport: (kind: ExportKind) => void;
+  openExport: (kind: ExportKind, scope?: "current" | "selection") => void;
   /**
    * 按选项导出图片（范围 / 清晰度 / 透明背景），`onProgress` 报进度（已完成的页数、总页数）。
    * 返回保存的文件数；0 是用户取消。失败时抛出，消息可直接展示。
@@ -457,6 +457,7 @@ export interface EditorActions {
   catalogState: "loading" | "ready" | "failed";
   retryCatalog: () => void;
   openZoomDialog: () => void;
+  moveToLayer: (layer: string | null, ids: string[]) => void;
 }
 
 const noop = () => undefined;
@@ -613,6 +614,7 @@ const EMPTY_ACTIONS: EditorActions = {
   catalogState: "ready",
   retryCatalog: noop,
   openZoomDialog: noop,
+  moveToLayer: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
