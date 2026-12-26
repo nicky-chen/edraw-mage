@@ -115,6 +115,7 @@ try {
       assert.equal((await undoInsert()).items[0].kind, "image");
       const stickers = await pane("贴纸");
       await snap("sticker-panel");
+      await stickers.getByRole("button", { name: "沟通", exact: true }).click();
       await stickers.getByRole("button", { name: "爱心", exact: true }).click();
       await figures.first().waitFor();
       const images = await pane("图片");
@@ -302,7 +303,7 @@ try {
         await paper.locator("g[data-element-id]").first().waitFor({ state: "detached" });
       };
       const revertStyle = () => editStyle(button("撤销"), "undo");
-      const paletteMenu = async (name) => {
+      const paletteMenu = async (name, hasConnector = false) => {
         await button(name + "：更多选项").click();
         const menu = p.getByRole("menu", { name, exact: true });
         await menu.waitFor();
@@ -311,8 +312,12 @@ try {
         assert.equal(box.width, 248);
         const trigger = await button(name + "：更多选项").boundingBox();
         assert(box.y>=trigger.y+trigger.height);
-        assert.equal(box.height,Math.min(name==="线条"?505:410,p.viewportSize().height-8-box.y));
-        assert.equal(await menu.evaluate(el=>el.scrollHeight),name==="线条"?505:410);
+        // 选区含连接线时才多一行「线型」，普通图形的菜单高度保持不变。
+        const route = menu.getByRole("menuitem", { name: "线型", exact: true });
+        assert.equal(await route.count(), hasConnector ? 1 : 0);
+        const height = name === "填充" ? 410 : hasConnector ? 533 : 505;
+        assert.equal(box.height, Math.min(height, p.viewportSize().height - 8 - box.y));
+        assert.equal(await menu.evaluate(el => el.scrollHeight), height);
         for (const name of ["最近使用颜色", "标准颜色"])
           assert.equal(await menu.getByRole("group", { name }).getByRole("button").count(), 10);
         assert.equal(await menu.locator("fieldset button[title^='#']").count(), 90);
@@ -333,7 +338,7 @@ try {
       };
       const curve=(await draw(540, 360, 175, 60)).items[0];
       assert.equal(curve.connector_kind, "freehand");
-      const endsMenu = await paletteMenu("线条");
+      const endsMenu = await paletteMenu("线条", true);
       await endsMenu.getByRole("menuitem",{name:"箭头",exact:true}).hover();
       const sizeGroup=endsMenu.getByRole("group",{name:"箭头大小"});
       const twice = sizeGroup.getByRole("button",{name:"200%"});
@@ -344,7 +349,7 @@ try {
       assert.notEqual(enlarged.marker_path,curve.marker_path);
       {
         const arrowSizes = async () => {
-          const menu = await paletteMenu("线条");
+          const menu = await paletteMenu("线条", true);
           await menu.getByRole("menuitem", { name: "箭头", exact: true }).hover();
           const group = menu.getByRole("group", { name: "箭头大小" });
           await group.waitFor();

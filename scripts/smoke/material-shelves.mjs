@@ -105,10 +105,53 @@ try {
         if (n !== 128) assert.equal((await undo()).items.length, 0);
       }
       await choose("贴纸", "sticker");
-      assert.equal(await pane.locator("details").count(), 6);
-      assert.equal(await icons.count(), 48);
+      const packs = pane.locator("[data-sticker-pack]");
+      const category = pane.getByRole("combobox", { name: "贴纸分类" });
+      assert.equal(await packs.count(), 10);
+      if (process.env.EM_SHOTS)
+        await pane.screenshot({ path: join(process.env.EM_SHOTS, "sticker-overview.png") });
+      assert.equal(await category.locator("option").count(), 12);
+      assert.equal(await icons.count(), 0);
+      assert.equal(await packs.first().locator("img").count(), 9);
+      const faceCover = await packs.nth(2).boundingBox();
+      const secondCover = await packs.nth(1).boundingBox();
+      assert(faceCover.y > secondCover.y && faceCover.x < secondCover.x);
+      const beforePacks = await call("scene_get", { zoom: 1 });
+      await search.press("ArrowDown");
+      await p.keyboard.press("ArrowDown");
+      assert(await packs.nth(2).evaluate((el) => document.activeElement === el));
+      await p.keyboard.press("Enter");
+      const back = pane.locator("[data-pack-back]");
+      await back.waitFor();
+      assert.equal(await icons.count(), 30);
+      if (process.env.EM_SHOTS)
+        await pane.screenshot({ path: join(process.env.EM_SHOTS, "faces.png") });
+      await choose("图标", "icon");
+      await choose("贴纸", "sticker");
+      assert.equal(await icons.count(), 30);
+      await back.press("ArrowDown");
+      assert(await icons.first().evaluate((el) => el === document.activeElement));
+      await p.keyboard.press("Escape");
+      await packs.first().waitFor();
+      assert(await packs.nth(2).evaluate((el) => document.activeElement === el));
+      assert.deepEqual((await call("scene_get", { zoom: 1 })).items, beforePacks.items);
+      await search.fill("熊猫");
+      await button(pane, "熊猫头像").waitFor();
+      assert.equal(await icons.count(), 1);
+      const animal = await fire("image_insert", icons.first());
+      assert.equal(animal.items.at(-1).width, 72);
+      assert.deepEqual((await undo()).items, beforePacks.items);
+      await search.fill("");
+      await packs.last().click();
+      await back.click();
+      assert(await packs.last().evaluate((el) => document.activeElement === el));
+      await category.selectOption("grouped");
+      assert.equal(await pane.locator("details").count(), 10);
+      assert.equal(await icons.count(), 105);
+      const badges = pane.locator("details:nth-of-type(n+5) button[draggable=true]");
+      assert.equal(await badges.count(), 48);
       // 在原始尺寸沿每条边取三个截面，避开圆角，检查四边是否水平、垂直且居中。
-      const margins = await icons.locator("img").evaluateAll(async (images) => {
+      const margins = await badges.locator("img").evaluateAll(async (images) => {
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = 96;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -134,9 +177,9 @@ try {
       });
       assert.deepEqual(margins, [6]);
       const focusedTile = async (i) =>
-        assert(await icons.nth(i).evaluate((el) => el === document.activeElement), "贴纸 " + i);
+        assert(await badges.nth(i).evaluate((el) => el === document.activeElement), "贴纸 " + i);
       // 办公组 4、4、2，下一组首行 4。向下不能跳过末行，向上也不应跳回上一组的错误列。
-      await icons.nth(7).press("ArrowDown");
+      await badges.nth(7).press("ArrowDown");
       await focusedTile(9);
       await p.keyboard.press("ArrowDown");
       await focusedTile(11);
@@ -160,8 +203,7 @@ try {
       assert.notEqual(await finance.getAttribute("open"), null);
       await search.fill("");
       assert.equal(await finance.getAttribute("open"), null);
-      const category = pane.getByRole("combobox", { name: "贴纸分类" });
-      assert.equal(await category.locator("option").count(), 7);
+
       await category.selectOption("finance");
       assert.equal(await icons.count(), 7);
       await icons.first().waitFor();
@@ -172,9 +214,9 @@ try {
       assert.equal(await category.inputValue(), "finance");
       assert.equal(await search.inputValue(), "钱包");
       await search.fill("");
-      await category.selectOption("");
+      await category.selectOption("grouped");
       assert.equal(await finance.getAttribute("open"), null);
-      await icons.nth(18).press("ArrowDown");
+      await badges.nth(18).press("ArrowDown");
       await focusedTile(26);
       await choose("图标", "icon");
       assert.equal(await size.inputValue(), "128");

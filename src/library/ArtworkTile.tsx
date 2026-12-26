@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useEditorActions } from "@/lib/editorActions";
 import type { Point } from "@/lib/types/bindings/Point";
 import { draggableMaterial } from "./materialDrag";
+import { artLabel } from "./stickerCatalog";
 import { artworkPick, type artwork } from "./vectorArt";
 
 /** 图标、贴纸和符号搜索共用同一份矢量素材及插入方式。 */
@@ -16,7 +17,8 @@ export function ArtworkTile({
 }) {
   const { t } = useTranslation();
   const { insertImage, replaceImage } = useEditorActions();
-  const label = t(`rail.icons.${item.id}`);
+  const illustration = item.id.startsWith("art_");
+  const label = artLabel(t, item.id);
   const name = source
     ? t(`rail.${source}`) + " · " + label
     : item.multi
@@ -27,7 +29,7 @@ export function ArtworkTile({
   return (
     <button
       type="button"
-      className="flex aspect-square min-w-0 bg-secondary/60 items-center justify-center rounded-md border border-transparent p-1 hover:border-primary hover:bg-accent focus-visible:ring-1 focus-visible:ring-primary"
+      className={`flex aspect-square min-w-0 bg-secondary/60 items-center justify-center rounded-md border border-transparent hover:border-primary hover:bg-accent focus-visible:ring-1 focus-visible:ring-primary ${illustration ? "p-0" : "p-1"}`}
       data-preview-name={source ? undefined : name}
       title={source ? name : undefined}
       aria-label={name}
@@ -44,7 +46,7 @@ export function ArtworkTile({
         src={item.data_url}
         alt=""
         draggable={false}
-        className="size-7 max-w-full object-contain"
+        className={illustration ? "size-full object-contain" : "size-7 max-w-full object-contain"}
       />
     </button>
   );

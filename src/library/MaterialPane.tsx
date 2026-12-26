@@ -19,8 +19,9 @@ import type { TemplateCategory } from "@/lib/types/bindings/TemplateCategory";
 import type { TemplateSummary } from "@/lib/types/bindings/TemplateSummary";
 import { draggableMaterial } from "./materialDrag";
 import { SymbolGrid } from "./SymbolGrid";
+import { StickerHeader, StickerShelf } from "./StickerShelf";
 import { ArtShelf, IconFilters } from "./ArtShelf";
-import { artworkPick, correctedSticker, themes, type ArtOptions } from "./vectorArt";
+import { artworkPick, correctedSticker, type ArtOptions } from "./vectorArt";
 import { ChartShelf } from "./ChartShelf";
 import type { InsertChart } from "./ChartShelf";
 import { IllustrationGroup, illustrations } from "./Illustrations";
@@ -41,6 +42,7 @@ import {
 type Pane = "template" | "chart" | "component" | "icon" | "sticker" | "image";
 export type MaterialView = {
   collapsed?: string[];
+  overviewOffset?: number;
   options?: ArtOptions;
   sub?: string;
   shelf?: "recent" | "saved";
@@ -274,7 +276,6 @@ export function MaterialPane({
 }) {
   const { t } = useTranslation();
   const actions = useEditorActions();
-  const ai = useContext(AiContext);
   const { panel, preview } = useMaterialPreview();
   const [view, setView] = useState<MaterialView>(
     () => memory.get(pane) ?? { query: "", category: "", values: "12 25 18 39 26 45", offset: 0 },
@@ -309,6 +310,16 @@ export function MaterialPane({
     if (scroll.current && (!catalog || categories)) scroll.current.scrollTop = view.offset;
     memory.set(pane, view);
   }, [catalog, categories, view, memory, pane]);
+  const pack = pane === "sticker" ? view.sub : undefined;
+  const lastPack = useRef(pack);
+  useLayoutEffect(() => {
+    if (pack === lastPack.current) return;
+    const target = pack ? "[data-pack-back]" : `[data-sticker-pack="${lastPack.current}"]`;
+    lastPack.current = pack;
+    panel.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+  }, [pack, panel]);
+  const backToPacks = () =>
+    setView({ ...view, sub: undefined, query: "", offset: view.overviewOffset ?? 0 });
   const name = t(`rail.${pane}`);
   const query = view.query.toLocaleLowerCase().trim();
   const matches = (s: string) => s.toLocaleLowerCase().includes(query);
@@ -379,7 +390,12 @@ export function MaterialPane({
       ref={panel}
       data-pane={pane}
       onKeyDown={(event) => {
-        if (event.currentTarget.contains(event.target as Node)) materialKeys(event);
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (pack && event.key === "Escape" && !event.nativeEvent.isComposing && !view.query) {
+          event.preventDefault();
+          event.stopPropagation();
+          backToPacks();
+        } else materialKeys(event);
       }}
       className={cn(
         "flex w-library shrink-0 flex-col gap-2 bg-background px-4 pt-4 text-xs text-foreground",
@@ -392,50 +408,31 @@ export function MaterialPane({
           className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-tertiary"
           type="search"
           aria-label={t("rail.searchMaterial", { name })}
-          placeholder={t("rail.searchMaterial", { name })}
+          placeholder={
+            pane === "sticker" ? t("shelf.stickerSearch") : t("rail.searchMaterial", { name })
+          }
           value={view.query}
           onKeyDown={(event) =>
             clearMaterialSearch(
               event,
-              view.query ? () => setView({ ...view, query: "", offset: 0 }) : undefined,
+              view.query
+                ? () => setView({ ...view, query: "", offset: 0 })
+                : pack
+                  ? backToPacks
+                  : undefined,
             )
           }
           onChange={(e) => setView({ ...view, query: e.target.value, offset: 0 })}
         />
       </label>
       {pane === "sticker" && (
-        <div className="flex shrink-0 items-center gap-2">
-          <select
-            className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1"
-            aria-label={t("rail.stickerCategory")}
-            value={view.category}
-            onChange={(e) => setView({ ...view, category: e.target.value, offset: 0 })}
-          >
-            <option value="">{t("rail.all")}</option>
-            {Object.keys(themes).map((key) => (
-              <option value={key} key={key}>
-                {t(`shelf.${key}`)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={!!ai.task}
-            className="flex shrink-0 items-center gap-1 rounded-sm border border-border px-2 py-1.5 text-primary enabled:hover:bg-accent disabled:text-disabled"
-            onClick={() =>
-              ai.open(
-                "generate",
-                t("aiHome.chosen", {
-                  type: t("aiKind.sticker"),
-                  prompt: view.query.trim() || t("aiSample.sticker"),
-                }),
-              )
-            }
-          >
-            <Sparkles size={14} aria-hidden />
-            {t("rail.generateSticker")}
-          </button>
-        </div>
+        <StickerHeader
+          category={view.category}
+          pack={pack}
+          query={view.query}
+          filter={(category) => setView({ ...view, category, offset: 0 })}
+          back={backToPacks}
+        />
       )}
       {pane === "icon" && (
         <IconFilters
@@ -631,10 +628,21 @@ export function MaterialPane({
               empty
             ))}
           {pane === "image" && <Images matches={matches} searching={!!query} />}
-          {(pane === "icon" || pane === "sticker") && (
-            <ArtShelf
-              sticker={pane === "sticker"}
+          {pane === "sticker" && (
+            <StickerShelf
               category={view.category}
+              pack={pack}
+              query={query}
+              enter={(sub) =>
+                setView({ ...view, sub, overviewOffset: scroll.current?.scrollTop ?? 0, offset: 0 })
+              }
+              replace={
+                replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined
+              }
+            />
+          )}
+          {pane === "icon" && (
+            <ArtShelf
               options={view.options ?? {}}
               matches={matches}
               replace={

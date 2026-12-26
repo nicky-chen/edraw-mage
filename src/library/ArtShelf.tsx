@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { PropertyColor } from "@/components/PropertyFields";
-import { MaterialGroup } from "./MaterialGroup";
 import { RotateCcw } from "lucide-react";
 import colors from "@/lib/documentColors.json";
 import { artwork, themes, type ArtOptions } from "./vectorArt";
@@ -75,14 +74,10 @@ export function IconFilters({
   );
 }
 export function ArtShelf({
-  sticker,
-  category,
   options,
   matches,
   replace,
 }: {
-  sticker: boolean;
-  category: string;
   options: ArtOptions;
   matches: (s: string) => boolean;
   replace?: { id: string; reset: () => void };
@@ -91,15 +86,13 @@ export function ArtShelf({
   const { size, style, color } = options;
   const all = useMemo(
     () =>
-      sticker || style
-        ? artwork(sticker, { size, style, color })
+      style
+        ? artwork(false, { size, style, color })
         : [...artwork(false, { size, color }), ...artwork(false, { size, color, style: "multi" })],
-    [sticker, size, style, color],
+    [size, style, color],
   );
   const groups = Object.entries(themes).map(([key, value]) => ({ key, ids: value.split(" ") }));
-  const topic = sticker && category ? groups.find((g) => g.key === category) : undefined;
-  const scoped = topic ? all.filter((item) => topic.ids.includes(item.id)) : all;
-  const items = scoped.filter(
+  const items = all.filter(
     (a) =>
       matches(t(`rail.icons.${a.id}`)) ||
       matches(a.id) ||
@@ -118,19 +111,5 @@ export function ArtShelf({
       ))}
     </div>
   );
-  if (!sticker || topic) return grid(items);
-  return (
-    <>
-      {groups.map(({ key, ids }) => {
-        const filtered = items.filter((item) => ids.includes(item.id));
-        return (
-          filtered.length > 0 && (
-            <MaterialGroup key={key} id={key} title={t(`shelf.${key}`)}>
-              {grid(filtered)}
-            </MaterialGroup>
-          )
-        );
-      })}
-    </>
-  );
+  return grid(items);
 }

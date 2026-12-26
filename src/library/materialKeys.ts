@@ -50,7 +50,9 @@ export function materialKeys(event: KeyboardEvent<HTMLElement>) {
   if (index < 0) {
     if (event.key === "ArrowDown") {
       const group = target.closest("section,details");
-      const first = options.find((el) => group?.contains(el));
+      const first = target.hasAttribute("data-pack-back")
+        ? options[0]
+        : options.find((el) => group?.contains(el));
       if (first) {
         event.preventDefault();
         first.focus();

@@ -31,3 +31,18 @@ it("普通图标和无效图片不提供贴纸校正", () => {
   expect(correctedSticker()).toBeUndefined();
   expect(correctedSticker("data:image/svg+xml;base64,?")).toBeUndefined();
 });
+
+it("套组使用独立的可插入图片，各图案编号与内容不重复", async () => {
+  const { stickerPacks, stickers } = await import("./stickerCatalog");
+  expect(new Set(stickerPacks.map((p) => p.key)).size).toBe(10);
+  expect(stickers).toHaveLength(105);
+  expect(new Set(stickers.map((item) => item.id)).size).toBe(stickers.length);
+  expect(new Set(stickers.map((item) => item.data_url)).size).toBe(stickers.length);
+  for (const item of stickers) {
+    const raw = atob(item.data_url.split(",")[1]);
+    const doc = new DOMParser().parseFromString(raw, "image/svg+xml");
+    expect(doc.documentElement.localName, item.id).toBe("svg");
+    expect(raw).not.toMatch(/undefined|NaN|<script|<image/);
+    expect(correctedSticker(item.data_url)).toBeUndefined();
+  }
+});

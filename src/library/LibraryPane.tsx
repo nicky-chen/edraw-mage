@@ -48,6 +48,7 @@ import { EditSymbolDialog } from "./EditSymbolDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DropdownMenu, MenuPopup, type MenuItem } from "./Menu";
 import { artwork } from "./vectorArt";
+import { artLabel, stickers } from "./stickerCatalog";
 import { ArtworkTile } from "./ArtworkTile";
 import { writeStructureDrag } from "./symbolDrag";
 import { SymbolGrid } from "./SymbolGrid";
@@ -490,18 +491,18 @@ export function LibraryPane({
       const all = LANGUAGES.some((lng) =>
         matchesSymbolLabel(i18n.t("rail." + source, { lng }), needle),
       );
-      return artwork(source === "sticker")
+      return (source === "sticker" ? stickers : artwork(false))
         .filter(
           (item) =>
             all ||
             matchesSymbolLabel(item.id, needle) ||
             LANGUAGES.some((lng) =>
-              matchesSymbolLabel(i18n.t("rail.icons." + item.id, { lng }), needle),
+              matchesSymbolLabel(artLabel(t, item.id, lng), needle),
             ),
         )
         .map((item) => ({ source, item }));
     });
-  }, [searching, needle, i18n, limited]);
+  }, [searching, needle, i18n, limited, t]);
   const shown = [
     ...(art.length ? ["artwork"] : []),
     ...(chartKinds.length ? ["dataCharts"] : []),
