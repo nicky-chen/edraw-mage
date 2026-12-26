@@ -395,12 +395,12 @@ export function EChartForm({
             </button>
           </fieldset>
           <div className="flex min-h-0 flex-1 max-sm:flex-col">
-            <div className="flex min-w-0 flex-1 items-center justify-center p-4">
+            <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-auto p-4">
               <Preview spec={spec} ready={setImage} />
             </div>
             <fieldset
               disabled={busy}
-              className="flex w-chart-controls max-sm:w-full max-sm:flex-1 min-w-0 flex-col gap-3 overflow-auto border-l p-4"
+              className="flex min-h-0 w-chart-controls max-sm:w-full max-sm:flex-1 min-w-0 flex-col gap-3 overflow-auto border-l p-4"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-medium">{t("chartEdit.edit")}</h3>
@@ -565,6 +565,7 @@ function DisplaySettings({
   update: (patch: Partial<ChartSpec>) => void;
 }) {
   const { t } = useTranslation();
+  const [index, choose] = useState(0);
   const entries = chartSettings(spec.kind);
   const [open, toggle] = useState<ChartSetting | null>(() =>
     initialSetting && entries.includes(initialSetting) ? initialSetting : null,
@@ -594,7 +595,7 @@ function DisplaySettings({
     };
   }, [open]);
   return (
-    <div ref={root} className="relative flex flex-wrap gap-1">
+    <div ref={root} className="relative flex flex-wrap gap-1 max-sm:w-full">
       {entries.map((k) => {
         const label = t(`chartEdit.${k}`);
         return (
@@ -614,7 +615,7 @@ function DisplaySettings({
         <div
           role="group"
           aria-label={t(`chartEdit.${open}`)}
-          className="absolute left-0 top-full z-10 mt-1 flex max-h-72 w-64 flex-col gap-3 [&>*]:shrink-0 overflow-y-auto rounded-md border bg-background p-3 shadow-md"
+          className="absolute left-0 top-full z-10 mt-1 flex max-h-chart-menu w-64 flex-col gap-3 [&>*]:shrink-0 overflow-y-auto rounded-md border bg-background p-3 shadow-md"
         >
           {open === "heading" ? (
             <>
@@ -657,7 +658,7 @@ function DisplaySettings({
               </label>
             </>
           ) : open === "axes" || open === "series" ? (
-            <ChartOptions spec={spec} mode={open} update={update} />
+            <ChartOptions spec={spec} mode={open} update={update} index={index} choose={choose} />
           ) : (
             <>
               <label className="flex items-center gap-2 whitespace-nowrap">
@@ -727,16 +728,19 @@ function DisplaySettings({
 }
 
 function ChartOptions({
+  index,
+  choose,
   spec,
   mode,
   update,
 }: {
   spec: ChartSpec;
+  index: number;
+  choose: (index: number) => void;
   mode: "axes" | "series";
   update: (patch: Partial<ChartSpec>) => void;
 }) {
   const { t } = useTranslation();
-  const [index, choose] = useState(0);
   const d = spec.display ?? defaultDisplay;
   const set = (patch: Partial<typeof d>) => update({ display: { ...d, ...patch } });
   const count = Math.min(8, spec.data.trim().split(/[\r\n]+/).length);

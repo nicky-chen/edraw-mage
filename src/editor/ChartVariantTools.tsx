@@ -107,6 +107,10 @@ export function ChartVariantTools({
 }) {
   const { t } = useTranslation();
   const [hover, show] = useState<ChartKind>();
+  const variants = useMemo(
+    () => chartVariants(spec.kind).filter((kind) => chartData(changeChartType(spec, kind))),
+    [spec],
+  );
   const source = useRef<HTMLButtonElement | null>(null);
   const slider = useRef<HTMLInputElement | null>(null);
   const pendingFocus = useRef(false);
@@ -141,7 +145,7 @@ export function ChartVariantTools({
       }}
       className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap rounded-md border bg-background p-1 text-xs"
     >
-      {(["edit", ...chartVariants(spec.kind)] as const).map((action) => {
+      {(["edit", ...variants] as const).map((action) => {
         const display = (el: HTMLButtonElement) => {
           pendingFocus.current = false;
           source.current = el;

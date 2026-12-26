@@ -127,6 +127,39 @@ try {
             await num(c.rightUnit).fill("%");
             await number(c.rightMinimum, 1);
             await number(c.rightMaximum, 100);
+            const original = p.viewportSize();
+            for (const [width, height] of [
+              [820, 366],
+              [595, 460],
+              [390, 590],
+            ]) {
+              await p.setViewportSize({ width, height });
+              const panel = dialog.getByRole("group", { name: c.axes, exact: true });
+              await p.evaluate(
+                () =>
+                  new Promise((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                  ),
+              );
+              const box = await panel.boundingBox();
+              assert(
+                box.x >= 0 && box.x + box.width <= width && box.y + box.height <= height,
+                lang + width,
+              );
+              assert(
+                await dialog.evaluate(
+                  (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+                ),
+              );
+              const last = panel.getByRole("checkbox").last();
+              await last.click();
+              await last.click();
+            }
+            await p.setViewportSize(original);
+            await setting(c.heading).click();
+            await setting(c.series).click();
+            assert.equal(await combo(c.series).inputValue(), "1");
+            assert.equal(await combo(c.axisSide).inputValue(), "right");
           }
           if (line || type === "bar") {
             await setting(c.series).click();
@@ -168,6 +201,10 @@ try {
           const toolbar = get("toolbar", c.type);
           const quick = (name) => toolbar.getByRole("button", { name, exact: true });
           if (type === "bar" || type === "line") assert.equal(await quick(c[type]).count(), 0);
+          if (type === "gauge") {
+            assert.equal(await quick(c.line).count(), 0);
+            assert.equal(await quick(c.bar).count(), 0);
+          }
           const target =
             line || type === "bar" ? c.series : axes ? c.axes : slice ? c.labels : c.heading;
           await quick(target).click();

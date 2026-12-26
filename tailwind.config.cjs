@@ -262,7 +262,7 @@ module.exports = {
       width: shellSizes,
       maxWidth: { "search-box": shellSizes["search-box"] },
       height: shellSizes,
-      maxHeight: { "rail-list": shellSizes["rail-list"] },
+      maxHeight: { "chart-menu": "min(18rem, 45vh)", "rail-list": shellSizes["rail-list"] },
       fontFamily: {
         // 图形内文字用微软雅黑 10pt；macOS 上回落到苹方
         sans: [
