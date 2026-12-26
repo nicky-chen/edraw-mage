@@ -40,7 +40,8 @@ describe("「文字」分栏", () => {
       </Harness>,
     );
     const pane = screen.getByRole("complementary", { name: "文字" });
-    const buttons = within(pane).getAllByRole("button");
+    fireEvent.click(within(pane).getByRole("button", { name: "文字设计" }));
+    const buttons = NAMES.map((name) => within(pane).getByRole("button", { name }));
     expect(buttons.map((button) => button.textContent)).toEqual(NAMES);
     const palette: readonly string[] = documentColors.palette;
     for (const button of buttons) {
@@ -91,6 +92,7 @@ describe("「文字」分栏", () => {
 
     // 每一条都自己的字号；字号大的文本框也大
     const boxes: { style: TextStylePatch; box: { width: number; height: number } }[] = [];
+    fireEvent.click(within(pane).getByRole("button", { name: "文字设计" }));
     for (const name of NAMES.slice(1)) {
       fireEvent.click(within(pane).getByRole("button", { name }));
       const [style, box] = insertStyledText.mock.lastCall as unknown as [
@@ -136,7 +138,7 @@ it("文字搜索只导航匹配项，输入法组词和画布选区互不干扰"
   expect(search).toHaveFocus();
   fireEvent.keyDown(search, { key: "Escape" });
   expect(search).toHaveValue("");
-  expect(screen.getAllByRole("button")).toHaveLength(7);
+  expect(screen.getByRole("button", { name: "文字排版" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.keyDown(search, { key: "Escape" });
   expect(screen.getByTestId("canvas")).toHaveFocus();
   expect(insertStyledText).not.toHaveBeenCalled();

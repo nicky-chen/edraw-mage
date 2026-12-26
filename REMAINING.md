@@ -2,6 +2,13 @@
 
 原 11 组 34 个子项已验收 30 项，剩下 4 项需要 Windows 实机证据。[实施计划复查](#实施计划复查)的 5 处实现差异和 6 组补验已在本机通过。离线入口 172 项均有 Chrome 和 WebKit 回归记录，范围不含第三方服务质量或真机打印。
 
+## 左栏逐页复查
+
+在参考软件的空白文档逐一切换模板、符号、文字、图片、图标、贴纸、图表和组件。复核本机离线索引的 LeftTemplateWidget、LibraryWidget、TextWidget、PictureWidget、IconFontWidget、ChartWidget 和 PluginsWidget，以及本地 edraw 的 grapheditor/Sidebar.js 中的分组、检索和延迟预览。
+
+- [左栏基础操作](scripts/smoke/left-materials.mjs)覆盖三语的键盘检索、点击、拖入、撤销和原位替换。[分栏内容](scripts/smoke/material-shelves.mjs)覆盖模板子类、放大预览、符号筛选、文字按项数排版、15 类本地插图、图标颜色及尺寸、贴纸主题、图表类型、组件操作和拖入空框。在 Chrome 与 WebKit 的 SVG 和 GPU 模式分别运行。
+- 本地图库使用自绘资源。参考软件的在线图库、社区详情、授权下载和生成服务没有接入。文字页用可编辑智能形状排版，参考软件的完整预设目录仍有差异。图表索引中的盒须图、K 线、热力图、桑基图、旭日图和瀑布图另行核对。
+
 ## 待验收的 4 项
 
 用隔离安装目录、临时 SQLite 库和测试文档。每项记录系统与应用版本、设备、输入、预期、实际结果和复跑方法。只有所有条件满足才能勾选，附上证据链接。

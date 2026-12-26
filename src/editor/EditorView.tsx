@@ -1,3 +1,4 @@
+import { dropFrameUrl } from "@/lib/dropFrame";
 import { HelpDialogContext } from "@/ribbon/HelpMenu";
 import { useMacMenu } from "./useMacMenu";
 import { TableInsertDialog } from "@/ribbon/TablePicker";
@@ -52,9 +53,9 @@ import {
   type ImageExportOptions,
 } from "@/lib/export";
 import { LibraryDialog } from "@/library/LibraryDialog";
-import { LibraryPane } from "@/library/LibraryPane";
+import { LibraryPane,type SymbolShelfState } from "@/library/LibraryPane";
 import { SaveSymbolDialog } from "@/library/SaveSymbolDialog";
-import { TextPane } from "@/library/TextPane";
+import { TextPane, type TextShelfState } from "@/library/TextPane";
 import { RightRail, type PanelId } from "@/panels/RightRail";
 import { CommentsPanel } from "@/panels/CommentsPanel";
 import { LayersDialog } from "@/panels/LayersDialog";
@@ -162,7 +163,7 @@ import {
   type RulerUnit,
   symbolAtPointer,
 } from "./layout";
-import { MaterialPane } from "@/library/MaterialPane";
+import { MaterialPane, type MaterialView } from "@/library/MaterialPane";
 import { OutlinePane } from "./OutlinePane";
 import { LeftRail, type RailItemId } from "./LeftRail";
 import { PrintDialog } from "./PrintDialog";
@@ -451,7 +452,9 @@ export function EditorView({
   const [editTimeline, setEditTimeline] = useState(false);
   const [timelineOpen, setTimelineOpen] = useState(false);
   const [materialRevision, resetMaterials] = useState(0);
-  const [materialMemory]=useState(()=>new Map<string,{query:string;offset:number;category:string;values:string}>());
+  const [textMemory]=useState(()=>new Map<string,TextShelfState>());
+  const [symbolMemory]=useState(()=>new Map<string,SymbolShelfState>());
+  const [materialMemory]=useState(()=>new Map<string,MaterialView>());
   const [symbolSearch,setSymbolSearch] = useState<{query:string} | null>(null);
   const projects = useContext(ProjectContext);
   const [rails, setRails] = useState(readRails);
@@ -629,6 +632,7 @@ export function EditorView({
       window.removeEventListener("keydown", cancel, true);
     };
   }, []);
+  const fillEmptyFrame = useRef<(id:string)=>void>();
   const requestImageEdit = useCallback((id: string, href?: string | null) => {
     if (!href) return false;
     const token = ++imageEpoch.current;
@@ -643,6 +647,7 @@ export function EditorView({
         return;
       }
       const url = asset.data_url;
+      if (url===dropFrameUrl) return fillEmptyFrame.current?.(id);
       const spec = readChart(url);
       if (spec) return setChart({ id, spec });
       const vertical = readVertical(url);
@@ -1303,6 +1308,8 @@ export function EditorView({
     onError: setActionError,
     tooLargeMessage: t("image.tooLarge"),
   });
+
+  useLayoutEffect(()=>{fillEmptyFrame.current=replaceImage;},[replaceImage]);
 
   /** 把纯文本粘成文本框（引擎按行拆）。 */
   const pasteText = useCallback(
@@ -2082,10 +2089,19 @@ export function EditorView({
                   if (child && child !== id) editOutlineItem(child, next);
                 }} />
             ) : railActive === "text" ? (
-              <TextPane />
+              <TextPane memory={textMemory} insertLayout={async (shape,rule,point)=>{
+                const {x,y}=point??placeAtVisibleCenter(0,0);
+                if (!scene) return;
+                if (scene.selection) {
+                  const epoch=imageEpoch.current;
+                  const cleared=await session.select([],zoom);
+                  if (!cleared || cleared.selection || cleared.page.id!==scene.page.id || epoch!==imageEpoch.current) return;
+                }
+                await session.arrange({kind:"smart_insert",at:{x,y},rule,repeated_symbol:{shape,stencil:null},main_symbol:null},zoom);
+              }}/>
             ) : railActive==="symbols"? (
-              <LibraryPane catalogState={session.catalogState} search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
-            ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
+              <LibraryPane memory={symbolMemory} catalogState={session.catalogState} search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
+            ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory} onChart={kind=>setChart({spec:sampleChart(kind)})}/>)}
           <StructureProvider scene={scene}>
           <ToolbarViewport.Provider value={{origin:placement.origin,zoom}}>
           <div data-editor-stage="" data-dock-bottom={dockBelow || undefined} className="relative flex min-w-0 flex-1 flex-col">

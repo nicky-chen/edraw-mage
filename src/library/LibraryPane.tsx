@@ -1,47 +1,9 @@
+import { cn } from "@/lib/utils";
 import { pressLibraryItem } from "./libraryPointer";
 import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { chartLabelKey, kinds, type ChartKind } from "@/lib/chartSpec";
-import {
-  ChartBarStacked,
-  Gauge,
-  Captions,
-  ChartColumn,
-  ChartLine,
-  ChartPie,
-  ChartScatter,
-  ChartArea,
-  ChartColumnStacked,
-  ChartBar,
-  ChartSpline,
-  ChartNetwork,
-  ChartBarDecreasing,
-  Donut,
-} from "lucide-react";
-const chartSamples = {
-  bar: ChartColumn,
-  line: ChartLine,
-  pie: ChartPie,
-  ring: Donut,
-  rose: ChartPie,
-  funnel: ChartBarDecreasing,
-  area: ChartArea,
-  stacked: ChartColumnStacked,
-  horizontal: ChartBar,
-  smooth: ChartSpline,
-  step: ChartLine,
-  radar: ChartNetwork,
-  stackedHorizontal: ChartBarStacked,
-  stepArea: ChartArea,
-  outlineRadar: ChartNetwork,
-  percentBar: ChartColumnStacked,
-  percentHorizontal: ChartBarStacked,
-  percentLine: ChartLine,
-  percentRadar: ChartNetwork,
-  gauge: Gauge,
-
-  bubble: ChartScatter,
-  scatter: ChartScatter,
-};
+import { Captions, SlidersHorizontal } from "lucide-react";
+import { chartSamples } from "./ChartShelf";
 import { useLayoutEffect, useCallback } from "react";
 import { LANGUAGES } from "@/i18n";
 import {
@@ -169,6 +131,9 @@ const structureAliases = {
 };
 const scopes = ["allSymbols", "pinned", "latest", "used"] as const;
 type Scope = (typeof scopes)[number];
+export type SymbolShelfState = {
+  query:string;scope:Scope;open:boolean;closed:readonly string[];searchClosed:readonly string[];offset:number;filteredOffset:number;
+};
 const deviceGroups: Record<string, string[]> = {
   networking: [
     "network_router",
@@ -186,6 +151,7 @@ const deviceGroups: Record<string, string[]> = {
 };
 
 export function LibraryPane({
+  memory,
   search,
   onSearchHandled,
   onStructure,
@@ -196,6 +162,7 @@ export function LibraryPane({
   refresh,
   catalogState = "ready",
 }: {
+  memory?: Map<string,SymbolShelfState>;
   search?: { query: string } | null;
   onSearchHandled?: () => void;
   onStructure?: (role: "entity" | "class" | "lifeline" | "rack") => void;
@@ -220,11 +187,13 @@ export function LibraryPane({
     saveSelectionAsSymbol,
     removeLibrarySymbol,
   } = useEditorActions();
-  const [query, setQuery] = useState(search?.query ?? "");
+  const previous=memory?.get("symbols");
+  const [query, setQuery] = useState(search?.query ?? previous?.query ?? "");
   /** 收起了的分区（分类标识或「我的库」）。搜索时一律展开。 */
-  const [normalClosed, setNormalClosed] = useState<readonly string[]>([]);
-  const [searchClosed, setSearchClosed] = useState<readonly string[]>([]);
-  const [filter, setFilter] = useState<Scope>("allSymbols");
+  const [normalClosed, setNormalClosed] = useState<readonly string[]>(previous?.closed??[]);
+  const [searchClosed, setSearchClosed] = useState<readonly string[]>(search?[]:previous?.searchClosed??[]);
+  const [filtersOpen, showFilters] = useState(previous?.open??false);
+  const [filter, setFilter] = useState<Scope>(search?"allSymbols":previous?.scope??"allSymbols");
   const [labels, setLabels] = useState(showSymbolLabels);
   const scope = naming ? "allSymbols" : filter;
   const limited = scope !== "allSymbols";
@@ -233,7 +202,8 @@ export function LibraryPane({
   const dismiss = useCallback(() => setDetail(null), []);
   const list = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
-  const position = useRef(0);
+  const position = useRef(previous?.offset??0);
+  const resume = useRef(search?0:previous?.filteredOffset??0);
   const [lastSearch, setLastSearch] = useState(search);
   if (search !== lastSearch) {
     setLastSearch(search);
@@ -363,8 +333,13 @@ export function LibraryPane({
   const setCollapsed = searching || limited ? setSearchClosed : setNormalClosed;
   useLayoutEffect(() => {
     if (list.current)
-      list.current.scrollTop = searching || scope !== "allSymbols" ? 0 : position.current;
+      list.current.scrollTop = searching || scope !== "allSymbols" ? resume.current : position.current;
+    resume.current=0;
   }, [searching, scope]);
+  useLayoutEffect(()=>{
+    memory?.set("symbols",{query,scope,open:filtersOpen,closed:normalClosed,searchClosed,
+      offset:position.current,filteredOffset:list.current?.scrollTop??0});
+  },[memory,query,scope,filtersOpen,normalClosed,searchClosed]);
   const sources = useMemo(
     () => new Map(symbols.flatMap((g) => g.symbols.map((s) => [s.id, g] as const))),
     [symbols],
@@ -652,7 +627,7 @@ export function LibraryPane({
       onKeyDown={materialKeys}
     >
       <div className="px-4">
-        <label className="mt-3 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
+        <div className="mt-3 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
           <Icon name="search" size={16} className="text-tertiary" />
           <input
             type="search"
@@ -673,7 +648,10 @@ export function LibraryPane({
             aria-label={t("library.search")}
             className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-tertiary"
           />
-        </label>
+          <button type="button" title={t("studio.filter")} aria-label={t("studio.filter")} aria-expanded={filtersOpen} className={cn("rounded-sm p-1 hover:bg-accent", (filtersOpen || limited) && "text-primary")} onClick={()=>showFilters(!filtersOpen)}>
+            <SlidersHorizontal size={14} aria-hidden/>
+          </button>
+        </div>
         <div className="mt-1.5 flex h-6 items-center justify-between">
           <h2 className="text-sm font-medium text-foreground">{t("library.title")}</h2>
           <button
@@ -685,7 +663,7 @@ export function LibraryPane({
             {t("ai.symbol")}
           </button>
         </div>
-        <div
+        {filtersOpen && <div
           className="symbol-filters -mx-2 mt-1 flex items-center gap-1"
           role="group"
           aria-label={t("studio.filter")}
@@ -715,7 +693,8 @@ export function LibraryPane({
           >
             <Captions size={16} aria-hidden />
           </button>
-        </div>
+        </div>}
+        {limited && !filtersOpen && <button type="button" onClick={()=>chooseScope("allSymbols")} className="mt-1 flex items-center gap-2 rounded-sm bg-accent px-2 py-1 text-xs text-primary">{t(`studio.${scope}`)}<Icon name="close" size={10}/></button>}
         <input
           ref={fileInput}
           type="file"
@@ -751,11 +730,14 @@ export function LibraryPane({
       <div
         ref={list}
         onScroll={(e) => {
-          if (!searching && !limited) position.current = e.currentTarget.scrollTop;
+          const top=e.currentTarget.scrollTop;
+          if (!searching && !limited) position.current = top;
+          const state=memory?.get("symbols");
+          if(state)memory?.set("symbols",{...state,offset:position.current,filteredOffset:top});
         }}
-        className="mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-border px-4"
+        className="mt-2 flex min-h-0 flex-1 scroll-pt-10 flex-col overflow-y-auto border-t border-border px-4"
       >
-        <div className="-mx-4 mb-1 flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
+        <div className="sticky top-0 z-10 -mx-4 mb-1 flex h-10 shrink-0 bg-background items-center justify-between border-b border-border px-3">
           <button
             type="button"
             disabled={!shown.length}

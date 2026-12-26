@@ -1,3 +1,5 @@
+import { useMaterialPreview } from "./MaterialPreview";
+import { emptyFrame } from "@/lib/dropFrame";
 import { TemplateStar } from "@/components/TemplateStar";
 import { favoriteTemplates, useRecentTemplates } from "@/lib/templateLists";
 import { cn } from "@/lib/utils";
@@ -15,11 +17,28 @@ import type { TemplateCategory } from "@/lib/types/bindings/TemplateCategory";
 import type { TemplateSummary } from "@/lib/types/bindings/TemplateSummary";
 import { draggableMaterial } from "./materialDrag";
 import { SymbolGrid } from "./SymbolGrid";
-import { artwork } from "./vectorArt";
-import { ArtworkTile } from "./ArtworkTile";
+import { ArtShelf, IconFilters } from "./ArtShelf";
+import type { ArtOptions } from "./vectorArt";
+import { ChartShelf } from "./ChartShelf";
+import type { ChartKind } from "@/lib/chartSpec";
+import { IllustrationGroup, illustrations } from "./Illustrations";
+import {
+  Search,
+  Box,
+  MapPinned,
+  ChartColumn,
+  SquareFunction,
+  CalendarRange,
+  QrCode,
+  Stamp,
+  CodeXml,
+  ImagePlus,
+} from "lucide-react";
 
 type Pane = "template" | "chart" | "component" | "icon" | "sticker" | "image";
-type View = {
+export type MaterialView = {
+  options?: ArtOptions;
+  sub?: string;
   shelf?: "recent" | "saved";
   query: string;
   category: string;
@@ -43,7 +62,7 @@ function Tile({
     <button
       type="button"
       className={tile}
-      title={name}
+      data-preview-name={name}
       aria-label={name}
       {...draggableMaterial(insert)}
       onClick={() => insert()}
@@ -67,6 +86,7 @@ function ExistingImage({ href, name }: { href: string; name: string }) {
   );
 }
 
+const gallery = illustrations();
 function Images({ matches, searching }: { matches: (s: string) => boolean; searching: boolean }) {
   const { t } = useTranslation();
   const { scene, insertImage, replaceImage } = useEditorActions();
@@ -74,6 +94,9 @@ function Images({ matches, searching }: { matches: (s: string) => boolean; searc
   const image =
     selected?.length === 1 &&
     scene?.items.find((item) => item.id === selected[0] && item.kind === "image");
+  const images = gallery.filter(
+    (g) => matches(t(`shelf.${g.topic}`)) || matches(t("shelf.clouds")) || matches(g.topic),
+  );
   const refs = [...new Set(scene?.items.flatMap((i) => (i.href ? [i.href] : [])))];
   const results = refs
     .map((href, index) => ({ href, name: t("rail.image") + " " + (index + 1) }))
@@ -105,7 +128,7 @@ function Images({ matches, searching }: { matches: (s: string) => boolean; searc
           {t("rail.replaceImage")}
         </button>
       )}
-      {searching && !results.length && (
+      {searching && !results.length && !images.length && (
         <p role="status" className="text-center text-tertiary">
           {t("rail.empty")}
         </p>
@@ -120,6 +143,10 @@ function Images({ matches, searching }: { matches: (s: string) => boolean; searc
           </div>
         </>
       )}
+      {!!images.length && <h3 className="font-medium">{t("shelf.clouds")}</h3>}
+      {images.map((group) => (
+        <IllustrationGroup key={group.topic} {...group} />
+      ))}
     </div>
   );
 }
@@ -221,10 +248,19 @@ function DataChart({ values, change }: { values: string; change: (s: string) => 
   );
 }
 
-export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string, View> }) {
+export function MaterialPane({
+  pane,
+  memory,
+  onChart,
+}: {
+  pane: Pane;
+  memory: Map<string, MaterialView>;
+  onChart: (kind: ChartKind) => void;
+}) {
   const { t } = useTranslation();
   const actions = useEditorActions();
-  const [view, setView] = useState<View>(
+  const { panel, preview } = useMaterialPreview();
+  const [view, setView] = useState<MaterialView>(
     () => memory.get(pane) ?? { query: "", category: "", values: "12 25 18 39 26 45", offset: 0 },
   );
   const [categories, setCategories] = useState<TemplateCategory[]>();
@@ -237,7 +273,8 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
       setSaved(saved.includes(id) ? favoriteTemplates.remove(id) : favoriteTemplates.push(id)),
   };
   const scroll = useRef<HTMLDivElement>(null);
-  const catalog = pane === "template" || pane === "chart";
+  const charts = pane === "chart" && view.category === "echarts";
+  const catalog = pane === "template" || (pane === "chart" && !charts);
   useEffect(() => {
     if (!catalog || error) return;
     let active = true;
@@ -259,11 +296,15 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
   const name = t(`rail.${pane}`);
   const query = view.query.toLocaleLowerCase().trim();
   const matches = (s: string) => s.toLocaleLowerCase().includes(query);
+  const subs = categories?.find((c) => c.id === view.category)?.subcategories.slice(1) ?? [];
   const templates = new Map<string, TemplateSummary>();
   for (const c of categories ?? []) {
     const timeline = view.category === "timeline";
     if (!timeline && view.category && c.id !== view.category) continue;
-    const list = timeline ? timelineTemplates([c]) : (c.subcategories[0]?.templates ?? []);
+    const list = timeline
+      ? timelineTemplates([c])
+      : ((view.sub ? c.subcategories.find((sub) => sub.id === view.sub) : c.subcategories[0])
+          ?.templates ?? []);
     for (const item of list) {
       if (pane === "chart" && !item.id.startsWith("chart_")) continue;
       if (matches(t(`template.${item.id}`))) templates.set(item.id, item);
@@ -285,10 +326,18 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
       : undefined;
   const [replacing, setReplacing] = useState<string>();
   if (replacing && replacing !== imageId) setReplacing(undefined);
-  const art =
-    pane === "icon" || pane === "sticker"
-      ? artwork(pane === "sticker").filter((a) => matches(t(`rail.icons.${a.id}`)))
-      : [];
+  const frame = (at?: Point) => actions.insertImage(emptyFrame(t("shelf.frame")), at);
+  const tools = [
+    { name: t("ribbon.container"), glyph: Box, run: () => actions.insertSymbol("container") },
+    { name: t("ribbon.timeline"), glyph: CalendarRange, run: actions.openTimeline },
+    { name: t("ribbon.formula"), glyph: SquareFunction, run: actions.openFormula },
+    { name: t("shelf.widgets"), glyph: ChartColumn, run: () => actions.openMaterials("echarts") },
+    { name: t("ribbon.map"), glyph: MapPinned, run: actions.openMap },
+    { name: t("qrcode.title"), glyph: QrCode, run: actions.openQrCode },
+    { name: t("shelf.frame"), glyph: ImagePlus, run: frame, drag: frame },
+    { name: t("ribbon.watermark"), glyph: Stamp, run: actions.openWatermark },
+    { name: t("ribbon.codeDiagram"), glyph: CodeXml, run: actions.openMermaid },
+  ].filter((item) => matches(item.name));
   const components =
     pane !== "component"
       ? []
@@ -308,16 +357,76 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
   return (
     <aside
       aria-label={name}
+      ref={panel}
       data-pane={pane}
       onKeyDown={materialKeys}
       className={cn(
-        "flex w-library shrink-0 flex-col gap-3 bg-background px-3 pt-4 text-xs text-foreground",
+        "flex w-library shrink-0 flex-col gap-2 bg-background px-4 pt-4 text-xs text-foreground",
         pane === "template" && "xl:w-template-panel",
       )}
     >
-      <div className="flex shrink-0 items-center justify-between gap-1">
-        <h2 className="pl-1 text-sm font-medium">{name}</h2>
-        {pane === "template" && (
+      <label className="flex h-8 shrink-0 items-center gap-1.5 rounded-sm border border-border px-2 focus-within:border-primary">
+        <Search size={15} className="shrink-0 text-tertiary" />
+        <input
+          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-tertiary"
+          type="search"
+          aria-label={t("rail.searchMaterial", { name })}
+          placeholder={t("rail.searchMaterial", { name })}
+          value={view.query}
+          onKeyDown={(event) =>
+            clearMaterialSearch(
+              event,
+              view.query ? () => setView({ ...view, query: "", offset: 0 }) : undefined,
+            )
+          }
+          onChange={(e) => setView({ ...view, query: e.target.value, offset: 0 })}
+        />
+      </label>
+      {pane === "icon" && (
+        <IconFilters
+          options={view.options ?? {}}
+          change={(options) => setView({ ...view, options, offset: 0 })}
+        />
+      )}
+      {pane === "chart" && (
+        <div
+          role="group"
+          aria-label={t("shelf.chartPage")}
+          className="grid grid-cols-2 gap-1 border-b border-border"
+        >
+          {["", "echarts"].map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={view.category === id}
+              className="min-w-0 border-b-2 border-transparent py-1.5 text-muted-foreground hover:bg-accent aria-pressed:border-primary aria-pressed:font-medium aria-pressed:text-primary"
+              onClick={() => setView({ ...view, category: id, offset: 0 })}
+            >
+              {id ? "ECharts" : t("insertMenu.chart")}
+            </button>
+          ))}
+        </div>
+      )}
+      {pane === "template" && (
+        <div className="flex shrink-0 items-center justify-between gap-1">
+          <button
+            type="button"
+            className="min-w-0 truncate rounded-sm px-1 py-1 font-medium hover:bg-accent aria-pressed:text-primary"
+            title={t("shelf.suggested")}
+            aria-pressed={!view.shelf && !view.category}
+            onClick={() =>
+              setView({
+                ...view,
+                category: "",
+                shelf: undefined,
+                sub: undefined,
+                query: "",
+                offset: 0,
+              })
+            }
+          >
+            {t("shelf.suggested")}
+          </button>
           <div className="flex min-w-0 gap-1">
             {(["recent", "saved"] as const).map((key) => (
               <button
@@ -337,8 +446,8 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
               </button>
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
       {imageId && (
         <label className="flex min-h-7 items-center gap-2 px-1">
           <input
@@ -350,39 +459,14 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
           {t("rail.replaceImage")}
         </label>
       )}
-      {pane === "chart" && (
-        <select
-          aria-label={t("insertMenu.chartType")}
-          className="h-7 shrink-0 rounded-sm border border-border bg-background"
-          value=""
-          onChange={(e) => {
-            if (e.target.value === "echarts") actions.openMaterials("echarts");
-          }}
-        >
-          <option value="">{t("insertMenu.chart")}</option>
-          <option value="echarts">{t("insertMenu.echarts")}</option>
-        </select>
-      )}
-      <input
-        className="h-8 shrink-0 rounded-md bg-secondary px-2 outline-none focus:ring-1 focus:ring-primary"
-        type="search"
-        aria-label={t("rail.searchMaterial", { name })}
-        placeholder={t("rail.searchMaterial", { name })}
-        value={view.query}
-        onKeyDown={(event) =>
-          clearMaterialSearch(
-            event,
-            view.query ? () => setView({ ...view, query: "", offset: 0 }) : undefined,
-          )
-        }
-        onChange={(e) => setView({ ...view, query: e.target.value, offset: 0 })}
-      />
       {pane === "template" && (
         <select
           className="h-7 shrink-0 rounded-sm border border-border bg-background"
           aria-label={name}
           value={view.category}
-          onChange={(e) => setView({ ...view, category: e.target.value, offset: 0 })}
+          onChange={(e) =>
+            setView({ ...view, category: e.target.value, sub: undefined, offset: 0 })
+          }
         >
           <option value="">{t("rail.all")}</option>
           <option value="timeline">{t("ribbon.timeline")}</option>
@@ -393,12 +477,28 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
           ))}
         </select>
       )}
+      {pane === "template" && subs.length > 1 && (
+        <select
+          aria-label={t("shelf.sub")}
+          className="h-7 min-w-0 shrink-0 rounded-sm border border-border bg-background"
+          value={view.sub ?? ""}
+          onChange={(e) => setView({ ...view, sub: e.target.value, offset: 0 })}
+        >
+          <option value="">{t("rail.all")}</option>
+          {subs.map((g) => (
+            <option value={g.id} key={g.id}>
+              {t(`start.sub.${g.id}`)}
+            </option>
+          ))}
+        </select>
+      )}
       <div
         ref={scroll}
         onScroll={(e) => memory.set(pane, { ...view, offset: e.currentTarget.scrollTop })}
         className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3"
       >
-        {pane === "chart" && !query && (
+        {charts && <ChartShelf matches={matches} open={onChart} />}
+        {pane === "chart" && !charts && !query && (
           <DataChart values={view.values} change={(values) => setView({ ...view, values })} />
         )}
         {catalog &&
@@ -442,24 +542,36 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
             empty
           ))}
         {pane === "image" && <Images matches={matches} searching={!!query} />}
-        {(pane === "icon" || pane === "sticker") &&
-          (art.length ? (
-            <div className="grid grid-cols-4 gap-1">
-              {art.map((a) => (
-                <ArtworkTile
-                  key={a.id}
-                  item={a}
-                  replace={
-                    replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined
-                  }
-                />
-              ))}
-            </div>
-          ) : (
-            empty
-          ))}
+        {(pane === "icon" || pane === "sticker") && (
+          <ArtShelf
+            sticker={pane === "sticker"}
+            options={view.options ?? {}}
+            matches={matches}
+            replace={
+              replacing ? { id: replacing, reset: () => setReplacing(undefined) } : undefined
+            }
+          />
+        )}
         {pane === "component" && (
           <>
+            {!!tools.length && (
+              <div className="grid grid-cols-2 gap-2">
+                {tools.map(({ name, glyph: Glyph, run, drag }) => (
+                  <button
+                    type="button"
+                    data-material-action=""
+                    key={name}
+                    {...(drag ? draggableMaterial(drag) : {})}
+                    onClick={() => run()}
+                    title={name}
+                    className="flex min-w-0 flex-col items-center gap-2 rounded-md bg-secondary/60 p-2 hover:bg-accent"
+                  >
+                    <Glyph size={22} className="text-primary" aria-hidden />
+                    <span className="w-full break-words">{name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {matches(tableName) && (
               <button
                 className={action}
@@ -469,28 +581,17 @@ export function MaterialPane({ pane, memory }: { pane: Pane; memory: Map<string,
                 {tableName}
               </button>
             )}
-            {matches(t("qrcode.title")) && (
-              <button data-material-action="" className={action} onClick={actions.openQrCode}>
-                {t("qrcode.title")}
-              </button>
-            )}
-            {matches(t("ribbon.codeDiagram")) && (
-              <button data-material-action="" className={action} onClick={actions.openMermaid}>
-                {t("ribbon.codeDiagram")}
-              </button>
-            )}
             {components.map(({ category, label, symbols }) => (
               <details key={category} open>
                 <summary className="cursor-pointer py-2">{label}</summary>
                 <SymbolGrid symbols={symbols} onInsert={(s) => actions.insertSymbol(s.id)} />
               </details>
             ))}
-            {!components.length &&
-              ![tableName, t("qrcode.title"), t("ribbon.codeDiagram")].some(matches) &&
-              empty}
+            {!components.length && !tools.length && !matches(tableName) && empty}
           </>
         )}
       </div>
+      {preview}
     </aside>
   );
 }

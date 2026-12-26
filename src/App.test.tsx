@@ -4214,6 +4214,7 @@ describe("左栏与符号库", () => {
       "font-bold",
       "text-center",
     );
+    fireEvent.click(within(text).getByRole("button", { name: "文字设计" }));
     expect(within(text).getByRole("button", { name: "引注" }).querySelector("span")).toHaveClass(
       "text-xs",
       "italic",

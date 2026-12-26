@@ -54,6 +54,18 @@ def tree_rows(nodes, parent=(), prefix=""):
 
 # 对应命令必须有实际操作依据。相同文本在其他面板出现时仍按原规则匹配。
 def interaction_anchor(name, value):
+    if name == "LeftDockWidget" and value in {"左侧工具栏", "模板", "符号", "文字", "图片", "图标", "贴纸", "图表", "组件"}:
+        return "左栏入口实测", "left-materials.mjs 三语切换、点击、拖放、撤销。入口可用不代表库内容相同"
+    if name == "IconFontWidget" and value in {"全部", "单色", "多色", "搜索想要的图标", "取色器", "更多颜色"}:
+        return "本地素材对应", "48 种图案，单色和多色，六档插入尺寸，系统选色。未接入在线资源"
+    if name == "PluginsWidget" and value in {"图表小组件", "容器", "公式", "图片吸附框", "地图", "二维码", "搜索组件", "时间线", "水印"}:
+        return "组件入口对应", "material-shelves.mjs 覆盖打开、取消、插入，单图拖入空框和撤销"
+    if name == "PictureWidget" and value in {"动物", "动漫", "建筑", "背景", "商务", "车", "城市", "教育", "花", "人物", "搜索想要的图片", "天空", "雪", "星空", "科技", "旅游"}:
+        return "本地素材对应", "Illustrations.tsx 15 类自绘插图，搜索和插入见 material-shelves.mjs。未接入在线图库"
+    if name == "TextWidget" and value in {"2项", "3项", "4项", "5项", "单击添加正文", "单击添加副标题", "单击添加标题", "多项", "智能", "文字设计", "文字排版"}:
+        return "文字排版部分对应", "按项数插入智能形状，双击编辑。字体与成套版式未逐一匹配"
+    if name == "LeftTemplateWidget" and value in {"全部", "分类", "最近使用", "推荐模板", "搜索模板"}:
+        return "本地模板对应", "本地模板分类、子类、最近使用、收藏和放大预览，见 left-materials.mjs、material-shelves.mjs"
     if name == "FloatEChartWidget" and value in {
         "上居左", "上居中", "上居右", "左侧", "右侧中间", "下居左", "下居中", "下居右", "图例",
     }:

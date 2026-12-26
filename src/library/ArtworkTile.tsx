@@ -17,14 +17,18 @@ export function ArtworkTile({
   const { t } = useTranslation();
   const { insertImage, replaceImage } = useEditorActions();
   const label = t(`rail.icons.${item.id}`);
-  const name = source ? t(`rail.${source}`) + " · " + label : label;
+  const name = source
+    ? t(`rail.${source}`) + " · " + label
+    : item.multi
+      ? label + " · " + t("shelf.multi")
+      : label;
   const pick = {
     kind: "picked" as const,
     picked: {
       name: label + ".svg",
       mime: "image/svg+xml",
-      width: 96,
-      height: 96,
+      width: item.size,
+      height: item.size,
       data_url: item.data_url,
     },
   };
@@ -32,8 +36,9 @@ export function ArtworkTile({
   return (
     <button
       type="button"
-      className="flex min-w-0 items-center justify-center rounded-md border border-transparent p-1 hover:border-primary hover:bg-accent focus-visible:ring-1 focus-visible:ring-primary"
-      title={name}
+      className="flex aspect-square min-w-0 bg-secondary/60 items-center justify-center rounded-md border border-transparent p-1 hover:border-primary hover:bg-accent focus-visible:ring-1 focus-visible:ring-primary"
+      data-preview-name={source ? undefined : name}
+      title={source ? name : undefined}
       aria-label={name}
       data-library-choice={source}
       {...draggableMaterial(insert)}
@@ -43,7 +48,7 @@ export function ArtworkTile({
         replaceImage(replace.id, pick);
       }}
     >
-      <img src={item.data_url} alt="" draggable={false} className="h-9 w-9 max-w-full" />
+      <img src={item.data_url} alt="" draggable={false} className="h-7 w-7 max-w-full" />
     </button>
   );
 }

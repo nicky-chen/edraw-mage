@@ -1,4 +1,6 @@
-import { useCallback, useRef } from "react";
+import { dropFrameUrl } from "@/lib/dropFrame";
+import { loadImageAsset } from "@/lib/imageSources";
+import { useCallback, useRef,useLayoutEffect } from "react";
 
 import {
   chooseImage,
@@ -6,7 +8,7 @@ import {
   readImagePick,
   type ImagePick,
 } from "@/lib/imageAssets";
-import { assetUpload, insertImage as insertImageRequest, replaceImage as replaceImageRequest } from "@/lib/ipc";
+import { sceneHit, assetUpload, insertImage as insertImageRequest, replaceImage as replaceImageRequest } from "@/lib/ipc";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { Point } from "@/lib/types/bindings/Point";
 
@@ -42,6 +44,8 @@ export function useImageActions({
 }: ImageActionDeps) {
   /** 插入 / 替换的流程一次只跑一个：文件对话框开着时再点「图片」不重复弹。 */
   const busy = useRef(false);
+  const latest=useRef(session.scene);
+  useLayoutEffect(()=>{latest.current=session.scene},[session.scene]);
   const { target, isCurrent } = usePageTarget(session.scene);
 
   const run = useCallback(
@@ -78,6 +82,21 @@ export function useImageActions({
           for (const one of chosen) {
             const image = await readImagePick(one);
             if (!isCurrent()) return;
+            // 只处理明确拖入的单张图片。查找命中点不改变当前选区。
+            if (at && chosen.length === 1 && image.data_url !== dropFrameUrl &&
+                session.scene?.items.some(item=>item.kind==="image")) {
+              const id = await sceneHit({x:at.x,y:at.y,zoom,additive:false,nested:true});
+              const item = session.scene.items.find(candidate=>candidate.id===id);
+              if (item?.kind==="image" && item.href && !item.locked && !item.protection?.style &&
+                  !item.protection?.select && (await loadImageAsset(item.href))?.data_url===dropFrameUrl) {
+                const current=latest.current?.items.find(other=>other.id===id);
+                if (!isCurrent() || current?.href!==item.href || current.locked || current.protection?.style || current.protection?.select) return;
+                await replaceImageRequest({id:item.id,data_url:image.data_url,zoom,name:image.name});
+                inserted = true;
+                continue;
+              }
+              if (!isCurrent()) return;
+            }
             await insertImageRequest({
               ...(target ? { target } : {}),
               data_url: image.data_url,

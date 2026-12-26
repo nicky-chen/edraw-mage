@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useLayoutEffect, useRef } from "react";
 import { clearMaterialSearch, materialKeys } from "./materialKeys";
 import { draggableMaterial } from "./materialDrag";
 import { useTranslation } from "react-i18next";
@@ -6,6 +6,21 @@ import { useTranslation } from "react-i18next";
 import documentColors from "@/lib/documentColors.json";
 import { textStylePatch, useEditorActions } from "@/lib/editorActions";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
+import type { Point } from "@/lib/types/bindings/Point";
+import type { SmartRule } from "@/lib/types/bindings/SmartRule";
+import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
+import {
+  Circle,
+  Diamond,
+  Triangle,
+  ArrowRight,
+  RectangleHorizontal,
+  Hexagon,
+  Columns3,
+  LayoutGrid,
+  CircleDashed,
+  Rows3,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // 文字是文档内容：颜色取文档色板（`documentColors.palette`），不走界面令牌
@@ -106,59 +121,226 @@ const PRESETS: readonly TextPreset[] = [
   },
 ];
 
-/**
- * 左栏「文字」分栏：一块预置的文字样式面板。每一条按它自己的样式预览；点一下在「页面 ∩ 可视区」
- * 正中插入一个带这份样式的文本框并直接进入输入（样式与插入是同一步撤销）。几何与排版都在引擎。
- */
-export function TextPane() {
+export type TextShelfState = { query?: string; design?: boolean; count?: number; scroll?: number };
+const layouts = [
+  ["circle", "linear", Circle],
+  ["diamond", "linear", Diamond],
+  ["triangle", "linear", Triangle],
+  ["arrow_right", "linear", ArrowRight],
+  ["rounded_rectangle", "linear", RectangleHorizontal],
+  ["hexagon", "linear", Hexagon],
+  ["circle", "arc", CircleDashed],
+  ["square", "grid", LayoutGrid],
+  ["rectangle", "snake", Rows3],
+  ["rounded_rectangle", "grid", Columns3],
+] as const;
+export function TextPane({
+  memory,
+  insertLayout,
+}: {
+  memory?: Map<string, TextShelfState>;
+  insertLayout?: (shape: ShapeKind, rule: SmartRule, at?: Point) => void;
+}) {
   const { t } = useTranslation();
-  const { insertStyledText } = useEditorActions();
-  const [query, setQuery] = useState("");
+  const { insertStyledText, openVectorText, openSmartShape } = useEditorActions();
+  const previous = memory?.get("text");
+  const [query, setQuery] = useState(previous?.query ?? "");
+  const [design, setDesign] = useState(previous?.design ?? false);
+  const [count, setCount] = useState(previous?.count ?? 3);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (memory && body.current) body.current.scrollTop = memory.get("text")?.scroll ?? 0;
+  }, [memory]);
+  useLayoutEffect(() => {
+    memory?.set("text", { query, design, count, scroll: body.current?.scrollTop });
+  }, [memory, query, design, count]);
   const search = t("rail.searchMaterial", { name: t("rail.text") });
-  const visible = PRESETS.filter((preset) =>
-    t(`rail.styles.${preset.id}`).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = (s: string) => s.toLocaleLowerCase().includes(needle);
+  const preset = (id: PresetId) => {
+    const item = PRESETS.find((p) => p.id === id)!;
+    return (
+      <button
+        key={id}
+        type="button"
+        title={t("rail.textHint")}
+        data-text-preset={id}
+        {...draggableMaterial((at) => insertStyledText(item.style, item.box, at))}
+        onClick={() => insertStyledText(item.style, item.box)}
+        className="flex min-h-10 w-full items-center rounded-md bg-secondary/60 px-2 py-1.5 text-left hover:bg-accent"
+      >
+        <span
+          className={cn("w-full break-words leading-snug", item.preview)}
+          style={{ color: item.style.color ?? undefined }}
+        >
+          {t(`rail.styles.${id}`)}
+        </span>
+      </button>
+    );
+  };
+  const visible = PRESETS.filter((p) => matches(t(`rail.styles.${p.id}`)));
+  const choices = layouts.filter(
+    ([shape, layout]) => matches(t(`shape.${shape}`)) || matches(t(`smart.${layout}`)),
   );
+  const mode =
+    "min-w-0 flex-1 rounded-sm px-1 py-1.5 hover:bg-secondary aria-pressed:bg-accent aria-pressed:text-primary";
   return (
     <aside
       aria-label={t("rail.text")}
-      className="flex w-library shrink-0 flex-col bg-background"
+      className="flex w-library shrink-0 flex-col gap-2 bg-background px-4 pt-4 text-xs text-foreground"
       data-pane="text"
       onKeyDown={materialKeys}
     >
-      <h2 className="mt-4 pl-7 pr-3.5 text-sm font-medium text-foreground">{t("rail.text")}</h2>
-      <p className="mt-1 pl-7 pr-3.5 text-xs text-muted-foreground">{t("rail.textHint")}</p>
       <input
         type="search"
         aria-label={search}
         placeholder={search}
         value={query}
-        onChange={(e) => setQuery(e.currentTarget.value)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          body.current?.scrollTo?.(0, 0);
+        }}
         onKeyDown={(e) => clearMaterialSearch(e, query ? () => setQuery("") : undefined)}
-        className="mx-3 mt-3 h-8 shrink-0 rounded-md bg-secondary px-2 text-xs outline-none focus:ring-1 focus:ring-primary"
+        className="h-8 shrink-0 rounded-sm border border-border bg-background px-2 outline-none focus:border-primary"
       />
-      <div className="ml-3 mr-0.5 mt-3 flex min-h-0 flex-col overflow-y-auto rounded-md border border-border pl-4 pr-3">
-        {!visible.length && (
-          <p role="status" className="p-2 text-center text-xs text-tertiary">
-            {t("rail.empty")}
-          </p>
+      <div
+        ref={body}
+        onScroll={(e) => {
+          memory?.set("text", { query, design, count, scroll: e.currentTarget.scrollTop });
+        }}
+        className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3"
+      >
+        {needle ? (
+          visible.map((p) => preset(p.id))
+        ) : (
+          <>
+            {preset("title")}
+            {preset("subtitle")}
+            {preset("body")}
+            <div className="flex gap-1 border-b border-border py-1">
+              <button className={mode} aria-pressed={!design} onClick={() => setDesign(false)}>
+                {t("shelf.layout")}
+              </button>
+              <button className={mode} aria-pressed={design} onClick={() => setDesign(true)}>
+                {t("shelf.design")}
+              </button>
+            </div>
+          </>
         )}
-        {visible.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            data-text-preset={preset.id}
-            {...draggableMaterial((at) => insertStyledText(preset.style, preset.box, at))}
-            onClick={() => insertStyledText(preset.style, preset.box)}
-            className="flex min-h-10 items-center border-b border-border py-1.5 text-left text-foreground last:border-b-0 hover:bg-accent"
-          >
-            <span
-              className={cn("w-full leading-snug", preset.preview)}
-              style={{ color: preset.style.color ?? undefined }}
+        {((design && !needle) || (needle && matches(t("ribbon.vectorText")))) && (
+          <>
+            <button
+              data-material-action=""
+              className="w-full rounded-md border border-border py-2 font-bold text-primary hover:bg-accent"
+              onClick={openVectorText}
             >
-              {t(`rail.styles.${preset.id}`)}
-            </span>
-          </button>
-        ))}
+              {t("ribbon.vectorText")}
+            </button>
+            {!needle && (
+              <>
+                {preset("minor")}
+                {preset("emphasis")}
+                {preset("quote")}
+                {preset("note")}
+              </>
+            )}
+          </>
+        )}
+        {insertLayout && (!design || needle) && choices.length > 0 && (
+          <>
+            <div className="grid grid-cols-3 gap-1">
+              {[2, 3, 4, 5, 6].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={n === 6 ? count >= 6 : count === n}
+                  className={mode}
+                  onClick={() => setCount(n)}
+                >
+                  {n === 6 ? t("shelf.many") : t("shelf.count", { count: n })}
+                </button>
+              ))}
+              <button type="button" className={mode} onClick={openSmartShape}>
+                {t("shelf.smart")}
+              </button>
+            </div>
+            {count >= 6 && (
+              <select
+                aria-label={t("smart.count")}
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
+                className="w-full rounded-sm border bg-background px-2 py-1"
+              >
+                {Array.from({ length: 59 }, (_, i) => (
+                  <option key={i} value={i + 6}>
+                    {t("shelf.count", { count: i + 6 })}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              {choices.map(([shape, layout, Glyph]) => {
+                const label =
+                  t(`shape.${shape}`) +
+                  " · " +
+                  t(`smart.${layout}`) +
+                  " · " +
+                  t("shelf.count", { count });
+                const insert = (at?: Point) =>
+                  insertLayout(
+                    shape,
+                    {
+                      layout,
+                      count,
+                      columns: count <= 4 ? 2 : 3,
+                      gap_x: 16,
+                      gap_y: 16,
+                      vertical: false,
+                      reverse: false,
+                      angle: -90,
+                      sweep: 360,
+                      diameter: 320,
+                      odd: documentColors.smartShape.odd,
+                      even: documentColors.smartShape.even,
+                    },
+                    at,
+                  );
+                return (
+                  <button
+                    key={shape + layout}
+                    type="button"
+                    aria-label={label}
+                    title={label}
+                    data-layout={shape + "-" + layout}
+                    className="flex h-14 min-w-0 items-center justify-center rounded-md border border-border p-1 text-primary hover:bg-accent"
+                    {...draggableMaterial(insert)}
+                    onClick={() => insert()}
+                  >
+                    {Array.from(
+                      { length: layout === "linear" ? Math.min(count, 6) : 1 },
+                      (_, i) => (
+                        <Glyph
+                          key={i}
+                          size={layout === "linear" ? 18 : 26}
+                          className="min-w-0 fill-accent"
+                        />
+                      ),
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-muted-foreground">{t("shelf.layoutHint")}</p>
+          </>
+        )}
+        {needle &&
+          !visible.length &&
+          (!insertLayout || !choices.length) &&
+          !matches(t("ribbon.vectorText")) && (
+            <p role="status" className="text-center text-tertiary">
+              {t("rail.empty")}
+            </p>
+          )}
       </div>
     </aside>
   );

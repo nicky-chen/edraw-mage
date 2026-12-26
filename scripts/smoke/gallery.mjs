@@ -47,6 +47,7 @@ try {
       await p.goto(url);
       await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
       await field.waitFor();
+      await b(z.studio.filter).click();
       assert(
         await p
           .locator(".symbol-filters")
@@ -111,6 +112,7 @@ try {
       await cluster.waitFor();
       await p.reload();
       await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
+      await b(z.studio.filter).click();
       await scope("pinned");
       await cluster.waitFor();
       assert.equal(await b(z.studio.showNames).getAttribute("aria-pressed"), "true");

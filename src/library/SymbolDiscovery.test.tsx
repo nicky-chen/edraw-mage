@@ -111,6 +111,8 @@ it("按 P 固定和取消，筛选沿用关键词，显示名称的偏好在重�
   const insert = vi.fn();
   const panel = render(<Sample insert={insert} />);
   const filter = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const expand = () => fireEvent.click(screen.getByRole("button",{expanded:false,name:"筛选图形"}));
+  expand();
   const search = screen.getByRole("searchbox");
   fireEvent.change(search, { target: { value: "判定" } });
   fireEvent.keyDown(screen.getByRole("button", { name: "判断" }), { key: "p" });
@@ -126,6 +128,7 @@ it("按 P 固定和取消，筛选沿用关键词，显示名称的偏好在重�
   expect(insert).not.toHaveBeenCalled();
   panel.unmount();
   render(<Sample insert={insert} />);
+  expand();
   expect(screen.getByRole("button", { name: "显示图形名称" })).toHaveAttribute(
     "aria-pressed",
     "true",
