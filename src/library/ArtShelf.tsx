@@ -76,11 +76,13 @@ export function IconFilters({
 }
 export function ArtShelf({
   sticker,
+  category,
   options,
   matches,
   replace,
 }: {
   sticker: boolean;
+  category: string;
   options: ArtOptions;
   matches: (s: string) => boolean;
   replace?: { id: string; reset: () => void };
@@ -95,7 +97,9 @@ export function ArtShelf({
     [sticker, size, style, color],
   );
   const groups = Object.entries(themes).map(([key, value]) => ({ key, ids: value.split(" ") }));
-  const items = all.filter(
+  const topic = sticker && category ? groups.find((g) => g.key === category) : undefined;
+  const scoped = topic ? all.filter((item) => topic.ids.includes(item.id)) : all;
+  const items = scoped.filter(
     (a) =>
       matches(t(`rail.icons.${a.id}`)) ||
       matches(a.id) ||
@@ -114,7 +118,7 @@ export function ArtShelf({
       ))}
     </div>
   );
-  if (!sticker) return grid(items);
+  if (!sticker || topic) return grid(items);
   return (
     <>
       {groups.map(({ key, ids }) => {

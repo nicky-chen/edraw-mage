@@ -133,6 +133,17 @@ try {
         return [...samples];
       });
       assert.deepEqual(margins, [6]);
+      const focusedTile = async (i) =>
+        assert(await icons.nth(i).evaluate((el) => el === document.activeElement), "贴纸 " + i);
+      // 办公组 4、4、2，下一组首行 4。向下不能跳过末行，向上也不应跳回上一组的错误列。
+      await icons.nth(7).press("ArrowDown");
+      await focusedTile(9);
+      await p.keyboard.press("ArrowDown");
+      await focusedTile(11);
+      await p.keyboard.press("ArrowUp");
+      await focusedTile(9);
+      await p.keyboard.press("ArrowUp");
+      await focusedTile(5);
       const finance = pane.locator("details").filter({ has: p.getByText("金融", { exact: true }) });
       await finance.locator("summary").click();
       assert.equal(await finance.getAttribute("open"), null);
@@ -149,6 +160,22 @@ try {
       assert.notEqual(await finance.getAttribute("open"), null);
       await search.fill("");
       assert.equal(await finance.getAttribute("open"), null);
+      const category = pane.getByRole("combobox", { name: "贴纸分类" });
+      assert.equal(await category.locator("option").count(), 7);
+      await category.selectOption("finance");
+      assert.equal(await icons.count(), 7);
+      await icons.first().waitFor();
+      await search.fill("钱包");
+      assert.equal(await icons.count(), 1);
+      await choose("图标", "icon");
+      await choose("贴纸", "sticker");
+      assert.equal(await category.inputValue(), "finance");
+      assert.equal(await search.inputValue(), "钱包");
+      await search.fill("");
+      await category.selectOption("");
+      assert.equal(await finance.getAttribute("open"), null);
+      await icons.nth(18).press("ArrowDown");
+      await focusedTile(26);
       await choose("图标", "icon");
       assert.equal(await size.inputValue(), "128");
       await button(pane, "重置筛选").click();

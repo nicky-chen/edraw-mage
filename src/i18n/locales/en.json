@@ -771,6 +771,8 @@
     "reuse": "Images on this page",
     "replaceImage": "Replace selected image",
     "straightenSticker": "Straighten sticker",
+    "stickerCategory": "Sticker category",
+    "generateSticker": "AI sticker",
     "dropImage": "Drop an image or choose a local file",
     "values": "Bar and line data",
     "valueHint": "Enter 2 to 12 nonnegative values separated by spaces with at least one positive value",

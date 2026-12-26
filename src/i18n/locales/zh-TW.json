@@ -771,6 +771,8 @@
     "reuse": "本頁圖片",
     "replaceImage": "更換選取的圖片",
     "straightenSticker": "校正貼紙底板",
+    "stickerCategory": "貼紙分類",
+    "generateSticker": "AI 產生貼紙",
     "dropImage": "拖入圖片或從本機選擇",
     "values": "長條圖與折線圖資料",
     "valueHint": "輸入 2 至 12 個非負數，以空格分隔，至少一個大於零",

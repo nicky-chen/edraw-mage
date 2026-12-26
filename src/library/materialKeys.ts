@@ -66,6 +66,22 @@ export function materialKeys(event: KeyboardEvent<HTMLElement>) {
   const grid = target.parentElement!;
   const columns = getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
   const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+  if (panel.dataset.pane === "sticker" && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    // 分组末行常常不满四列。先按可见网格分行，再从相邻行选最近的一列。
+    const rows: HTMLButtonElement[][] = [];
+    for (const option of options) {
+      const row = rows.at(-1);
+      if (!row || row.length === columns || row[0].parentElement !== option.parentElement)
+        rows.push([option]);
+      else row.push(option);
+    }
+    const current = rows.findIndex((row) => row.includes(options[index]));
+    const column = rows[current].indexOf(options[index]);
+    const adjacent = rows[current + (forward ? 1 : -1)];
+    if (adjacent) adjacent[Math.min(column, adjacent.length - 1)].focus();
+    else if (!forward) search?.focus();
+    return;
+  }
   const step = event.key === "ArrowDown" || event.key === "ArrowUp" ? columns : 1;
   const neighbor = options[index + (forward ? step : -step)];
   const next =

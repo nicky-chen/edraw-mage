@@ -20,7 +20,7 @@ import type { TemplateSummary } from "@/lib/types/bindings/TemplateSummary";
 import { draggableMaterial } from "./materialDrag";
 import { SymbolGrid } from "./SymbolGrid";
 import { ArtShelf, IconFilters } from "./ArtShelf";
-import { artworkPick, correctedSticker, type ArtOptions } from "./vectorArt";
+import { artworkPick, correctedSticker, themes, type ArtOptions } from "./vectorArt";
 import { ChartShelf } from "./ChartShelf";
 import type { InsertChart } from "./ChartShelf";
 import { IllustrationGroup, illustrations } from "./Illustrations";
@@ -274,6 +274,7 @@ export function MaterialPane({
 }) {
   const { t } = useTranslation();
   const actions = useEditorActions();
+  const ai = useContext(AiContext);
   const { panel, preview } = useMaterialPreview();
   const [view, setView] = useState<MaterialView>(
     () => memory.get(pane) ?? { query: "", category: "", values: "12 25 18 39 26 45", offset: 0 },
@@ -402,6 +403,40 @@ export function MaterialPane({
           onChange={(e) => setView({ ...view, query: e.target.value, offset: 0 })}
         />
       </label>
+      {pane === "sticker" && (
+        <div className="flex shrink-0 items-center gap-2">
+          <select
+            className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1"
+            aria-label={t("rail.stickerCategory")}
+            value={view.category}
+            onChange={(e) => setView({ ...view, category: e.target.value, offset: 0 })}
+          >
+            <option value="">{t("rail.all")}</option>
+            {Object.keys(themes).map((key) => (
+              <option value={key} key={key}>
+                {t(`shelf.${key}`)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={!!ai.task}
+            className="flex shrink-0 items-center gap-1 rounded-sm border border-border px-2 py-1.5 text-primary enabled:hover:bg-accent disabled:text-disabled"
+            onClick={() =>
+              ai.open(
+                "generate",
+                t("aiHome.chosen", {
+                  type: t("aiKind.sticker"),
+                  prompt: view.query.trim() || t("aiSample.sticker"),
+                }),
+              )
+            }
+          >
+            <Sparkles size={14} aria-hidden />
+            {t("rail.generateSticker")}
+          </button>
+        </div>
+      )}
       {pane === "icon" && (
         <IconFilters
           options={view.options ?? {}}
@@ -474,7 +509,10 @@ export function MaterialPane({
           className={cn(action, "flex shrink-0 items-center justify-center gap-2")}
           onClick={() => {
             setReplacing(undefined);
-            actions.replaceImage(imageId, artworkPick(correction, t(`rail.icons.${correction.id}`)));
+            actions.replaceImage(
+              imageId,
+              artworkPick(correction, t(`rail.icons.${correction.id}`)),
+            );
             panel.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
           }}
         >
@@ -596,6 +634,7 @@ export function MaterialPane({
           {(pane === "icon" || pane === "sticker") && (
             <ArtShelf
               sticker={pane === "sticker"}
+              category={view.category}
               options={view.options ?? {}}
               matches={matches}
               replace={

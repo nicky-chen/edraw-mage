@@ -65,6 +65,25 @@ try {
           await panel.waitFor({ state: "detached" });
         };
         await figure(id).waitFor();
+        const rail = p.getByRole("navigation", { name: t.rail.nav });
+        await button(rail, t.rail.sticker).click();
+        const stickers = p.locator('aside[data-pane="sticker"]');
+        const generateSticker = button(stickers, t.rail.generateSticker);
+        for (const keyword of ["", "Mt. Blue"]) {
+          await stickers.getByRole("searchbox").fill(keyword);
+          await generateSticker.click();
+          await check("generate");
+          assert.equal(
+            await panel.locator("textarea").inputValue(),
+            t.aiHome.chosen
+              .replace("{{type}}", t.aiKind.sticker)
+              .replace("{{prompt}}", keyword || t.aiSample.sticker),
+          );
+          assert(await generateSticker.isDisabled());
+          await close();
+          assert.equal(await stickers.getByRole("searchbox").inputValue(), keyword);
+        }
+        await button(rail, t.rail.symbols).click();
         await button(p, t.ai.symbol).click();
         await check("diagram");
         assert.equal(await panel.locator("textarea").inputValue(), t.ai.symbolPrompt);
