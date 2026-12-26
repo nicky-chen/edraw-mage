@@ -1232,17 +1232,20 @@ export function EditorView({
   // 格式刷：吸取样式后，选中一变就把样式套到新选中的元素上——单击的用完即收，
   // 双击锁定的不收，接着套到后面选中的元素上
   const selectionKey = scene?.selection?.ids.join(",") ?? "";
-  const brushed = useRef("");
+  const brushed = useRef<string | null>("");
   const { copyStyle } = session;
   useEffect(() => {
     // 记住已消费的选择。套用返回的场景、缩放及连续手势帧都不是新目标。
-    if (!formatBrush || scene?.gesture_token || brushed.current === selectionKey) return;
+    if (!formatBrush || scene?.gesture_token || brushed.current === null || brushed.current === selectionKey) return;
     brushed.current = selectionKey;
     if (!selectionKey) return;
     const targets = selectionKey.split(",").filter((id) => id !== formatBrush);
     if (!targets.length) return;
-    if (!formatBrushLocked) setFormatBrush(null);
-    void copyStyle(formatBrush, targets, zoom);
+    // 单次刷发出即消费，回包时不能收起这期间重新吸取的新刷子。
+    if (!formatBrushLocked) brushed.current = null;
+    void copyStyle(formatBrush, targets, zoom).then(() => {
+      if (!formatBrushLocked && brushed.current === null) setFormatBrush(null);
+    });
   }, [selectionKey, formatBrush, formatBrushLocked, scene?.gesture_token, copyStyle, zoom]);
   // 源元素没了（删掉 / 撤销 / 换了页）：格式刷自动退出。场景到手了才判断（还没拿到场景时不算没）
   const brushSourceGone =

@@ -205,7 +205,8 @@ export function macCommands(a: EditorActions, t: TFunction, extras: MacExtras) {
       command("ribbon.gridSettings.open", reveal(a.openGridSetup)),
       command("ribbon.layers", reveal(a.openLayers)),
     ),
-    branch("ribbon.moreView", ...moreViewOptions.map(viewCheck)),
+    branch("ribbon.moreView", ...moreViewOptions.map(viewCheck), null,
+      command("flowSettings.title", reveal(a.openFlowSettings))),
     null,
   );
   const help = branch(

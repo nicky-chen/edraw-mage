@@ -117,6 +117,8 @@ describe("桌面系统菜单", () => {
     expect(a.setNestedPick).toHaveBeenCalledWith(false);
     expect(a.setPageNav).toHaveBeenCalledWith(false);
     expect(a.togglePagePreview).toHaveBeenCalledOnce();
+    find(menu.view, "flowSettings.title").run();
+    expect(a.openFlowSettings).toHaveBeenCalledOnce();
     find(menu.view, "ribbon.backgroundView").run();
     expect(a.selectRibbonTab).toHaveBeenCalledWith("design");
   });

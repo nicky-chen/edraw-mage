@@ -645,7 +645,7 @@ function ViewTab() {
               checked={option.checked(actions)} onPick={() => option.run(actions)} />
           ))}
         </RibbonMenu>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center justify-between gap-1 self-stretch">
           <CheckItem
             label={t("interaction.play")}
             checked={!!view.animateFlow}
