@@ -71,6 +71,7 @@ export function chartSettings(kind: ChartKind) {
   );
 }
 type SeriesStyle = {
+  rightAxis?: boolean;
   lineWidth?: number;
   lineStyle?: (typeof lineStyles)[number];
   symbol: (typeof symbols)[number];
@@ -79,6 +80,12 @@ type SeriesStyle = {
 };
 export const defaultSeries: SeriesStyle = { symbol: "emptyCircle", size: 6, type: "default" };
 interface ChartDisplay {
+  rightTitle?: string;
+  rightUnit?: string;
+  rightMinimum?: number;
+  rightMaximum?: number;
+  background?: string;
+  roseType?: "area" | "radius";
   title?: string;
   titleColor?: string;
   minimum?: number;
@@ -125,8 +132,17 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
   if (
     (d.title !== undefined &&
       (typeof d.title !== "string" || d.title.length > 80 || /[\r\n]/.test(d.title))) ||
-    (d.titleColor !== undefined &&
-      (typeof d.titleColor !== "string" || !/^#[0-9a-f]{6}$/i.test(d.titleColor))) ||
+    [d.titleColor, d.background].some(
+      (v) => v !== undefined && (typeof v !== "string" || !/^#[0-9a-f]{6}$/i.test(v)),
+    ) ||
+    [d.rightTitle, d.rightUnit].some(
+      (v) => v !== undefined && (typeof v !== "string" || v.length > 48),
+    ) ||
+    (d.rightMinimum !== undefined && !valid(d.rightMinimum, 1e9 - 1)) ||
+    (d.rightMaximum !== undefined &&
+      (!valid(d.rightMaximum, 1e9) ||
+        (d.rightMaximum !== 0 && d.rightMaximum <= (d.rightMinimum ?? 0)))) ||
+    (d.roseType !== undefined && d.roseType !== "area" && d.roseType !== "radius") ||
     (d.minimum !== undefined &&
       (!valid(d.minimum, 1e9 - 1) || (d.maximum !== 0 && d.minimum >= d.maximum))) ||
     (d.splits !== undefined && !valid(d.splits, 20)) ||
@@ -147,6 +163,7 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
     !d.series.every(
       (v) =>
         v &&
+        (v.rightAxis === undefined || typeof v.rightAxis === "boolean") &&
         (v.lineWidth === undefined || (valid(v.lineWidth, 12) && v.lineWidth > 0)) &&
         (v.lineStyle === undefined || lineStyles.includes(v.lineStyle)) &&
         symbols.includes(v.symbol) &&
@@ -181,6 +198,12 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
     radarShape,
     inner,
     round,
+    ...(d.background !== undefined && { background: d.background }),
+    ...(d.rightTitle !== undefined && { rightTitle: d.rightTitle }),
+    ...(d.rightUnit !== undefined && { rightUnit: d.rightUnit }),
+    ...(d.rightMinimum !== undefined && { rightMinimum: d.rightMinimum }),
+    ...(d.rightMaximum !== undefined && { rightMaximum: d.rightMaximum }),
+    ...(d.roseType !== undefined && { roseType: d.roseType }),
     ...(d.title !== undefined && { title: d.title }),
     ...(d.titleColor !== undefined && { titleColor: d.titleColor }),
     ...(d.minimum !== undefined && { minimum: d.minimum }),
@@ -191,10 +214,11 @@ function displayOptions(value: unknown): ChartDisplay | undefined {
     ...(d.sliceLabel !== undefined && { sliceLabel: d.sliceLabel }),
     ...(d.decimals !== undefined && { decimals: d.decimals }),
     ...(d.grouping !== undefined && { grouping: d.grouping }),
-    series: d.series.map(({ symbol, size, type, lineWidth, lineStyle }) => ({
+    series: d.series.map(({ symbol, size, type, lineWidth, lineStyle, rightAxis }) => ({
       symbol,
       size,
       type,
+      ...(rightAxis !== undefined && { rightAxis }),
       ...(lineWidth !== undefined && { lineWidth }),
       ...(lineStyle !== undefined && { lineStyle }),
     })),
@@ -222,7 +246,14 @@ export const isHorizontal = (kind: ChartKind) =>
 const stackedKind = (kind: ChartKind) =>
   kind === "stacked" || kind === "stackedHorizontal" || (isPercent(kind) && !isRadar(kind));
 
-export function chartValue(spec: ChartSpec, value: number) {
+export const supportsRightAxis = (kind: ChartKind) =>
+  !isSingle(kind) && !isRadar(kind) && !isHorizontal(kind) && !isPercent(kind);
+
+export function usesRightAxis(spec: ChartSpec, series: number) {
+  return supportsRightAxis(spec.kind) && !!spec.display?.series[series]?.rightAxis;
+}
+
+export function chartValue(spec: ChartSpec, value: number, series?: number) {
   const percent = isPercent(spec.kind);
   const precision = spec.display?.decimals ?? -1;
   const text =
@@ -232,7 +263,11 @@ export function chartValue(spec: ChartSpec, value: number) {
     spec.display?.grouping && !text.includes("e")
       ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part === undefined ? "" : "." + part)
       : text;
-  return label + (percent ? "%" : (spec.display?.unit ?? ""));
+  const unit =
+    series !== undefined && usesRightAxis(spec, series)
+      ? spec.display?.rightUnit
+      : spec.display?.unit;
+  return label + (percent ? "%" : (unit ?? ""));
 }
 
 export function joinChartNames(list: string[]) {

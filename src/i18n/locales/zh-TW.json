@@ -2692,6 +2692,18 @@
     "close": "關閉符號資料"
   },
   "chartEdit": {
+    "axisSide": "數值軸",
+    "leftAxis": "左軸",
+    "rightAxis": "右軸",
+    "rightTitle": "右軸標題",
+    "rightUnit": "右軸單位",
+    "rightMinimum": "右軸下限",
+    "rightMaximum": "右軸上限（0為自動）",
+    "background": "圖表背景色",
+    "transparent": "透明背景",
+    "roseType": "玫瑰圖類型",
+    "roseArea": "面積",
+    "roseRadius": "半徑",
     "heading": "圖表標題",
     "titleColor": "標題顏色",
     "minimum": "軸下限",

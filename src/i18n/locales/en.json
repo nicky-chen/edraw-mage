@@ -2692,6 +2692,18 @@
     "close": "Close symbol data"
   },
   "chartEdit": {
+    "axisSide": "Value axis",
+    "leftAxis": "Left axis",
+    "rightAxis": "Right axis",
+    "rightTitle": "Right axis title",
+    "rightUnit": "Right axis unit",
+    "rightMinimum": "Right minimum",
+    "rightMaximum": "Right max (0 for auto)",
+    "background": "Chart background",
+    "transparent": "Transparent background",
+    "roseType": "Rose chart type",
+    "roseArea": "Area",
+    "roseRadius": "Radius",
     "heading": "Chart title",
     "titleColor": "Title color",
     "minimum": "Axis minimum",

@@ -158,3 +158,71 @@ it("图种逐一校验标题与范围，轴刻度、分组间距、系列线型�
     expect(paths(svgOf({ ...bar, display: { ...display, ...patch } }))).not.toEqual(bars);
   }
 });
+
+it("不同量级系列独立绘制、标签按轴取单位，转为百分比或横向时停用右轴", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const { renderChart } = await import("./renderChart");
+  const {
+    defaultDisplay,
+    defaultSeries,
+    chartValue,
+    changeChartType,
+    chartSheet,
+    supportsRightAxis,
+  } = await import("@/lib/chartSpec");
+  const spec = {
+    ...sampleChart("stacked"),
+    data: "3000 5000\n30 70",
+    labels: "top" as const,
+    display: {
+      ...defaultDisplay,
+      maximum: 6000,
+      unit: "kg",
+      yTitle: "Mass",
+      rightTitle: "Rate",
+      rightUnit: "%",
+      rightMinimum: 10,
+      rightMaximum: 90,
+      splits: 4,
+      background: "#defabc",
+      series: [defaultSeries, { ...defaultSeries, rightAxis: true, type: "line" as const }],
+    },
+  };
+  const svgOf = (s: typeof spec | ReturnType<typeof sampleChart>) => {
+    const image = renderChart(s, String);
+    expect(readChart(image.data_url)).toEqual(s);
+    return atob(image.data_url.split(",")[1]).split("<metadata")[0];
+  };
+  const svg = svgOf(spec);
+  expect(svg).not.toMatch(/NaN|Infinity/);
+  for (const text of ["Mass", "Rate", "3000kg", "5000kg", "6000kg", "10%", "30%", "70%", "90%"])
+    expect(svg).toContain(">" + text + "<");
+  expect(svg).toContain("#defabc");
+  expect(chartValue(spec, 30, 1)).toBe("30%");
+  expect(chartSheet(spec, "x", String)?.[1]).toEqual(["1", "3000", "30"]);
+  for (const kind of kinds.filter(
+    (k) =>
+      !["pie", "rose", "ring", "gauge", "funnel", "radar", "outlineRadar", "percentRadar"].includes(
+        k,
+      ),
+  )) {
+    const next = changeChartType(spec, kind);
+    const svg = svgOf(next);
+    expect(svg.includes(">Rate<"), kind).toBe(supportsRightAxis(kind));
+    expect(svg, kind).not.toMatch(/NaN|Infinity/);
+  }
+  const only = svgOf({
+    ...spec,
+    display: {
+      ...spec.display,
+      series: spec.display.series.map((s) => ({ ...s, rightAxis: true })),
+    },
+  });
+  expect(only).not.toContain(">Mass<");
+  expect(only).toContain(">Rate<");
+  const rose = sampleChart("rose");
+  const paths = (text: string) => text.match(/<path d="[^"]+"/g);
+  expect(paths(svgOf(rose))).not.toEqual(
+    paths(svgOf({ ...rose, display: { ...defaultDisplay, roseType: "radius" } })),
+  );
+});

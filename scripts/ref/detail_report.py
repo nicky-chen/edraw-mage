@@ -58,6 +58,17 @@ def interaction_anchor(name, value):
         "上居左", "上居中", "上居右", "左侧", "右侧中间", "下居左", "下居中", "下居右", "图例",
     }:
         return "图例位置对应", "八方图例与隐藏，见 renderChart.test.ts、chart-gallery.mjs。左侧对应左中"
+    if name == "FloatEChartWidget":
+        if value in {"图表标题", "背景色", "分类间距", "序列间距", "分段数量", "线条样式", "线宽"}:
+            return "图表参数对应", "标题、背景、柱间距、分段与系列线型，见 chart-gallery.mjs、renderChart.test.ts"
+        if value in {"坐标轴", "轴范围", "轴标题", "Y轴-左", "Y轴-右", "数据单位"}:
+            return "图表坐标轴对应", "非百分比纵向图可按系列选轴并分设范围与单位，见 chart-gallery.mjs、renderChart.test.ts"
+    if name == "FloatChartWidget" and value in {"标题颜色", "最小值", "最大值", "显示坐标轴刻度"}:
+        return "嵌入图表部分对应", "嵌入图表支持标题颜色和轴设置，未据此判定所有图示图表一致"
+    if name == "ChartPage" and value in {
+        "分类间距", "序列间距", "分段数量", "仪表上限", "仪表下限", "玫瑰图类型", "显示轴线", "显示刻度",
+    }:
+        return "嵌入图表部分对应", "嵌入图表的对应设置见 chart-gallery.mjs、renderChart.test.ts，未核对参考端缺省值"
     if name == "FloatMapWidget":
         if value in {"图例位置", "图例大小", "左上角", "右上角", "左下角", "右下角"}:
             return "地图图例对应", "四角、横竖、三种大小，见 data-map.mjs"

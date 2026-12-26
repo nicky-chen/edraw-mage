@@ -262,3 +262,21 @@ it("回编只接收合法标题、刻度、范围、间距、标签与线型", a
     valid,
   );
 });
+
+it("双轴和玫瑰图设置不读取非法枚举、倒置范围或外部背景", async () => {
+  const { defaultSeries } = await import("./chartSpec");
+  const spec = sampleChart("bar");
+  for (const patch of [
+    { background: "url(file)" },
+    { rightTitle: "x".repeat(49) },
+    { rightUnit: 5 },
+    { rightMinimum: -1 },
+    { rightMaximum: 1e10 },
+    { rightMinimum: 10, rightMaximum: 10 },
+    { roseType: "other" },
+    { series: [{ ...defaultSeries, rightAxis: "true" }] },
+  ]) {
+    const display = { ...defaultDisplay, ...patch } as typeof defaultDisplay;
+    expect(readChart(asset({ ...spec, display }))).toBeUndefined();
+  }
+});

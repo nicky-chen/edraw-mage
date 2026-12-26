@@ -88,7 +88,7 @@ function Compare({
             {data.rows.map((row, i) => (
               <span key={i}>
                 {data.names[i] || t("chartEdit.name", { index: i + 1 })} ·{" "}
-                {chartValue(source, row[index])}
+                {chartValue(source, row[index], i)}
               </span>
             ))}
           </div>

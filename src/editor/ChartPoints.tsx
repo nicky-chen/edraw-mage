@@ -34,7 +34,7 @@ function pointShapes(url?: string) {
     const transform = node.getAttribute("transform") ?? undefined;
     if (transform && !/^matrix\([0-9eE.,+\s-]+\)$/.test(transform)) continue;
     if (!(d || points) || (d ?? points ?? "").length > 8192) continue;
-    const label = [data.names[series], data.categories[index], chartValue(spec, val)]
+    const label = [data.names[series], data.categories[index], chartValue(spec, val, series)]
       .filter(Boolean)
       .join(" · ");
     shapes.push({ d, points, transform, label });

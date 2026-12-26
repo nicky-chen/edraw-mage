@@ -11,6 +11,8 @@ import {
   isRadar,
   chartSettings,
   type ChartSetting,
+  supportsRightAxis,
+  usesRightAxis,
   isSlice,
   sliceLabels,
   lineStyles,
@@ -147,7 +149,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
                   label +
                   " · " +
                   row
-                    .map((value, i) => data.categories[i] + " " + chartValue(spec, value))
+                    .map((value, i) => data.categories[i] + " " + chartValue(spec, value, index))
                     .join(", ")
                 }
               >
@@ -166,7 +168,9 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
           >
             {activeSeries !== undefined &&
               data.rows[activeSeries]
-                ?.map((value, i) => data.categories[i] + " " + chartValue(spec, value))
+                ?.map(
+                  (value, i) => data.categories[i] + " " + chartValue(spec, value, activeSeries),
+                )
                 .join(" · ")}
           </div>
         </div>
@@ -632,6 +636,25 @@ function DisplaySettings({
                   onChange={(e) => set({ titleColor: e.target.value })}
                 />
               </label>
+              <label className="flex items-center justify-between gap-2">
+                {t("chartEdit.background")}
+                <input
+                  type="color"
+                  className="h-6 w-8 cursor-pointer"
+                  value={d.background ?? colors.palette[0]}
+                  onChange={(e) => set({ background: e.target.value })}
+                />
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={!d.background}
+                  onChange={(e) =>
+                    set({ background: e.target.checked ? undefined : colors.palette[0] })
+                  }
+                />
+                {t("chartEdit.transparent")}
+              </label>
             </>
           ) : open === "axes" || open === "series" ? (
             <ChartOptions spec={spec} mode={open} update={update} />
@@ -782,6 +805,38 @@ function ChartOptions({
           />
         </>
       )}
+      {d.series.some((_, i) => i < count && usesRightAxis(spec, i)) && (
+        <fieldset className="flex min-w-0 flex-col gap-3 border-y py-2">
+          <legend>{t("chartEdit.rightAxis")}</legend>
+          {(["rightTitle", "rightUnit"] as const).map((key) => (
+            <label key={key} className="flex items-center gap-2 whitespace-nowrap">
+              {t(`chartEdit.${key}`)}
+              <input
+                className={field}
+                maxLength={48}
+                value={d[key] ?? ""}
+                onChange={(e) => set({ [key]: e.target.value })}
+              />
+            </label>
+          ))}
+          <NumberField
+            label={t("chartEdit.rightMinimum")}
+            min={0}
+            max={(d.rightMaximum || 1e9) - 1}
+            precision={0}
+            value={d.rightMinimum ?? 0}
+            onCommit={(rightMinimum) => set({ rightMinimum })}
+          />
+          <NumberField
+            label={t("chartEdit.rightMaximum")}
+            min={0}
+            max={1e9}
+            precision={0}
+            value={d.rightMaximum ?? 0}
+            onCommit={(v) => set({ rightMaximum: v && Math.max(v, (d.rightMinimum ?? 0) + 1) })}
+          />
+        </fieldset>
+      )}
       <NumberField
         label={t("chartEdit.splits")}
         min={0}
@@ -856,6 +911,19 @@ function ChartOptions({
           </label>
         </>
       )}
+      {spec.kind === "rose" && (
+        <label className="flex items-center gap-2 whitespace-nowrap">
+          {t("chartEdit.roseType")}
+          <select
+            className={field}
+            value={d.roseType ?? "area"}
+            onChange={(e) => set({ roseType: e.target.value === "radius" ? "radius" : "area" })}
+          >
+            <option value="area">{t("chartEdit.roseArea")}</option>
+            <option value="radius">{t("chartEdit.roseRadius")}</option>
+          </select>
+        </label>
+      )}
       {spec.kind === "ring" && (
         <NumberField
           label={t("chartEdit.inner")}
@@ -920,6 +988,19 @@ function ChartOptions({
                 </select>
               </label>
             )}
+          {supportsRightAxis(spec.kind) && (
+            <label className="flex items-center gap-2 whitespace-nowrap">
+              {t("chartEdit.axisSide")}
+              <select
+                className={field}
+                value={active.rightAxis ? "right" : "left"}
+                onChange={(e) => edit({ rightAxis: e.target.value === "right" })}
+              >
+                <option value="left">{t("chartEdit.leftAxis")}</option>
+                <option value="right">{t("chartEdit.rightAxis")}</option>
+              </select>
+            </label>
+          )}
           {isColumn(current) ? (
             <>
               <NumberField

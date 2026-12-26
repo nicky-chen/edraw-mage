@@ -74,6 +74,10 @@ try {
           await setting(c.heading).click();
           await num(c.heading).fill(type + " ABC");
           await dialog.getByLabel(c.titleColor, { exact: true }).fill("#234567");
+          const bg = dialog.getByLabel(c.background, { exact: true });
+          await bg.fill("#f0fcff");
+          const clear = dialog.getByRole("checkbox", { name: c.transparent, exact: true });
+          assert(!(await clear.isChecked()));
           const axes = !["pie", "rose", "ring", "funnel"].includes(type);
           const slice = ["pie", "rose", "ring"].includes(type);
           const line = [
@@ -106,6 +110,23 @@ try {
               .getByRole("combobox", { name: t.chartPosition.labelPosition })
               .selectOption("inside");
             await dialog.getByRole("combobox", { name: c.sliceLabel }).selectOption("nameValue");
+          }
+          const combo = (name) => dialog.getByRole("combobox", { name, exact: true });
+          if (type === "rose") {
+            await setting(c.series).click();
+            await combo(c.roseType).selectOption("radius");
+          }
+          if (type === "stacked") {
+            await setting(c.series).click();
+            await combo(c.series).selectOption("1");
+            await combo(c.seriesType).selectOption("line");
+            await combo(c.axisSide).selectOption("right");
+            await setting(c.axes).click();
+            await num(c.unit).fill("kg");
+            await num(c.rightTitle).fill("Rate");
+            await num(c.rightUnit).fill("%");
+            await number(c.rightMinimum, 1);
+            await number(c.rightMaximum, 100);
           }
           if (line || type === "bar") {
             await setting(c.series).click();
@@ -167,6 +188,13 @@ try {
               await dialog.getByRole("combobox", { name: c.sliceLabel }).inputValue(),
               "nameValue",
             );
+          if (type === "stacked") {
+            assert.equal(await num(c.rightMinimum).inputValue(), "1");
+            assert.equal(await num(c.rightMaximum).inputValue(), "100");
+            assert.equal(await num(c.rightTitle).inputValue(), "Rate");
+            await dialog.getByRole("button", { name: /A,B 15%/ }).waitFor();
+            await dialog.getByRole("button", { name: /A,B 12.5kg/ }).waitFor();
+          }
           await p.keyboard.press("Escape");
           assert(await expanded.evaluate((el) => el === document.activeElement));
           await setting(c.heading).click();
@@ -175,7 +203,13 @@ try {
             await dialog.getByLabel(c.titleColor, { exact: true }).inputValue(),
             "#234567",
           );
+          assert.equal(await bg.inputValue(), "#f0fcff");
+          await clear.check();
           await num(c.heading).fill(type + " XYZ");
+          if (type === "rose") {
+            await setting(c.series).click();
+            assert.equal(await combo(c.roseType).inputValue(), "radius");
+          }
           await p.keyboard.press("Escape");
           await setting(c.update).click();
           await dialog.waitFor({ state: "hidden" });

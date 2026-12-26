@@ -2700,6 +2700,18 @@
     "close": "关闭符号数据"
   },
   "chartEdit": {
+    "axisSide": "数值轴",
+    "leftAxis": "左轴",
+    "rightAxis": "右轴",
+    "rightTitle": "右轴标题",
+    "rightUnit": "右轴单位",
+    "rightMinimum": "右轴下限",
+    "rightMaximum": "右轴上限（0为自动）",
+    "background": "图表背景色",
+    "transparent": "透明背景",
+    "roseType": "玫瑰图类型",
+    "roseArea": "面积",
+    "roseRadius": "半径",
     "heading": "图表标题",
     "titleColor": "标题颜色",
     "minimum": "轴下限",

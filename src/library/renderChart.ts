@@ -14,6 +14,7 @@ import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import {
   defaultDisplay,
   chartValue,
+  usesRightAxis,
   isHorizontal,
   isPercent,
   isRadar,
@@ -63,9 +64,11 @@ export function renderChart(
     const plotHeight = height - header;
     const centerY = (ratio: number) => header + plotHeight * ratio;
     const maximum = Math.max(...rows.flat());
+    const divisions = d.splits ? { splitNumber: d.splits } : {};
+    const rightIndex = rows.findIndex((_, i) => usesRightAxis(spec, i));
+    const hasLeft = rows.some((_, i) => !usesRightAxis(spec, i));
     const min = percent ? 0 : (d.minimum ?? 0);
     const max = percent ? 100 : d.maximum || (min >= maximum ? min + 1 : undefined);
-    const divisions = d.splits ? { splitNumber: d.splits } : {};
     const axis = {
       type: "category",
       data: categories,
@@ -73,17 +76,51 @@ export function renderChart(
       axisTick: { show: d.ticks ?? d.axisLine },
       axisLabel: { show: d.axisLabels, hideOverlap: true },
     };
-    const values = {
-      type: "value",
-      min,
-      max,
-      ...divisions,
-      ...(max && d.splits ? { interval: (max - min) / d.splits } : {}),
-      ...(d.ticks !== undefined ? { axisTick: { show: d.ticks } } : {}),
-      axisLine: { show: spec.display ? d.axisLine : false },
-      splitLine: { show: d.grid },
-      axisLabel: { show: d.axisLabels, formatter: (value: number) => chartValue(spec, value) },
+    function valueAxis(secondary: boolean) {
+      const low = secondary ? (d.rightMinimum ?? 0) : min;
+      const high = secondary ? d.rightMaximum : percent ? 100 : d.maximum;
+      const data = rows.filter((_, index) => usesRightAxis(spec, index) === secondary);
+      // 手动抬高下限时，自动上限仍须容纳叠加后的总值。
+      const peak =
+        stacked && data.length
+          ? Math.max(...data[0].map((_, i) => data.reduce((sum, row) => sum + row[i], 0)))
+          : Math.max(...data.flat());
+      const ceiling = high || (low >= peak ? low + 1 : undefined);
+      return {
+        type: "value",
+        min: low,
+        max: ceiling,
+        ...divisions,
+        ...(ceiling && d.splits ? { interval: (ceiling - low) / d.splits } : {}),
+        ...(d.ticks !== undefined ? { axisTick: { show: d.ticks } } : {}),
+        axisLine: { show: spec.display ? d.axisLine : false },
+        splitLine: { show: d.grid && (!secondary || !hasLeft) },
+        axisLabel: {
+          show: d.axisLabels,
+          formatter: (value: number) => chartValue(spec, value, secondary ? rightIndex : undefined),
+        },
+      };
+    }
+    const values = valueAxis(false);
+    const primaryY = {
+      ...(horizontal ? axis : values),
+      name: d.yTitle,
+      nameLocation: "middle",
+      nameGap: 55,
     };
+    const yAxis =
+      rightIndex < 0
+        ? primaryY
+        : [
+            ...(hasLeft ? [{ ...primaryY, position: "left" }] : []),
+            {
+              ...valueAxis(true),
+              position: "right",
+              name: d.rightTitle ?? "",
+              nameLocation: "middle",
+              nameGap: 55,
+            },
+          ];
     const gauges = () => {
       const row = rows[0];
       const cols = Math.min(row.length, 3);
@@ -125,12 +162,14 @@ export function renderChart(
         ...(overrides?.lineWidth ? { width: overrides.lineWidth } : {}),
         ...(overrides?.lineStyle ? { type: overrides.lineStyle } : {}),
       };
+      const secondary = usesRightAxis(spec, i);
+      const yAxisIndex = secondary && hasLeft ? 1 : 0;
       const markers = overrides ? { symbol: overrides.symbol, symbolSize: overrides.size } : {};
       const name = names[i] || seriesName(i + 1);
       const label = {
         show: labels !== "hidden",
-        ...(percent || d.unit || d.grouping || (d.decimals ?? -1) >= 0
-          ? { formatter: (p: { value: number }) => chartValue(spec, p.value) }
+        ...(percent || d.unit || d.rightUnit || d.grouping || (d.decimals ?? -1) >= 0
+          ? { formatter: (p: { value: number }) => chartValue(spec, p.value, i) }
           : {}),
         position: single
           ? labels === "inside"
@@ -155,6 +194,7 @@ export function renderChart(
       if (kind === "bubble")
         return {
           type: "scatter",
+          yAxisIndex,
           symbol: overrides?.symbol ?? "circle",
           name,
           label,
@@ -213,7 +253,7 @@ export function renderChart(
             kind === "ring"
               ? [(plotHeight * 0.36 * d.inner) / 100, plotHeight * 0.36]
               : plotHeight * 0.36,
-          roseType: kind === "rose" ? "area" : undefined,
+          roseType: kind === "rose" ? (d.roseType ?? "area") : undefined,
         };
       }
       const actual =
@@ -228,6 +268,7 @@ export function renderChart(
             : "line";
       return {
         type,
+        yAxisIndex,
         name,
         label,
         data: row,
@@ -239,7 +280,8 @@ export function renderChart(
             }
           : markers),
         ...(type === "line" && { lineStyle }),
-        stack: (percent || stacked) && type !== "scatter" ? "total" : undefined,
+        stack:
+          (percent || stacked) && type !== "scatter" ? (secondary ? "right" : "total") : undefined,
         smooth: actual === "smooth",
         step: actual === "step" || actual === "stepArea" ? "middle" : undefined,
         areaStyle: actual === "area" || actual === "stepArea" ? {} : undefined,
@@ -248,6 +290,7 @@ export function renderChart(
     chart.setOption({
       animation: false,
       color: spec.colors,
+      backgroundColor: d.background,
       ...(header && {
         title: {
           text: d.title,
@@ -293,7 +336,7 @@ export function renderChart(
           : {
               grid: {
                 left: (d.yTitle ? 84 : 64) + (left ? 104 : 0),
-                right: right ? 140 : 36,
+                right: (right ? 140 : 36) + (rightIndex >= 0 && d.rightTitle ? 40 : 0),
                 top: header + (top ? 62 : 28),
                 bottom: (bottom ? 68 : 42) + (d.xTitle ? 20 : 0),
                 containLabel: true,
@@ -304,12 +347,7 @@ export function renderChart(
                 nameLocation: "middle",
                 nameGap: 32,
               },
-              yAxis: {
-                ...(horizontal ? axis : values),
-                name: d.yTitle,
-                nameLocation: "middle",
-                nameGap: 55,
-              },
+              yAxis,
             }),
       series:
         kind === "gauge"
