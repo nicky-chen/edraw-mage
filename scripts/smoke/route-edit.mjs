@@ -132,7 +132,7 @@ try {
     assert(!partial.selection.ids.includes(outside));
     assert.equal(await p.locator("path[data-selection-member]").count(), 1);
     assert.equal(await p.locator("[data-route-index]").count(), 0);
-    const play = tools.getByRole("button", { name: "流向动效" });
+    const play = tools.getByRole("button", { name: "流向动效", exact: true });
     await play.click();
     await p.locator("[data-flow-head]").waitFor();
     assert.equal(await p.locator("[data-flow-head]").count(), 1);

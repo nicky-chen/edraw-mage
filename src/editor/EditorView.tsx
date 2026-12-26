@@ -11,7 +11,7 @@ import { ProjectContext } from "@/components/Projects";
 import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
 import { FormatToolbar } from "./FormatToolbar";
-import type { ToolbarPlacement } from "./ToolbarFrame";
+import { ToolbarViewport, type ToolbarPlacement } from "./ToolbarFrame";
 import { readFlowOptions } from "@/lib/flowOptions";
 import { FlowSettingsDialog } from "@/ribbon/FlowSettings";
 import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
@@ -2080,6 +2080,7 @@ export function EditorView({
               <LibraryPane catalogState={session.catalogState} search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
             ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory}/>)}
           <StructureProvider scene={scene}>
+          <ToolbarViewport.Provider value={{origin:placement.origin,zoom}}>
           <div data-editor-stage="" data-dock-bottom={dockBelow || undefined} className="relative flex min-w-0 flex-1 flex-col">
             {stage}
             {tool === "laneDivider" && (
@@ -2158,6 +2159,7 @@ export function EditorView({
                 refresh={()=>session.loadScene(zoom)} />
             )}
           </div>
+          </ToolbarViewport.Provider>
           </StructureProvider>
           {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={visiblePanel} resume={lastPanel} onSelect={changePanel}
             visible={rails.right} onManage={()=>setManageRail({side:"right"})}

@@ -1,6 +1,6 @@
 import { DEFAULT_VIEW } from "@/lib/editorActions";
 import { readGridNumbers } from "@/lib/gridSettings";
-import { gridSpacing, marginGuide, roomForHoverPorts } from "./layout";
+import { gridSpacing, marginGuide, roomForHoverPorts, selectionToolbarPosition } from "./layout";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -432,5 +432,22 @@ describe("定位内容和选区", () => {
     const view = framedView({min_x: 350, min_y: 400, max_x: 350, max_y: 400}, viewport, page);
     expect(view.zoom).toBe(canvasZoom(2));
     expect(view.pan).toEqual(panCenteredAt(800, 600, canvasZoom(2), page, {x: 350, y: 400}));
+  });
+});
+
+describe("选区浮栏的屏幕位置", () => {
+  const bounds = { min_x: 120, min_y: 150, max_x: 220, max_y: 210 };
+  const position = (items: { paint_bounds: typeof bounds }[], x = 10) =>
+    selectionToolbarPosition(bounds, {x,y:10}, 2, {width:700,height:600}, {width:300,height:64},items);
+  it("按实际画布比例居中，视口旁保留间距", () => {
+    expect(position([])).toEqual({x:200,y:186});
+    expect(position([],-230)).toEqual({x:4,y:186});
+    expect(position([],300)).toEqual({x:396,y:186});
+    expect(position([],600)).toBeUndefined();
+  });
+  it("上方有对象改用下方，两侧都满退回停靠", () => {
+    const obstacle = { paint_bounds: {...bounds,min_y:90,max_y:110} };
+    expect(position([obstacle])).toEqual({x:200,y:490});
+    expect(position([{paint_bounds:{...bounds,min_y:0,max_y:300}}])).toBeUndefined();
   });
 });

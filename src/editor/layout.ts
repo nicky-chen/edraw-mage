@@ -464,3 +464,33 @@ export function wheelPosition(from: Pan, to: Pan, elapsed: number): Pan {
   const t = 1 - (1 - Math.max(0, elapsed) / 128) ** 2;
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
 }
+
+/** 浮栏只消费引擎下发的选区和绘制范围。候选位置均为视口 CSS 像素。 */
+export function selectionToolbarPosition(
+  bounds: Bounds,
+  origin: ViewportPoint,
+  zoom: number,
+  viewport: PageSize,
+  toolbar: PageSize,
+  items: readonly { paint_bounds?: Bounds }[],
+) {
+  const left = origin.x + bounds.min_x * zoom;
+  const right = origin.x + bounds.max_x * zoom;
+  const top = origin.y + bounds.min_y * zoom;
+  const bottom = origin.y + bounds.max_y * zoom;
+  const gap = 4;
+  if (right < 0 || left > viewport.width || bottom < 0 || top > viewport.height) return;
+  const x = Math.max(gap, Math.min(viewport.width - gap - toolbar.width, (left + right - toolbar.width) / 2));
+  const maxY = viewport.height - gap - toolbar.height;
+  // 先试近处，再试同侧边缘，留出旋转、快速连接和插入手柄。
+  const above = top - toolbar.height - 60;
+  const below = bottom + 60;
+  const choices = [above, below, ...(above >= gap ? [gap] : []), ...(below <= maxY ? [maxY] : [])];
+  for (const y of choices) {
+    if (y < gap || y > maxY) continue;
+    const overlaps = items.some(({paint_bounds:b}) => b &&
+      origin.x + b.max_x * zoom > x - gap && origin.x + b.min_x * zoom < x + toolbar.width + gap &&
+      origin.y + b.max_y * zoom > y - gap && origin.y + b.min_y * zoom < y + toolbar.height + gap);
+    if (!overlaps) return { x, y };
+  }
+}

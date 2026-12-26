@@ -1,10 +1,23 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import { selectionToolbarPosition } from "./layout";
+import { useEditorActions } from "@/lib/editorActions";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type PointerEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronsDownUp, ChevronsUpDown, GripVertical, Pin, PinOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type Position = { x: number; y: number };
-export type ToolbarPlacement = { compact: boolean; pinnedBelow?: boolean; position?: Position };
+export const ToolbarViewport = createContext<{ origin: Position; zoom: number } | undefined>(
+  undefined,
+);
+export type ToolbarPlacement = { compact: boolean; position?: Position };
 export type ToolbarProps = {
   bar: ToolbarPlacement;
   updateBar: (value: ToolbarPlacement) => void;
@@ -20,7 +33,11 @@ export function ToolbarFrame({
   format,
 }: ToolbarProps & { label: string; children: ReactNode; format?: boolean }) {
   const { t } = useTranslation();
-  const pinned = bar.pinnedBelow !== undefined;
+  const { scene } = useEditorActions();
+  const { origin, zoom = 1 } = useContext(ToolbarViewport) ?? {};
+  const bounds = scene?.selection?.geometry.bounds;
+  const items = scene?.items;
+  const pinned = !!bar.position;
   const pinLabel = t(pinned ? "interaction.unpinTools" : "interaction.pinTools");
   const sizeLabel = t(bar.compact ? "interaction.expandTools" : "interaction.minimizeTools");
   const PinIcon = pinned ? PinOff : Pin;
@@ -33,7 +50,6 @@ export function ToolbarFrame({
   useLayoutEffect(() => {
     const node = root.current!;
     const requested = preview ?? bar.position;
-    const below = bar.pinnedBelow ?? dockBelow;
     const stage = node.parentElement!;
     const viewport = stage.querySelector("[data-canvas-viewport]") ?? stage;
     placeRef.current = () => {
@@ -48,14 +64,18 @@ export function ToolbarFrame({
       const box = node.getBoundingClientRect();
       const right = area.right - parent.left - gap - box.width;
       const bottom = area.bottom - parent.top - gap - box.height;
-      const x = requested?.x ?? (left + right) / 2;
-      const y = requested?.y ?? (below ? bottom : top);
+      const auto =
+        !requested && origin && bounds && items
+          ? selectionToolbarPosition(bounds, origin, zoom, area, box, items)
+          : undefined;
+      const x = requested?.x ?? (auto ? area.left - parent.left + auto.x : (left + right) / 2);
+      const y = requested?.y ?? (auto ? area.top - parent.top + auto.y : dockBelow ? bottom : top);
       node.style.left = Math.max(left, Math.min(right, x)) + "px";
       node.style.top = Math.max(top, Math.min(bottom, y)) + "px";
       node.toggleAttribute("data-low", y > bottom - 48);
     };
     placeRef.current();
-  }, [preview, bar, dockBelow]);
+  }, [preview, bar, dockBelow, bounds, origin, zoom, items]);
   useLayoutEffect(() => {
     const node = root.current!;
     const viewport =
@@ -152,9 +172,13 @@ export function ToolbarFrame({
           variant="ghost"
           size="sm"
           className="px-2 aria-pressed:text-primary"
-          onClick={() =>
-            updateBar({ compact: bar.compact, pinnedBelow: pinned ? undefined : dockBelow })
-          }
+          onClick={() => {
+            const node = root.current!;
+            updateBar({
+              compact: bar.compact,
+              position: pinned ? undefined : { x: node.offsetLeft, y: node.offsetTop },
+            });
+          }}
         >
           <PinIcon size={14} />
         </Button>
