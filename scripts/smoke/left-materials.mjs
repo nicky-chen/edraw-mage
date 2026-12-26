@@ -22,11 +22,14 @@ try {
       const t = JSON.parse(readFileSync("src/i18n/locales/" + lang + ".json", "utf8"));
       const doc = await call("doc_new", { title: "Left rail" });
       // 已经保存在旧文档中的贴纸，文件名与素材名称无关。
+      const base = gpu
+        ? '<rect x="-2" y="-2" width="28" height="28" rx="5" fill="#017fff"/>'
+        : '<path d="M-1 2Q0 -3 6 -2L22 -1Q27 0 26 7L25 22Q24 27 18 26L2 25Q-3 24 -2 18Z" fill="#017fff"/>';
       const data_url =
         "data:image/svg+xml;base64," +
         Buffer.from(
           '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="-4 -4 32 32">' +
-            '<path d="M-1 2Q0 -3 6 -2L22 -1Q27 0 26 7L25 22Q24 27 18 26L2 25Q-3 24 -2 18Z" fill="#017fff"/>' +
+            base +
             '<circle cx="23" cy="1" r="3" fill="#e74c3c"/>' +
             '<path d="M2 11L12 3L22 11M5 9V21H10V14H14V21H19V9" fill="none" stroke="#ffffff" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.2"/></svg>',
         ).toString("base64");
@@ -297,6 +300,7 @@ try {
       const home = button(t.rail.icons.home, stickers);
       const asset = await call("asset_get", { id: after.items[0].href.slice(6) });
       assert.equal(asset.data_url, await home.locator("img").getAttribute("src"));
+      assert(!Buffer.from(asset.data_url.split(",")[1], "base64").toString().includes("<circle"));
       const undone = await fire("undo", () => button(t.qat.undo, p).first().click());
       assert.deepEqual(undone.items, selected.items);
       const redone = await fire("redo", () => button(t.qat.redo, p).first().click());

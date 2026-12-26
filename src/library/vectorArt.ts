@@ -63,25 +63,20 @@ export const themes = {
 export type ArtOptions = { size?: number; style?: "mono" | "multi"; color?: string };
 const stickerBase = '<rect x="-2" y="-2" width="28" height="28" rx="5"';
 const svgPrefix = "data:image/svg+xml;base64,";
+const swatches = [8, 11, 16, 18, 14, 9];
+const accentAt = (index: number) => colors.palette[swatches[(index + 2) % swatches.length]];
 export function artwork(sticker: boolean, options: ArtOptions = {}) {
-  const swatches = [8, 11, 16, 18, 14, 9];
   const size = sticker ? 96 : (options.size ?? 48);
   const ink = options.color && /^#[a-f0-9]{6}$/i.test(options.color) ? options.color : undefined;
   const styles = sticker ? ["sticker"] : options.style ? [options.style] : ["mono"];
   return styles.flatMap((style) =>
     Object.entries(paths).map(([id, path], index) => {
       const color = colors.palette[swatches[index % swatches.length]];
-      const accent = colors.palette[swatches[(index + 2) % swatches.length]];
       const multi = style === "multi";
       const bg = sticker
-        ? stickerBase +
-          ' fill="' +
-          color +
-          '"/><circle cx="23" cy="1" r="3" fill="' +
-          accent +
-          '"/>'
+        ? stickerBase + ' fill="' + color + '"/>'
         : multi
-          ? '<circle cx="15" cy="10" r="11" fill="' + accent + '" opacity=".32"/>'
+          ? '<circle cx="15" cy="10" r="11" fill="' + accentAt(index) + '" opacity=".32"/>'
           : "";
       const svg =
         '<svg xmlns="http://www.w3.org/2000/svg" width="' +
@@ -109,9 +104,13 @@ export function correctedSticker(src?: string) {
   if (!src || src.length > 4096 || !src.startsWith(svgPrefix)) return;
   if (!corrections) {
     corrections = new Map();
-    for (const item of artwork(true)) {
+    for (const [index, item] of artwork(true).entries()) {
       const svg = atob(item.data_url.slice(svgPrefix.length));
-      corrections.set(svgPrefix + btoa(svg.replace(stickerBase, oldBase)), item);
+      // 带圆点的两代底板都可原位更新。圆点只参与旧资源识别。
+      const dot = `<circle cx="23" cy="1" r="3" fill="${accentAt(index)}"/>`;
+      const previous = svg.replace("<path ", dot + "<path ");
+      corrections.set(svgPrefix + btoa(previous), item);
+      corrections.set(svgPrefix + btoa(previous.replace(stickerBase, oldBase)), item);
     }
   }
   return corrections.get(src);
