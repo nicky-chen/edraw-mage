@@ -11,6 +11,14 @@
 - [ ] D2.3 显卡与屏幕。已有 [M4 内外屏采样](RENDERING.md#display-density)。在 Windows 和其他显卡上复测发布版，记录驱动、像素比、缩放、实际呈现路径、帧间隔 P95 和慢帧。覆盖五千与十万图元、平移折返、拖拽、快速缩放、连线播放、跨屏、GPU 初始化失败和恢复。检查纸面与图元同步、文字无闪动、纸外灰底和标尺不透底。模拟合成不抵实机。
 - [ ] F1.3 安装、升级与终验。macOS 已隔离升级并重开旧库，Windows x64 仅核过安装包内容。按[构建与检查](RENDERING.md#win-check)在 Windows 首装、从旧版本升级、重开既有库并校验内容，检查 WebView2 合成、输入法、剪贴板和原生文件框。另跑[托管安装测试](.github/workflows/windows.yml)，同版本重装不替代跨版本升级。完成下方全量回归并记录差异。
 
+## 流向、连接线与浮栏操作复查
+
+- [流向设置](src/ribbon/FlowSettings.tsx)对应参考索引 AnimationWidget 和 ShapeFloatMenu。视图、选线浮栏、搜索和 Mac 菜单共享设置。保留默认细引线，加入箭头、圆点、蚂蚁线、三档密度与速度、反向、颜色、显示时机和启动偏好。颜色、速度和密度属于本地视图，导出维持原规则。见[设置与取消](scripts/smoke/flow-settings.mjs)、[移动和追踪](scripts/smoke/flow-follow.mjs)、[删除和撤销](scripts/smoke/flow-delete.mjs)。
+- [线条菜单](src/ribbon/StylePalette.tsx)在原有粗细、虚线和箭头旁补充五种路径和自动避障。混选只对可编辑线回显并应用，避障半选点击统一开启。见[快速格式](scripts/smoke/format-toolbar.mjs)和[键盘子菜单](scripts/smoke/ribbon-branches.mjs)。
+- [格式刷](scripts/smoke/format-brush.mjs)核对两处入口、单次和连续、空选、保护、撤销、Esc 和源消失。修复锁定后对同一目标反复写入。Chrome 和 WebKit 原先一次选择在约 180 毫秒内触发 27 次、21 次调用，现均为一次。
+- [浮栏跟随](scripts/smoke/toolbar-position.mjs)依据参考窗口多选浮栏和本地 InlineToolbar.js。按画布实际比例与引擎选区定位，优先在上方居中，空间不足或遮挡时避让。固定保留位置，取消固定恢复跟随。双内核验证 SVG 和 GPU 的平移、缩小、固定和上缘避让。
+- 参考端实机核对了多选浮栏、已绑定水平线和菱形手柄。动画参数来自索引，具体速度和密度为本地取值。系统取色器跨应用采样仍缺实机证据。
+
 ## 选区浮栏与填充复查
 
 对照 Mac 参考软件的单选浮栏、右侧填充页、参考索引 `offline-audit.json` 中的浮动菜单固定拖动说明，以及本地 edraw 的 `grapheditor/InlineToolbar.js`、`EditorUi.js` 和 `Format.js`。参考原图未编辑。参考端本次重新点选图形时窗口没有响应坐标操作，固定拖动以索引为依据，键盘微调和窄窗收纳为本地补充。
