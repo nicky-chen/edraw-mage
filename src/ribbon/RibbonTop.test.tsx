@@ -883,13 +883,13 @@ describe("功能区顶部 · 最小化", () => {
     expect(isCollapsed()).toBe(true);
   });
 
-  it("临时展开后：执行普通动作就收回", () => {
+  it("临时展开后：执行普通动作就收回", async () => {
     const view = renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "最小化功能区" }));
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
     fireEvent.click(screen.getByRole("button", { name: "从首页开始" }));
     expect(view.actions.present).toHaveBeenCalledWith("first");
-    expect(tabpanel()).not.toBeInTheDocument();
+    await waitFor(() => expect(tabpanel()).not.toBeInTheDocument());
   });
 
   it("临时展开后：点带下拉的触发器先打开浮层（面板留着），选完才收回", async () => {
@@ -899,9 +899,12 @@ describe("功能区顶部 · 最小化", () => {
     fireEvent.click(screen.getByRole("button", { name: "缩放预设" }));
     const menu = await screen.findByRole("menu", { name: "缩放预设" });
     expect(tabpanel()).toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole("option", { name: "75%" }));
+    const option = within(menu).getByRole("option", { name: "75%" });
+    option.focus();
+    fireEvent.click(option);
     expect(view.actions.setZoom).toHaveBeenCalledWith(0.75);
-    expect(tabpanel()).not.toBeInTheDocument();
+    await waitFor(() => expect(tabpanel()).not.toBeInTheDocument());
+    expect(screen.getByRole("tab", { name: "视图" })).toHaveFocus();
   });
 
   it("临时展开后：顶部栏上的撤销执行完同样收回", () => {

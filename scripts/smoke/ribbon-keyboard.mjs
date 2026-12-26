@@ -150,6 +150,16 @@ try {
       await key("Escape");
       await panel.waitFor({ state: "hidden" });
       await focused(tab("home"), "collapsed");
+      // 通过键盘执行普通命令，再从下拉菜单选中一项。临时面板卸载后可继续切页签。
+      await tab("view").press("Enter");
+      await panel.getByRole("button", {name: t.ribbon.fitPage, exact:true}).press("Enter");
+      await panel.waitFor({ state: "hidden" });
+      await focused(tab("view"), "after command");
+      await key("Enter");
+      await panel.getByRole("button", {name: t.ribbon.zoomPresets, exact:true}).press("ArrowDown");
+      await menu.getByRole("option", {name:"75%",exact:true}).press("Enter");
+      await panel.waitFor({ state: "hidden" });
+      await focused(tab("view"), "after menu item");
       const after = await call("scene_get", { zoom: 1 });
       assert.deepEqual(after.selection.ids, before.selection.ids);
       assert.deepEqual(after.history, before.history);

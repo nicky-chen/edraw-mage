@@ -299,14 +299,6 @@ export function Ribbon({
     setPoppedOut(collapsed && !!menu);
     onTabChange(tab);
   };
-  // 子命令和父级点击在同一次提交里更新。先让子命令挂载窗口，再决定是否卸载面板，
-  // 否则挂在 body 下的统计、连接点等窗口也会随拥有它们的面板一起消失。
-  const [actionPending, setActionPending] = useState(false);
-  useLayoutEffect(() => {
-    if (!actionPending) return;
-    setActionPending(false);
-    if (!document.querySelector('[role="dialog"][aria-modal="true"]')) setPoppedOut(false);
-  }, [actionPending]);
   const onActionClick = (event: MouseEvent<HTMLDivElement>) => {
     if (!poppedOut) return;
     const control = (event.target as Element).closest<HTMLElement>(ACTIONABLE);
@@ -318,7 +310,18 @@ export function Ribbon({
     )
       return;
     if (!control || control.hasAttribute("aria-haspopup")) return;
-    setActionPending(true);
+    // 等子命令提交后再检查模态窗口，不能在同一次点击里先卸载它的宿主。
+    const panel = activePanel.current;
+    const keyboard = event.detail === 0 && panel?.contains(control);
+    queueMicrotask(() => {
+      if (!panel || panel !== activePanel.current ||
+          document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      // 只有即将随面板丢失的键盘焦点才回到页签。画布编辑框等外部焦点保持不动。
+      if (keyboard && (panel.contains(document.activeElement) || document.activeElement === document.body)) {
+        document.getElementById(ribbonId + "-tab-" + activeTab)?.focus({ preventScroll: true });
+      }
+      setPoppedOut(false);
+    });
   };
   /** 临时展开时，顶部栏上的动作（撤销 / 重做）执行完同样收回。 */
   const afterAction = (action: (() => void) | undefined) => () => {

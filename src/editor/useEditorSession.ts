@@ -157,9 +157,14 @@ export function useEditorSession() {
         if (alive) setThemes(catalog);
       })
       .catch(() => undefined);
-    void loadSymbols().catch(() => undefined);
+    // 开发模式可能在同一轮重挂。跳过已经卸载或已由主动刷新接管的首次目录请求。
+    const initial = catalogSeq.current;
+    queueMicrotask(() => {
+      if (alive && initial === catalogSeq.current) void loadSymbols().catch(() => undefined);
+    });
     return () => {
       alive = false;
+      catalogSeq.current += 1;
     };
   }, [loadSymbols]);
   // 手势期间的在途控制：单在途请求 + 最新坐标胜出

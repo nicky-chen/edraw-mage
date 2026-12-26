@@ -476,6 +476,16 @@ describe("应用外壳", () => {
     window.localStorage.removeItem("editor.panel");
   });
 
+  it("严格模式重挂时不重复请求符号目录，卸载后也不发出待处理的首次请求", async () => {
+    mocks.symbolCatalog.mockClear();
+    const first = render(<App />, { reactStrictMode: true });
+    first.unmount();
+    await act(async () => {});
+    expect(mocks.symbolCatalog).not.toHaveBeenCalled();
+    render(<App />, { reactStrictMode: true });
+    await waitFor(() => expect(mocks.symbolCatalog).toHaveBeenCalledTimes(1));
+  });
+
   it("首页：边栏、横幅分类与模板区都渲染", async () => {
     render(<App />);
     expect(screen.getByRole("button", { name: "新建" })).toBeInTheDocument();
