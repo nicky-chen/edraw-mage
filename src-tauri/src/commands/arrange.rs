@@ -2871,7 +2871,8 @@ mod tests {
     fn reorder_moves_the_selection_and_undo_restores_order() {
         let mut state = state_with_rects(3);
         select(&mut state, &[0]);
-        arrange(
+        let original = state.editor.as_ref().unwrap().selection.clone();
+        let front = arrange(
             &mut state,
             ArrangeAction::Reorder {
                 order: Reorder::ToFront,
@@ -2879,9 +2880,13 @@ mod tests {
         );
         let xs: Vec<f64> = snapshot(&state).iter().map(|item| item.x).collect();
         assert_eq!(xs, [60.0, 110.0, 10.0], "e0 到了最上层");
-        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(front.history.unwrap().undo[0].count, 1);
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         let xs: Vec<f64> = snapshot(&state).iter().map(|item| item.x).collect();
         assert_eq!(xs, [10.0, 60.0, 110.0]);
+        assert_eq!(undo.selection.unwrap().ids, original);
+        let redo = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+        assert_eq!(redo.selection.unwrap().ids, original);
     }
 
     #[test]

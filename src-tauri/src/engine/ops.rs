@@ -638,24 +638,49 @@ pub fn reorder_elements(page: &Page, ids: &[&str], order: Reorder) -> AppResult<
     } else {
         sequence = shift_down(&sequence, &selected);
     }
-    let items = place_blocks(
-        page.elements.as_slice(),
-        &blocks,
-        &sequence,
-        &in_selected_blocks(page, &blocks, &selected),
-        upward,
-    );
-    Ok(diff_elements(&page.id, &page.elements, &items))
+    let members = in_selected_blocks(page, &blocks, &selected);
+    let items = place_blocks(&page.elements, &blocks, &sequence, &members, upward);
+    // 未选中的元素之间顺序不变。只抽出被移动的块再插回，就能双向还原整个页面。
+    // 同块中下标碰巧没变的成员也要一起抽出，否则散开的组合可能插错位置。
+    let destinations: HashMap<_, _> = items
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (&e.base().id, i))
+        .collect();
+    let mut change = ChangeSet {
+        page_id: Some(page.id.clone()),
+        ..Default::default()
+    };
+    for (index, element) in page.elements.iter().enumerate() {
+        if members[index] {
+            let id = &element.base().id;
+            change.elements.push(ElementChange {
+                id: id.clone(),
+                before: Some(element.clone()),
+                after: Some(element.clone()),
+                before_index: Some(index),
+                after_index: Some(destinations[id]),
+            });
+        }
+    }
+    if change.is_noop() {
+        change.elements.clear();
+    }
+    Ok(change)
 }
 
 /// 有图层时的层级调整：层与层之间的盖住关系由图层顺序定，置顶 / 上移只在同层内生效。页面元素按层
 /// 分段（见 [`crate::engine::layers`]），所以把每一层单独当成一页跑同一套算法，再按层的先后拼回去。
 fn reorder_within_layers(page: &Page, ids: &[&str], order: Reorder) -> AppResult<ChangeSet> {
-    let mut items = Vec::with_capacity(page.elements.len());
+    let mut result = ChangeSet {
+        page_id: Some(page.id.clone()),
+        ..Default::default()
+    };
     for range in layers::segments(page) {
         // 这一层单独当成一页（不带图层，走上面那套算法），算完再按层拼回去；别的层里的选中元素
         // 与这一段无关，不传
-        let mut segment = Page {
+        let offset = range.start;
+        let segment = Page {
             elements: page.elements[range].to_vec(),
             layers: Vec::new(),
             ..page.clone()
@@ -671,14 +696,16 @@ fn reorder_within_layers(page: &Page, ids: &[&str], order: Reorder) -> AppResult
             })
             .collect();
         if local.is_empty() {
-            items.extend(segment.elements);
             continue;
         }
         let change = reorder_elements(&segment, &local, order)?;
-        apply_elements(&mut segment.elements, &change.elements);
-        items.extend(segment.elements);
+        for mut entry in change.elements {
+            entry.before_index = entry.before_index.map(|i| i + offset);
+            entry.after_index = entry.after_index.map(|i| i + offset);
+            result.elements.push(entry);
+        }
     }
-    Ok(diff_elements(&page.id, &page.elements, &items))
+    Ok(result)
 }
 
 /// 每个元素是否属于选中的块（给 [`place_blocks`] 用）。
@@ -2444,6 +2471,49 @@ mod tests {
             ids(page_of(&doc, &page_id).expect("页面")),
             ["h1", "s", "x", "h2"]
         );
+    }
+
+    #[test]
+    fn reorder_roundtrips_every_selection_with_interleaved_groups() {
+        let ids = ["a", "b", "c", "d", "e"];
+        for groups in [
+            vec![],
+            vec![&["a", "d"][..]],
+            vec![&["a", "d"][..], &["b", "e"][..]],
+        ] {
+            let (mut initial, _) = doc_with(&ids);
+            group_members(&mut initial, &groups);
+            for mask in 1..(1 << ids.len()) {
+                let chosen: Vec<_> = ids
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| mask & (1 << i) != 0)
+                    .map(|(_, id)| *id)
+                    .collect();
+                for order in [
+                    Reorder::ToFront,
+                    Reorder::Forward,
+                    Reorder::Backward,
+                    Reorder::ToBack,
+                ] {
+                    let mut doc = initial.clone();
+                    let change = reorder_elements(&doc.pages[0], &chosen, order).unwrap();
+                    for entry in &change.elements {
+                        assert!(
+                            chosen.contains(&entry.id.as_str())
+                                || groups.iter().any(|g| g.contains(&entry.id.as_str())
+                                    && g.iter().any(|id| chosen.contains(id)))
+                        );
+                    }
+                    change.apply(&mut doc).unwrap();
+                    let expected = doc.clone();
+                    change.invert().apply(&mut doc).unwrap();
+                    assert_eq!(doc, initial, "{chosen:?} {order:?}");
+                    change.apply(&mut doc).unwrap();
+                    assert_eq!(doc, expected, "{chosen:?} {order:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -548,8 +548,8 @@ mod tests {
                 order: Reorder::ToFront,
             },
         );
-        // 把一个元素置顶：其余元素在叠放顺序里都跟着挪了位，数量是动了位的元素数
-        assert_eq!(last_step(&mut state), (ArrangeReorder, 5));
+        // 把一个元素置顶：邻居只让位，不能算作本次操作的对象
+        assert_eq!(last_step(&mut state), (ArrangeReorder, 1));
         arrange(&mut state, ArrangeAction::Flip { horizontal: true });
         assert_eq!(last_step(&mut state), (ArrangeFlip, 1));
         arrange(&mut state, ArrangeAction::Rotate { degrees: 90.0 });
