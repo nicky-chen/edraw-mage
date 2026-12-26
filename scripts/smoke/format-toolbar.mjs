@@ -168,7 +168,28 @@ try {
       await open(text);
       assert(await button(r.bold).isEnabled());
       assert.equal(await button(r.replaceShape).count(), 0);
-      await open(line);
+      const lineBefore = await open(line);
+      const route = async () => {
+        await button(r.line).click();
+        await bar
+          .getByRole("menuitem", { name: t.panel.lineKind, exact: true })
+          .press("ArrowRight");
+        return bar.locator("[data-cascade]:visible");
+      };
+      for (const kind of ["orthogonal", "bezier", "curved", "freehand"]) {
+        const popup = await route();
+        const changed = await act("element_style_set", () =>
+          popup.getByRole("button", { name: r.lineTypes[kind], exact: true }).click(),
+        );
+        assert.equal(changed.items.find((i) => i.id === line).connector_kind, kind);
+        await undo(lineBefore);
+      }
+      const popup = await route();
+      const avoid = popup.getByRole("menuitemcheckbox", { name: r.tools.avoid });
+      const old = await avoid.getAttribute("aria-checked");
+      const edited = await act("element_style_set", () => avoid.click());
+      assert.equal(edited.items.find((i) => i.id === line).avoid ?? true, old !== "true");
+      await undo(lineBefore);
       assert.equal(await button(r.fill).count(), 0);
       await button(l.play).click();
       await page.locator("[data-flow-head]").waitFor();

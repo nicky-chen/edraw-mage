@@ -131,7 +131,7 @@ try {
         assert(await button.evaluate((el) => document.activeElement === el));
       }
       await checkBranches(trigger(t.qat.file), 2);
-      await checkBranches(line, 3);
+      await checkBranches(line, 4);
       await tab(t.tabs.insert).press("Enter");
       await checkBranches(trigger(t.ribbon.pageNumber), 2);
       await checkBranches(trigger(t.ribbon.date), 3);

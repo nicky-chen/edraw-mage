@@ -713,6 +713,20 @@ describe("线条弹层", () => {
     fireEvent.click(menuItem("线条选项…"));
     expect(actions.openStyleTab).toHaveBeenCalledWith("line");
   });
+  it("混选只回显可编辑线的布线，部分避障点击统一开启", () => {
+    const actions = setup([shape(), connector({avoid:false}), connector({id:"b",avoid:true})]);
+    fireEvent.click(button("线条：更多选项"));
+    fireEvent.click(menuItem("线型"));
+    const avoid = screen.getByRole("menuitemcheckbox", {name:"自动避障"});
+    expect(avoid).toHaveAttribute("aria-checked", "mixed");
+    fireEvent.click(avoid);
+    expect(actions.setStyle).toHaveBeenCalledWith(expect.objectContaining({avoid:true,stroke:null}));
+    actions.unmount();
+    setup([shape(), connector({ protection: { style: true } as RenderItem["protection"] })]);
+    fireEvent.click(button("线条：更多选项"));
+    expect(menuItem("箭头")).toBeDisabled();
+    expect(menuItem("线型")).toBeDisabled();
+  });
   it("不同的端点、倍率和粗细独立回显，锁定对象不参与比较", () => {
     setup([connector({ begin_arrow_scale: 1.5 }), connector({ id: "c2", end_arrow: "none", stroke_width: 2 }),
       connector({ id: "c3", locked: true, begin_arrow: "triangle", end_arrow_scale: 2 })]);

@@ -68,6 +68,7 @@ function summarize(sel: SelectionCaps) {
         : null,
     canStyleConnector: connectors.some((item) => allowsStyle(item, sel.count)),
     connectorKind: common(connectors, (i) => i.connector_kind),
+    avoid: common(connectors, (i) => i.avoid ?? true),
     arrows: connectors.length
       ? {
           begin: common(connectors, (i) => i.begin_arrow ?? "none"),

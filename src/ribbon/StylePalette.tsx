@@ -1,3 +1,4 @@
+import { CornerDownRight, GitBranch, Minus, PenTool, Spline, Waypoints } from "lucide-react";
 import { styleSelection } from "@/lib/styleSelection";
 import { trackBranchExit } from "./branchHover";
 import { RibbonBranch } from "./RibbonBranch";
@@ -20,7 +21,11 @@ import { useCloseRibbonMenu } from "./RibbonMenu";
 
 import { PaletteGrid, paletteRow as row } from "@/components/PaletteGrid";
 
-type Family = "width" | "dash" | "arrows";
+type Family = "width" | "dash" | "arrows" | "route";
+const routes = [
+  ["straight", Minus], ["curved", Spline], ["orthogonal", CornerDownRight],
+  ["freehand", Waypoints], ["bezier", PenTool],
+] as const;
 function Cascade({
   family,
   selection,
@@ -34,7 +39,7 @@ function Cascade({
   const { setStyle } = useEditorActions();
   const close = useCloseRibbonMenu();
   const { stroke, sel, patchStroke } = selection;
-  const { mixed, arrows } = styleSelection(sel);
+  const { mixed, arrows, connectorKind, avoid } = styleSelection(sel);
   const option = (name: string, icon: ReactNode, selected: boolean, onPick: () => void) => (
     <button
       key={name}
@@ -54,6 +59,29 @@ function Cascade({
   );
   return (
     <>
+      {family === "route" && (
+        <>
+          {routes.map(([kind, Icon]) =>
+            option(t(`ribbon.lineTypes.${kind}`), <Icon size={16} />, connectorKind === kind,
+              () => setStyle(styleChange({ connector_kind: kind }))),
+          )}
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={avoid ?? "mixed"}
+            className={cn(row, "border-t", avoid && "text-primary")}
+            onClick={() => {
+              setStyle(styleChange({ avoid: avoid !== true }));
+              dismiss();
+              close();
+            }}
+          >
+            <GitBranch size={16} />
+            {t("ribbon.tools.avoid")}
+            <span className="ml-auto" aria-hidden>{avoid === null ? "−" : avoid ? "✓" : ""}</span>
+          </button>
+        </>
+      )}
       {family === "width" && (
         <>
           {LINE_WIDTHS.map((width) =>
@@ -118,6 +146,7 @@ function Cascade({
 }
 
 function LineSample({ family }: { family: Family }) {
+  if (family === "route") return <CornerDownRight size={16} />;
   return (
     <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">
       {family === "width" ? (
@@ -150,6 +179,7 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
     ["width", t("ribbon.style.width")],
     ["dash", t("ribbon.style.dash")],
     ["arrows", t("color.arrows")],
+    ["route", t("panel.lineKind")],
   ] as const;
   return (
     <div
@@ -161,7 +191,8 @@ function LineBranches({ selection }: { selection: StyleSelection }) {
       }}
     >
       {groups.map(([family, label]) => {
-        const off = family === "arrows" && !selection.sel.connectorCount;
+        if (family === "route" && !selection.sel.connectorCount) return null;
+        const off = (family === "arrows" || family === "route") && !styleSelection(selection.sel).canStyleConnector;
         return (
           <RibbonBranch
             key={family}
