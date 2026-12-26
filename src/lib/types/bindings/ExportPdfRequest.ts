@@ -9,4 +9,8 @@ pages?: Array<number>, omit_background?: boolean, crop?: boolean,
 /**
  * 按源页下标查找各页网格，保留不同的绘图比例。
  */
-grids?: Array<Point>, };
+grids?: Array<Point>, 
+/**
+ * 按设计页宽高平铺超出纸面的内容。
+ */
+paginate?: boolean, };

@@ -25,4 +25,8 @@ crop?: boolean,
 /**
  * 纸面网格间距，单位为 pt。
  */
-grid?: Point, };
+grid?: Point, 
+/**
+ * 按设计页宽高平铺超出纸面的内容。
+ */
+paginate?: boolean, };
