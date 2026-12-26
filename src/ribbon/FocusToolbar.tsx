@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronsDownUp, ChevronsUpDown, Minimize } from "lucide-react";
+import { ChevronsDown, ChevronsUp, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useEditorActions } from "@/lib/editorActions";
 import { fontCaps } from "@/lib/selectionCaps";
@@ -27,7 +27,7 @@ export function FocusToolbar({
   const format = useTextFormat();
   const toggle = t(compact ? "interaction.expandTools" : "interaction.minimizeTools");
   const exit = t("status.focusOff");
-  const SizeIcon = compact ? ChevronsUpDown : ChevronsDownUp;
+  const SizeIcon = compact ? ChevronsDown : ChevronsUp;
   return (
     <>
       <Button
@@ -83,7 +83,7 @@ export function FocusToolbar({
         aria-label={exit}
         onClick={() => a.setFocusMode(false)}
       >
-        <Minimize size={16} />
+        <LogOut size={16} />
       </Button>
       {paragraph && a.scene && canFormat && (
         <TextSettingsDialog

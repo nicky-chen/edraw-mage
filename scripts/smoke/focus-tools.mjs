@@ -38,6 +38,8 @@ try {
       await enter.click();
       const bar = role(page, "toolbar", t.status.focus);
       await bar.waitFor();
+      assert.equal(await role(page, "tablist", t.doc.tabs).count(), 0);
+      assert.equal(await role(page, "group", t.library.colorStrip).count(), 0);
       const btn = (name) => role(bar, "button", name);
       const act = async (cmd, action) => {
         const [res] = await Promise.all([
@@ -60,8 +62,8 @@ try {
         assert.deepEqual(restored.selection?.ids ?? [], selection);
       };
       const size = role(bar, "textbox", r.fontSize);
-      for (const w of [1454, 594, 390]) {
-        await page.setViewportSize({ width: w, height: w === 390 ? 510 : 740 });
+      for (const w of [1454, 594, 390, 640]) {
+        await page.setViewportSize({ width: w, height: w === 390 ? 510 : w === 640 ? 380 : 740 });
         const hidden = await bar.evaluate((el) =>
           Array.from(el.querySelectorAll("input,button"))
             .filter((n) => {
@@ -85,6 +87,8 @@ try {
           await btn(name).click();
           await menu.waitFor();
           const rect = await menu.boundingBox();
+          if (w >= 594)
+            assert(rect.x >= (await bar.boundingBox()).x + (await bar.boundingBox()).width, name);
           assert(
             rect.x >= 0 &&
               rect.y >= 0 &&
@@ -101,6 +105,14 @@ try {
         console.log(lang, w, "menus OK");
       }
       await page.setViewportSize({ width: 1454, height: 902 });
+      // 缩小后放大，等 ResizeObserver 的定位帧完成，再采集拖动起点。
+      await page.waitForFunction(() => {
+        const canvas = document.querySelector("[data-canvas-viewport]").getBoundingClientRect();
+        const tools = document.querySelector("[data-focus-tools]").getBoundingClientRect();
+        const scale = document.querySelector("[data-focus-zoom]").getBoundingClientRect();
+        return Math.abs(scale.right - canvas.right + 4) < 1 &&
+          Math.abs(tools.left - canvas.left - 4 - Math.min(72, canvas.width * 0.05)) < 1;
+      });
       const zoom = role(page, "toolbar", t.status.zoom);
       for (const [panel, dx] of [
         [bar, 60],
@@ -114,8 +126,11 @@ try {
         await page.mouse.down();
         await page.mouse.move(x + dx, y, { steps: 6 });
         await page.mouse.up();
+        const dragged = await grip.boundingBox();
+        assert(Math.abs(dragged.x - start.x - dx) < 2, JSON.stringify({ lang, start, dx, dragged }));
         await grip.press("Shift+ArrowRight");
-        assert(Math.abs((await grip.boundingBox()).x - start.x - dx - 10) < 2);
+        const nudged = await grip.boundingBox();
+        assert(Math.abs(nudged.x - start.x - dx - 10) < 2, JSON.stringify({ lang, start, dx, nudged }));
       }
       const percent = role(zoom, "button", t.status.zoom);
       const slider = role(zoom, "slider", t.status.zoom);
@@ -214,6 +229,8 @@ try {
       await bar.locator("input:enabled").waitFor();
       await btn(t.status.focusOff).click();
       await enter.waitFor();
+      await role(page, "tablist", t.doc.tabs).waitFor();
+      await role(page, "group", t.library.colorStrip).waitFor();
       assert.deepEqual((await run("scene_get")).selection.ids, [id]);
       await enter.click();
       await btn(t.color.lineTitle).click();

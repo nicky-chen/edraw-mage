@@ -130,6 +130,7 @@ export function TitleBar({
   }
   return (
     <header
+      data-window-title={isTauri() ? "desktop" : "web"}
       data-tauri-drag-region=""
       className="flex h-chrome-title shrink-0 items-end bg-chrome-title"
     >
@@ -140,6 +141,7 @@ export function TitleBar({
       )}
       <div
         data-tauri-drag-region=""
+        data-title-brand=""
         title={versionTip}
         className="flex h-full shrink-0 items-center gap-1.5 pr-4"
       >
@@ -149,7 +151,7 @@ export function TitleBar({
         </span>
       </div>
 
-      <div data-tauri-drag-region="" className="flex min-w-0 flex-1 items-end overflow-hidden">
+      <div data-document-tabs="" data-tauri-drag-region="" className="flex min-w-0 flex-1 items-end overflow-hidden">
         <div role="tablist" aria-label={t("doc.tabs")} className="flex min-w-0 items-end">
           <div
             role="tab"

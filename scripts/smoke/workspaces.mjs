@@ -404,6 +404,24 @@ try {
         await fire("arrange", () => btn("解锁标题").click());
         const turned = await fire("arrange", () => btn("竖向泳道").click());
         assert.equal(turned.items.filter((i) => i.vertical_lane).length, lanes.length);
+        const laneSize = async (label, field, value, all) => {
+          await more();
+          const input = p.getByRole("toolbar", { name: sub }).getByLabel(label, { exact: true });
+          const before = await scene();
+          await input.fill(String(value));
+          const next = await fire("arrange", () => input.press("Enter"));
+          const widths = (s) => s.items.filter((i) => i.shape === "container").map((i) => i[field]);
+          assert.deepEqual(widths(next), widths(before).map((v, i) => all || !i ? value : v));
+          await input.blur();
+          const back = await fire("undo", () => p.keyboard.press("Control+z"));
+          assert.deepEqual(back.items, before.items);
+          if (back.selection?.ids.length !== 1 || back.selection.ids[0] !== row.id) {
+            await figure(row.id).click({position: {x: 15, y: 10}});
+          }
+        };
+        const vertical = turned.items.find((i) => i.id === row.id);
+        await laneSize("列宽", "width", Math.ceil(vertical.width + 24), false);
+        await laneSize("泳道高度", "height", Math.ceil(vertical.height + 24), true);
         const extra = await fire("arrange", () => btn("右侧添加泳道").click());
         assert.equal(extra.items.length, doc.items.length + 1);
         await more();
@@ -411,6 +429,8 @@ try {
         assert.equal(merged.items.length, doc.items.length);
         for (let n = 0; n < 3; n++) await fire("undo", () => p.keyboard.press("Control+z"));
         await figure(row.id).click({ position: { x: 15, y: 10 } });
+        await more();
+        await laneSize("泳道宽度", "width", Math.ceil(row.width + 24), true);
         await more();
         await btn("复制泳道").waitFor();
         await btn("分割线").click();

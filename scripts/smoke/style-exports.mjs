@@ -209,6 +209,8 @@ export async function checkStyleExports(browser, call, url, t, scene, native, la
     if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
     await p.mouse.move(0, 0);
     await p.evaluate(() => document.fonts.ready.then(() => true));
+    // 启动壳开始淡出时已允许点击，此时取色还会混入白色遮罩。
+    await p.locator("#startup").waitFor({ state: "detached" });
     const screen = await p.locator("[data-canvas=page]").evaluate((n) => {
       const m = n.getScreenCTM();
       const d = devicePixelRatio;

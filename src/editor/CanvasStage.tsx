@@ -3011,7 +3011,7 @@ export function CanvasStage({
         />
         <span aria-hidden="true" className="w-scrollbar shrink-0" />
       </div>
-      <ColorStrip targets={colorTargets} onPick={applyBandColor} onOpenSettings={onOpenSettings} />
+      {!actions.focusMode && <ColorStrip targets={colorTargets} onPick={applyBandColor} onOpenSettings={onOpenSettings} />}
       {menu && (
         <ContextMenu
           label={menu.kind === "element" ? t("menu.element") : t("menu.canvas")}

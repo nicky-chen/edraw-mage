@@ -815,13 +815,21 @@ body:has([data-present]),
   min-width: var(--compact-size, theme("spacing.12"));
 }
 
+/* 保留原生窗口的关闭、缩放与拖动区。浏览器没有原生窗口按钮。 */
+[data-window-title="web"]:has(~ [data-focus-mode]),
+[data-window-title="desktop"]:has(~ [data-focus-mode]) > :is([data-title-brand], [data-document-tabs]) { display: none; }
 /* 专注工具在低矮窗口中优先缩小间距，退出按钮始终可达。 */
 [data-focus-tools] > [data-toolbar-grip] { @apply h-4 w-full; }
 [data-focus-tools] > * { @apply shrink-0; }
 [data-focus-tools] .w-16:not(.ribbon-popup *) { @apply w-12; }
+@media (min-height: 660px) {
+  [data-focus-tools] { @apply gap-3; }
+  [data-focus-tools] > button:not([data-toolbar-grip]) { @apply w-full border-y border-border; }
+}
 @media (max-height: 580px) {
   [data-focus-tools] { @apply gap-1; }
 }
 @media (max-height: 450px) {
-  [data-focus-tools] { @apply flex-wrap gap-0; }
+  [data-focus-tools] { @apply grid grid-cols-2 justify-items-center gap-1; }
+  [data-focus-tools] > [data-toolbar-grip] { @apply col-span-2; }
 }

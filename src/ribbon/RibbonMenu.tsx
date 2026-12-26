@@ -302,22 +302,28 @@ export function RibbonMenu<T extends RibbonMenuTriggerProps = RibbonMenuTriggerP
       const trigger = rootRef.current?.getBoundingClientRect();
       if (!trigger) return;
       const location = pinned ? moved.current : null;
+      const rail = !location && rootRef.current?.closest("[data-focus-tools]")?.getBoundingClientRect();
+      const menuWidth = popup.offsetWidth;
+      const side = rail && rail.right + 4 + menuWidth <= window.innerWidth - POPUP_MARGIN
+        ? rail.right + 4
+        : rail && rail.left - 4 - menuWidth >= POPUP_MARGIN
+        ? rail.left - 4 - menuWidth : undefined;
       // 普通下拉不能为了显示整份列表盖住触发器，短窗保留锚点，内容在内部滚动。
       const below = window.innerHeight - POPUP_MARGIN - trigger.bottom - 2;
       const above = trigger.top - POPUP_MARGIN - 2;
       const upwards = !location && above > below && popup.scrollHeight > below;
-      const available = location ? window.innerHeight - POPUP_MARGIN * 2 : upwards ? above : below;
+      const available = location || side !== undefined ? window.innerHeight - POPUP_MARGIN * 2 : upwards ? above : below;
       popup.style.maxHeight = Math.max(0, available) + "px";
       const { width, height } = popup.getBoundingClientRect();
       const fit = (at: number, extent: number, limit: number) =>
         Math.max(POPUP_MARGIN, Math.min(at, limit - extent - POPUP_MARGIN));
       popup.style.left =
         fit(
-          location?.x ?? (align === "end" ? trigger.right - width : trigger.left),
+          location?.x ?? side ?? (align === "end" ? trigger.right - width : trigger.left),
           width,
           window.innerWidth,
         ) + "px";
-      const y = upwards ? trigger.top - height - 2 : trigger.bottom + 2;
+      const y = side !== undefined ? trigger.top : upwards ? trigger.top - height - 2 : trigger.bottom + 2;
       popup.style.top = fit(location?.y ?? y, height, window.innerHeight) + "px";
     };
     const resize = () => {
