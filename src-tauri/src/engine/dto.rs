@@ -1968,7 +1968,7 @@ impl AppSettings {
         self.dictionary = self.dictionary.filter(|v| !v.is_empty());
         self.key_bindings = self.key_bindings.filter(|keys| {
             !keys.is_empty()
-                && keys.len() <= 128
+                && keys.len() <= 256
                 && keys
                     .iter()
                     .all(|(id, combo)| id.len() <= 64 && combo.len() <= 48)

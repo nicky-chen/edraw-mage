@@ -870,6 +870,21 @@ const COMMANDS: CommandEntry[] = [
   },
 ];
 
+/** 只开放能直接执行的动作。需先打开功能区控件的命令不接受录制。 */
+export const shortcutCommands = COMMANDS.filter((entry) => {
+  if (!entry.run || entry.openControl) return false;
+  const { id, groupKey } = entry;
+  if (groupKey === "ribbon.groups.tools")
+    return id !== "home.selectAll" && !id.startsWith("home.select.");
+  if (groupKey === "ribbon.groups.font" || groupKey === "qat.export") return true;
+  if (id.startsWith("symbols.")) return id !== "symbols.select" && id !== "symbols.textTool";
+  if (id.startsWith("view.")) return true;
+  if (id.startsWith("insert.")) return true;
+  if (groupKey === "ribbon.groups.arrange")
+    return !["home.group", "home.ungroup", "home.editTimeline"].includes(id);
+  return ["advanced.spellCheck", "advanced.screenshot", "advanced.dataShapes", "advanced.find"].includes(id);
+});
+
 /** 搜索框触发的额外入参：当前输入、输入变化、回车与上下键。 */
 interface SearchTriggerExtra {
   listId: string;

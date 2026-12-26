@@ -1,6 +1,6 @@
 import { pickWorksheet } from "./workbook.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchSmokeBrowser } from "./browser.mjs";
@@ -170,22 +170,68 @@ try {
         await p.keyboard.press("Control+s");
         await keys.getByText("快捷键已被占用").waitFor();
         await p.keyboard.press("Control+Alt+m");
+        const search=keys.getByRole("searchbox");
+        await search.fill("PDF");
+        await button("导出为PDF").click();
+        await p.keyboard.press("Control+Alt+p");
+        await search.fill("xxx-no-command");
+        await keys.getByRole("status").waitFor();
+        await search.fill("");
+        assert(await button("地图").locator("kbd").count());
         await snap("custom110");
         await button("保存").click();
         const view=control("dialog","键盘快捷键");
         await view.waitFor();
         await p.keyboard.press("Escape");
         await view.waitFor({state:"hidden"});
-        assert.deepEqual((await call("app_settings_get")).key_bindings,[["map","mod+alt+m"]]);
+        assert.deepEqual((await call("app_settings_get")).key_bindings,[["map","mod+alt+m"],["file.export.pdf","mod+alt+p"]]);
+        const [pdf]=await Promise.all([p.waitForEvent("download"),p.keyboard.press("Control+Alt+p")]);
+        assert.equal(readFileSync(await pdf.path()).subarray(0,5).toString(),"%PDF-");
         await p.keyboard.press("Control+Alt+m");
         await control("dialog","插入地图").waitFor();
         await p.keyboard.press("Escape");
         await help();
-        await button("地图").press("Backspace");
+        await button("恢复默认").click();
+        await control("dialog","恢复默认快捷键").getByRole("button",{name:"恢复默认",exact:true}).click();
+        assert.equal(await button("地图").locator("kbd").count(),0);
+        assert.deepEqual((await call("app_settings_get")).key_bindings,[["map","mod+alt+m"],["file.export.pdf","mod+alt+p"]]);
+        await button("返回").click();
+        await control("dialog","保存快捷键改动？").getByRole("button",{name:"保存",exact:true}).click();
+        await view.waitFor();
+        await p.keyboard.press("Escape");
+        assert.equal((await call("app_settings_get")).key_bindings,undefined);
+        // 为每一行分配独立键位，覆盖旧版超过 128 项时保存清空的边界。
+        await help();
+        const rows=keys.locator("fieldset button[aria-pressed]");
+        const combos=["Alt","Alt+Shift","Control+Alt","Control+Alt+Shift"]
+          .flatMap(mod=>[..."abcdefghijklmnopqrstuvwxyz0123456789"].map(k=>mod+"+"+k))
+          .filter(k=>k!=="Control+Alt+v");
+        const n=await rows.count();
+        assert.equal(n,139);
+        for(let i=0;i<n;i++) await rows.nth(i).press(combos[i]);
+        assert.equal(await rows.filter({has:p.locator("kbd")}).count(),n);
+        const capture=()=>rows.evaluateAll(nodes=>nodes.map(node=>({
+          label:node.getAttribute("aria-label"),
+          keys:Array.from(node.querySelectorAll("kbd"),el=>el.textContent),
+        })));
+        const assigned=await capture();
+        await button("保存").click();
+        await view.waitFor();
+        const recorded=(await call("app_settings_get")).key_bindings;
+        for(const i of [0,1]) assert.equal(new Set(recorded.map(pair=>pair[i])).size,n);
+        await p.keyboard.press("Escape");
+        await help();
+        assert.deepEqual(await capture(),assigned);
+        await button("恢复默认").click();
+        await control("dialog","恢复默认快捷键").getByRole("button",{name:"恢复默认",exact:true}).click();
         await button("保存").click();
         await view.waitFor();
         await p.keyboard.press("Escape");
         assert.equal((await call("app_settings_get")).key_bindings,undefined);
+        if(process.env.EM_SHORTCUT_RESULTS) {
+          const results=assigned.map(({label},i)=>({id:recorded[i][0],label}));
+          writeFileSync(process.env.EM_SHORTCUT_RESULTS,JSON.stringify(results,null,2));
+        }
         const originalSize=p.viewportSize();
         const collapse=p.locator("[data-ribbon-collapse]");
         await collapse.click();

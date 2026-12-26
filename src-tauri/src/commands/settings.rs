@@ -52,7 +52,17 @@ pub fn handle_app_settings_set(
     state: &mut EngineState,
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
+    let has_bindings = settings
+        .key_bindings
+        .as_ref()
+        .is_some_and(|keys| !keys.is_empty());
     let settings = settings.normalized();
+    // 读取旧库时容错，写入不合法的自定义键位时则保留上一份，不能误当作恢复默认。
+    if has_bindings && settings.key_bindings.is_none() {
+        return Err(crate::error::AppError::InvalidInput(
+            "自定义快捷键数量或长度超限".into(),
+        ));
+    }
     state.db.save_app_settings(&settings)?;
     state.settings = settings.clone();
     if let Some(editor) = state.editor.as_mut() {
@@ -151,6 +161,30 @@ mod tests {
             key_bindings: None,
             dictionary: None,
         }
+    }
+
+    #[test]
+    fn shortcut_bindings_roundtrip_and_reject_overflow_without_reset() {
+        let mut state = EngineState::in_memory();
+        let mut settings = changed();
+        let keys: Vec<_> = (0..256)
+            .map(|i| (format!("command.{i}"), format!("key.{i}")))
+            .collect();
+        settings.key_bindings = Some(keys);
+        let saved = set(&mut state, settings.clone());
+        assert_eq!(saved, settings);
+        settings
+            .key_bindings
+            .as_mut()
+            .unwrap()
+            .push(("extra".into(), "mod+j".into()));
+        assert!(handle_app_settings_set(&mut state, settings.clone()).is_err());
+        settings.key_bindings = Some(vec![("a".repeat(65), "mod+j".into())]);
+        assert!(handle_app_settings_set(&mut state, settings.clone()).is_err());
+        assert_eq!(state.settings, saved);
+        assert_eq!(state.db.load_app_settings().unwrap(), saved);
+        settings.key_bindings = Some(vec![]);
+        assert!(set(&mut state, settings).key_bindings.is_none());
     }
 
     fn set(state: &mut EngineState, settings: AppSettings) -> AppSettings {

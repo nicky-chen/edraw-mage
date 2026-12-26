@@ -384,6 +384,92 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     }
   });
 
+  it("快捷键按本机命令、格式和分组过滤，空选禁用命令不执行", async () => {
+    const read = vi.spyOn(ipc, "appSettingsGet").mockResolvedValue({
+      key_bindings: [["home.connector.curved", "mod+alt+j"], ["insert.attachment", "mod+alt+p"],
+        ["file.export.svg", "mod+alt+m"]],
+    } as Awaited<ReturnType<typeof ipc.appSettingsGet>>);
+    try {
+      const { actions } = renderRibbon({ scene: testScene({ selection: null }) });
+      fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "键盘快捷键" }));
+      fireEvent.click(screen.getByRole("button", { name: "自定义快捷键" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "自定义快捷键" }));
+      const rows = () => dialog.getAllByRole("button", { pressed: false });
+      expect(rows()).toHaveLength(139);
+      const search = dialog.getByRole("searchbox");
+      const filter = (value: string) => fireEvent.change(search, { target: { value } });
+      filter("EMF");
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]).toHaveTextContent(/svg/i);
+      filter("字体和段落");
+      expect(rows()).toHaveLength(8);
+      filter("xxx-empty");
+      expect(dialog.getByRole("status")).toHaveTextContent("没有匹配的功能");
+      fireEvent.keyDown(search, { key: "m", ctrlKey: true, altKey: true });
+      expect(actions.openExport).not.toHaveBeenCalled();
+      fireEvent.click(dialog.getByRole("button", { name: "返回" }));
+      fireEvent.keyDown(document, { key: "Escape" });
+      const press = (key: string, repeat = false) => fireEvent.keyDown(window, {
+        key, ctrlKey: true, altKey: true, repeat,
+      });
+      press("m");
+      press("m", true);
+      expect(actions.openExport).toHaveBeenCalledExactlyOnceWith("svg");
+      press("j");
+      expect(actions.setFreehandConnector).toHaveBeenCalledWith(false);
+      expect(actions.setConnectorKind).toHaveBeenCalledWith("curved");
+      press("p");
+      expect(actions.openAttachments).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("快捷键按 Esc 询问保存，取消回到录制行，写入失败保留修改再保存", async () => {
+    const read = vi.spyOn(ipc, "appSettingsGet").mockResolvedValue({
+      key_bindings: [["map", "mod+alt+j"], ["brush", "mod+alt+p"]],
+    } as Awaited<ReturnType<typeof ipc.appSettingsGet>>);
+    const write = vi.spyOn(ipc, "appSettingsSet").mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(async (settings) => settings);
+    try {
+      renderRibbon();
+      fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "键盘快捷键" }));
+      const customize = () => fireEvent.click(screen.getByRole("button", { name: "自定义快捷键" }));
+      customize();
+      const row = () => within(screen.getByRole("dialog", { name: "自定义快捷键" }))
+        .getByRole("button", { name: "地图" });
+      const record = (key: string) => {
+        fireEvent.click(row());
+        fireEvent.keyDown(row(), { key, ctrlKey: true, altKey: true });
+        fireEvent.keyDown(row(), { key: "Escape" });
+      };
+      record("j");
+      expect(screen.queryByRole("dialog", { name: "保存快捷键改动？" })).toBeNull();
+      customize();
+      record("m");
+      const question = () => screen.getByRole("dialog", { name: "保存快捷键改动？" });
+      fireEvent.keyDown(question(), { key: "Escape" });
+      await waitFor(() => expect(row()).toHaveFocus());
+      expect(row()).toHaveTextContent(/m/i);
+      expect(write).not.toHaveBeenCalled();
+      fireEvent.keyDown(row(), { key: "Escape" });
+      fireEvent.click(within(question()).getByRole("button", { name: "保存" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("无法读写快捷键");
+      expect(row()).toHaveTextContent(/m/i);
+      fireEvent.click(within(screen.getByRole("dialog", { name: "自定义快捷键" }))
+        .getByRole("button", { name: "保存" }));
+      await screen.findByRole("button", { name: "自定义快捷键" });
+      expect(write).toHaveBeenLastCalledWith(expect.objectContaining({
+        key_bindings: [["brush", "mod+alt+p"], ["map", "mod+alt+m"]],
+      }));
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
+
   it("撤销 / 重做与返回首页照常", () => {
     const view = renderRibbon();
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));

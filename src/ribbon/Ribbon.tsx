@@ -561,7 +561,7 @@ export function Ribbon({
             disabled={!onOpenSettings}
             onClick={onOpenSettings}
           />
-          <HelpMenu />
+          <HelpMenu goHome={onBack} openSettings={onOpenSettings} />
           <button
             type="button"
             data-ribbon-collapse

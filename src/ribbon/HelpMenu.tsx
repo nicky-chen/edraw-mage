@@ -1,3 +1,4 @@
+import { shortcutCommands } from "./commandSearch";
 import { pasteAvailable, toggleBrush } from "./clipboardTools";
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -31,19 +32,29 @@ const basic: Command[] = [
   ["texts", "menu.selectAllTexts", (a) => a.selectByKind(["text"])],
   ["symbol", "ribbon.saveSymbol", (a) => a.saveSelectionAsSymbol()],
 ];
-const insertion: Command[] = [
-  ["page", "ribbon.blankPage", (a) => a.addPage()],
-  ["image", "ribbon.image", (a) => a.insertImage()],
-  ["chart", "ribbon.chart", (a) => a.openMaterials("chart")],
-  ["map", "ribbon.map", (a) => a.openMap()],
-  ["formula", "ribbon.formula", (a) => a.openFormula()],
-  ["qr", "ribbon.qr", (a) => a.openQrCode()],
-  ["timeline", "ribbon.timeline", (a) => a.openTimeline()],
-  ["mermaid", "ribbon.codeDiagram", (a) => a.openMermaid()],
-  ["vector", "ribbon.vectorText", (a) => a.openVectorText()],
-  ["vertical", "ribbon.verticalText", (a) => a.openVertical()],
-  ["comment", "ribbon.comment", (a) => a.toggleComments()],
+// 设置库中的旧标识保持不变，新增操作直接沿用命令表标识。
+const legacy: Record<string, string> = {
+  "insert.blankPage": "page", "insert.picture": "image", "insert.chart": "chart",
+  "insert.map": "map", "insert.formula": "formula", "insert.qr": "qr",
+  "insert.timeline": "timeline", "insert.mermaid": "mermaid", "insert.text": "vector",
+  "insert.vertical": "vertical", "insert.comments": "comment",
+};
+const extra: Command[] = [["pencil", "ribbon.pencil", (a) => a.setDrawTool("pencil")]];
+const commands = new Map(shortcutCommands.map((c) => [legacy[c.id] ?? c.id, c]));
+const sections = [
+  "helpMenu.basic", "helpMenu.insert", "ribbon.groups.tools", "ribbon.groups.font",
+  "ribbon.groups.arrange", "tabs.symbols", "tabs.view", "tabs.advanced", "qat.export",
 ];
+type BindingRow = { id: string; labelKey: string; keywords?: string[] };
+const groups = new Map(sections.map((key) => [key, [] as BindingRow[]]));
+for (const [id, labelKey] of basic) groups.get("helpMenu.basic")!.push({ id, labelKey });
+for (const [id, entry] of commands) {
+  const group = entry.tab === "insert" ? "helpMenu.insert" :
+    entry.tab === "home" ? entry.groupKey : "tabs." + entry.tab;
+  groups.get(group)!.push({ id, labelKey: entry.labelKey, keywords: entry.keywords });
+}
+groups.get("helpMenu.insert")!.push({ id: "table", labelKey: "ribbon.table" });
+for (const [id, labelKey] of extra) groups.get("ribbon.groups.tools")!.push({ id, labelKey });
 const fixed = [
   ["new", "mod+n"],
   ["open", "mod+o"],
@@ -114,7 +125,10 @@ export const HelpDialogContext = createContext<{
   show: (next: HelpDialog) => void;
 } | null>(null);
 
-export function HelpMenu() {
+export function HelpMenu({ goHome, openSettings }: {
+  goHome: () => void;
+  openSettings?: () => void;
+}) {
   const { t } = useTranslation();
   const files = useContext(ProjectContext);
   const actions = useEditorActions();
@@ -163,9 +177,17 @@ export function HelpMenu() {
       else if (!reserved.has(combo)) {
         const id = bindings.find(([, key]) => key === combo)?.[0];
         if (id === "table") run = () => show("table");
-        else {
-          const entry = [...basic, ...insertion].find(([name]) => name === id);
-          if (entry) run = () => entry[2](actions);
+        else if (id) {
+          const command = commands.get(id);
+          if (command) {
+            run = () => {
+              if (!command.available || command.available(actions, files))
+                command.run?.({ actions, files, goHome, openSettings: () => openSettings?.() });
+            };
+          } else {
+            const entry = [...basic, ...extra].find(([name]) => name === id);
+            if (entry) run = () => entry[2](actions);
+          }
         }
       }
       if (run) {
@@ -176,7 +198,7 @@ export function HelpMenu() {
     }
     window.addEventListener("keydown", handle, true);
     return () => window.removeEventListener("keydown", handle, true);
-  }, [doc, dialog, actions, bindings, files, show]);
+  }, [doc, dialog, actions, bindings, files, show, goHome, openSettings]);
   return (
     <>
       <RibbonMenu
@@ -268,15 +290,28 @@ function KeysDialog({
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<Keys | null>(null);
+  const [question, ask] = useState<"defaults" | "leave" | null>(null);
+  const [query, setQuery] = useState("");
   const [selected, select] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const mac = isMacPlatform();
   const label = (id: string) => t(`helpMenu.${id}`);
   const reset = () => {
+    ask(null);
+    setQuery("");
     setDraft(null);
     select("");
     setError("");
+  };
+  const leave = () => {
+    if (saving) return;
+    if (!draft) return close();
+    const bindings = (keys: Keys) => keys.map(([id, key]) => JSON.stringify([id, key])).sort();
+    const saved = bindings(initial);
+    if (initial.length !== draft.length || bindings(draft).some((pair, i) => saved[i] !== pair))
+      ask("leave");
+    else reset();
   };
   async function customize() {
     setError("");
@@ -294,7 +329,8 @@ function KeysDialog({
     }
   }
   async function commit() {
-    if (!draft) return;
+    if (!draft || saving) return;
+    ask(null);
     setSaving(true);
     try {
       await save(draft);
@@ -307,7 +343,7 @@ function KeysDialog({
   }
   const heading = (id: string) => (
     <h3 className="flex items-center gap-2 h-10 my-2 text-sm font-bold before:block before:w-1 before:h-3 before:rounded-sm before:bg-primary">
-      {label(id)}
+      {t(id)}
     </h3>
   );
   const row = (name: string, combos: readonly string[], id?: string) => {
@@ -392,8 +428,14 @@ function KeysDialog({
       </div>
     );
   };
-  const editable = (commands: string[][]) =>
-    commands.map(([id, key]) =>
+  const needle = query.trim().toLowerCase();
+  const matching = [...groups].map(([title, rows]) => ({
+    title,
+    rows: rows.filter(({ labelKey, keywords }) =>
+      !needle || [t(title), t(labelKey), ...(keywords ?? [])].join(" ").toLowerCase().includes(needle)),
+  })).filter(({ rows }) => rows.length);
+  const editable = (rows: BindingRow[]) =>
+    rows.map(({ id, labelKey: key }) =>
       row(
         t(key),
         (draft ?? initial).filter(([name]) => name === id).map(([, combo]) => combo),
@@ -407,16 +449,11 @@ function KeysDialog({
         r.combos.map((combo) => combo.join("+")),
       ),
     );
-  return (
+  const editor = (
     <Modal
       title={label(draft ? "customize" : "keys")}
       centeredTitle
-      onClose={() => {
-        if (!saving) {
-          if (draft) reset();
-          else close();
-        }
-      }}
+      onClose={leave}
       className="w-keys-width h-keys-height max-w-full max-h-full"
     >
       <div className="flex flex-wrap items-center justify-end px-6 pt-2 pb-5 gap-3">
@@ -426,18 +463,19 @@ function KeysDialog({
               <p>{label("how")}</p>
               <p>{label("remove")}</p>
             </div>
+            <input type="search" aria-label={label("search")} placeholder={label("search")}
+              value={query} disabled={saving}
+              onChange={(e) => { setQuery(e.target.value); select(""); setError(""); }}
+              className="h-8 flex-1 min-w-32 rounded-md border border-border bg-background px-2 text-xs" />
             <Button
               size="sm"
               variant="outline"
-              disabled={saving}
-              onClick={() => {
-                setDraft([]);
-                setError("");
-              }}
+              disabled={saving || draft.length === 0}
+              onClick={() => ask("defaults")}
             >
               {label("defaults")}
             </Button>
-            <Button size="sm" variant="outline" disabled={saving} onClick={reset}>
+            <Button size="sm" variant="outline" disabled={saving} onClick={leave}>
               {label("back")}
             </Button>
             <Button size="sm" disabled={saving} onClick={() => void commit()}>
@@ -465,19 +503,62 @@ function KeysDialog({
         disabled={saving}
         className="min-h-0 flex-1 overflow-auto overscroll-contain px-6 pb-6"
       >
-        {heading("basic")}
-        {!draft &&
-          fixed.map(([id, combo]) =>
-            row(t(`qat.fileMenu.${id}`), id === "saveAs" ? ["f12", combo] : [combo]),
-          )}
-        {!draft && row(t("ribbon.clipboard.pasteSpecialTitle"), [PASTE_SPECIAL])}
-        {!draft && group(EDITOR_SHORTCUTS)}
-        {editable(basic.map(([id, key]) => [id, key]))}
-        {heading("insert")}
-        {editable([...insertion.map(([id, key]) => [id, key]), ["table", "ribbon.table"]])}
-        {!draft && heading("slides")}
+        {matching.map(({ title, rows }) => (
+          <Fragment key={title}>
+            {heading(title)}
+            {!draft && title === "helpMenu.basic" && (
+              <>
+                {fixed.map(([id, combo]) =>
+                  row(t(`qat.fileMenu.${id}`), id === "saveAs" ? ["f12", combo] : [combo]),
+                )}
+                {row(t("ribbon.clipboard.pasteSpecialTitle"), [PASTE_SPECIAL])}
+                {group(EDITOR_SHORTCUTS)}
+              </>
+            )}
+            {editable(rows)}
+          </Fragment>
+        ))}
+        {!matching.length && <p role="status" className="text-xs text-muted-foreground">{t("qat.searchNone")}</p>}
+        {!draft && heading("helpMenu.slides")}
         {!draft && group(SLIDESHOW_SHORTCUTS)}
       </fieldset>
     </Modal>
+  );
+  return (
+    <>
+      {editor}
+      {question && (
+        <Modal
+          title={label(question === "defaults" ? "resetTitle" : "saveChanges")}
+          onClose={() => ask(null)}
+          className="w-dialog-w max-w-full"
+        >
+          {question === "defaults" && <p className="px-6 pb-4 text-sm">{label("resetHint")}</p>}
+          <div className="flex flex-wrap justify-end gap-2 px-6 pb-5">
+            <Button size="sm" variant="outline" onClick={() => ask(null)}>
+              {t("common.cancel")}
+            </Button>
+            {question === "defaults" ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  ask(null);
+                  setDraft([]);
+                  setError("");
+                  select("");
+                }}
+              >
+                {label("defaults")}
+              </Button>
+            ) : (
+              <>
+                <Button size="sm" variant="outline" onClick={reset}>{label("discard")}</Button>
+                <Button size="sm" onClick={() => void commit()}>{label("save")}</Button>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
