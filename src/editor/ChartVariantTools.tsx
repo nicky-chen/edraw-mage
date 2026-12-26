@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
   chartValue,
+  chartSeriesLabels,
   chartSettings,
   type ChartSetting,
   chartVariants,
@@ -49,6 +50,9 @@ function Compare({
     };
   }, [source, kind, t]);
   if (!data || (!images && !failed)) return null;
+  const labels = chartSeriesLabels(data.names, data.rows.length, (index) =>
+    t("chartEdit.name", { index }),
+  );
   return (
     <div
       data-chart-compare=""
@@ -87,8 +91,7 @@ function Compare({
           <div aria-live="polite" className="flex flex-wrap justify-center gap-2 tabular-nums">
             {data.rows.map((row, i) => (
               <span key={i}>
-                {data.names[i] || t("chartEdit.name", { index: i + 1 })} ·{" "}
-                {chartValue(source, row[index], i)}
+                {labels[i]} · {chartValue(source, row[index], i)}
               </span>
             ))}
           </div>

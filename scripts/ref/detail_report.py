@@ -69,6 +69,10 @@ def interaction_anchor(name, value):
         "分类间距", "序列间距", "分段数量", "仪表上限", "仪表下限", "玫瑰图类型", "显示轴线", "显示刻度",
     }:
         return "嵌入图表部分对应", "嵌入图表的对应设置见 chart-gallery.mjs、renderChart.test.ts，未核对参考端缺省值"
+    if name == "ChartDataWidget" and value in {"重置样例数据", "导入", "导出", "导出为CSV", "导出为XLSX"}:
+        return "图表数据表对应", "样例恢复、局部撤销、重导入与 CSV/XLSX 回读，见 chart-gallery.mjs、insert.mjs"
+    if name == "EditChartDialog" and value in {"文本文件 (*.txt)", "从文件加载数据", "导出图表数据"}:
+        return "嵌入图表部分对应", "UTF-8 逗号或制表符 TXT，CSV/TSV/XLSX。未涵盖旧版二进制工作簿"
     if name == "FloatMapWidget":
         if value in {"图例位置", "图例大小", "左上角", "右上角", "左下角", "右下角"}:
             return "地图图例对应", "四角、横竖、三种大小，见 data-map.mjs"

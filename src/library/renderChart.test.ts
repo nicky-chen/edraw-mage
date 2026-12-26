@@ -256,3 +256,18 @@ it("单系列图显示排序按源类别取色，超过八项的自定义配色�
     ).toBeUndefined();
   }
 });
+
+it("重名系列各用自身颜色，预览和正常渲染一致", async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const { renderChart } = await import("./renderChart");
+  for (const kind of ["bar", "line", "area", "bubble", "radar", "scatter"] as const) {
+    const spec = { ...sampleChart(kind), data: "12 23 14\n17 18 11", names: "A,A" };
+    for (const highlight of [undefined, 1]) {
+      const svg = atob(renderChart(spec, String, highlight).data_url.split(",")[1]).split(
+        "<metadata",
+      )[0];
+      for (const color of spec.colors.slice(0, 2))
+        expect(svg.includes(color), kind + " " + color).toBe(true);
+    }
+  }
+});

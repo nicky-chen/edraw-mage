@@ -14,6 +14,7 @@ import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import {
   defaultDisplay,
   chartValue,
+  chartSeriesLabels,
   chartColor,
   usesRightAxis,
   isHorizontal,
@@ -54,6 +55,10 @@ export function renderChart(
   const chart = init(null, undefined, { renderer: "svg", ssr: true, width, height });
   try {
     const single = isSingle(kind);
+    const seriesLabels = chartSeriesLabels(names, rows.length, seriesName);
+    const categoryLabels = single
+      ? chartSeriesLabels(categories, categories.length, String)
+      : categories;
     const left = legend.endsWith("Left");
     const right = legend.endsWith("Right");
     const centerX = left ? "60%" : right ? "40%" : "50%";
@@ -154,7 +159,7 @@ export function renderChart(
           formatter: (v: number) => chartValue(spec, v),
           fontSize: 16,
         },
-        data: [{ value, name: categories[index] }],
+        data: [{ value, name: categoryLabels[index] }],
       }));
     };
     const series = rows.map((row, i) => {
@@ -166,7 +171,7 @@ export function renderChart(
       const secondary = usesRightAxis(spec, i);
       const yAxisIndex = secondary && hasLeft ? 1 : 0;
       const markers = overrides ? { symbol: overrides.symbol, symbolSize: overrides.size } : {};
-      const name = names[i] || seriesName(i + 1);
+      const name = seriesLabels[i];
       const label = {
         show: labels !== "hidden",
         ...(percent || d.unit || d.rightUnit || d.grouping || (d.decimals ?? -1) >= 0
@@ -207,7 +212,7 @@ export function renderChart(
       if (single) {
         const data = row.map((value, index) => ({
           value,
-          name: categories[index],
+          name: categoryLabels[index],
           itemStyle: { color: chartColor(spec, parsed.indices[index]) },
         }));
         if (kind === "funnel")

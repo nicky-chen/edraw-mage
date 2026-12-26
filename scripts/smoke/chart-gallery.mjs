@@ -252,6 +252,53 @@ try {
           await button(t.common.apply).click();
           const raw = await values.inputValue();
           assert(raw.startsWith("12.50"));
+          if (type === "stacked") {
+            const upload = dialog.locator('input[type="file"]');
+            const names = [1, 2].map((i) => c.name.replace("{{index}}", i));
+            const categories = ["A,B", "2", "3", "4", "5", "6"];
+            const rows = raw.split("\n").map((line) => line.split(" "));
+            const load = async (file, sep, order) => {
+              const table = [
+                ["", ...order.map((i) => names[i])],
+                ...categories.map((label, r) => [label, ...order.map((i) => rows[i][r])]),
+              ];
+              const text = table
+                .map((line) =>
+                  line.map((value) => '"' + value.replaceAll('"', '""') + '"').join(sep),
+                )
+                .join("\r\n");
+              await upload.setInputFiles({
+                name: file,
+                mimeType: "text/plain",
+                buffer: Buffer.from("\uFEFF" + text),
+              });
+              await dialog.getByRole("status").filter({ hasText: file }).waitFor();
+            };
+            await load("reverse.txt", "\t", [1, 0]);
+            assert.equal(await values.inputValue(), rows[1].join(" ") + "\n" + rows[0].join(" "));
+            await setting(c.series).click();
+            await combo(c.series).selectOption("0");
+            assert.equal(await combo(c.axisSide).inputValue(), "right");
+            assert.equal(await combo(c.seriesType).inputValue(), "line");
+            await p.keyboard.press("Escape");
+            assert.equal(
+              await dialog.getByLabel(c.color + " 1", { exact: true }).inputValue(),
+              "#a70b23",
+            );
+            await load("restore.TXT", ",", [0, 1]);
+            assert.equal(await values.inputValue(), raw);
+            assert.equal(
+              await dialog.getByLabel(c.color + " 2", { exact: true }).inputValue(),
+              "#a70b23",
+            );
+            await upload.setInputFiles({
+              name: "invalid.txt",
+              mimeType: "text/plain",
+              buffer: Buffer.from("x,y\nA,5\nB,=3+4"),
+            });
+            await dialog.getByRole("alert").waitFor();
+            assert.equal(await values.inputValue(), raw);
+          }
           await button(t.chartEdit.apply).click();
           await chart.waitFor();
           const box = await chart.boundingBox();

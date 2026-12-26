@@ -280,3 +280,19 @@ it("双轴和玫瑰图设置不读取非法枚举、倒置范围或外部背景"
     expect(readChart(asset({ ...spec, display }))).toBeUndefined();
   }
 });
+
+it("图例重名编号避开已有名称，原始系列名和文件表头保持原样", async () => {
+  const { chartSeriesLabels } = await import("./chartSpec");
+  const names = ["North", "North", "North (2)", "North", "5", ""];
+  expect(chartSeriesLabels(names, 6, String)).toEqual([
+    "North",
+    "North (3)",
+    "North (2)",
+    "North (4)",
+    "5",
+    "6",
+  ]);
+  const spec = { ...sampleChart("line"), names: "A,A", data: "1 2\n3 4" };
+  expect(chartSheet(spec, "x", String)?.[0]).toEqual(["x", "A", "A"]);
+  expect(readChart(asset(spec))).toEqual(spec);
+});

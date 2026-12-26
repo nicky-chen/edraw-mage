@@ -270,6 +270,24 @@ export function chartValue(spec: ChartSpec, value: number, series?: number) {
   return label + (percent ? "%" : (unit ?? ""));
 }
 
+// 渲染器按名称合并图例并分配颜色。生成仅供界面用的唯一名称，避免把重名列画成同一组。
+export function chartSeriesLabels(names: string[], count: number, fallback: (n: number) => string) {
+  const raw = Array.from({ length: count }, (_, i) => names[i]?.trim() || fallback(i + 1));
+  const reserved = new Set(raw);
+  const seen = new Set<string>();
+  return raw.map((name) => {
+    let label = name;
+    if (seen.has(name)) {
+      let i = 2;
+      do {
+        label = name + " (" + i++ + ")";
+      } while (reserved.has(label) || seen.has(label));
+    }
+    seen.add(label);
+    return label;
+  });
+}
+
 export function joinChartNames(list: string[]) {
   return list
     .map((name) => (/[,，"]/.test(name) ? '"' + name.replaceAll('"', '""') + '"' : name))

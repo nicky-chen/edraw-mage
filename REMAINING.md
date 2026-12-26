@@ -287,3 +287,7 @@ macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，�
 - 新增独立刻度、轴上下限与分段、柱间距、系列线宽和线型、扇区标签与玫瑰图模式。纵向非百分比图可设左右轴，标题、单位和上下限分开。数据表仍保存原始数值。
 - [图表交互回归](scripts/smoke/chart-gallery.mjs)覆盖 22 个图种、三种语言和两种浏览器内核，逐个插入、回编、浮栏修改与两次撤销。另覆盖双轴混合图和小窗口菜单。820 × 366 时旧菜单底部超出 46 像素，修复后可在菜单内滚动到最后一项。
 - [渲染回归](src/library/renderChart.test.ts)核对实际 SVG 路径、标题颜色、刻度及单位，[数据回归](src/lib/chartSpec.test.ts)覆盖旧图回读与非法设置。[模板工作区回归](scripts/smoke/catalog-workspaces.mjs)设定 EM_TEMPLATE_TOOLS 后按 1454、960、595 三档宽度检查 57 个模板代表对象的浮栏命中。此项仅说明入口可达。
+
+### 图表数据表与导入复查
+
+参考本地 ChartDataWidget、EditChartDialog 和系列设置索引，并对照本地 edraw 工作区 grapheditor/Menus.js、Format.js 的按当前位置增删行列。数据表支持表内撤销重做、样例数据恢复和行列移动，系列样式、轴侧与单系列类别颜色跟随数据。重导入按名称和同名顺序匹配，所有名称均改变时按位置保留。新增 UTF-8 逗号或制表符 TXT，未扩展到旧版二进制工作簿。[草稿回归](src/lib/chartGridDraft.test.ts)覆盖所有图种和第一百个类别，[交互回归](scripts/smoke/chart-gallery.mjs)另验重排后导入、恢复原序、不合法文件保留草稿与表内历史隔离。图例重名只在显示时编号，原表名称不改。

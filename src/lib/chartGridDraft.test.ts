@@ -14,6 +14,7 @@ import {
   editGrid,
   gridActions,
   gridResult,
+  importChartSheet,
   resetGrid,
   setGridColor,
   writeGrid,
@@ -127,4 +128,70 @@ it("多单元格粘贴扩列，越界和不齐的块整块拒绝，不覆盖草�
   expect(gridResult(expanded)?.data.split("\n")).toHaveLength(8);
   expect(gridActions(expanded, at).addSeries).toBe(false);
   expect(writeGrid(sheet(sampleChart("gauge")), at, [["1", "2"]])).toBeNull();
+});
+
+it("重导入按名称及同名的出现顺序跟随系列，新增系列不继承删除项的专属轴", () => {
+  const spec = {
+    ...sampleChart("line"),
+    names: "A,B,A",
+    data: "4 5\n1 2\n2 3",
+    display: {
+      ...defaultDisplay,
+      series: [
+        defaultSeries,
+        { ...defaultSeries, rightAxis: true },
+        { ...defaultSeries, lineWidth: 8 },
+      ],
+    },
+  };
+  const replace = (labels: string[]) =>
+    importChartSheet(
+      spec,
+      [
+        ["x", ...labels],
+        ["x", ...labels.map(() => "11")],
+        ["y", ...labels.map(() => "12")],
+      ],
+      String,
+    )!;
+  const same = replace(["A", "A", "B"]);
+  expect(same.colors.slice(0, 3)).toEqual([spec.colors[0], spec.colors[2], spec.colors[1]]);
+  expect(same.display?.series[1].lineWidth).toBe(8);
+  expect(same.display?.series[2].rightAxis).toBe(true);
+  const changed = replace(["B", "C", "A"]);
+  expect(changed.display?.series[0].rightAxis).toBe(true);
+  expect(changed.display?.series[1]).toEqual(defaultSeries);
+  const fresh = replace(["X", "Y", "Z"]);
+  expect(fresh.display).toEqual(spec.display);
+  expect(
+    importChartSheet(
+      spec,
+      [
+        ["", "a"],
+        ["x", "1"],
+      ],
+      String,
+    ),
+  ).toBeNull();
+});
+
+it("单系列按类别匹配，按值排序时仍依照原表顺序", () => {
+  const spec = {
+    ...sampleChart("pie"),
+    data: "1 2 3",
+    categories: "A,B,C",
+    display: { ...defaultDisplay, order: "descending" as const },
+  };
+  const next = importChartSheet(
+    spec,
+    [
+      ["", "a"],
+      ["B", "1"],
+      ["C", "3"],
+      ["A", "2"],
+    ],
+    String,
+  )!;
+  expect(next.colors.slice(0, 3)).toEqual([spec.colors[1], spec.colors[2], spec.colors[0]]);
+  expect(chartData(next)?.categories).toEqual(["C", "A", "B"]);
 });

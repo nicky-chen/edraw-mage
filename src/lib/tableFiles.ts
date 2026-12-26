@@ -9,14 +9,25 @@ export interface TableSource {
   read: (index: number) => Promise<string[][]>;
 }
 
+interface TableLimits {
+  rows: number;
+  cols: number;
+  allowText?: boolean;
+}
+
 function checked(values: string[][] | null) {
   if (!values || new TextEncoder().encode(values.flat().join("")).length > 1024 * 1024)
     throw Error("table");
   return values;
 }
 
-async function openTableFile(file: File, limits = { rows: 20, cols: 20 }): Promise<TableSource> {
-  if (file.size > 5 * 1024 * 1024 || !/\.(csv|tsv|xlsx)$/i.test(file.name)) throw Error("table");
+async function openTableFile(
+  file: File,
+  limits: TableLimits = { rows: 20, cols: 20 },
+): Promise<TableSource> {
+  const plain = limits.allowText && /\.txt$/i.test(file.name);
+  if (file.size > 5 * 1024 * 1024 || (!plain && !/\.(csv|tsv|xlsx)$/i.test(file.name)))
+    throw Error("table");
   const bytes = await file.arrayBuffer();
   const name = file.name;
   if (/\.xlsx$/i.test(name)) {
@@ -29,10 +40,11 @@ async function openTableFile(file: File, limits = { rows: 20, cols: 20 }): Promi
     };
   }
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const tab = /\.tsv$/i.test(name) || (plain && text.split(/[\r\n]/, 1)[0].includes("\t"));
   return {
     name,
     names: [],
-    read: async () => checked(readTableText(text, /\.tsv$/i.test(name) ? "\t" : ",", limits)),
+    read: async () => checked(readTableText(text, tab ? "\t" : ",", limits)),
   };
 }
 
@@ -40,7 +52,7 @@ async function openTableFile(file: File, limits = { rows: 20, cols: 20 }): Promi
 export async function readTableFile(
   file: File | TableSource,
   index: number,
-  limits = { rows: 20, cols: 20 },
+  limits: TableLimits = { rows: 20, cols: 20 },
 ): Promise<{ book: TableSource } | { name: string; values: string[][]; date1904?: boolean }> {
   const existing = "names" in file;
   const source = existing ? file : await openTableFile(file, limits);

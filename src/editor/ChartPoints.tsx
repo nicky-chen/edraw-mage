@@ -1,12 +1,20 @@
+import { useTranslation } from "react-i18next";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useImageAsset } from "@/lib/imageSources";
-import { readChart, chartData, isRadar, chartValue } from "@/lib/chartSpec";
+import {
+  readChart,
+  chartData,
+  isRadar,
+  chartValue,
+  chartSeriesLabels,
+  isSingle,
+} from "@/lib/chartSpec";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { itemTransform } from "@/rendering/SvgScene";
 
 // 仅复用图表渲染器已写入的点轮廓和行列序号，绝不挂载原 SVG 或它的属性集合。
-function pointShapes(url?: string) {
+function pointShapes(url: string | undefined, fallback: (index: number) => string) {
   const spec = readChart(url);
   if (!url || !spec) return [];
   const data = chartData(spec);
@@ -14,6 +22,10 @@ function pointShapes(url?: string) {
   const xml = atob(url.slice(url.indexOf(",") + 1));
   if (/<!doctype|<!entity/i.test(xml)) return [];
   const svg = new DOMParser().parseFromString(xml, "image/svg+xml");
+  const names = chartSeriesLabels(data.names, data.rows.length, fallback);
+  const categories = isSingle(spec.kind)
+    ? chartSeriesLabels(data.categories, data.categories.length, String)
+    : data.categories;
   const counters = new Map<number, number>();
   const shapes = [];
   for (const node of svg.querySelectorAll("path[ecmeta_data_index],polygon[ecmeta_data_index]")) {
@@ -34,7 +46,11 @@ function pointShapes(url?: string) {
     const transform = node.getAttribute("transform") ?? undefined;
     if (transform && !/^matrix\([0-9eE.,+\s-]+\)$/.test(transform)) continue;
     if (!(d || points) || (d ?? points ?? "").length > 8192) continue;
-    const label = [data.names[series], data.categories[index], chartValue(spec, val, series)]
+    const label = [
+      data.rows.length > 1 ? names[series] : data.names[series],
+      categories[index],
+      chartValue(spec, val, series),
+    ]
       .filter(Boolean)
       .join(" · ");
     shapes.push({ d, points, transform, label });
@@ -44,7 +60,11 @@ function pointShapes(url?: string) {
 
 export function ChartPoints({ item }: { item: RenderItem }) {
   const asset = useImageAsset(item.href);
-  const shapes = useMemo(() => pointShapes(asset?.data_url), [asset]);
+  const { t } = useTranslation();
+  const shapes = useMemo(
+    () => pointShapes(asset?.data_url, (index) => t("chartEdit.name", { index })),
+    [asset, t],
+  );
   const [tip, setTip] = useState<{ x: number; y: number; label: string }>();
   if (!shapes.length) return null;
   return (

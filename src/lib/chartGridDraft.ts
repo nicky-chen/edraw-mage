@@ -179,3 +179,30 @@ export function editGrid(
 export function gridResult(draft: GridDraft) {
   return chartFromSheet(draft.spec, draft.cells);
 }
+
+// 文件可能重新排过行列，按原始顺序逐次消费同名项。表内改名仍直接走 gridResult。
+export function importChartSheet(spec: ChartSpec, values: string[][], name: (n: number) => string) {
+  const next = chartFromSheet(spec, values);
+  if (!next) return null;
+  const original = chartSheet(spec, "", name);
+  if (!original) return next;
+  const labels = (table: string[][]) =>
+    (isSingle(spec.kind) ? table.slice(1).map((row) => row[0]) : table[0].slice(1)).map((label) =>
+      label.trim(),
+    );
+  const before = labels(original);
+  const after = labels(values);
+  const available = new Set(before.keys());
+  const sources = after.map((label) => {
+    const index = before.findIndex((text, i) => !!label && text === label && available.has(i));
+    if (index < 0) return null;
+    available.delete(index);
+    return index;
+  });
+  const positional = sources.every((source) => source === null);
+  const matched = sources.map(
+    (source, i) => source ?? ((positional || !after[i]) && available.has(i) ? i : null),
+  );
+  if (matched.length === before.length && matched.every((v, i) => v === i)) return next;
+  return remap(next, matched);
+}

@@ -1,4 +1,5 @@
 import colors from "@/lib/documentColors.json";
+import { importChartSheet } from "@/lib/chartGridDraft";
 import { ChartGrid } from "./ChartGrid";
 import { chartRenderer } from "@/library/chartRenderer";
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +20,7 @@ import {
   isHorizontal,
   isPercent,
   chartValue,
+  chartSeriesLabels,
   joinChartNames,
   defaultDisplay,
   changeChartType,
@@ -30,7 +32,6 @@ import {
   legendPositions,
   chartLabelKey,
   chartData,
-  chartFromSheet,
   chartSheet,
   isSingle,
   kinds,
@@ -108,6 +109,9 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
         {t(spec.kind === "gauge" ? "chartEdit.gaugeHint" : "chartEdit.invalid")}
       </p>
     );
+  const labels = chartSeriesLabels(data.names, data.rows.length, (index) =>
+    t("chartEdit.name", { index }),
+  );
   const pending = result?.spec !== spec;
   if (pending && (!ready || !result?.image)) return <p role="status">{t("rail.loading")}</p>;
   return result?.image ? (
@@ -133,7 +137,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
           aria-label={t("chartEdit.series")}
         >
           {data.rows.map((row, index) => {
-            const label = data.names[index] || t("chartEdit.name", { index: index + 1 });
+            const label = labels[index];
             return (
               <button
                 type="button"
@@ -238,13 +242,13 @@ export function EChartForm({
     setFileError("");
     try {
       if (!("names" in file)) setBook(null);
-      const result = await readTableFile(file, index, { rows: 101, cols: 9 });
+      const result = await readTableFile(file, index, { rows: 101, cols: 9, allowText: true });
       if ("book" in result) {
         setBook(result.book);
         return;
       }
       const { name, values } = result;
-      const next = chartFromSheet(spec, values);
+      const next = importChartSheet(spec, values, (index) => t("chartEdit.name", { index }));
       if (!next) throw Error("chart");
       select(next);
       setNotice(t("chartEdit.loaded", { file: name, count: values.length - 1 }));
@@ -425,7 +429,7 @@ export function EChartForm({
                   hidden
                   aria-label={t("table.importFile")}
                   ref={sheetInput}
-                  accept=".csv,.tsv,.xlsx"
+                  accept=".csv,.tsv,.txt,.xlsx"
                   onChange={(event) => {
                     const file = event.currentTarget.files?.[0];
                     event.currentTarget.value = "";
@@ -746,6 +750,7 @@ function ChartOptions({
   const count = Math.min(8, spec.data.trim().split(/[\r\n]+/).length);
   const current = Math.min(index, count - 1);
   const names = chartNames(spec.names);
+  const labels = chartSeriesLabels(names ?? [], count, (index) => t("chartEdit.name", { index }));
   const base =
     spec.kind === "bubble"
       ? { ...defaultSeries, symbol: "circle" as const, size: 42 }
@@ -949,7 +954,7 @@ function ChartOptions({
           >
             {Array.from({ length: count }, (_, i) => (
               <option key={i} value={i}>
-                {names?.[i] || t("chartEdit.name", { index: i + 1 })}
+                {labels[i]}
               </option>
             ))}
           </select>
