@@ -8,6 +8,7 @@
 // 这个模块不进 i18n（架构策略里 lib 不依赖 i18n）：给用户看的文案——没标题时的文件名、
 // 「另存为」里的文件类型名、出错提示——由调用方按当前语言传进来。
 
+import type { ImageAsset } from "./types/bindings/ImageAsset";
 import type { SceneDto } from "./types/bindings/SceneDto";
 import type { ExportSvgRequest } from "./types/bindings/ExportSvgRequest";
 import type { ExportPdfRequest } from "./types/bindings/ExportPdfRequest";
@@ -350,6 +351,7 @@ const REVOKE_DELAY_MS = 10_000;
 const MIME_TYPES: Record<string, string> = {
   dxf: "image/vnd.dxf",
   gif: "image/gif",
+  webp: "image/webp",
   emf: "image/emf",
   vsdx: "application/vnd.ms-visio.drawing",
   html: "text/html;charset=utf-8",
@@ -369,6 +371,30 @@ const MIME_TYPES: Record<string, string> = {
   pdf: "application/pdf",
   svg: "image/svg+xml;charset=utf-8",
 };
+
+/** 直接写库内字节。画布的尺寸、阴影和旋转都不参与编码。 */
+export async function saveOriginalImage(asset: ImageAsset, { title, labels }: ExportContext) {
+  const extension = ["png", "jpg", "gif", "webp", "svg"].find(
+    (ext) => MIME_TYPES[ext].split(";")[0] === asset.mime,
+  );
+  const prefix = `data:${asset.mime};base64,`;
+  if (!extension || !asset.data_url.startsWith(prefix)) throw new ExportError("asset");
+  let data: Uint8Array<ArrayBuffer>;
+  try {
+    const bytes = atob(asset.data_url.slice(prefix.length));
+    data = new Uint8Array(bytes.length);
+    for (let i = 0; i < bytes.length; i++) data[i] = bytes.charCodeAt(i);
+  } catch {
+    throw new ExportError("asset");
+  }
+  if (!data.length) throw new ExportError("asset");
+  return createFileSink(labels).open({
+    stem: fileStem(title, labels.untitled),
+    extension,
+    data,
+    number: null,
+  });
+}
 
 function download(file: ExportFile): void {
   const url = URL.createObjectURL(

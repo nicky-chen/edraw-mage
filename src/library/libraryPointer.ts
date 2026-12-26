@@ -5,17 +5,21 @@ import type { LibraryStructure, SymbolDragPayload } from "./symbolDrag";
 export type LibraryItem =
   SymbolDragPayload | { role: LibraryStructure } | { insert: (at: Point) => void };
 type PointerItem = LibraryItem | { slot: "repeated" | "main" };
-type Press = { button: HTMLElement; down: PointerEvent; item: PointerItem };
+type Press = { button: HTMLElement; down: PointerEvent; item: PointerItem; onDrop?: () => void };
 const PRESS = "library-pointer-press";
 
 // 桌面宿主会接管原生文件拖放。左栏和智能形状对话框各自接收窗口内指针。
-export function pressLibraryItem(event: ReactPointerEvent<HTMLElement>, item: PointerItem) {
+export function pressLibraryItem(
+  event: ReactPointerEvent<HTMLElement>,
+  item: PointerItem,
+  onDrop?: () => void,
+) {
   const button = event.currentTarget;
   if (event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return;
   button.dispatchEvent(
     new CustomEvent<Press>(PRESS, {
       bubbles: true,
-      detail: { button, down: event.nativeEvent, item },
+      detail: { button, down: event.nativeEvent, item, onDrop },
     }),
   );
 }
@@ -44,9 +48,13 @@ export function listenLibraryPointer<Zone>(target: Target<Zone>) {
     }
   };
   const start = (event: Event) => {
-    const { button, down, item } = (event as CustomEvent<Press>).detail;
+    const { button, down, item, onDrop } = (event as CustomEvent<Press>).detail;
     // 内层接收自己的图库与槽位交换，不让落点透过弹窗命中画布。
-    if (!target.scope && (!button.closest("aside[data-pane]") || "slot" in item)) return;
+    if (
+      !target.scope &&
+      (!button.closest("aside[data-pane], [data-focus-tools]") || "slot" in item)
+    )
+      return;
     event.stopPropagation();
     active?.abort();
     const controller = new AbortController();
@@ -95,7 +103,10 @@ export function listenLibraryPointer<Zone>(target: Target<Zone>) {
       const zone = element && target.hit(element);
       if (up) {
         cancel();
-        if (zone !== null) target.drop(item, e, zone);
+        if (zone !== null) {
+          target.drop(item, e, zone);
+          onDrop?.();
+        }
       } else {
         if (badge) {
           badge.hidden = zone !== null && !("insert" in item);

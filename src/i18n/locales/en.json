@@ -1037,7 +1037,8 @@
     "slideshow": "Slideshow",
     "deletePage": "Delete page",
     "switchPage": "Switch to this page",
-    "focusOn": "Enter focus mode: canvas only",
+    "quickShapes": "Quick shapes",
+    "focusOn": "Enter focus mode",
     "focusOff": "Exit focus mode",
     "zoomMenu": "Zoom menu",
     "actualSize": "Actual size",
@@ -1714,6 +1715,7 @@
     "shape_data": "Set shape data"
   },
   "image": {
+    "downloadOriginal": "Download original",
     "batchTitle": "Replace multiple images",
     "batchHint": "Only rows with a new file will change. Replaced charts and other editable objects become regular images.",
     "choose": "Choose image",
@@ -1802,6 +1804,7 @@
     "pagesDone": "Exported {{done}} / {{total}} pages",
     "svg": "SVG/EMF",
     "filter": {
+      "webp": "WebP image",
       "jpg": "JPG image",
       "tiff": "TIFF image",
       "ps": "PostScript file",

@@ -199,7 +199,7 @@ export interface EditorActions {
   selectNone: () => void;
   /** 视图回到居中：平移归零。 */
   recenterView: () => void;
-  /** 专注模式：只留画布（功能区、左栏、面板、状态栏都不画），Esc 退出。 */
+  /** 专注模式：画布和浮动工具（功能区、左栏、面板、状态栏都不画），Esc 退出。 */
   focusMode: boolean;
   setFocusMode: (on: boolean) => void;
   /** 页面导航器（画布右下角的小窗）：开着时在里面拖动就平移视图。 */

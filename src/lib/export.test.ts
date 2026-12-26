@@ -21,6 +21,7 @@ vi.mock("@/lib/ipc", () => ({
 import {
   ExportError,
   createFileSink,
+  saveOriginalImage,
   exportErrorMessage,
   exportImages,
   exportPdfFile,
@@ -281,6 +282,23 @@ describe("export · 保存的分流", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["image/png", "png"], ["image/jpeg", "jpg"], ["image/gif", "gif"],
+    ["image/webp", "webp"], ["image/svg+xml", "svg"],
+  ])("原图 %s 使用库内字节，桌面另存取消不重试", async (mime, extension) => {
+    isTauriMock.mockReturnValue(true);
+    fileSaveMock.mockResolvedValue({ saved: false });
+    const asset = { id: "img", mime, width: 10, height: 10, data_url: `data:${mime};base64,AP8B` };
+    expect(await saveOriginalImage(asset, context({ title: "图/例" }))).toBe(false);
+    expect(fileSaveMock).toHaveBeenCalledTimes(1);
+    expect(fileSaveMock).toHaveBeenCalledWith(expect.objectContaining({
+      extension, file_name: `图_例.${extension}`, data: [0, 255, 1], path: null,
+    }));
+    await expect(saveOriginalImage({ ...asset, data_url: "data:text/html;base64,AP8B" }, context()))
+      .rejects.toThrow("asset");
+    expect(fileSaveMock).toHaveBeenCalledTimes(1);
   });
 
   it("浏览器：Blob + <a download>，多页加序号，不调 file_save", async () => {

@@ -527,35 +527,22 @@ function AngleControl({
   );
 }
 
-/** 「开始」选项卡的排列组。 */
-export function ArrangeGroup() {
+/** 普通与专注模式共用同一套排列操作，只有触发器的显示方式不同。 */
+function useArrangementMenus(compact: boolean) {
   const { t } = useTranslation();
   const actions = useEditorActions();
   const sel = selectionCaps(actions.scene);
   const caps = arrangeCaps(sel);
-  const focus = sel.focus;
   const b = (id: string) => t(`ribbon.${id}`);
   const m = (id: string) => t(`ribbon.menu.${id}`);
   const h = (id: string) => t(`ribbon.hint.${id}`);
   const key = (id: ShortcutId) => shortcutLabel(id, isMac());
-  const arrange = (action: ArrangeAction) => actions.arrange(action);
-  const lockTargets = protectionTargets(actions.scene);
-  const anyLocked = lockTargets.some((item) => item.locked);
-  const canGroup = caps.group || caps.grouped;
-
-  return (
-    <RibbonGroup
-      label={t("ribbon.groups.arrange")}
-      launcher={{
-        label: t("autoLayout.title"),
-        dialog: true,
-        disabled: !actions.scene?.items.length,
-        onClick: actions.openLayout,
-      }}
-    >
-      <div className="arrange-actions grid grid-flow-row grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
+  const arrange = actions.arrange;
+  return {
+    position: (
         <RibbonMenu
-          searchCommand="home.position"
+          searchCommand={compact ? undefined : "home.position"}
+          iconOnly={compact}
           icon="position"
           label={b("position")}
           pinTitle={b("position")}
@@ -593,6 +580,85 @@ export function ArrangeGroup() {
             },
           ]}
         />
+    ),
+    align: (
+        <RibbonMenu
+          searchCommand={compact ? undefined : "home.align"}
+          iconOnly={compact}
+          icon="align"
+          label={b("align")}
+          pinTitle={t("ribbon.arrange.alignTitle")}
+          popupClassName="!w-align-popup py-1 text-menu"
+          description={h("align")}
+          disabled={!caps.align}
+        >
+          <AlignPopup
+            caps={caps}
+            onAlign={(alignment, target) => arrange({ kind: "align", alignment, target })}
+            onDistribute={(axis, basis, target) =>
+              arrange({ kind: "distribute", axis, basis, target })
+            }
+          />
+        </RibbonMenu>
+    ),
+    size: (
+        <RibbonMenu
+          searchCommand={compact ? undefined : "home.size"}
+          iconOnly={compact}
+          icon="size"
+          label={b("size")}
+          pinTitle={t("ribbon.arrange.sizeTitle")}
+          popupClassName="!w-size-popup py-1 text-menu"
+          description={h("size")}
+          disabled={!caps.size}
+        >
+          <SizePopup
+            caps={caps}
+            sel={sel}
+            onSize={(size) => arrange({ kind: "set_size", ...size })}
+            onPosition={(position) => arrange({ kind: "set_position", ...position })}
+            onRotation={(degrees) => arrange({ kind: "set_rotation", degrees })}
+            onMakeSame={(what) => arrange({ kind: "make_same", what })}
+          />
+        </RibbonMenu>
+    ),
+  };
+}
+
+export function FocusArrangeMenus() {
+  const menus = useArrangementMenus(true);
+  return <>{menus.position}{menus.align}{menus.size}</>;
+}
+
+/** 「开始」选项卡的排列组。 */
+export function ArrangeGroup() {
+  const menus = useArrangementMenus(false);
+  const { t } = useTranslation();
+  const actions = useEditorActions();
+  const sel = selectionCaps(actions.scene);
+  const caps = arrangeCaps(sel);
+  const focus = sel.focus;
+  const b = (id: string) => t(`ribbon.${id}`);
+  const m = (id: string) => t(`ribbon.menu.${id}`);
+  const h = (id: string) => t(`ribbon.hint.${id}`);
+  const key = (id: ShortcutId) => shortcutLabel(id, isMac());
+  const arrange = (action: ArrangeAction) => actions.arrange(action);
+  const lockTargets = protectionTargets(actions.scene);
+  const anyLocked = lockTargets.some((item) => item.locked);
+  const canGroup = caps.group || caps.grouped;
+
+  return (
+    <RibbonGroup
+      label={t("ribbon.groups.arrange")}
+      launcher={{
+        label: t("autoLayout.title"),
+        dialog: true,
+        disabled: !actions.scene?.items.length,
+        onClick: actions.openLayout,
+      }}
+    >
+      <div className="arrange-actions grid grid-flow-row grid-rows-2 gap-x-1 gap-y-2.5 pt-1">
+        {menus.position}
         <SplitMenu
           icon="group"
           label={caps.grouped ? m("ungroup") : b("group")}
@@ -671,41 +737,8 @@ export function ArrangeGroup() {
             />
           </div>
         </RibbonMenu>
-        <RibbonMenu
-          searchCommand="home.align"
-          icon="align"
-          label={b("align")}
-          pinTitle={t("ribbon.arrange.alignTitle")}
-          popupClassName="!w-align-popup py-1 text-menu"
-          description={h("align")}
-          disabled={!caps.align}
-        >
-          <AlignPopup
-            caps={caps}
-            onAlign={(alignment, target) => arrange({ kind: "align", alignment, target })}
-            onDistribute={(axis, basis, target) =>
-              arrange({ kind: "distribute", axis, basis, target })
-            }
-          />
-        </RibbonMenu>
-        <RibbonMenu
-          searchCommand="home.size"
-          icon="size"
-          label={b("size")}
-          pinTitle={t("ribbon.arrange.sizeTitle")}
-          popupClassName="!w-size-popup py-1 text-menu"
-          description={h("size")}
-          disabled={!caps.size}
-        >
-          <SizePopup
-            caps={caps}
-            sel={sel}
-            onSize={(size) => arrange({ kind: "set_size", ...size })}
-            onPosition={(position) => arrange({ kind: "set_position", ...position })}
-            onRotation={(degrees) => arrange({ kind: "set_rotation", degrees })}
-            onMakeSame={(what) => arrange({ kind: "make_same", what })}
-          />
-        </RibbonMenu>
+        {menus.align}
+        {menus.size}
         <SplitMenu
           icon="lock"
           pinTitle={t("ribbon.protection.title")}

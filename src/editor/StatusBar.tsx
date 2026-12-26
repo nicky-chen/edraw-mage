@@ -34,6 +34,7 @@ import { shortcutLabel, useModifier } from "./shortcuts";
 
 const statusIcons = {
   fitWhole: Maximize,
+  fitWidth: GalleryHorizontal,
   slideshow: CirclePlay,
   pageNav: Map,
   zoomOut: Minus,
@@ -413,10 +414,9 @@ export function StatusBar({
 }) {
   const { t } = useTranslation();
   const mod = useModifier();
-  const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { view, setView, scene, frameView, canRestoreView, openZoomDialog, pagePreview, togglePagePreview } = useEditorActions();
+  const { view, setView, scene, frameView, canRestoreView, pagePreview, togglePagePreview } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -426,8 +426,6 @@ export function StatusBar({
   }[surface];
   const rendererMenu = useContextMenuAnchor();
   const rendererButton = useRef<HTMLButtonElement>(null);
-  const zoomMenu = useContextMenuAnchor();
-  const zoomButton = useRef<HTMLButtonElement>(null);
   const focusPreview = useRef(false);
   useLayoutEffect(() => {
     if (pagePreview && focusPreview.current) {
@@ -440,30 +438,6 @@ export function StatusBar({
   const withShortcut = (text: string, id: "present" | "focusMode") =>
     `${text}（${shortcutLabel(id, mod)}）`;
 
-  const checkbox = (
-    id: string,
-    label: string,
-    checked: boolean,
-    onPick: () => void,
-  ): MenuCheckbox => ({
-    kind: "checkbox",
-    id,
-    label,
-    checked,
-    onPick,
-  });
-  const item = (
-    id: string,
-    label: string,
-    onPick: () => void,
-    icon?: MenuItem["icon"],
-  ): MenuItem => ({
-    kind: "item",
-    id,
-    label,
-    icon,
-    onPick,
-  });
   const pageItems: ContextMenuEntry[] = [
     ...pages.map((page, index) =>
       checkbox(`goto-page-${page.id}`, page.name, index === activePage, () => onPageSwitch(index)),
@@ -471,23 +445,6 @@ export function StatusBar({
     menuSeparator,
     item("page-add", t("status.addPage"), onPageAdd, "plus"),
   ];
-  const zoomItems: ContextMenuEntry[] = [
-    ...(scene?.selection ? [{...item("zoom-selection", t("studio.fitSelection"), () => frameView("selection")), shortcut: shortcutLabel("fitSelection", mod)}] : []),
-    ...(scene?.content_bounds ? [{...item("zoom-content", t("studio.fitContent"), () => frameView("content")), shortcut: shortcutLabel("fitContent", mod)}] : []),
-    ...(canRestoreView ? [item("zoom-previous", t("studio.previousView"), () => frameView("previous"))] : []),
-    // 档位与功能区「缩放」下拉共用一张表（`lib/zoomPresets`）
-    ...ZOOM_PRESETS.map((preset) =>
-      checkbox(`zoom-${preset}`, `${preset}%`, preset === percent, () =>
-        onZoomChange(zoomOfPreset(preset)),
-      ),
-    ),
-    menuSeparator,
-    item("zoom-custom", t("status.customZoom"), openZoomDialog),
-    item("zoom-fit-page", t("status.fitWhole"), onFitPage),
-    ...(onFitWidth ? [item("zoom-fit-width", t("ribbon.fitWidth"), onFitWidth)] : []),
-    item("zoom-actual-size", t("status.actualSize"), () => onZoomChange(1)),
-  ];
-
   return (
     <footer className="flex h-8 shrink-0 items-stretch bg-secondary text-xs text-foreground">
       <div className="flex min-w-0 flex-1 items-center">
@@ -632,6 +589,81 @@ export function StatusBar({
           icon="slideshow"
           onClick={onPresent}
         />
+        <ZoomControls zoom={zoom} onZoomChange={onZoomChange} onFitPage={onFitPage} onFitWidth={onFitWidth} />
+        <StatusButton
+          label={t("status.pageNav")}
+          title={t("status.pageNavHint")}
+          icon="pageNav"
+          pressed={pageNav}
+          onClick={() => onPageNavChange?.(!pageNav)}
+        />
+        {canRestoreView ? (
+          <StatusButton label={t("studio.previousView")} title={t("studio.previousView")} icon="restore" onClick={()=>frameView("previous")} />
+        ) : scene?.selection ? (
+          <StatusButton label={t("studio.fitSelection")} title={t("studio.fitSelection")+" · "+shortcutLabel("fitSelection",mod)} icon="selection" onClick={()=>frameView("selection")} />
+        ) : null}
+        <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
+      </div>
+    </footer>
+  );
+}
+
+  const checkbox = (
+    id: string,
+    label: string,
+    checked: boolean,
+    onPick: () => void,
+  ): MenuCheckbox => ({
+    kind: "checkbox",
+    id,
+    label,
+    checked,
+    onPick,
+  });
+  const item = (
+    id: string,
+    label: string,
+    onPick: () => void,
+    icon?: MenuItem["icon"],
+  ): MenuItem => ({
+    kind: "item",
+    id,
+    label,
+    icon,
+    onPick,
+  });
+
+export function ZoomControls({zoom, onZoomChange, onFitPage, onFitWidth, floating}: {
+ zoom:number;
+ onZoomChange:(zoom:number)=>void;
+ onFitPage:()=>void;
+ onFitWidth?:()=>void;
+ floating?:boolean;
+}) {
+ const { t } = useTranslation();
+ const mod = useModifier();
+ const { scene, frameView, canRestoreView, openZoomDialog } = useEditorActions();
+  const percent = Math.round(zoom * 100);
+  const zoomMenu = useContextMenuAnchor();
+  const zoomButton = useRef<HTMLButtonElement>(null);
+  const zoomItems: ContextMenuEntry[] = [
+    ...(scene?.selection ? [{...item("zoom-selection", t("studio.fitSelection"), () => frameView("selection")), shortcut: shortcutLabel("fitSelection", mod)}] : []),
+    ...(scene?.content_bounds ? [{...item("zoom-content", t("studio.fitContent"), () => frameView("content")), shortcut: shortcutLabel("fitContent", mod)}] : []),
+    ...(canRestoreView ? [item("zoom-previous", t("studio.previousView"), () => frameView("previous"))] : []),
+    // 档位与功能区「缩放」下拉共用一张表（`lib/zoomPresets`）
+    ...ZOOM_PRESETS.map((preset) =>
+      checkbox(`zoom-${preset}`, `${preset}%`, preset === percent, () =>
+        onZoomChange(zoomOfPreset(preset)),
+      ),
+    ),
+    menuSeparator,
+    item("zoom-custom", t("status.customZoom"), openZoomDialog),
+    item("zoom-fit-page", t("status.fitWhole"), onFitPage),
+    ...(onFitWidth ? [item("zoom-fit-width", t("ribbon.fitWidth"), onFitWidth)] : []),
+    item("zoom-actual-size", t("status.actualSize"), () => onZoomChange(1)),
+  ];
+
+ return <>
         <div className="flex items-center gap-1">
           <StatusButton
             label={t("status.zoomOut")}
@@ -645,7 +677,7 @@ export function StatusBar({
             value={percent}
             aria-label={t("status.zoom")}
             onChange={(event) => onZoomChange(Number(event.target.value) / 100)}
-            className="status-zoom hidden sm:block h-palette-chip w-24 cursor-pointer appearance-none bg-transparent"
+            className={"status-zoom h-palette-chip cursor-pointer appearance-none bg-transparent " + (floating ? "w-16" : "hidden sm:block w-24")}
             style={
               {
                 "--progress":
@@ -683,20 +715,10 @@ export function StatusBar({
             returnFocusTo={zoomButton}
           />
         )}
-        <StatusButton
-          label={t("status.pageNav")}
-          title={t("status.pageNavHint")}
-          icon="pageNav"
-          pressed={pageNav}
-          onClick={() => onPageNavChange?.(!pageNav)}
-        />
-        {canRestoreView ? (
-          <StatusButton label={t("studio.previousView")} title={t("studio.previousView")} icon="restore" onClick={()=>frameView("previous")} />
-        ) : scene?.selection ? (
-          <StatusButton label={t("studio.fitSelection")} title={t("studio.fitSelection")+" · "+shortcutLabel("fitSelection",mod)} icon="selection" onClick={()=>frameView("selection")} />
-        ) : null}
-        <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
-      </div>
-    </footer>
-  );
+
+ {floating && <>
+ <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
+ <StatusButton label={t("ribbon.fitWidth")} icon="fitWidth" onClick={onFitWidth} />
+ </>}
+ </>;
 }

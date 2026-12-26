@@ -7157,13 +7157,13 @@ describe("右键菜单与状态栏", () => {
     }
   });
 
-  it("专注模式：只留画布，Esc 或 ⌃⌘F 退出，选择集不动", async () => {
+  it("专注模式：保留快捷工具，Esc 或 ⌃⌘F 退出，选择集不动", async () => {
     const restore = mockViewport(1000, 700);
     const { container } = await openEditor({ selection: selectionOfRect });
     try {
       const focus = screen.getByRole("button", { name: "专注模式" });
       expect(focus).toHaveAttribute("aria-pressed", "false");
-      expect(focus).toHaveAttribute("title", "进入专注模式：只留画布（⌃⌘F）");
+      expect(focus).toHaveAttribute("title", "进入专注模式（⌃⌘F）");
       fireEvent.click(focus);
       // 功能区、符号库面板、右侧图标条、状态栏都不画，画布还在
       await waitFor(() => expect(document.querySelector("[data-focus-mode]")).not.toBeNull());
@@ -7172,6 +7172,12 @@ describe("右键菜单与状态栏", () => {
       expect(screen.queryByRole("tablist", { name: "页面" })).toBeNull();
       expect(screen.queryByRole("button", { name: "专注模式" })).toBeNull();
       expect(container.querySelector("[data-canvas-viewport]")).not.toBeNull();
+      const tools = within(screen.getByRole("toolbar", { name: "专注模式" }));
+      expect(tools.getByRole("button", { name: "快速形状" })).toBeEnabled();
+      expect(tools.getByRole("textbox", { name: "字号" })).toBeEnabled();
+      fireEvent.click(tools.getByRole("button", { name: "缩小工具栏" }));
+      expect(tools.queryByRole("textbox", { name: "字号" })).toBeNull();
+      expect(tools.getByRole("button", { name: "退出专注模式" })).toBeEnabled();
       // Esc：只退出专注模式，不清选择
       fireEvent.keyDown(window, { key: "Escape" });
       await waitFor(() => expect(screen.getByRole("tab", { name: "开始" })).toBeInTheDocument());

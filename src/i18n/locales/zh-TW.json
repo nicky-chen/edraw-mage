@@ -1037,7 +1037,8 @@
     "slideshow": "投影片放映",
     "deletePage": "刪除頁面",
     "switchPage": "切換到此頁",
-    "focusOn": "進入專注模式：只留畫布",
+    "quickShapes": "快速圖形",
+    "focusOn": "進入專注模式",
     "focusOff": "退出專注模式",
     "zoomMenu": "縮放選單",
     "actualSize": "實際大小",
@@ -1714,6 +1715,7 @@
     "shape_data": "設定圖形資料"
   },
   "image": {
+    "downloadOriginal": "下載原圖",
     "batchTitle": "批次取代圖片",
     "batchHint": "只取代已選檔案的列。圖表等可編輯內容將轉為一般圖片。",
     "choose": "選擇圖片",
@@ -1802,6 +1804,7 @@
     "pagesDone": "已匯出 {{done}} / {{total}} 頁",
     "svg": "SVG/EMF",
     "filter": {
+      "webp": "WebP 圖片",
       "jpg": "JPG 圖片",
       "tiff": "TIFF 圖片",
       "ps": "PostScript 檔案",

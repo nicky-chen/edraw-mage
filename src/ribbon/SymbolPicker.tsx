@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type PointerEvent } from "react";
 import { moveInPicker } from "./pickerGrid";
 import { useTranslation } from "react-i18next";
 
@@ -15,10 +15,12 @@ import { RibbonMenuHeading, useCloseRibbonMenu } from "./RibbonMenu";
  * `category` 给出时只列这一个分类（如「容器」下拉只列「标题栏与容器」）。
  */
 export function SymbolPicker({
+  onSymbolPress,
   value,
   onPick,
   category,
 }: {
+  onSymbolPress?: (e: PointerEvent<HTMLButtonElement>, id: string, close: () => void) => void;
   value?: string | null;
   onPick: (id: string) => void;
   category?: string;
@@ -84,6 +86,7 @@ export function SymbolPicker({
                   aria-label={label}
                   aria-pressed={active}
                   data-autofocus={active ? "" : undefined}
+                  onPointerDown={event => onSymbolPress?.(event, symbol.id, close)}
                   onMouseMove={(event) => event.currentTarget.focus({ preventScroll: true })}
                   onClick={() => {
                     onPick(symbol.id);

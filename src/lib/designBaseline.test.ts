@@ -364,6 +364,7 @@ describe("设计基线 · 海拔", () => {
       "src/components/ui/ContextMenu.tsx": /^shadow-lg$/,
       "src/editor/CanvasStage.tsx": /^shadow-md$/,
       "src/editor/CanvasQuickTools.tsx": /^shadow-md$/,
+      "src/editor/ToolbarFrame.tsx": /^shadow-md$/, // 专注模式的编辑和缩放浮栏
       "src/library/SymbolPreview.tsx": /^shadow-lg$/,
       "src/editor/SelectionFeedback.tsx": /^shadow-md$/,
       // 幻灯片演示里放大的那一页也是「画布上的页面」

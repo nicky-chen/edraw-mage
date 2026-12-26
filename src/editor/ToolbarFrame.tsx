@@ -31,7 +31,13 @@ export function ToolbarFrame({
   label,
   children,
   format,
-}: ToolbarProps & { label: string; children: ReactNode; format?: boolean }) {
+  floating,
+}: ToolbarProps & {
+  label: string;
+  children: ReactNode;
+  format?: boolean;
+  floating?: "focus" | "zoom";
+}) {
   const { t } = useTranslation();
   const { scene } = useEditorActions();
   const { origin, zoom = 1 } = useContext(ToolbarViewport) ?? {};
@@ -68,14 +74,30 @@ export function ToolbarFrame({
         !requested && origin && bounds && items
           ? selectionToolbarPosition(bounds, origin, zoom, area, box, items)
           : undefined;
-      const x = requested?.x ?? (auto ? area.left - parent.left + auto.x : (left + right) / 2);
-      const y = requested?.y ?? (auto ? area.top - parent.top + auto.y : dockBelow ? bottom : top);
+      const x =
+        requested?.x ??
+        (floating === "focus"
+          ? left + Math.min(72, area.width * 0.05)
+          : floating === "zoom"
+            ? right
+            : auto
+              ? area.left - parent.left + auto.x
+              : (left + right) / 2);
+      const y =
+        requested?.y ??
+        (floating === "focus"
+          ? top + Math.min(72, area.height * 0.1)
+          : auto
+            ? area.top - parent.top + auto.y
+            : dockBelow
+              ? bottom
+              : top);
       node.style.left = Math.max(left, Math.min(right, x)) + "px";
       node.style.top = Math.max(top, Math.min(bottom, y)) + "px";
       node.toggleAttribute("data-low", y > bottom - 48);
     };
     placeRef.current();
-  }, [preview, bar, dockBelow, bounds, origin, zoom, items]);
+  }, [preview, bar, dockBelow, floating, bounds, origin, zoom, items]);
   useLayoutEffect(() => {
     const node = root.current!;
     const viewport =
@@ -106,14 +128,23 @@ export function ToolbarFrame({
     <div
       ref={root}
       role="toolbar"
-      data-selection-tools=""
+      data-selection-tools={floating ? undefined : ""}
+      data-focus-tools={floating === "focus" ? "" : undefined}
+      data-focus-zoom={floating === "zoom" ? "" : undefined}
+      aria-orientation={floating === "focus" ? "vertical" : "horizontal"}
       data-format-tools={format ? "" : undefined}
       data-compact={bar.compact}
       data-pinned={pinned}
       aria-label={label}
-      className="absolute z-10 flex w-max flex-wrap justify-center overflow-auto rounded-lg border bg-background p-1 text-xs"
+      className={
+        floating === "focus"
+          ? "absolute z-10 flex w-max flex-col items-center gap-2 rounded-lg border bg-background p-1 text-xs shadow-md"
+          : floating === "zoom"
+            ? "absolute z-10 flex w-max items-center rounded-lg border bg-background p-1 text-xs shadow-md"
+            : "absolute z-10 flex w-max flex-wrap justify-center overflow-auto rounded-lg border bg-background p-1 text-xs"
+      }
     >
-      {pinned && (
+      {(floating || pinned) && (
         <Button
           variant="ghost"
           size="sm"
@@ -160,40 +191,42 @@ export function ToolbarFrame({
             updateBar({ ...bar, position: { x: node.offsetLeft + dx, y: node.offsetTop + dy } });
           }}
         >
-          <GripVertical size={16} />
+          <GripVertical className={floating === "focus" ? "rotate-90" : undefined} size={16} />
         </Button>
       )}
       {children}
-      <div data-selection-controls="" className="flex flex-col border-l">
-        <Button
-          title={pinLabel}
-          aria-label={pinLabel}
-          aria-pressed={pinned}
-          variant="ghost"
-          size="sm"
-          className="px-2 aria-pressed:text-primary"
-          onClick={() => {
-            const node = root.current!;
-            updateBar({
-              compact: bar.compact,
-              position: pinned ? undefined : { x: node.offsetLeft, y: node.offsetTop },
-            });
-          }}
-        >
-          <PinIcon size={14} />
-        </Button>
-        <Button
-          title={sizeLabel}
-          aria-label={sizeLabel}
-          aria-expanded={!bar.compact}
-          variant="ghost"
-          size="sm"
-          className="px-2"
-          onClick={() => updateBar({ ...bar, compact: !bar.compact })}
-        >
-          <SizeIcon size={14} />
-        </Button>
-      </div>
+      {!floating && (
+        <div data-selection-controls="" className="flex flex-col border-l">
+          <Button
+            title={pinLabel}
+            aria-label={pinLabel}
+            aria-pressed={pinned}
+            variant="ghost"
+            size="sm"
+            className="px-2 aria-pressed:text-primary"
+            onClick={() => {
+              const node = root.current!;
+              updateBar({
+                compact: bar.compact,
+                position: pinned ? undefined : { x: node.offsetLeft, y: node.offsetTop },
+              });
+            }}
+          >
+            <PinIcon size={14} />
+          </Button>
+          <Button
+            title={sizeLabel}
+            aria-label={sizeLabel}
+            aria-expanded={!bar.compact}
+            variant="ghost"
+            size="sm"
+            className="px-2"
+            onClick={() => updateBar({ ...bar, compact: !bar.compact })}
+          >
+            <SizeIcon size={14} />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

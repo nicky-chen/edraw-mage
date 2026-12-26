@@ -1045,7 +1045,8 @@
     "slideshow": "幻灯片放映",
     "deletePage": "删除页面",
     "switchPage": "切换到此页",
-    "focusOn": "进入专注模式：只留画布",
+    "quickShapes": "快速形状",
+    "focusOn": "进入专注模式",
     "focusOff": "退出专注模式",
     "customZoom": "自定义缩放",
     "zoomRange": "请输入 {{min}}% 至 {{max}}% 之间的整数",
@@ -1722,6 +1723,7 @@
     "shape_data": "设置形状数据"
   },
   "image": {
+    "downloadOriginal": "下载原图",
     "batchTitle": "批量替换图片",
     "batchHint": "只替换已选文件的行。图表等可编辑内容将转为普通图片。",
     "choose": "选择图片",
@@ -1810,6 +1812,7 @@
     "pagesDone": "已导出 {{done}} / {{total}} 页",
     "svg": "SVG/EMF",
     "filter": {
+      "webp": "WebP 图片",
       "jpg": "JPG 图片",
       "tiff": "TIFF 图片",
       "ps": "PostScript 文件",

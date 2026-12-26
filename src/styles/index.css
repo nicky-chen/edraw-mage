@@ -814,3 +814,14 @@ body:has([data-present]),
 [data-ribbon-tab="symbols"] :is(.compact-drawTools, .compact-symbolEdit) [data-big-command]:not([data-big-command="select"]) {
   min-width: var(--compact-size, theme("spacing.12"));
 }
+
+/* 专注工具在低矮窗口中优先缩小间距，退出按钮始终可达。 */
+[data-focus-tools] > [data-toolbar-grip] { @apply h-4 w-full; }
+[data-focus-tools] > * { @apply shrink-0; }
+[data-focus-tools] .w-16:not(.ribbon-popup *) { @apply w-12; }
+@media (max-height: 580px) {
+  [data-focus-tools] { @apply gap-1; }
+}
+@media (max-height: 450px) {
+  [data-focus-tools] { @apply flex-wrap gap-0; }
+}

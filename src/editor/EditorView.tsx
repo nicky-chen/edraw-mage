@@ -13,6 +13,7 @@ import { StructureProvider, TimelineDirection, TimelineEvents } from "./Structur
 import { FormatToolbar } from "./FormatToolbar";
 import { ToolbarViewport, type ToolbarPlacement } from "./ToolbarFrame";
 import { readFlowOptions } from "@/lib/flowOptions";
+import { FocusOverlays } from "./FocusOverlays";
 import { FlowSettingsDialog } from "@/ribbon/FlowSettings";
 import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
 import { alwaysOpenLibraries, rememberSymbol } from "@/lib/symbolDiscovery";
@@ -43,6 +44,7 @@ import { Ribbon } from "@/ribbon/Ribbon";
 import { shapeDataSet, docStats, mermaidInsert, mermaidParse, textFind, textReplace } from "@/lib/ipc";
 import {
   exportErrorMessage,
+  saveOriginalImage,
   exportImages,
   exportPdfFile,
   type ExportKind,
@@ -555,7 +557,7 @@ export function EditorView({
   const [flowSettings, setFlowSettings] = useState(false);
   const [gridSetup, setGridSetup] = useState(false);
   const [customSlideshow, setCustomSlideshow] = useState(false);
-  /** 专注模式：只留画布，功能区、左右栏、面板、状态栏都不画；Esc 或 ⌃⌘F 退出。 */
+  /** 专注模式：画布和浮动工具，功能区、左右栏、面板、状态栏都不画；Esc 或 ⌃⌘F 退出。 */
   const [focusMode, setFocusMode] = useState(false);
   /** 页面导航器（画布右下角的小窗）开着没有。 */
   const [pagePreview, setPagePreview] = useState(false);
@@ -718,6 +720,7 @@ export function EditorView({
   const styleTab=linesOnly?lineTab:shapeTab;
   const setStyleTab=linesOnly?setLineTab:setShapeTab;
   const openStyleTab = useCallback((tab: StyleTab) => {
+    setFocusMode(false);
     setStyleTab(tab);
     setPanel("style");
     setPreferRight(true);
@@ -2014,7 +2017,7 @@ export function EditorView({
       onClose={() => setPrinting(undefined)} />
   );
 
-  // 专注模式：只留画布（页面导航器照常可用），Esc 或 ⌃⌘F 退出；功能区、左右栏、面板、状态栏都不画
+  // 专注模式：画布和浮动工具（页面导航器照常可用），Esc 或 ⌃⌘F 退出；功能区、左右栏、面板、状态栏都不画
   if (focusMode) {
     return (
       <EditorActionsContext.Provider value={actions}>
@@ -2024,6 +2027,7 @@ export function EditorView({
           data-focus-mode=""
         >
           {stage}
+          {scene && !slideshow && <FocusOverlays hidden={!!editingId || !!scene.gesture_token} />}
           {printDialog}
           <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
           {metaDialogs}
@@ -2142,13 +2146,20 @@ export function EditorView({
               !selectionFocus.protection?.select && !bitmapEdit && !verticalDoc &&
               !formulaOpen && !scene?.gesture_token && tool === "select" && view.actionButton && (
               <div role="toolbar" aria-label={t("image.section")}
-                className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full items-center gap-1 rounded-md border bg-background p-1">
+                className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-1 rounded-md border bg-background p-1">
                 <Button size="sm" variant="ghost" onClick={() => requestImageEdit(selectionFocus.id, ocrImage)}>
                   {t("image.edit")}
                 </Button>
                 <span className="h-4 border-l" />
                 <Button size="sm" variant="ghost" onClick={() => replaceImage(selectionFocus.id)}>
                   {t("image.replace")}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={!selectedAsset}
+                  onClick={() => {
+                    if (selectedAsset) void saveOriginalImage(selectedAsset, exportContext())
+                      .catch((error: unknown) => setActionError(exportErrorMessage(error, (key) => t(key))));
+                  }}>
+                  {t("image.downloadOriginal")}
                 </Button>
               </div>
             )}

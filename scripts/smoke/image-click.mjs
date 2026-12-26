@@ -115,6 +115,14 @@ try {
       assert.equal(await p.locator("[data-handle]").count(), 9);
       assert.equal(await dialog.count(), 0);
       await shot("selected");
+      const [download] = await Promise.all([
+        p.waitForEvent("download"),
+        btn(toolbar, "下载原图").click(),
+      ]);
+      assert.equal(download.suggestedFilename(), name + ".png");
+      assert.deepEqual(readFileSync(await download.path()), readFileSync("src-tauri/icons/128x128.png"));
+      assert.deepEqual((await scene()).history, history);
+      await selected(id);
       await click(-125);
       await toolbar.waitFor({ state: "hidden" });
       await selected(null);
