@@ -554,6 +554,7 @@ export function EditorView({
   /** 图层对话框为哪份文档开着（null 是关着）：它跟的是这份文档，换了文档自己就收起来。 */
   const [symbolSheetOpen,setSymbolSheetOpen]=useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [bottomLayers, setBottomLayers] = useState(false);
   const [layersDoc, setLayersDoc] = useState<string | null>(null);
   /** 「导出为图片」的选项浮层是否打开。 */
   const [book,setBook]=useState<BookKind|null>(null);
@@ -1663,7 +1664,7 @@ export function EditorView({
     openDocument: onOpenDialog ?? null,
     insertImage,
     replaceImage,
-    openLayers: () => { setCommentsOpen(false); setLayersDoc(docId ?? null); },
+    openLayers: () => { setCommentsOpen(false); setBottomLayers(false); setLayersDoc(docId ?? null); },
     commentsOpen,
     toggleComments: () => { closeLayers(); setCommentsOpen(open => !open); },
     layers: scene?.page.layers ?? [],
@@ -2117,7 +2118,7 @@ export function EditorView({
               <CommentsPanel key={docId} docId={docId} close={() => setCommentsOpen(false)} />
             </div>
           )}
-          {layersOpen && (
+          {layersOpen && !bottomLayers && (
             // 零宽的定位锚点：图层浮窗贴着画布右上角（让开标尺与滚动条）、压在画布内容之上；
             // 非模态，画布照常可以点。`data-layers-dialog` 让编辑器的按键处理认得出「这一下
             // 按在浮窗里」（Esc 关浮窗，不连画布的取消选择一起触发）
@@ -2155,6 +2156,16 @@ export function EditorView({
           )}
         </div>
         <StatusBar
+          layersOpen={layersOpen && bottomLayers}
+          onCloseLayers={closeLayers}
+          onToggleLayers={() => {
+            if (layersOpen) closeLayers();
+            else {
+              setCommentsOpen(false);
+              setBottomLayers(true);
+              setLayersDoc(docId ?? null);
+            }
+          }}
           surface={surface}
           zoom={viewZoom}
           onZoomChange={changeZoom}

@@ -97,6 +97,7 @@ pub fn handle_layer_set(state: &mut EngineState, req: LayerSetRequest) -> AppRes
             req.visible,
             req.locked,
             req.active,
+            req.printable,
         )?;
         commit_change(editor, change, None)?;
         drop_hidden_from_selection(editor);
@@ -305,6 +306,7 @@ mod tests {
                 locked,
                 active,
                 zoom: ZOOM,
+                printable: None,
             },
         )
         .expect("设置图层");
@@ -325,6 +327,7 @@ mod tests {
                 locked,
                 active,
                 zoom: ZOOM,
+                printable: None,
             },
         )
         .expect_err("应当报错")
@@ -573,7 +576,7 @@ mod tests {
         assert_eq!(select_err(&mut state, &[&h1]).code(), "not_found");
         assert_eq!(select_err(&mut state, &[&h2]).code(), "not_found");
         // 幻灯片预览里同样不画
-        let previews = handle_pages_render(&state).unwrap();
+        let previews = handle_pages_render(&state, false).unwrap();
         assert_eq!(previews[0].items.len(), 1);
         // 显示回来：都在了
         set(&mut state, Some(&h), Some(true), None, None);
@@ -967,6 +970,63 @@ mod tests {
     }
 
     #[test]
+    fn printing_uses_saved_layer_flags_without_changing_the_canvas() {
+        let mut state = state();
+        let base = rect(&mut state, 0);
+        let id = layer(&mut state, "标注");
+        let line = connector(&mut state, 1);
+        let change = |state: &mut EngineState, id: Option<String>, printable| {
+            handle_layer_set(
+                state,
+                LayerSetRequest {
+                    id,
+                    visible: None,
+                    locked: None,
+                    active: None,
+                    zoom: ZOOM,
+                    printable: Some(printable),
+                },
+            )
+            .unwrap()
+        };
+        let printed = |state: &EngineState| {
+            handle_pages_render(state, true).unwrap()[0]
+                .items
+                .iter()
+                .map(|item| item.id.clone())
+                .collect::<Vec<_>>()
+        };
+        let scene = change(&mut state, Some(id.clone()), false);
+        assert_eq!(scene.page.layers[0].count, Some(1));
+        assert_eq!(scene.page.layers[1].count, Some(1));
+        assert_eq!(scene.items.len(), 2);
+        assert_eq!(printed(&state), std::slice::from_ref(&base));
+        change(&mut state, Some(id.clone()), false);
+        handle_undo(&mut state, scene_req()).unwrap();
+        assert_eq!(printed(&state), [base.clone(), line.clone()]);
+        handle_redo(&mut state, scene_req()).unwrap();
+        assert_eq!(printed(&state), [base]);
+        change(&mut state, None, false);
+        assert!(printed(&state).is_empty());
+        let mut reopened = EngineState::new(state.db);
+        let scene = handle_doc_restore(&mut reopened).unwrap().unwrap();
+        assert_eq!(scene.items.len(), 2);
+        assert!(printed(&reopened).is_empty());
+        change(&mut reopened, Some(id.clone()), true);
+        assert_eq!(printed(&reopened), [line]);
+        set(&mut reopened, Some(&id), Some(false), None, None);
+        assert!(printed(&reopened).is_empty());
+        let scene = scene_snapshot(&reopened, ZOOM).unwrap();
+        assert_eq!(scene.page.layers[1].count, Some(1));
+        assert_eq!(
+            handle_pages_render(&reopened, false).unwrap()[0]
+                .items
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn the_scene_carries_the_layers_and_the_active_one() {
         let mut state = state();
         let scene = scene_snapshot(&state, ZOOM).unwrap();
@@ -979,6 +1039,8 @@ mod tests {
                 visible: true,
                 locked: false,
                 active: true,
+                printable: None,
+                count: Some(0),
             }
         );
         assert_eq!(scene.page.active_layer, None);

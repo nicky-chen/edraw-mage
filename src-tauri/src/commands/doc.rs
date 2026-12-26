@@ -160,7 +160,7 @@ pub(crate) fn background_image_ref(
 }
 
 /// 全部页面的渲染项（幻灯片演示 / 页面预览用）：不切页、不进历史。
-pub fn handle_pages_render(state: &EngineState) -> AppResult<Vec<PagePreview>> {
+pub fn handle_pages_render(state: &EngineState, printing: bool) -> AppResult<Vec<PagePreview>> {
     let editor = state
         .editor
         .as_ref()
@@ -171,7 +171,13 @@ pub fn handle_pages_render(state: &EngineState) -> AppResult<Vec<PagePreview>> {
         .pages
         .iter()
         .enumerate()
-        .map(|(index, page)| page_preview(state, index, page, context))
+        .map(|(index, page)| {
+            let mut preview = page_preview(state, index, page, context);
+            if printing {
+                crate::engine::layers::filter_print_items(page, &mut preview.items);
+            }
+            preview
+        })
         .collect())
 }
 
@@ -198,9 +204,12 @@ pub(super) fn page_preview(
     }
 }
 #[tauri::command]
-pub fn pages_render(state: State<'_, SharedState>) -> AppResult<Vec<PagePreview>> {
+pub fn pages_render(
+    state: State<'_, SharedState>,
+    printing: Option<bool>,
+) -> AppResult<Vec<PagePreview>> {
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
-    handle_pages_render(&guard)
+    handle_pages_render(&guard, printing.unwrap_or_default())
 }
 /// 启动恢复：读回标签条上最后打开的那一份文档并打开它（修改都已自动落库，没有单独的「草稿」）。
 /// 没有开着的文档返回 `None`；恢复失败不该挡住启动，前端照常进首页。
@@ -439,7 +448,7 @@ mod tests {
             },
         )
         .expect("add page");
-        let previews = handle_pages_render(&state).expect("render pages");
+        let previews = handle_pages_render(&state, false).expect("render pages");
         assert_eq!(previews.len(), 2);
         assert_eq!((previews[0].index, previews[0].items.len()), (0, 1));
         assert_eq!(

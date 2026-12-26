@@ -1,4 +1,5 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Circle, CircleDot, Pin, Printer } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -38,6 +39,7 @@ export interface LayersDialogProps {
   onClose: () => void;
   /** 位置与尺寸（相对于最近的定位祖先）。 */
   className?: string;
+  popup?: boolean;
 }
 
 /**
@@ -47,7 +49,36 @@ export interface LayersDialogProps {
  * 上移 / 下移；顶部是新建 / 删除（删的是当前层）。默认层删不掉、改不了名、挪不动。
  * 图层本身全在引擎里：这里只发 `LayerAction`，成功后场景由编辑器换新；失败的原因留在对话框里。
  */
-export function LayersDialog({ onClose, className }: LayersDialogProps) {
+export function LayersDialog({ onClose, className, popup = false }: LayersDialogProps) {
+  const [pinned, setPinned] = useState(false);
+  const toolbar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!popup) return;
+    const host = toolbar.current?.closest("[data-layer-popup]");
+    const trigger = host?.querySelector<HTMLButtonElement>("button[aria-haspopup]");
+    const outside = (event: PointerEvent) => {
+      if (!pinned && event.target instanceof Node && !host?.contains(event.target)) onClose();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('input,textarea,[role="menu"],[aria-modal="true"]')
+      )
+        return;
+      if (pinned && event.target instanceof Node && !host?.contains(event.target)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      onClose();
+      trigger?.focus({ preventScroll: true });
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [popup, pinned, onClose]);
   const { t } = useTranslation();
   const { scene, layers, currentLayer, layerAction } = useEditorActions();
   /** 对话框里的一句话提示：操作被引擎拒收的原因（红色），或点了一下点不动的东西的说明。 */
@@ -105,7 +136,7 @@ export function LayersDialog({ onClose, className }: LayersDialogProps) {
     if (name === "" || layers.find((layer) => layer.id === id)?.name === name) return;
     await act({ kind: "rename", id, name });
   };
-  const onRenameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onRenameKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     // 回车提交、Esc 取消：都不往外传（编辑器有自己的回车 / Esc）
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.preventDefault();
@@ -116,7 +147,7 @@ export function LayersDialog({ onClose, className }: LayersDialogProps) {
 
   return (
     <ModelessDialog title={t("layer.title")} onClose={onClose} className={className}>
-      <div className="flex items-center gap-1 border-b border-border px-3 py-2">
+      <div ref={toolbar} className="flex items-center gap-1 border-b border-border px-3 py-2">
         <Button size="sm" variant="outline" onClick={() => void act({ kind: "add" })}>
           <Icon name="plus" size={16} />
           {t("layer.add")}
@@ -135,6 +166,19 @@ export function LayersDialog({ onClose, className }: LayersDialogProps) {
             {t("layer.remove")}
           </Button>
         </Hinted>
+        {popup && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="ml-auto shrink-0 aria-pressed:bg-accent aria-pressed:text-primary"
+            title={t("layer.pinPanel")}
+            aria-label={t("layer.pinPanel")}
+            aria-pressed={pinned}
+            onClick={() => setPinned((value) => !value)}
+          >
+            <Pin aria-hidden size={16} fill={pinned ? "currentColor" : "none"} />
+          </Button>
+        )}
       </div>
       <ul aria-label={t("layer.listLabel")} className="flex max-h-72 flex-col overflow-y-auto p-1">
         {rows.map((layer, row) => {
@@ -148,108 +192,148 @@ export function LayersDialog({ onClose, className }: LayersDialogProps) {
               key={layer.id ?? "default"}
               aria-label={name}
               className={cn(
-                "flex h-8 shrink-0 items-center gap-1 rounded-sm px-1",
+                "flex shrink-0 flex-col gap-1 rounded-md p-1",
                 layer.active && "bg-accent",
               )}
             >
-              <button
-                type="button"
-                title={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
-                aria-label={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
-                aria-pressed={layer.visible}
-                onClick={() => void act({ kind: "set", id: layer.id, visible: !layer.visible })}
-                className={ICON_BUTTON}
-              >
-                <Icon name={layer.visible ? "eye" : "eyeOff"} size={16} />
-              </button>
-              <button
-                type="button"
-                title={layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })}
-                aria-label={layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })}
-                aria-pressed={layer.locked}
-                onClick={() => void act({ kind: "set", id: layer.id, locked: !layer.locked })}
-                className={ICON_BUTTON}
-              >
-                <Icon name={layer.locked ? "lock" : "unlock"} size={16} />
-              </button>
-              {/* 默认层永远不进改名态：`editing` 初值与它的 `id` 同为 null，必须一并挡住，
+              <div className="flex items-center gap-1">
+                {/* 默认层永远不进改名态：`editing` 初值与它的 `id` 同为 null，必须一并挡住，
                   不然打开对话框时默认层那行露出来的是一个空输入框 */}
-              {layer.id !== null && editing === layer.id ? (
-                <input
-                  autoFocus
-                  aria-label={t("layer.renameLabel")}
-                  value={draft}
-                  maxLength={NAME_MAX}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onBlur={() => void commitRename()}
-                  onKeyDown={onRenameKeyDown}
-                  className="h-6 min-w-0 flex-1 rounded-sm border border-primary bg-background px-1 text-xs text-foreground outline-none"
-                />
-              ) : (
+                {layer.id !== null && editing === layer.id ? (
+                  <input
+                    autoFocus
+                    aria-label={t("layer.renameLabel")}
+                    value={draft}
+                    maxLength={NAME_MAX}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onBlur={() => void commitRename()}
+                    onKeyDown={onRenameKeyDown}
+                    className="h-6 min-w-0 flex-1 rounded-sm border border-primary bg-background px-1 text-xs text-foreground outline-none"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    title={t("layer.nameHint")}
+                    aria-current={layer.active ? "true" : undefined}
+                    onClick={() => activate(layer)}
+                    onDoubleClick={() => startRename(layer)}
+                    onKeyDown={(event) => {
+                      // 键盘也能改名：焦点在名字上按 F2
+                      if (event.key === "F2" && !isDefault) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        startRename(layer);
+                      }
+                    }}
+                    className={cn(
+                      "h-6 w-full truncate rounded-sm px-1 text-left text-xs select-none hover:bg-secondary",
+                      layer.active ? "font-medium text-primary" : "text-foreground",
+                    )}
+                  >
+                    {name}
+                  </button>
+                )}
+                <Hinted hint={hasSelection ? undefined : t("layer.noSelection")}>
+                  <button
+                    type="button"
+                    title={t("layer.moveHere", { name })}
+                    aria-label={t("layer.moveHere", { name })}
+                    disabled={!hasSelection}
+                    onClick={() => void act({ kind: "move_elements", layer: layer.id })}
+                    className={ICON_BUTTON}
+                  >
+                    <Icon name="intoLayer" size={16} />
+                  </button>
+                </Hinted>
+                <Hinted hint={isDefault ? t("layer.defaultFixed") : undefined}>
+                  <button
+                    type="button"
+                    title={t("layer.moveUp", { name })}
+                    aria-label={t("layer.moveUp", { name })}
+                    disabled={isDefault || top}
+                    onClick={() => {
+                      if (layer.id !== null)
+                        void act({ kind: "reorder", id: layer.id, order: "up" });
+                    }}
+                    className={ICON_BUTTON}
+                  >
+                    <Icon name="caretUp" size={16} />
+                  </button>
+                </Hinted>
+                <Hinted hint={isDefault ? t("layer.defaultFixed") : undefined}>
+                  <button
+                    type="button"
+                    title={t("layer.moveDown", { name })}
+                    aria-label={t("layer.moveDown", { name })}
+                    disabled={isDefault || bottom}
+                    onClick={() => {
+                      if (layer.id !== null)
+                        void act({ kind: "reorder", id: layer.id, order: "down" });
+                    }}
+                    className={ICON_BUTTON}
+                  >
+                    <Icon name="caretDown" size={16} />
+                  </button>
+                </Hinted>
+              </div>
+              <div className="flex items-center gap-2 px-1">
+                <span className="mr-auto truncate text-xs text-muted-foreground">
+                  {layer.count !== undefined && t("layer.count", { count: layer.count })}
+                </span>
                 <button
                   type="button"
-                  title={t("layer.nameHint")}
-                  aria-current={layer.active ? "true" : undefined}
+                  title={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
+                  aria-label={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
+                  aria-pressed={layer.visible}
+                  onClick={() => void act({ kind: "set", id: layer.id, visible: !layer.visible })}
+                  className={ICON_BUTTON}
+                >
+                  <Icon name={layer.visible ? "eye" : "eyeOff"} size={16} />
+                </button>
+                <button
+                  type="button"
+                  title={layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })}
+                  aria-label={
+                    layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })
+                  }
+                  aria-pressed={layer.locked}
+                  onClick={() => void act({ kind: "set", id: layer.id, locked: !layer.locked })}
+                  className={ICON_BUTTON}
+                >
+                  <Icon name={layer.locked ? "lock" : "unlock"} size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={t("layer.activate", { name })}
+                  title={t("layer.activate", { name })}
+                  aria-pressed={layer.active}
+                  disabled={!layer.visible || layer.locked}
+                  className={cn(ICON_BUTTON, layer.active && "text-primary")}
                   onClick={() => activate(layer)}
-                  onDoubleClick={() => startRename(layer)}
-                  onKeyDown={(event) => {
-                    // 键盘也能改名：焦点在名字上按 F2
-                    if (event.key === "F2" && !isDefault) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      startRename(layer);
-                    }
-                  }}
+                >
+                  {layer.active ? <CircleDot size={16} /> : <Circle size={16} />}
+                </button>
+                <button
+                  type="button"
+                  title={t("layer.printLayer", { name })}
+                  aria-label={t("layer.printLayer", { name })}
+                  aria-pressed={layer.printable !== false}
                   className={cn(
-                    "h-6 w-full truncate rounded-sm px-1 text-left text-xs select-none hover:bg-secondary",
-                    layer.active ? "font-medium text-primary" : "text-foreground",
+                    ICON_BUTTON,
+                    "relative",
+                    layer.printable === false && "text-tertiary",
                   )}
+                  onClick={() =>
+                    void act({ kind: "set", id: layer.id, printable: layer.printable === false })
+                  }
                 >
-                  {name}
+                  <Printer aria-hidden size={16} />
+                  {layer.printable === false && (
+                    <span aria-hidden className="absolute h-0.5 w-5 -rotate-45 bg-current" />
+                  )}
                 </button>
-              )}
-              <Hinted hint={hasSelection ? undefined : t("layer.noSelection")}>
-                <button
-                  type="button"
-                  title={t("layer.moveHere", { name })}
-                  aria-label={t("layer.moveHere", { name })}
-                  disabled={!hasSelection}
-                  onClick={() => void act({ kind: "move_elements", layer: layer.id })}
-                  className={ICON_BUTTON}
-                >
-                  <Icon name="intoLayer" size={16} />
-                </button>
-              </Hinted>
-              <Hinted hint={isDefault ? t("layer.defaultFixed") : undefined}>
-                <button
-                  type="button"
-                  title={t("layer.moveUp", { name })}
-                  aria-label={t("layer.moveUp", { name })}
-                  disabled={isDefault || top}
-                  onClick={() => {
-                    if (layer.id !== null) void act({ kind: "reorder", id: layer.id, order: "up" });
-                  }}
-                  className={ICON_BUTTON}
-                >
-                  <Icon name="caretUp" size={16} />
-                </button>
-              </Hinted>
-              <Hinted hint={isDefault ? t("layer.defaultFixed") : undefined}>
-                <button
-                  type="button"
-                  title={t("layer.moveDown", { name })}
-                  aria-label={t("layer.moveDown", { name })}
-                  disabled={isDefault || bottom}
-                  onClick={() => {
-                    if (layer.id !== null)
-                      void act({ kind: "reorder", id: layer.id, order: "down" });
-                  }}
-                  className={ICON_BUTTON}
-                >
-                  <Icon name="caretDown" size={16} />
-                </button>
-              </Hinted>
+              </div>
             </li>
           );
         })}

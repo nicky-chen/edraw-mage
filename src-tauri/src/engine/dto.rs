@@ -2052,6 +2052,14 @@ pub struct LayerSummary {
     pub locked: bool,
     /// 是不是当前层（新插入的元素进这一层）。
     pub active: bool,
+    /// 未设置时参与打印。与画布上的可见性独立。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub printable: Option<bool>,
+    /// 本层图元总数，隐藏或锁定不影响计数。
+    #[serde(default)]
+    #[ts(optional)]
+    pub count: Option<u32>,
 }
 
 impl LayerSummary {
@@ -2063,6 +2071,8 @@ impl LayerSummary {
             visible: page.default_layer.visible,
             locked: page.default_layer.locked,
             active: page.active_layer.is_none(),
+            printable: page.default_layer.printable,
+            count: Some(0),
         }];
         out.extend(page.layers.iter().map(|layer| Self {
             id: Some(layer.id.clone()),
@@ -2070,7 +2080,29 @@ impl LayerSummary {
             visible: layer.visible,
             locked: layer.locked,
             active: page.active_layer.as_deref() == Some(layer.id.as_str()),
+            printable: layer.printable,
+            count: Some(0),
         }));
+        if page.layers.is_empty() {
+            out[0].count = Some(page.elements.len() as u32);
+        } else {
+            let ranks: std::collections::HashMap<_, _> = page
+                .layers
+                .iter()
+                .enumerate()
+                .map(|(i, layer)| (layer.id.as_str(), i + 1))
+                .collect();
+            for element in &page.elements {
+                let index = element
+                    .base()
+                    .layer_id
+                    .as_deref()
+                    .and_then(|id| ranks.get(id))
+                    .copied()
+                    .unwrap_or(0);
+                *out[index].count.get_or_insert(0) += 1;
+            }
+        }
         out
     }
 }
@@ -2140,6 +2172,10 @@ pub struct LayerSetRequest {
     /// 给 `true` 是设为当前层；给 `false` 或 `None` 都不改当前层。
     pub active: Option<bool>,
     pub zoom: f64,
+    /// 不给时保留原有打印设置。
+    #[serde(default)]
+    #[ts(optional)]
+    pub printable: Option<bool>,
 }
 
 /// `layer_move_elements` 入参：把元素移到某一层（落在新层的最上面）。

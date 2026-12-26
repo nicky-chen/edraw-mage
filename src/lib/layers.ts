@@ -32,6 +32,7 @@ export function runLayerAction(action: LayerAction, zoom: number): Promise<Scene
         visible: action.visible ?? null,
         locked: action.locked ?? null,
         active: action.active ?? null,
+        ...(action.printable === undefined ? {} : { printable: action.printable }),
         zoom,
       });
     case "move_elements":

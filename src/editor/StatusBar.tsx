@@ -26,6 +26,7 @@ import { useEditorActions } from "@/lib/editorActions";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import { ZOOM_PRESETS, zoomOfPreset } from "@/lib/zoomPresets";
 
+import { LayersDialog } from "@/panels/LayersDialog";
 import { usePageReorder } from "./usePageReorder";
 import { buildPageMenu } from "./contextMenus";
 import { ZOOM_LIMITS, zoomIn, zoomOut } from "./layout";
@@ -40,7 +41,6 @@ const statusIcons = {
   focus: Scan,
   selection: ScanSearch,
   restore: Undo2,
-  layers: Layers2,
 };
 
 /** 状态栏的小按钮（24 高）。`pressed` 有值时是开关（专注模式、页面导航）。 */
@@ -352,6 +352,9 @@ function PageTabs({
 
 /** 状态栏：左侧页面管理（页面下拉、新建、页面标签），右侧形状数、专注模式、放映、缩放、页面导航、整页。 */
 export function StatusBar({
+  layersOpen,
+  onToggleLayers,
+  onCloseLayers,
   surface = "svg",
   zoom,
   onZoomChange,
@@ -378,6 +381,9 @@ export function StatusBar({
   onFitPage: () => void;
   /** 页宽适配（缩放下拉里的「页宽」）。 */
   onFitWidth?: () => void;
+  layersOpen: boolean;
+  onToggleLayers: () => void;
+  onCloseLayers: () => void;
   surface?: SurfaceStatus;
   shapeCount?: number;
   shapeNumber?: number;
@@ -404,7 +410,7 @@ export function StatusBar({
   const percent = Math.round(zoom * 100);
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { openLayers, view, setView, scene, frameView, canRestoreView, openZoomDialog, pagePreview, togglePagePreview } = useEditorActions();
+  const { view, setView, scene, frameView, canRestoreView, openZoomDialog, pagePreview, togglePagePreview } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -581,9 +587,26 @@ export function StatusBar({
             {t("status.shapeId")}: {shapeNumber}
           </div>
         )}
-        <StatusButton label={t("ribbon.layers")} icon="layers" onClick={openLayers}>
-          <Icon name="caretDown" size={10} />
-        </StatusButton>
+        <div className="relative" data-layer-popup="">
+          <button
+            type="button"
+            title={t("ribbon.layers")}
+            aria-label={t("ribbon.layers")}
+            aria-expanded={layersOpen}
+            aria-haspopup="dialog"
+            onClick={onToggleLayers}
+            className="flex h-6 items-center gap-1 rounded-sm px-1 hover:bg-background aria-expanded:bg-background aria-expanded:text-primary"
+          >
+            <Layers2 aria-hidden size={16} />
+            <Icon name="caretDown" size={10} />
+          </button>
+          {layersOpen && (
+            <div data-layers-dialog="">
+              <LayersDialog popup onClose={onCloseLayers}
+                className="bottom-full left-1/2 mb-2 w-72 -translate-x-1/2" />
+            </div>
+          )}
+        </div>
         <StatusButton
           label={t("status.focus")}
           title={

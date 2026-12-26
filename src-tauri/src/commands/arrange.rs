@@ -3985,6 +3985,7 @@ mod tests {
         let mut state = state_with_rects(6);
         let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
         page.layers.push(crate::engine::model::Layer {
+            printable: None,
             id: "hidden".into(),
             name: "Hidden".into(),
             visible: false,
@@ -5942,7 +5943,7 @@ mod tests {
             crate::engine::decoration::Decoration::Frame { .. }
         ));
         // 演示层（PagePreview）也带上装饰
-        let previews = crate::commands::doc::handle_pages_render(&state).expect("预览");
+        let previews = crate::commands::doc::handle_pages_render(&state, false).expect("预览");
         assert_eq!(previews[1].decorations.len(), 2);
         assert_eq!(previews[1].frame, scene.page.frame);
 

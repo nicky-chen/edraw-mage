@@ -740,10 +740,15 @@ pub(super) fn read(
         let locked = c.style("locked") == Some("1");
         let name = c.name.trim();
         let layer = if layer_ids.is_empty() && name.is_empty() {
-            page.default_layer = DefaultLayer { visible, locked };
+            page.default_layer = DefaultLayer {
+                visible,
+                locked,
+                printable: None,
+            };
             None
         } else {
             page.layers.push(Layer {
+                printable: None,
                 id: c.native.clone(),
                 name: if name.is_empty() {
                     format!("图层-{}", layer_ids.len() + 1)

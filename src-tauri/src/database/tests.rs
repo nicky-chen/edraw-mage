@@ -482,6 +482,7 @@ fn rect(id: &str, layer: Option<&str>) -> Element {
 
 fn layer(id: &str, name: &str, visible: bool, locked: bool) -> Layer {
     Layer {
+        printable: None,
         id: id.to_string(),
         name: name.to_string(),
         visible,

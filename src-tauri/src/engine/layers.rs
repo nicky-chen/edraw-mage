@@ -65,6 +65,29 @@ fn state_of(page: &Page, id: Option<&str>) -> (bool, bool) {
     }
 }
 
+/// 仅过滤已经排版的打印渲染项，保留其他图层的连线端点和绕障路线。
+pub fn filter_print_items(page: &Page, items: &mut Vec<super::render::RenderItem>) {
+    if page.default_layer.printable != Some(false)
+        && page
+            .layers
+            .iter()
+            .all(|layer| layer.printable != Some(false))
+    {
+        return;
+    }
+    let omitted: std::collections::HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|element| {
+            layer_by_id(page, element.base().layer_id.as_deref())
+                .map_or(page.default_layer.printable, |layer| layer.printable)
+                == Some(false)
+        })
+        .map(|element| element.base().id.as_str())
+        .collect();
+    items.retain(|item| !omitted.contains(item.id.as_str()));
+}
+
 /// 元素是不是藏着（所在的层隐藏）。藏着的元素不渲染，也不参与任何交互与几何。
 pub fn is_hidden(page: &Page, element: &Element) -> bool {
     element.base().branch_hidden || layer_hidden(page, element)
@@ -276,6 +299,7 @@ pub fn add(doc: &Document, page_id: &str, name: Option<&str>) -> AppResult<Chang
         None => next_layer_name(page),
     };
     let layer = Layer {
+        printable: None,
         id: new_id(),
         name,
         visible: true,
@@ -372,12 +396,13 @@ pub fn set(
     visible: Option<bool>,
     locked: Option<bool>,
     active: Option<bool>,
+    printable: Option<bool>,
 ) -> AppResult<ChangeSet> {
     let page = page_of(doc, page_id)?;
     if id.is_some() && layer_by_id(page, id).is_none() {
         return Err(layer_not_found(id));
     }
-    if visible.is_none() && locked.is_none() && active.is_none() {
+    if visible.is_none() && locked.is_none() && active.is_none() && printable.is_none() {
         return Err(AppError::InvalidInput(
             "没有指定要修改的图层属性".to_string(),
         ));
@@ -391,7 +416,11 @@ pub fn set(
         ));
     }
     let already_active = page.active_layer.as_deref() == id;
-    if after == before && (!make_active || already_active) {
+    let original =
+        layer_by_id(page, id).map_or(page.default_layer.printable, |layer| layer.printable);
+    // 恢复打印后按旧文档的默认值存，默认层未编辑时仍可省略整列。
+    let next = printable.or(original).filter(|enabled| !enabled);
+    if next == original && after == before && (!make_active || already_active) {
         return Ok(ChangeSet::default());
     }
     edit_page(doc, page_id, |page| {
@@ -400,11 +429,13 @@ pub fn set(
                 if let Some(layer) = layer_by_id_mut(page, id) {
                     layer.visible = after.0;
                     layer.locked = after.1;
+                    layer.printable = next;
                 }
             }
             None => {
                 page.default_layer.visible = after.0;
                 page.default_layer.locked = after.1;
+                page.default_layer.printable = next;
             }
         }
         if make_active {
@@ -511,6 +542,7 @@ mod tests {
         page.id = "p1".to_string();
         for (id, visible, locked) in layers {
             page.layers.push(Layer {
+                printable: None,
                 id: id.to_string(),
                 name: format!("层-{id}"),
                 visible: *visible,
@@ -636,6 +668,7 @@ mod tests {
         assert_eq!(rank(&page, at(&page, "y")), 2);
         // 默认层也能藏、能锁
         page.default_layer = DefaultLayer {
+            printable: None,
             visible: false,
             locked: true,
         };
@@ -713,6 +746,7 @@ mod tests {
         page.layers[0].visible = false;
         page.active_layer = None;
         page.default_layer = DefaultLayer {
+            printable: None,
             visible: false,
             locked: false,
         };
@@ -895,14 +929,14 @@ mod tests {
             &[("d", None), ("a1", Some("a")), ("b1", Some("b"))],
         );
         // 设为当前层
-        let change = set(&doc, "p1", Some("a"), None, None, Some(true)).expect("当前层");
+        let change = set(&doc, "p1", Some("a"), None, None, Some(true), None).expect("当前层");
         undo_roundtrip(&doc, &change);
         let mut doc = doc;
         change.apply(&mut doc).expect("应用");
         assert_eq!(doc.pages[0].active_layer.as_deref(), Some("a"));
 
         // 藏起当前层：当前层顺延到最高的可用层 b
-        set(&doc, "p1", Some("a"), Some(false), None, None)
+        set(&doc, "p1", Some("a"), Some(false), None, None, None)
             .unwrap()
             .apply(&mut doc)
             .unwrap();
@@ -911,9 +945,9 @@ mod tests {
         assert_eq!(doc.pages[0].active_layer.as_deref(), Some("b"));
 
         // 藏着的、锁着的不能设为当前层；同一次里先解锁再设为当前层可以
-        let err = set(&doc, "p1", Some("a"), None, None, Some(true)).expect_err("藏着");
+        let err = set(&doc, "p1", Some("a"), None, None, Some(true), None).expect_err("藏着");
         assert_eq!(err.code(), "invalid_input");
-        set(&doc, "p1", Some("b"), None, Some(true), None)
+        set(&doc, "p1", Some("b"), None, Some(true), None, None)
             .unwrap()
             .apply(&mut doc)
             .unwrap();
@@ -923,9 +957,9 @@ mod tests {
             doc.pages[0].active_layer, None,
             "b 是当前层、被锁了：顺延到默认层"
         );
-        let err = set(&doc, "p1", Some("b"), None, None, Some(true)).expect_err("锁着");
+        let err = set(&doc, "p1", Some("b"), None, None, Some(true), None).expect_err("锁着");
         assert_eq!(err.code(), "invalid_input");
-        set(&doc, "p1", Some("b"), None, Some(false), Some(true))
+        set(&doc, "p1", Some("b"), None, Some(false), Some(true), None)
             .unwrap()
             .apply(&mut doc)
             .unwrap();
@@ -933,37 +967,37 @@ mod tests {
         assert_eq!(doc.pages[0].active_layer.as_deref(), Some("b"));
 
         // 默认层也能藏、能锁、能当当前层
-        set(&doc, "p1", None, Some(false), None, None)
+        set(&doc, "p1", None, Some(false), None, None, None)
             .unwrap()
             .apply(&mut doc)
             .unwrap();
         assert!(!doc.pages[0].default_layer.visible);
         assert!(is_hidden(&doc.pages[0], at(&doc.pages[0], "d")));
-        let err = set(&doc, "p1", None, None, None, Some(true)).expect_err("默认层藏着");
+        let err = set(&doc, "p1", None, None, None, Some(true), None).expect_err("默认层藏着");
         assert_eq!(err.code(), "invalid_input");
-        set(&doc, "p1", None, Some(true), None, Some(true))
+        set(&doc, "p1", None, Some(true), None, Some(true), None)
             .unwrap()
             .apply(&mut doc)
             .unwrap();
         assert_eq!(doc.pages[0].active_layer, None);
 
         // `active` 给假等于不改；什么都没给报错；值没变是空修改
-        set(&doc, "p1", Some("a"), None, None, Some(false))
+        set(&doc, "p1", Some("a"), None, None, Some(false), None)
             .unwrap()
             .apply(&mut doc)
             .unwrap();
         assert_eq!(doc.pages[0].active_layer, None);
         assert_eq!(
-            set(&doc, "p1", Some("a"), None, None, None)
+            set(&doc, "p1", Some("a"), None, None, None, None)
                 .unwrap_err()
                 .code(),
             "invalid_input"
         );
-        assert!(set(&doc, "p1", Some("a"), Some(false), None, None)
+        assert!(set(&doc, "p1", Some("a"), Some(false), None, None, None)
             .unwrap()
             .is_noop());
         assert_eq!(
-            set(&doc, "p1", Some("nope"), Some(true), None, None)
+            set(&doc, "p1", Some("nope"), Some(true), None, None, None)
                 .unwrap_err()
                 .code(),
             "not_found"

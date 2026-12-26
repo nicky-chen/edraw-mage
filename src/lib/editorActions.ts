@@ -79,6 +79,7 @@ export type LayerAction =
       visible?: boolean;
       locked?: boolean;
       active?: boolean;
+      printable?: boolean;
     }
   /** 把元素移到某一层（落在新层的最上面）；不给 `ids` 就是当前选择集。 */
   | { kind: "move_elements"; layer: string | null; ids?: string[] };

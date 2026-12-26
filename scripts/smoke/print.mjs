@@ -72,6 +72,8 @@ try {
         height: 60,
         exact: true,
       });
+      await run("layer_set", { printable: false });
+      await run("layer_add", { name: "Ink" });
       const rect = await run("element_insert", {
         shape: "rectangle",
         x: 100,
@@ -186,6 +188,10 @@ try {
         [cropped],
       );
       assert.deepEqual(jobs[2][0].ids, [shape]);
+      assert.deepEqual(jobs[0][2].ids, [shape]);
+      assert.deepEqual(jobs[1][0].ids, [shape]);
+      assert.deepEqual(jobs[3][1].ids, [shape]);
+      assert.equal(before.items.length, 2);
       assert.deepEqual(
         jobs[3].map((pg) => pg.box),
         ["0 0 600 400", "0 0 400 600"],
@@ -207,7 +213,26 @@ try {
         await p.evaluate(() => document.body.appendChild(window.printCopy));
         await p.emulateMedia({ media: "print" });        const pdf = await p.pdf({ preferCSSPageSize: true, printBackground: true });
         checkPaper(pdf);
+        await p.evaluate(() => window.printCopy.remove());
       }
+      await p.emulateMedia({ media: "screen" });
+      const layer = p.locator("[data-layer-popup]");
+      const toggle = layer.getByRole("button", { name: t.ribbon.layers, exact: true });
+      const ink = layer.getByRole("button", { name: t.layer.printLayer.replace("{{name}}", "Ink") });
+      await toggle.click();
+      assert.equal(await ink.getAttribute("aria-pressed"), "true");
+      const setting = p.waitForResponse(r => r.url().endsWith("/ipc/layer_set"));
+      await ink.click();
+      const result = await (await setting).json();
+      assert.equal(result.page.layers[1].printable, false);
+      assert.deepEqual(result.items, before.items);
+      await p.keyboard.press("Escape");
+      await layer.getByRole("dialog").waitFor({state:"hidden"});
+      await open();
+      assert(await scope(t.export.scopeSelection).isDisabled());
+      await scope(t.export.scopeCurrent).check();
+      await print(5);
+      assert.deepEqual(await p.evaluate(() => window.jobs[4][0].ids), []);
       await p.close();
     });
   }

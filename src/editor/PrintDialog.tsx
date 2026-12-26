@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight, Printer } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
@@ -54,11 +54,11 @@ export function PrintDialog({
   const [crop, setCrop] = useState<PrintPage>();
   const [error, setError] = useState("");
   const [job, setJob] = useState<PrintPage[]>();
-  const [ids] = useState(() => selection?.slice() ?? []);
+  const [originalIds] = useState(() => selection?.slice() ?? []);
 
   useEffect(() => {
     let active = true;
-    void pagesRender()
+    void pagesRender(true)
       .then((result) => {
         if (!active) return;
         if (result[current.index]?.id !== current.id) throw new Error(t("export.printChanged"));
@@ -73,6 +73,12 @@ export function PrintDialog({
   }, [current.id, current.index, t]);
 
   const here = pages?.[current.index];
+  // 只将引擎允许打印的图元交给选区裁切，避免被排除的图层撑大纸张。
+  const ids = useMemo(() => {
+    if (!originalIds.length || !here) return [];
+    const printable = new Set(here.items.map(item => item.id));
+    return originalIds.filter(id => printable.has(id));
+  }, [originalIds, here]);
   useEffect(() => {
     if (scope !== "selection" || !here || crop) return;
     let active = true;

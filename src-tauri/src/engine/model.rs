@@ -196,6 +196,10 @@ pub struct Layer {
     pub visible: bool,
     /// 锁定的层里的元素与「锁定的元素」同等待遇，并且不能单独解锁——只能解锁图层。
     pub locked: bool,
+    /// 未设置时参与打印。与画布上的可见性独立。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub printable: Option<bool>,
 }
 
 /// 默认层的状态。默认层每个页面都有、始终在最下面，元素的 `layer_id` 为空就属于它。
@@ -204,11 +208,16 @@ pub struct Layer {
 pub struct DefaultLayer {
     pub visible: bool,
     pub locked: bool,
+    /// 未设置时参与打印。与画布上的可见性独立。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub printable: Option<bool>,
 }
 
 impl Default for DefaultLayer {
     fn default() -> Self {
         Self {
+            printable: None,
             visible: true,
             locked: false,
         }
@@ -2283,12 +2292,14 @@ mod tests {
         let page = &mut doc.pages[0];
         page.layers = vec![
             Layer {
+                printable: None,
                 id: "a".to_string(),
                 name: "注释".to_string(),
                 visible: true,
                 locked: false,
             },
             Layer {
+                printable: None,
                 id: "b".to_string(),
                 name: "底图".to_string(),
                 visible: false,
@@ -2296,6 +2307,7 @@ mod tests {
             },
         ];
         page.default_layer = DefaultLayer {
+            printable: None,
             visible: true,
             locked: true,
         };

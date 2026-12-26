@@ -416,8 +416,8 @@ export function appSettingsSet(settings: AppSettings): Promise<AppSettings> {
 }
 
 /** 全部页面的渲染结果（幻灯片演示 / 页面预览）：只读，不切页。 */
-export function pagesRender(): Promise<PagePreview[]> {
-  return call<PagePreview[]>("pages_render");
+export function pagesRender(printing = false): Promise<PagePreview[]> {
+  return call<PagePreview[]>("pages_render", printing ? { printing } : undefined);
 }
 
 /** 悬停图形与相邻图形之间已对齐的短线，每项包含两个文档坐标端点。 */

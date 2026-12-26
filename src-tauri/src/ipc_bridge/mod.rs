@@ -203,9 +203,10 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::settings::handle_app_settings_set,
             )
         }),
-        ("pages_render", |state, _body| {
+        ("pages_render", |state, body| {
+            let printing: Option<bool> = serde_json::from_value(body["printing"].clone())?;
             let state = state.lock().map_err(|_| AppError::StateLock)?;
-            let res = commands::doc::handle_pages_render(&state)?;
+            let res = commands::doc::handle_pages_render(&state, printing.unwrap_or_default())?;
             serde_json::to_vec(&res).map_err(AppError::from)
         }),
         ("slideshow_list", |state, _body| {
