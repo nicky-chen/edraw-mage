@@ -165,7 +165,7 @@ describe("设计基线 · 尺寸与间距", () => {
       "color-swatch": 14,
       "right-strip": 36,
       "guide-search": 34,
-      "properties-panel": 399,
+      "guide-panel": 399,
       "style-strip": 58,
       "right-panel": 361,
       "search-box": 365,
@@ -685,4 +685,7 @@ it("字体、颜色和画廊的下拉标记为实心三角", () => {
   expect(font).toContain('name="menuTriangle"');
   expect(gallery).toContain('name="galleryMore"');
   expect(gallery).not.toContain("ChevronsDown");
+  expect(skin).toContain('.style-tools [data-split] { @apply h-5; }');
+  expect(designDoc).toContain("361（属性和图表编辑）");
+  expect(designDoc).toContain("空选、禁用、混色和无颜色时不占位");
 });

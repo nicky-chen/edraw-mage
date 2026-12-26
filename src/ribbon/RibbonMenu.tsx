@@ -1075,8 +1075,6 @@ export interface SplitTriggerProps extends RibbonMenuTriggerProps {
   arrowLabel?: string;
   /** 自绘图标（图标表里没有的）；给了就不用 `icon`。 */
   iconNode?: ReactNode;
-  /** 图标下方的色条（样式分离按钮）：undefined 不画、null 画「无颜色」。 */
-  indicator?: string | null;
   /** 一句说明（悬浮提示「名称：说明」）。 */
   description?: string;
   /** 外面套一圈描边（悬停 / 打开时显示）——样式分离按钮用它把自己与相邻控件分开。 */
@@ -1157,7 +1155,6 @@ export function SplitTrigger({
   mainDisabled,
   arrowDisabled,
   arrowLabel,
-  indicator,
   description,
   framed = false,
   ...rest
@@ -1176,7 +1173,7 @@ export function SplitTrigger({
       className={cn(
         "inline-flex items-stretch align-top",
         spec.frame,
-        vertical && (active || open) && "bg-menu-hover",
+        vertical && active && "bg-menu-hover",
         framed &&
           "rounded-md border border-transparent hover:border-border data-[open=true]:border-border",
         disabled && "text-disabled",
@@ -1200,15 +1197,9 @@ export function SplitTrigger({
           disabled || mainDisabled ? "text-disabled" : !vertical && triggerState(active),
         )}
       >
-        {indicator === undefined ? (
-          (iconNode ??
-          (icon && <Icon name={icon} size={spec.icon} className={cn((disabled || mainDisabled) && "opacity-50")} />))
-        ) : (
-          <span className="flex h-4 w-4 flex-col items-center justify-center gap-px">
-            <Icon name={icon ?? "caretDown"} size={14} className={cn(disabled && "opacity-50")} />
-            <ColorBar color={indicator ?? undefined} />
-          </span>
-        )}
+        {iconNode ?? (icon && (
+          <Icon name={icon} size={spec.icon} className={cn((disabled || mainDisabled) && "opacity-50")} />
+        ))}
         {spec.label && <span className="whitespace-nowrap">{label}</span>}
       </button>
       {framed && <span className="my-1 w-px bg-transparent" aria-hidden="true" />}

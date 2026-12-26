@@ -219,7 +219,8 @@ try {
       await press("颜色");
       await control("menu", "颜色").waitFor();
       await p.keyboard.press("Escape");
-      await press("页面设置");
+      const launcher = p.locator('[data-ribbon-tab="design"]').getByRole("button", { name: "页面设置", exact: true });
+      await launcher.click();
       const dialog = control("dialog", "页面设置");
       const box = await dialog.boundingBox();
       assert.deepEqual([box.width, box.height], [488, 628]);
@@ -231,7 +232,7 @@ try {
       await dialog.waitFor();
       await press("取消");
       assert.deepEqual((await scene()).pages, before.pages);
-      await press("页面设置");
+      await launcher.click();
       await click("combobox", "预设页面大小");
       await click("option", "Letter Small, 8 1/2 英寸 x 11 英寸");
       await click("radio", "所有页面");
@@ -264,7 +265,7 @@ try {
       assert.deepEqual((await waitSetup(false)).pages, before.pages);
       await press("重做");
       assert.deepEqual((await waitSetup(true)).pages, result.pages);
-      await press("页面设置");
+      await launcher.click();
       assert.match(await control("combobox", "预设页面大小").textContent(), /Letter Small/);
       await p.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
@@ -289,7 +290,7 @@ try {
       await press("页面大小");
       await option.waitFor();
       await click("option", "横版海报");
-      await press("页面设置");
+      await launcher.click();
       assert.match(await control("combobox", "预设页面大小").textContent(), /横版海报/);
       await press("取消");
       const poster = await scene();

@@ -432,7 +432,8 @@ function DesignTab() {
             onClick={() => setGridBackground(actions, mode === "bgGrid")}
           />
         ))}
-        <RibbonMenu searchCommand="design.bgColor"
+        <span aria-hidden="true" className="mx-1 h-14 w-px shrink-0 self-center bg-border" />
+        <RibbonMenu searchCommand="design.bgColor" disabled={!scene}
           icon="bgColor"
           label={b("bgColor")}
           trigger={BigButtonTrigger}

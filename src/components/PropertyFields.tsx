@@ -176,12 +176,16 @@ export function PropertyPercent({
   value,
   mixed,
   min = 0,
+  max = 100,
+  suffix = "%",
   onCommit,
 }: {
   label: string;
   value: number;
   mixed?: boolean;
   min?: number;
+  max?: number;
+  suffix?: string;
   onCommit: (value: number) => void;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
@@ -203,7 +207,7 @@ export function PropertyPercent({
     };
   }, [draft, onCommit, value]);
   const shown = draft ?? value;
-  const progress = ((shown - min) / (100 - min)) * 100 + "%";
+  const progress = ((shown - min) / (max - min)) * 100 + "%";
   return (
     <div className="mt-4 flex flex-col gap-2.5 text-menu">
       <span>{label}</span>
@@ -212,10 +216,10 @@ export function PropertyPercent({
           ref={slider}
           type="range"
           aria-label={label}
-          aria-valuetext={shown + " %"}
+          aria-valuetext={shown + " " + suffix}
           className="property-slider h-1.5 w-property-slider min-w-0 cursor-pointer appearance-none rounded-full"
           min={min}
-          max={100}
+          max={max}
           value={shown}
           style={{
             backgroundImage:
@@ -243,14 +247,16 @@ export function PropertyPercent({
           onBlur={() => setDraft(null)}
         />
         <NumberField
-          percent
+          percent={suffix === "%"}
+          inlineUnit={suffix !== "%"}
+          suffix={suffix === "%" ? undefined : suffix}
           mixed={mixed && draft === null}
           label={label}
           hideLabel
           value={shown}
           min={min}
-          max={100}
-          precision={0}
+          max={max}
+          precision={suffix === "%" ? 0 : 2}
           onCommit={onCommit}
         />
       </div>

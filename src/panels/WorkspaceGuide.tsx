@@ -1,3 +1,4 @@
+import { navigatePanelTabs } from "./navigatePanelTabs";
 import { useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { PageGuide, matchesPageGuide } from "./PageGuide";
@@ -181,14 +182,8 @@ export function WorkspaceGuide({
             aria-selected={video === next}
             className="aria-selected:font-bold aria-selected:text-primary hover:bg-menu-hover"
             onClick={() => tab(next)}
-            onKeyDown={(e) => {
-              if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
-                e.preventDefault();
-                e.stopPropagation();
-                tab(!next);
-                e.currentTarget.parentElement?.querySelectorAll("button")[next ? 0 : 1]?.focus();
-              }
-            }}
+            tabIndex={video === next ? 0 : -1}
+            onKeyDown={navigatePanelTabs}
           >
             {t(next ? "guide.video" : "panel.guide")}
           </button>

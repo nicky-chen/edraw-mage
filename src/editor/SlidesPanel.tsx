@@ -7,8 +7,9 @@ import {
   CirclePlus,
   Presentation,
   Trash2,
-  MonitorPlay,
+
 } from "lucide-react";
+import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
 import { exportSlides } from "@/lib/exportSlides";
 import { exportErrorMessage } from "@/lib/export";
@@ -197,7 +198,7 @@ export function SlidesPanel({
             <option>16:9</option>
           </select>
         </label>
-        <div className="-mx-3 mt-4 grid grid-cols-2 gap-1">
+        <div className="-mx-5 mt-5 grid grid-cols-2 text-ribbon-ink">
           <button
             className="flex flex-col items-center gap-1 rounded-md py-1 hover:bg-menu-hover"
             disabled={busy}
@@ -225,8 +226,8 @@ export function SlidesPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {!rows.length && (
-          <div className="mx-auto mt-7 flex w-40 flex-col items-center gap-2 text-center text-menu font-semibold text-tertiary">
-            <MonitorPlay size={50} />
+          <div className="mx-auto mt-7 flex w-36 flex-col items-center gap-2 text-center text-menu font-semibold text-tertiary">
+            <Icon name="viewFirst" size={50} className="text-disabled" />
             {t("slides.empty")}
           </div>
         )}
@@ -277,14 +278,15 @@ export function SlidesPanel({
           {error || t("ribbon.previewError")}
         </p>
       )}
-      <div className="grid shrink-0 grid-cols-2 gap-3 border-t border-border px-5 py-3">
-        <Button size="sm" disabled={locked || !rows.length} onClick={() => start()}>
+      <div className="grid shrink-0 grid-cols-2 gap-3.5 border-t border-border px-5 py-3">
+        <Button size="sm" className="px-1 disabled:bg-menu-hover disabled:text-tertiary disabled:opacity-100" disabled={locked || !rows.length} onClick={() => start()}>
           {t("slides.play")}
         </Button>
         <Button
           size="sm"
           variant="outline"
           disabled={locked || !rows.length}
+          className="px-1"
           title={t("slides.pptHint")}
           onClick={() => {
             if (!plan) return;

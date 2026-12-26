@@ -76,7 +76,7 @@ try {
     await dialog.waitFor({ state: "hidden" });
     await p.locator("[data-selection] [data-handle]").first().waitFor();
     await button("形状数据").click();
-    assert.equal((await panel.locator("..").boundingBox()).width, 399);
+    assert.equal((await panel.locator("..").boundingBox()).width, 361);
     await button("形状属性", panel).click();
     assert.equal(await input("名称").inputValue(), "属性1");
     assert.equal(await input("类型").locator("option").count(), 10);
@@ -182,7 +182,7 @@ try {
     await panel.waitFor();
     await p.setViewportSize({ width: 1454, height: 902 });
     await button("收起侧栏").waitFor();
-    assert.equal((await panel.locator("..").boundingBox()).width, 399);
+    assert.equal((await panel.locator("..").boundingBox()).width, 361);
     const apply = async () => {
       const result = p.waitForResponse((r) => r.url().endsWith("/arrange"));
       await button("应用", dialog).click();

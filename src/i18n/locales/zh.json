@@ -437,6 +437,8 @@
       "doubleLine": "双线",
       "tripleLine": "三线",
       "solidLine": "单色线",
+      "lineSolid": "实线",
+      "lineMono": "单色渐变线",
       "gradientLine": "渐变线",
       "arrowScope": "应用范围",
       "arrowBoth": "两端",

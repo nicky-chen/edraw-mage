@@ -24,6 +24,7 @@ import {
   dashArray,
   fillWithOpacity,
   gradientFill,
+  monoEnd,
   normalizeHexColor,
   round2,
   shadeColor,
@@ -292,11 +293,6 @@ export function ComingSoon({ label, kind }: { label: string; kind: ComingSoonKin
   );
 }
 
-/** 单色渐变是同色系预置，终止色随起始色自动计算，仍存为可导出的普通渐变。 */
-function monoEnd(color: string) {
-  return shadeColor(color, shadeColor(color, 65) === color.toLowerCase() ? -35 : 65);
-}
-
 export function FillKindChoices({
   value,
   onPick,
@@ -308,7 +304,6 @@ export function FillKindChoices({
   disabled?: boolean;
   panel?: boolean;
 }) {
-  const after = useAfterPick();
   const { t } = useTranslation();
   const options = [
     ["none", t("ribbon.style.fillNone")],
@@ -319,9 +314,24 @@ export function FillKindChoices({
     ["texture", t("ribbon.style.fillTexture")],
   ] as const;
   return (
+    <PaintChoices label={t("ribbon.style.fillType")} options={options} value={value}
+      onPick={onPick} disabled={disabled} panel={panel} />
+  );
+}
+
+function PaintChoices<T extends string>({ label, options, value, onPick, disabled, panel }: {
+  label: string;
+  options: readonly (readonly [T, string])[];
+  value: T | null;
+  onPick: (kind: T) => void;
+  disabled: boolean;
+  panel: boolean;
+}) {
+  const after = useAfterPick();
+  return (
     <div
       role={panel ? "group" : "radiogroup"}
-      aria-label={t("ribbon.style.fillType")}
+      aria-label={label}
       className="flex flex-col"
     >
       {options.map(([kind, label]) => (
@@ -337,7 +347,7 @@ export function FillKindChoices({
             if (kind === "none") after();
           }}
           className={cn(
-            "flex h-8 items-center gap-2 rounded-sm text-left text-xs hover:bg-menu-hover disabled:text-disabled",
+            "flex h-8 items-center gap-2 rounded-sm text-left text-xs enabled:hover:bg-menu-hover disabled:text-disabled",
             panel ? "px-1 text-menu" : "px-1.5",
           )}
         >
@@ -985,7 +995,7 @@ export function ArrowSizePicker({ value, scales, onPick, disabled }: {
 }
 
 /**
- * 线条编辑：无线条 / 线条 → 颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时再多出两端的箭头）。
+ * 线条编辑：面板按四种线色类型切换，弹层按有无线条切换。颜色 → 粗细 → 线型 → 透明度（选择集里有连接线时再多出两端的箭头）。
  * 每次改动只给出改动的字段（多选时各个元素自己的颜色不会被别的元素覆盖）。
  * `value` 为 null（没选中）时整块置灰。
  * 只有连接线能设置箭头与倍率。
@@ -1014,8 +1024,8 @@ export function LineEditor({
   standardColors: readonly string[];
   disabled?: boolean;
   compact?: boolean;
-  /** 给了就显示起点 / 终点箭头（选择集里有连接线时）；值为 null 表示没有可回显的（回显对象不是连接线），不高亮。 */
   panel?: boolean;
+  /** 只有选择集中有连接线才显示起点和终点箭头。 */
   arrows?: ArrowValues | null;
   arrowsDisabled?: boolean;
   mixed?: ReturnType<typeof styleSelection>["mixed"];
@@ -1034,10 +1044,17 @@ export function LineEditor({
     ...(value?.color ? {} : { color: fallbackColor }),
     ...extra,
   });
+  const base = value?.color || fallbackColor;
+  const gradient = value?.line_gradient;
+  const mono = !!gradient && !mixed?.gradient && gradient.to.toLowerCase() === monoEnd(base);
   const pickColor = (color: string) => {
     if (!value) return;
     // 原本没有线（线宽 0）时取色要顺手把线找回来
-    const next = { color, ...(value.opacity === 0 && !mixed?.opacity ? { opacity: 1 } : {}) };
+    const next = {
+      color,
+      ...(value.opacity === 0 && !mixed?.opacity ? { opacity: 1 } : {}),
+      ...(panel && mono ? { line_gradient: { ...gradient, to: monoEnd(color) } } : {}),
+    };
     stroke(on ? next : turnOn(next));
   };
   const dashChoices = LINE_DASHES.map((dash) => ({
@@ -1055,8 +1072,38 @@ export function LineEditor({
     if (kind === "none") stroke({ width: 0 });
     else stroke(turnOn());
   };
-  return (
-    <div className={cn("flex flex-col gap-2", off && "opacity-60")}>
+  const lineOptions = [
+    ["none", t("ribbon.menu.noLine")],
+    ["solid", t("ribbon.style.lineSolid")],
+    ["gradient", t("ribbon.style.gradientLine")],
+    ["mono", t("ribbon.style.lineMono")],
+  ] as const;
+  const current = value && (mixed?.on || (on && mixed?.gradient)) ? null
+    : !on ? "none" : mono ? "mono" : gradient ? "gradient" : "solid";
+  const selectPaint = (kind: typeof lineOptions[number][0]) => {
+    if (current === kind) return;
+    if (kind === "none") return setLine("none");
+    const patch: Partial<StrokePatch> = on && !mixed?.on ? {} : turnOn();
+    if (kind === "solid") {
+      if (gradient || mixed?.gradient) patch.clear_line_gradient = true;
+    } else {
+      const monoColor = monoEnd(base);
+      const darker = shadeColor(base, -45);
+      const contrast = themeColors.find(c => c !== base && c !== monoColor)
+        ?? (darker === base.toLowerCase() ? shadeColor(base, 45) : darker);
+      // 线色混合时，显式统一起点，避免共用的终止色只匹配最后一条线。
+      if (kind === "mono" && mixed?.color) patch.color = base;
+      patch.line_gradient = { to: kind === "mono" ? monoColor : contrast, angle: gradient?.angle ?? 0 };
+    }
+    stroke(patch);
+  };
+  // 线条只存实际颜色。在同一次调色中，拖动亮度始终从原色计算。
+  const [tone, setTone] = useState<FillTone | null>(null);
+  const brightness = tone && shadeColor(tone.base, tone.percent) === base ? tone : null;
+  const controls = panel ? (
+    <PaintChoices panel label={t("panel.line")} options={lineOptions} value={current}
+      onPick={selectPaint} disabled={off} />
+  ) : (
       <ChoiceGroup
         label={t("panel.line")}
         choices={[
@@ -1067,6 +1114,12 @@ export function LineEditor({
         onPick={setLine}
         disabled={off}
       />
+  );
+  const wrapper = cn("flex flex-col gap-2", off && "opacity-60");
+  if (panel && !on) return <div className={wrapper}>{controls}</div>;
+  return (
+    <div className={wrapper}>
+      {controls}
       {panel ? (
         <fieldset disabled={off} className="min-w-0 px-1">
           <PropertyColor
@@ -1076,6 +1129,17 @@ export function LineEditor({
             onPick={pickColor}
           />
           <fieldset disabled={!on}>
+            <PropertyPercent
+              label={t("ribbon.style.brightness")}
+              min={-100}
+              value={brightness?.percent ?? 0}
+              mixed={mixed?.color}
+              onCommit={percent => {
+                const original = brightness?.base ?? base;
+                setTone({ base: original, percent });
+                pickColor(shadeColor(original, percent));
+              }}
+            />
             <PropertyPercent
               label={t("ribbon.style.transparency")}
               value={toTransparency(value?.opacity ?? 1)}
@@ -1202,7 +1266,7 @@ export function LineEditor({
         }))}
         onPick={(compound) => stroke({ compound })}
       />
-      <ChoiceGroup
+      {!panel && <ChoiceGroup
         label={t("ribbon.style.gradientLine")}
         disabled={off || !on}
         value={!on || mixed?.gradient ? null : value.line_gradient ? "gradient" : "solid"}
@@ -1222,15 +1286,15 @@ export function LineEditor({
                 },
           )
         }
-      />
+      />}
       {value?.line_gradient && on && (
         <fieldset className="flex min-w-0 flex-col gap-2 px-1" disabled={off}>
-          <PropertyColor
+          {(!panel || !mono) && <PropertyColor
             label={t("ribbon.style.gradientTo")}
             color={value.line_gradient.to}
             themeColors={themeColors}
             onPick={(to) => stroke({ line_gradient: { to, angle: value.line_gradient!.angle } })}
-          />
+          />}
           <NumberField
             label={t("ribbon.style.gradientAngle")}
             value={round2(value.line_gradient.angle)}

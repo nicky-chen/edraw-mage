@@ -445,9 +445,9 @@ export function ShapeDataPanel({
       </header>
       <div className="flex justify-center py-3">
         <Button
-          variant="outline"
+          variant={readonly ? "outline" : "default"}
           disabled={readonly}
-          className="w-40 text-xs disabled:bg-secondary"
+          className="w-40 text-menu disabled:bg-secondary"
           onClick={() => setDialog(at)}
         >
           {d("title")}

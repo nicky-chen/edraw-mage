@@ -5472,6 +5472,10 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     fireEvent.click(await screen.findByRole("menuitem", { name: "填充选项…" }));
     expect(screen.queryByRole("heading", { name: "如何制作流程图？" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", {name: "收起面板"}));
+    expect(screen.queryByRole("tab", {name: "填充"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "展开面板"}));
+    expect(screen.getByRole("tab", {name: "填充"})).toHaveAttribute("aria-selected", "true");
   });
 
   it("上次使用的填充与锁定纵横比记在本地：重开编辑器后主体一键套用、开关还在", async () => {

@@ -19,6 +19,16 @@ describe("操作指南面板", () => {
     await changeLanguage("zh");
   });
 
+  it("两页签用方向键循环切换，Home 和 End 跟随焦点", () => {
+    render(<GuidePanel />);
+    const [guide, keys] = screen.getAllByRole("tab");
+    for (const [key, target] of [["ArrowLeft", keys], ["ArrowRight", guide], ["End", keys], ["Home", guide]] as const) {
+      fireEvent.keyDown(screen.getByRole("tab", { selected: true }), { key });
+      expect(target).toHaveFocus();
+      expect(target).toHaveAttribute("aria-selected", "true");
+    }
+  });
+
   it("顶层列表：标题 + 三条可点的条目 + 面包屑的首页图标", () => {
     render(<GuidePanel />);
     expect(screen.getByRole("heading", { name: "如何制作流程图？" })).toBeInTheDocument();

@@ -1,9 +1,10 @@
+import { navigatePanelTabs } from "./navigatePanelTabs";
 import { styleSelection } from "@/lib/styleSelection";
 import { PageGuide, matchesPageGuide } from "./PageGuide";
 import {WorkspaceGuide} from "./WorkspaceGuide";
 import type {ChartSpec} from "@/lib/chartSpec";
 import { PropertyColor, PropertyPercent } from "@/components/PropertyFields";
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -14,7 +15,6 @@ import {
   LineEditor,
   ShadowKindChoices,
 } from "@/components/StyleControls";
-import { NumberField } from "@/components/ui/NumberField";
 import {
   STYLE_TABS,
   strokePatch,
@@ -61,14 +61,12 @@ function PanelTab({
   label,
   selected,
   onSelect,
-  onKeyDown,
   underline = true,
 }: {
   underline?: boolean;
   label: string;
   selected: boolean;
   onSelect: () => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <button
@@ -77,7 +75,7 @@ function PanelTab({
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
-      onKeyDown={onKeyDown}
+      onKeyDown={navigatePanelTabs}
       className={cn(
         "relative flex h-full flex-1 items-center justify-center text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary",
         selected ? "font-semibold text-primary" : "text-foreground",
@@ -516,63 +514,54 @@ function ShadowTab() {
       <Section title={t("panel.customShadow")}>
         <div className={cn("flex flex-col gap-3", off && "pointer-events-none opacity-60")}>
           <fieldset disabled={off} key={focus?.id} className="min-w-0 px-1">
-          <PropertyColor color={base.color} themeColors={themeColors} onPick={color=>edit({color})}/>
-          <PropertyPercent label={t("ribbon.style.transparency")} value={toTransparency(base.opacity)} onCommit={percent=>edit({opacity:toOpacity(percent)})}/>
-          </fieldset>
-          <div className="flex flex-col gap-1.5">
-            <NumberField
+            <PropertyColor color={base.color} themeColors={themeColors} onPick={color=>edit({color})}/>
+            <PropertyPercent label={t("ribbon.style.transparency")} value={toTransparency(base.opacity)} onCommit={percent=>edit({opacity:toOpacity(percent)})}/>
+            <PropertyPercent
               label={t("panel.blur")}
               value={round2(base.blur)}
               min={0}
               max={SHADOW_BLUR_MAX}
               suffix="pt"
-              disabled={off}
               onCommit={(blur) => edit({ blur })}
+            />
+            <PropertyPercent
+              label={t("panel.shadowAngle")}
+              value={round2(polar.angle)}
+              min={0}
+              max={SHADOW_ANGLE_MAX}
+              suffix="°"
+              onCommit={(angle) => editPolar({ angle })}
             />
             {kind === "outer" ? (
               <>
-                <NumberField
+                <PropertyPercent
                   label={t("panel.offsetX")}
                   value={round2(base.offset_x)}
                   min={-SHADOW_OFFSET_MAX}
                   max={SHADOW_OFFSET_MAX}
                   suffix="pt"
-                  disabled={off}
                   onCommit={(offset_x) => edit({ offset_x })}
                 />
-                <NumberField
+                <PropertyPercent
                   label={t("panel.offsetY")}
                   value={round2(base.offset_y)}
                   min={-SHADOW_OFFSET_MAX}
                   max={SHADOW_OFFSET_MAX}
                   suffix="pt"
-                  disabled={off}
                   onCommit={(offset_y) => edit({ offset_y })}
                 />
               </>
             ) : (
-              <>
-                <NumberField
+                <PropertyPercent
                   label={t("panel.shadowDistance")}
                   value={round2(polar.distance)}
                   min={0}
                   max={SHADOW_DISTANCE_MAX}
                   suffix="pt"
-                  disabled={off}
                   onCommit={(distance) => editPolar({ distance })}
                 />
-                <NumberField
-                  label={t("panel.shadowAngle")}
-                  value={round2(polar.angle)}
-                  min={0}
-                  max={SHADOW_ANGLE_MAX}
-                  suffix="°"
-                  disabled={off}
-                  onCommit={(angle) => editPolar({ angle })}
-                />
-              </>
             )}
-          </div>
+          </fieldset>
         </div>
       </Section>
       <Section title={t("panel.shadowKind")}>
@@ -600,31 +589,6 @@ export function StylePanel({
   onTabChange: (tab: StyleTab) => void;
 }) {
   const { t } = useTranslation();
-  /** 左右方向键 / Home / End 在页签间切换，焦点跟着走。 */
-  const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const index = STYLE_TABS.indexOf(tab);
-    const last = STYLE_TABS.length - 1;
-    const next =
-      event.key === "ArrowRight"
-        ? index >= last
-          ? 0
-          : index + 1
-        : event.key === "ArrowLeft"
-          ? index <= 0
-            ? last
-            : index - 1
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? last
-              : null;
-    const target = next === null ? undefined : STYLE_TABS[next];
-    if (!target) return;
-    event.preventDefault();
-    onTabChange(target);
-    const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    if (next !== null) tabs?.[next]?.focus();
-  };
   return (
     <div className="flex min-h-0 w-full flex-col">
       <div role="tablist" className="grid h-8 shrink-0 grid-cols-3 border-b border-border">
@@ -635,7 +599,6 @@ export function StylePanel({
             selected={id === tab}
             onSelect={() => onTabChange(id)}
             underline={false}
-            onKeyDown={onTabKey}
           />
         ))}
       </div>

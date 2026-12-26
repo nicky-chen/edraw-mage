@@ -4,6 +4,7 @@ import {
   hasVisibleStroke,
   isVisibleFill,
   matchQuickStyle,
+  monoEnd,
   NO_FILL,
   sameFill,
   strokeOf,
@@ -45,7 +46,10 @@ function summarize(sel: SelectionCaps) {
     dash: common(lines, (i) => i.dash ?? "solid") === null,
     cap: common(lines, (i) => i.line_cap ?? "round") === null,
     compound: common(lines, (i) => i.compound ?? "single") === null,
-    gradient: common(lines, (i) => !!i.stroke_gradient) === null,
+    gradient: common(lines, (i) => {
+      if (!i.stroke_gradient) return "solid";
+      return i.stroke_gradient.to.toLowerCase() === monoEnd(i.stroke) ? "mono" : "gradient";
+    }) === null,
   };
   return {
     lines,

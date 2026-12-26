@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { ARRANGE_COMMANDS, arrangeShortcut, canArrange } from "./arrangeCommands";
-import { SHORTCUTS } from "./styleOptions";
+import { monoEnd, SHORTCUTS } from "./styleOptions";
+import { styleSelection } from "./styleSelection";
 import { selectionTextStyles } from "./editorActions";
-import { editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
+import { canMeasure, canMatch, sizeFocus, editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
 import type { RenderItem } from "./types/bindings/RenderItem";
 import type { SceneDto } from "./types/bindings/SceneDto";
 
@@ -214,7 +215,47 @@ describe("styleCaps · 样式按钮的可用条件（矩阵逐格）", () => {
   });
 });
 
+it("线条样式区分普通渐变与单色渐变，不按起点颜色误判", () => {
+  const gradient = (from: string, to = monoEnd(from)) => ({
+    from, to, angle: 0, x1: 0, y1: 0, x2: 120, y2: 0,
+  });
+  const first = shape({ stroke: "#123456", stroke_gradient: gradient("#123456") });
+  const second = shape({ id: "s2", stroke: "#345678", stroke_gradient: gradient("#345678") });
+  expect(styleSelection(selectionCaps(sceneOf([first, second]))).mixed.gradient).toBe(false);
+  const other = { ...second, stroke_gradient: gradient(second.stroke, "#aa0000") };
+  expect(styleSelection(selectionCaps(sceneOf([first, other]))).mixed.gradient).toBe(true);
+});
+
 describe("arrangeCaps · 排列按钮的可用条件（矩阵逐格）", () => {
+  it("图片能设置尺寸和角度，混选时不读连接线的零宽高", () => {
+    const image = shape({kind: "image"});
+    const selection = selectionCaps(sceneOf([image, connector()]));
+    expect(sizeFocus(selection)).toBe(image);
+    expect(arrangeCaps(selection)).toMatchObject({ size: true, rotation: true, makeSame: false });
+    expect(arrangeCaps(selectionCaps(sceneOf([image, shape({id: "s2"})]))).makeSame).toBe(true);
+    for (const locked of [shape({locked: true}), shape({layer_locked: true})]) {
+      expect(arrangeCaps(selectionCaps(sceneOf([locked, connector()])))).toMatchObject({
+        size: false, rotation: false, replaceShape: false,
+      });
+      expect(arrangeCaps(selectionCaps(sceneOf([locked, shape({id:"ref"})]))).makeSame).toBe(false);
+    }
+  });
+
+  it("尺寸、角度和等宽等高按可写维度分别判断", () => {
+    const partial = shape({ protection: { width: true, rotation: true, x: true } as RenderItem["protection"] });
+    const single = selectionCaps(sceneOf([partial]));
+    expect(canMeasure(single, "width", false)).toBe(false);
+    expect(canMeasure(single, "height", false)).toBe(true);
+    expect(canMeasure(single, "height", true)).toBe(false);
+    expect(canMeasure(single, "x", false)).toBe(false);
+    expect(canMeasure(single, "y", false)).toBe(true);
+    expect(arrangeCaps(single).rotation).toBe(false);
+    const pair = selectionCaps(sceneOf([partial, shape({id:"ref"})]));
+    expect(canMatch(pair, "height")).toBe(true);
+    expect(canMatch(pair, "width")).toBe(false);
+    expect(canMatch(pair, "angle")).toBe(false);
+  });
+
   /** 期望表的列序。 */
   type Keys = [
     "position",

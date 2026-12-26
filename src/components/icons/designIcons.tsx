@@ -65,8 +65,13 @@ export const designIcons = {
   borderTitle: () => (
     <path d="M2 22h20M2 17h20M12 3v10M4 6V3h16v3" stroke="currentColor" strokeWidth="2.3" />
   ),
-  watermark: () => file(letter()),
-  autoExpand: () => file(<path d="M8 13V9h4m4 4v4h-4" strokeWidth="2.6" />),
+  watermark: () => (
+    <g stroke="currentColor" strokeWidth="2">
+      <path d="M4 2h11l5 5v11l-4 4H4zM15 2v5h5M16 22v-4h4" />
+      <path d="M8 16l3.5-7 3.5 7M9 14h5" strokeWidth="1.6" />
+    </g>
+  ),
+  autoExpand: () => file(<path d="M8 12V8h4M8 8l3 3m5 3v4h-4m4 0-3-3" strokeWidth="1.8" />),
   fitToDrawing: () => file(letter()),
   orientation: () => (
     <path d="M5 22H1V3h10v9M6 14h17v8H6zM15 4q6 1 6 7" stroke="currentColor" strokeWidth="2.1" />
@@ -74,7 +79,7 @@ export const designIcons = {
   pageSize: () =>
     file(<path d="M6.5 18l2.5-7 2.5 7M8 16h2M16.5 18v-7l-3.8 5H18" strokeWidth="1.3" />),
   jumper: () => (
-    <path d="M1 16h4a7 7 0 0 1 14 0h4M12 5v14" stroke="currentColor" strokeWidth="2.4" />
+    <path d="M2 16h4a6 6 0 0 1 12 0h4M12 4v15" stroke="currentColor" strokeWidth="2" />
   ),
   unit: () => (
     <g stroke="currentColor" strokeWidth="2.4">

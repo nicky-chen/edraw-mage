@@ -130,12 +130,23 @@ try {
       }
       const indicator = bar.locator("[data-format-paints] [data-color-bar]").first();
       const oldPaint = await indicator.getAttribute("style");
+      // IPC 响应可能早于视图刷新，等当前色条更新，再检查它与文档颜色是否吻合。
+      const checkPaint = async (color) => {
+        await page.waitForFunction((color) => {
+          const chip = document.querySelector("[data-format-paints] [data-color-bar]");
+          const sample = document.createElement("span");
+          sample.style.backgroundColor = color;
+          return chip?.style.backgroundColor === sample.style.backgroundColor;
+        }, color);
+      };
       await button(r.fill).click();
       const chip = bar.locator("[data-palette-chip]").nth(29);
       const changed = await act("element_style_set", () => chip.click());
       assert.notEqual(find(changed).fill, find(before).fill);
+      await checkPaint(find(changed).fill);
       assert.notEqual(await indicator.getAttribute("style"), oldPaint);
       await undo(before);
+      await checkPaint(find(before).fill);
       assert.equal(await indicator.getAttribute("style"), oldPaint);
       await bar.getByRole("button", { name: l.pinTools, exact: true }).click();
       for (const width of [1454, 960, 594, 1454]) {

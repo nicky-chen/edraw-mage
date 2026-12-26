@@ -420,20 +420,23 @@ export function EditorView({
   rememberedView,
   onViewChange,
 }: EditorViewProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const ai=useContext(AiContext);
   const [smartOpen, setSmartOpen] = useState(false);
   const [layoutOpen,setLayoutOpen]=useState(false);
   const [tab, setTab] = useState<RibbonTabId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [compact,setCompact]=useState(()=>window.matchMedia?.("(max-width: 959px)").matches??false);
-  useEffect(()=>{
-    const query=window.matchMedia?.("(max-width: 959px)");
-    if(!query)return;
-    const update=()=>setCompact(query.matches);
-    query.addEventListener?.("change",update);
-    return ()=>query.removeEventListener?.("change",update);
-  },[]);
+  // 英文左栏多占 32px，两侧面板同时展开时仍要给画布保留相同的可用宽度。
+  const narrow = i18n.language.startsWith("en") ? "(max-width: 991px)" : "(max-width: 959px)";
+  const [compact, setCompact] = useState(() => window.matchMedia?.(narrow).matches ?? false);
+  useEffect(() => {
+    const query = window.matchMedia?.(narrow);
+    if (!query) return;
+    const update = () => setCompact(query.matches);
+    update();
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, [narrow]);
   const [chartPanelId,setChartPanelId]=useState<string>();
   const [preferRight,setPreferRight]=useState(false);
   const revealLeft=()=>{
@@ -731,10 +734,8 @@ export function EditorView({
   const openStyleTab = useCallback((tab: StyleTab) => {
     setFocusMode(false);
     setStyleTab(tab);
-    setChartPanelId(undefined);
-    setPanel("style");
-    setPreferRight(true);
-  }, [setStyleTab]);
+    changePanel("style");
+  }, [changePanel, setStyleTab]);
 
   // 演放哪些页：从首页开始 / 从当前页开始（放到最后一页）/ 只预览当前页。
   // 定义在快捷键之前：F5 的按键处理要用它
@@ -2245,7 +2246,7 @@ export function EditorView({
           )}
           {!ai.task && !chartDock && visiblePanel && (
             <aside data-editor-panel={panel} className={cn("flex shrink-0 flex-col border-l border-border bg-background",
-              panel === "properties" || panel === "guide" ? "w-properties-panel" : "w-style-panel")}>
+              panel === "guide" ? "w-guide-panel" : panel === "properties" ? "w-right-panel" : "w-style-panel")}>
               {panel === "properties" && scene ? (
                 <ShapeDataPanel scene={scene} apply={action=>session.arrange(action,zoom)} item={selectionCount===1?selectionFocus:null}
                   key={selectionCount===1?selectionFocus?.id:scene.page.id}

@@ -1,6 +1,7 @@
 import { sceneItem } from "./sceneItems";
 import type {Reorder} from "@/lib/types/bindings/Reorder";
 import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
+import type { SameWhat } from "@/lib/types/bindings/SameWhat";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 
@@ -59,7 +60,7 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
       items.push(item);
       if (item.group_id) groups.add(item.group_id);
       else loose++;
-      if (!item.locked) movableCount++;
+      if (!item.locked && !item.layer_locked) movableCount++;
       switch (item.kind) {
         case "shape": shapeCount++; break;
         case "connector": connectorCount++; break;
@@ -190,7 +191,7 @@ export interface ArrangeCaps {
   alignToSelection: boolean;
   /** 等距分布：至少三个单元。 */
   distribute: boolean;
-  /** 大小与位置的输入框：有能动的图形 / 文本框（连接线没有宽高）。 */
+  /** 大小与位置的输入框：有能动的图形 / 文本框 / 图片（连接线没有宽高）。 */
   size: boolean;
   /** 旋转角度输入框：同上。 */
   rotation: boolean;
@@ -204,11 +205,44 @@ export interface ArrangeCaps {
   replaceShape: boolean;
 }
 
+function editableBox(item: RenderItem) {
+  return item.kind !== "connector" && !item.locked && !item.layer_locked;
+}
+
+/** 尺寸输入只回显可修改的对象，末尾的连接线不能提供宽高和角度。 */
+export function sizeFocus(caps: SelectionCaps) {
+  for (let i = caps.items.length - 1; i >= 0; i--) {
+    if (editableBox(caps.items[i])) return caps.items[i];
+  }
+  return null;
+}
+
+function allowsDimension(item: RenderItem, field: "width" | "height", ratio: boolean) {
+  const p = item.protection;
+  return !p?.[field] && !((ratio || p?.aspect) && (p?.width || p?.height));
+}
+
+export function canMeasure(caps: SelectionCaps, field: "width" | "height" | "x" | "y", ratio: boolean) {
+  if (field === "x" || field === "y")
+    return caps.items.some(item => !item.locked && !item.layer_locked && !item.protection?.[field]);
+  return caps.items.some(item => editableBox(item) && allowsDimension(item, field, ratio));
+}
+
+export function canMatch(caps: SelectionCaps, what: SameWhat) {
+  const ref = caps.focus;
+  if (!ref || ref.kind === "connector") return false;
+  return caps.items.some(item => {
+    if (item === ref || !editableBox(item)) return false;
+    if (ref.table_cell && item.group_id === ref.group_id) return false;
+    if (what === "angle") return !item.protection?.rotation;
+    if (what === "size") return allowsDimension(item, "width", false) || allowsDimension(item, "height", false);
+    return allowsDimension(item, what, false);
+  });
+}
+
 export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
   const any = caps.count > 0;
   const movable = caps.movableCount > 0;
-  const boxCount = caps.shapeCount + caps.textCount;
-  const focusIsBox = caps.focus !== null && caps.focus.kind !== "connector";
   return {
     position: movable,
     group: caps.groupActions?.[0] ?? caps.unitCount >= 2,
@@ -218,12 +252,12 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     align: movable,
     alignToSelection: movable && caps.unitCount >= 2,
     distribute: movable && caps.unitCount >= 3,
-    size: movable && boxCount > 0,
-    rotation: movable && boxCount > 0,
-    makeSame: movable && boxCount >= 2 && focusIsBox && (!caps.focus?.table_cell || caps.unitCount >= 2),
+    size: caps.items.some(editableBox),
+    rotation: caps.items.some(item => editableBox(item) && !item.protection?.rotation),
+    makeSame: canMatch(caps, "size") || canMatch(caps, "angle"),
     lock: caps.items.some((item) => !item.layer_locked),
     locked: any && caps.allLocked,
-    replaceShape: !caps.hasGroup && caps.items.some((item) => item.kind === "shape" && !item.locked),
+    replaceShape: !caps.hasGroup && caps.items.some((item) => item.kind === "shape" && editableBox(item)),
   };
 }
 

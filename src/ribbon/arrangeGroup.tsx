@@ -18,6 +18,9 @@ import { NumberField } from "@/components/ui/NumberField";
 import { useEditorActions } from "@/lib/editorActions";
 import {
   canReorder,
+  canMatch,
+  canMeasure,
+  sizeFocus,
   protectionTargets,
   arrangeCaps,
   selectionCaps,
@@ -256,7 +259,7 @@ function SizePopup({
   const { t } = useTranslation();
   const actions = useEditorActions();
   const a = (id: string) => t(`ribbon.arrange.${id}`);
-  const focus = sel.focus;
+  const focus = sizeFocus(sel);
   // 只选了部分单元格时也回显引擎实际调整的整表尺寸。
   const table = actions.scene?.selection?.table_metrics;
   const origin = sel.items.length > 0 ? actions.scene?.selection?.geometry.bounds : null;
@@ -286,7 +289,7 @@ function SizePopup({
           precision={precision}
           min={size ? toRulerUnit(ELEMENT_SIZE_MIN, unit) : undefined}
           max={size ? toRulerUnit(ELEMENT_SIZE_MAX, unit) : undefined}
-          disabled={!caps.size}
+          disabled={!canMeasure(sel, field, keepRatio)}
           onCommit={(value) => {
             const pt = fromRulerUnit(value, unit);
             if (size)
@@ -313,7 +316,7 @@ function SizePopup({
             title={a("lockRatio")}
             aria-label={a("lockRatio")}
             aria-pressed={keepRatio}
-            disabled={!caps.size}
+            disabled={!canMeasure(sel, "width", false) && !canMeasure(sel, "height", false)}
             onClick={() => setKeepRatio(!keepRatio)}
             className={cn(
               "flex h-6 w-6 items-center justify-center rounded-sm hover:bg-menu-hover",
@@ -352,7 +355,7 @@ function SizePopup({
             <GridButton
               key={what}
               label={t("ribbon.menu." + id)}
-              disabled={!caps.makeSame}
+              disabled={!canMatch(sel, what)}
               onPick={() => onMakeSame(what)}
             >
               <Symbol size={18} />
@@ -637,7 +640,7 @@ export function ArrangeGroup() {
   const actions = useEditorActions();
   const sel = selectionCaps(actions.scene);
   const caps = arrangeCaps(sel);
-  const focus = sel.focus;
+  const focus = sizeFocus(sel);
   const b = (id: string) => t(`ribbon.${id}`);
   const m = (id: string) => t(`ribbon.menu.${id}`);
   const h = (id: string) => t(`ribbon.hint.${id}`);

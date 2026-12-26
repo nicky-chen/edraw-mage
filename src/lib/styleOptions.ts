@@ -124,6 +124,11 @@ export function shadeColor(color: string, percent: number): string {
   return `#${mixed.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** 单色渐变是同色系预置，终止色随起始色自动计算，仍存为可导出的普通渐变。 */
+export function monoEnd(color: string) {
+  return shadeColor(color, shadeColor(color, 65) === color.toLowerCase() ? -35 : 65);
+}
+
 /** 不透明度（0–1）↔ 界面上的透明度百分比（0 = 不透明，100 = 全透明）。 */
 export const toTransparency = (opacity: number) => Math.round((1 - opacity) * 100);
 export const toOpacity = (transparency: number) => 1 - transparency / 100;

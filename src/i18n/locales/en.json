@@ -437,6 +437,8 @@
       "doubleLine": "Double line",
       "tripleLine": "Triple line",
       "solidLine": "Solid color",
+      "lineSolid": "Solid line",
+      "lineMono": "Monochrome gradient line",
       "gradientLine": "Gradient line",
       "arrowScope": "Apply to",
       "arrowBoth": "Both",

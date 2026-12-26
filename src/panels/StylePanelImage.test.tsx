@@ -1,5 +1,5 @@
 import { shadeColor } from "@/lib/styleOptions";
-import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useContext } from "react";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
@@ -119,7 +119,7 @@ describe("样式面板 · 图片", () => {
     expect(actions.replaceImage).toHaveBeenCalledWith("img1");
   });
 
-  it("线条页签：默认没有边框（「无线条」是当前值），点「线条」只给线宽、不带填充", () => {
+  it("线条页签：默认没有边框（「无线条」是当前值），点「实线」只给线宽、不带填充", () => {
     const { actions } = renderPanel(imageItem(), "line");
     // 「无线条」有两个入口（线条开关与色板的「无」）：线条开关那个是当前值
     expect(
@@ -127,7 +127,7 @@ describe("样式面板 · 图片", () => {
         .getAllByRole("button", { name: "无线条" })
         .some((button) => button.getAttribute("aria-pressed") === "true"),
     ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "线条" }));
+    fireEvent.click(screen.getByRole("button", { name: "实线" }));
     expect(actions.setStyle).toHaveBeenCalledWith(
       expect.objectContaining({
         fill: null,
@@ -310,6 +310,43 @@ describe("样式面板 · 填充和线条", () => {
       }),
     );
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("单色渐变线保留线宽和角度，亮度变化同步更新渐变终点", () => {
+    const line = (to: string) => imageItem({
+      stroke: "#808080", stroke_width: 3,
+      stroke_gradient: { from: "#808080", to, angle: 30, x1: 0, y1: 0, x2: 86.6, y2: 50 },
+    });
+    const first = renderPanel(line("#000000"), "line");
+    fireEvent.click(screen.getByRole("button", {name: "单色渐变线"}));
+    const end = shadeColor("#808080", 65);
+    expect(first.actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({
+      stroke: expect.objectContaining({ width: null, line_gradient: { angle: 30, to: end } }),
+    }));
+    first.unmount();
+    const next = renderPanel(line(end), "line");
+    expect(screen.getByRole("button", {name: "单色渐变线"})).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("slider", { name: "亮度" }), { target: { value: "-50" } });
+    expect(next.actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({
+      stroke: expect.objectContaining({color: "#404040", line_gradient: {angle: 30, to: shadeColor("#404040", 65)}}),
+    }));
+    fireEvent.click(within(screen.getByRole("group", {name: "线条"})).getByRole("button", {name: "实线"}));
+    expect(next.actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({
+      stroke: expect.objectContaining({width: null, clear_line_gradient: true}),
+    }));
+  });
+
+  it("阴影的偏移滑块可以过零，取消拖动不提交", () => {
+    const {actions} = renderPanel(imageItem(), "shadow");
+    const slider = screen.getByRole("slider", {name: "X 偏移"});
+    fireEvent.pointerDown(slider, {button: 0});
+    fireEvent.change(slider, {target: {value: "-13"}});
+    fireEvent.pointerCancel(slider);
+    expect(actions.setStyle).not.toHaveBeenCalled();
+    fireEvent.change(slider, {target: {value: "-15"}});
+    expect(actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({
+      shadow: expect.objectContaining({offset_x: -15}),
+    }));
   });
 
   it("右侧面板中连续更新线条透明度", () => {

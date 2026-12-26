@@ -202,6 +202,16 @@ try {
           copyY === pasteY &&
           copyY - cutY === 34,
       );
+      const paints = p.locator(".style-tools [data-split] > button:first-child");
+      assert.equal(await paints.count(), 3);
+      assert.equal(await paints.locator("[data-color-bar]").count(), 0);
+      for (const body of await paints.all()) {
+        assert(await body.isDisabled());
+        assert.equal(await body.locator("svg").count(), 1);
+        const frame = await body.boundingBox();
+        const icon = await body.locator("svg").boundingBox();
+        assert(icon.y >= frame.y && icon.y + icon.height <= frame.y + frame.height);
+      }
       const railTop = (await rail.boundingBox()).y;
       const railIcons = await rail.locator("button[aria-pressed] svg").all();
       assert.equal(railIcons.length, 8);
@@ -1153,11 +1163,14 @@ try {
               await turn("下一组快速样式", Math.min(x,(27-count)*40));
               if (x >= (27-count)*40) break;
             }
+            // WebKit 的滚动位置先更新，按钮在随后的 scroll 事件中同步。
+            await button("下一组快速样式").and(p.locator(":disabled")).waitFor();
             assert(await button("下一组快速样式").isDisabled());
             for(let x=(27-2*count)*40;;x-=span){
               await turn("上一组快速样式",Math.max(0,x));
               if(x<=0) break;
             }
+            await button("上一组快速样式").and(p.locator(":disabled")).waitFor();
             assert(await button("上一组快速样式").isDisabled());
           }
         }
@@ -1389,8 +1402,26 @@ try {
       await p.keyboard.press("ArrowRight");
       assert.equal((await editStyle(subItems.nth(1))).dash, "dash");
       assert.equal((await revertStyle()).dash, orig.dash);
+      const rightStrip = p.locator("nav.w-right-strip");
+      const rightButton = (name) => rightStrip.getByRole("button", { name, exact: true });
+      for (const [name, id, width] of [["样式","style",238],["属性","properties",361],["幻灯片","slides",238],["操作指南","guide",399]]) {
+        const entry = rightButton(name);
+        if (await entry.getAttribute("aria-pressed") !== "true") await entry.click();
+        const pane = p.locator('[data-editor-panel="' + id + '"]');
+        await pane.waitFor();
+        assert.equal((await pane.boundingBox()).width, width);
+        assert.equal(await rightStrip.locator('[aria-pressed="true"]').count(), 1);
+        await entry.click();
+        await pane.waitFor({state:"hidden"});
+        assert.equal(await rightStrip.locator('[aria-pressed="true"]').count(), 0);
+        await rightButton("展开面板").click();
+        await pane.waitFor();
+      }
       await paletteMenu("填充");
       await fill.getByText("填充选项…").click();
+      await rightButton("收起面板").click();
+      await rightButton("展开面板").click();
+      await p.locator('[data-editor-panel="style"] [data-style-tab="fill"]').waitFor();
       const stylePanel = p
         .locator("aside")
         .filter({ has: p.getByRole("group", { name: "填充类型" }) });
@@ -1472,6 +1503,21 @@ try {
       await item.locator('path[fill-rule="evenodd"][fill^="url(#canvas-ink-"]').first().waitFor();
       assert.equal((await revertStyle()).stroke_gradient,undefined);
       assert.equal((await revertStyle()).compound,undefined);
+      const lineKinds = linePanel.getByRole("group", {name: "线条", exact: true});
+      assert.deepEqual(await lineKinds.getByRole("button").allTextContents(),
+        ["无线条","实线","渐变线","单色渐变线"]);
+      const mono = await editStyle(lineKinds.getByRole("button",{name:"单色渐变线"}));
+      assert.equal(mono.stroke_width, orig.stroke_width);
+      assert(mono.stroke_gradient);
+      const indicator = p.locator(".style-tools [data-split]").nth(1).locator("[data-color-bar]");
+      const bar = await indicator.boundingBox();
+      const body = await paints.nth(1).boundingBox();
+      assert.equal(bar.height, 3);
+      assert(bar.y >= body.y && bar.y + bar.height <= body.y + body.height);
+      const solid = await editStyle(lineKinds.getByRole("button",{name:"实线",exact:true}));
+      assert.equal(solid.stroke_gradient, undefined);
+      assert.deepEqual((await revertStyle()).stroke_gradient, mono.stroke_gradient);
+      assert.equal((await revertStyle()).stroke_gradient, undefined);
       const transparency=linePanel.getByRole("slider",{name:"透明度"});
       for (const [key,opacity] of [["End",0],["Home",1]]) {
         const reply=p.waitForResponse(r=>r.url().endsWith("/element_style_set"));
@@ -1481,7 +1527,14 @@ try {
       }
       await revertStyle();
       await revertStyle();
-      await linePanel.getByRole("tab",{name:"填充",exact:true}).click();
+      await linePanel.getByRole("tab",{name:"阴影",exact:true}).click();
+      const shadowPanel=p.locator('[data-style-tab="shadow"]');
+      const xOffset=shadowPanel.getByRole("slider",{name:"X 偏移"});
+      const shadowChange=p.waitForResponse(r=>r.url().endsWith("/element_style_set"));
+      await xOffset.press("Home");
+      assert.equal((await (await shadowChange).json()).items[0].shadow.offset_x,-200);
+      assert.deepEqual((await revertStyle()).shadow,orig.shadow);
+      await p.locator('[data-editor-panel="style"]').getByRole("tab",{name:"填充",exact:true}).click();
       console.log("色板、图钉、线条二级菜单、面板与撤销通过");
 
       for (const [width, height] of [

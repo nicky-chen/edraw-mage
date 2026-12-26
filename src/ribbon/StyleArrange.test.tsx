@@ -527,24 +527,25 @@ describe("分离按钮 · 主体套用上次使用的值，箭头开弹层", () 
   /** 分离按钮的主体（按显示文字找）。 */
   const mainOf = (label: string) => screen.getAllByText(label)[0].closest("button") as HTMLElement;
 
-  it("图标下方的色条跟着选中对象的颜色", () => {
-    setup([shape({ fill: "#c0392b", stroke: "#084297" })]);
-    const fillBar = mainOf("填充").querySelector("[data-color-bar]");
-    expect(fillBar).toHaveStyle({ backgroundColor: "#c0392b" });
-    const lineBar = mainOf("线条").querySelector("[data-color-bar]");
-    expect(lineBar).toHaveStyle({ backgroundColor: "#084297" });
-    // 阴影按钮不画色条
-    expect(mainOf("阴影").querySelector("[data-color-bar]")).toBeNull();
+  it.each([
+    { name: "空选", items: [] },
+    { name: "无填充与边框", items: [shape({ fill: null, stroke_width: 0 })] },
+    { name: "混选", items: [shape(), shape({ id: "s2", fill: null, stroke: "#084297" })] },
+  ])("$name 时样式按钮各有一个独立图标，不叠加色条", ({ items }) => {
+    setup(items);
+    for (const label of ["填充", "线条", "阴影"]) {
+      const main = mainOf(label);
+      expect(main.querySelectorAll("svg")).toHaveLength(1);
+      expect(main.querySelector(":scope > svg")).not.toBeNull();
+      expect(main.querySelector("[data-color-bar]")).toBeNull();
+    }
   });
 
-  it("元素没有填充、没有线：色条画成「无」（带斜线的空条）", () => {
-    setup([shape({ fill: null, stroke_width: 0 })]);
-    for (const label of ["填充", "线条"]) {
-      const main = mainOf(label);
-      expect(main.querySelectorAll("[data-color-bar]")).toHaveLength(0);
-      expect(main.querySelector("svg rect")).not.toBeNull();
-      expect(main.querySelector("svg path")).not.toBeNull();
-    }
+  it("有明确颜色时在各自图标内部回显，阴影独立", () => {
+    setup([shape({ fill: "#c0392b", stroke: "#084297" })]);
+    expect(mainOf("填充").querySelector("[data-color-bar]")).toHaveStyle({ backgroundColor: "#c0392b" });
+    expect(mainOf("线条").querySelector("[data-color-bar]")).toHaveStyle({ backgroundColor: "#084297" });
+    expect(mainOf("阴影").querySelector("[data-color-bar]")).toBeNull();
   });
 
   it("带说明的按钮使用提示卡和无障碍描述，不再叠加浏览器默认提示", () => {

@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ShadowGallery } from "@/components/ShadowChoices";
-import type { IconName } from "@/components/icons/Icon";
+import { Icon, type IconName } from "@/components/icons/Icon";
 import { PickFeedback } from "@/components/StyleControls";
 import {
   strokePatch,
@@ -387,10 +387,17 @@ export function SplitMenu({
       triggerProps={{
         size: "compact",
         framed: true,
+        iconNode: indicator && !disabled ? (
+          <span className="relative size-4 shrink-0" aria-hidden="true">
+            <Icon name={icon} size={14} className="mx-auto -translate-y-px" />
+            <span className="absolute inset-x-0 bottom-0">
+              <ColorBar color={indicator} />
+            </span>
+          </span>
+        ) : undefined,
         arrowLabel: t("ribbon.moreOptions", { label }),
         onMain,
         active,
-        indicator,
       }}
     >
       {children}

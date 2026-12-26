@@ -608,7 +608,7 @@ export function StyleGroup() {
       }}
     >
       <QuickStyleGallery {...gallery} />
-      <div className="style-tools flex flex-col pt-0.5">
+      <div className="style-tools flex flex-col">
         <FillMenu />
         <LineMenu />
         <ShadowMenu />
