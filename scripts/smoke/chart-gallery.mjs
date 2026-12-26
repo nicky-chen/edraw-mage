@@ -33,8 +33,8 @@ try {
           await button(t.ribbon.moreOptionsNamed.replace("{{name}}", t.ribbon.chart)).click();
           await get("menuitem", t.insertMenu.echarts).click();
           const samples = dialog.getByRole("button").filter({ has: p.locator("img") });
-          await samples.nth(21).waitFor();
-          assert.equal(await samples.count(), 22);
+          await samples.nth(27).waitFor();
+          assert.equal(await samples.count(), 28);
           await samples.nth(i).click();
           const type = await kind.inputValue();
           tested.add(type);

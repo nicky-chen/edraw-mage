@@ -1,6 +1,15 @@
 import { chartNames } from "./parseCardRows";
 import colors from "./documentColors.json";
 
+const examples = {
+  boxplot:
+    "8 12 15 10 7 11\n16 23 19 14 12 20\n25 28 33 27 23 34\n32 41 45 31 35 43\n42 49 57 47 50 56",
+  candlestick: "24 31 26 30 39 37\n31 26 30 39 37 45\n20 24 22 28 33 34\n34 35 32 42 44 48",
+  heatmap: "12 26 38 20 8 3\n40 65 82 46 30 5\n15 25 35 42 21 9\n19 42 87 54 34 23",
+  sankey: "36 12 0 6\n0 14 21 8\n0 0 8 26",
+  sunburst: "18 10 8 4\n9 7 12 2\n6 8 8 8",
+  waterfall: "38 18 -12 21 -16 27",
+};
 export const kinds = [
   "bar",
   "line",
@@ -24,8 +33,27 @@ export const kinds = [
   "percentLine",
   "percentRadar",
   "gauge",
+  "boxplot",
+  "candlestick",
+  "heatmap",
+  "sankey",
+  "sunburst",
+  "waterfall",
 ] as const;
 export type ChartKind = (typeof kinds)[number];
+export function specialized(kind: ChartKind): kind is keyof typeof examples {
+  return Object.hasOwn(examples, kind);
+}
+export function usesColorPair(kind: ChartKind) {
+  return specialized(kind) && kind !== "sankey" && kind !== "sunburst";
+}
+export function chartDataHint(kind: ChartKind) {
+  return specialized(kind)
+    ? `chartEdit.specialHint.${kind}`
+    : kind === "gauge"
+      ? "chartEdit.gaugeHint"
+      : "chartEdit.invalid";
+}
 export function chartLabelKey(kind: ChartKind) {
   if (kind === "bar" || kind === "line") return `rail.${kind}`;
   if (kind === "pie") return "insertMenu.pie";
@@ -66,6 +94,7 @@ export const isSlice = (kind: ChartKind) => ["pie", "rose", "ring"].includes(kin
 const settings = ["heading", "labels", "legend", "axes", "series"] as const;
 export type ChartSetting = (typeof settings)[number];
 export function chartSettings(kind: ChartKind) {
+  if (specialized(kind)) return settings.filter((k) => k === "heading");
   return settings.filter((k) =>
     kind === "gauge" ? k !== "legend" && k !== "labels" : k !== "axes" || !isSingle(kind),
   );
@@ -247,7 +276,11 @@ const stackedKind = (kind: ChartKind) =>
   kind === "stacked" || kind === "stackedHorizontal" || (isPercent(kind) && !isRadar(kind));
 
 export const supportsRightAxis = (kind: ChartKind) =>
-  !isSingle(kind) && !isRadar(kind) && !isHorizontal(kind) && !isPercent(kind);
+  !specialized(kind) &&
+  !isSingle(kind) &&
+  !isRadar(kind) &&
+  !isHorizontal(kind) &&
+  !isPercent(kind);
 
 export function usesRightAxis(spec: ChartSpec, series: number) {
   return supportsRightAxis(spec.kind) && !!spec.display?.series[series]?.rightAxis;
@@ -305,7 +338,11 @@ export function sampleChart(kind: ChartKind): ChartSpec {
   const multi = stackedKind(kind) || isPercent(kind);
   return {
     kind,
-    data: kind === "gauge" ? "72" : "12 25 18 39 26 45" + (multi ? "\n15 14 9 17 22 16" : ""),
+    data: specialized(kind)
+      ? examples[kind]
+      : kind === "gauge"
+        ? "72"
+        : "12 25 18 39 26 45" + (multi ? "\n15 14 9 17 22 16" : ""),
     categories: "",
     names: "",
     labels: "hidden",
@@ -330,7 +367,7 @@ export function funnelDraft(labels: string[]): ChartSpec | null {
   return chartData(spec) ? spec : null;
 }
 export const isSingle = (kind: ChartKind) =>
-  ["ring", "rose", "pie", "funnel", "gauge"].includes(kind);
+  ["ring", "rose", "pie", "funnel", "gauge", "waterfall"].includes(kind);
 function sourceRows(data: string) {
   return data
     .trim()
@@ -340,21 +377,38 @@ function sourceRows(data: string) {
 export function chartData(spec: ChartSpec) {
   const rows = sourceRows(spec.data).map((row) => row.map((cell) => (cell ? Number(cell) : NaN)));
   const n = rows[0].length;
+  const signed = ["boxplot", "waterfall", "heatmap"].includes(spec.kind);
   if (
     !spec.data.trim() ||
     n < (isRadar(spec.kind) ? 3 : spec.kind === "gauge" ? 1 : 2) ||
     n > (spec.kind === "gauge" ? 6 : 100) ||
     rows.length > (isSingle(spec.kind) ? 1 : 8) ||
     !rows.every(
-      (row) => row.length === n && row.every((x) => Number.isFinite(x) && x >= 0 && x <= 1e9),
+      (row) =>
+        row.length === n &&
+        row.every((x) => Number.isFinite(x) && x >= (signed ? -1e9 : 0) && x <= 1e9),
     ) ||
-    (spec.kind !== "gauge" && !rows.some((row) => row.some((x) => x > 0)))
+    (spec.kind !== "gauge" && !rows.some((row) => row.some((x) => x !== 0)))
+  )
+    return null;
+  if (
+    spec.kind === "boxplot" &&
+    (rows.length !== 5 || rows.slice(1).some((row, i) => row.some((v, j) => v < rows[i][j])))
+  )
+    return null;
+  if (
+    spec.kind === "candlestick" &&
+    (rows.length !== 4 ||
+      rows[0].some(
+        (open, i) =>
+          rows[2][i] > Math.min(open, rows[1][i]) || rows[3][i] < Math.max(open, rows[1][i]),
+      ))
   )
     return null;
   const names = chartNames(spec.names)?.map((v) => v.trim());
   const categories = chartNames(spec.categories)?.map((v) => v.trim());
   if (!names || !categories || categories.length > n || names.length > rows.length) return null;
-  const order = spec.display?.order ?? "original";
+  const order = specialized(spec.kind) ? "original" : (spec.display?.order ?? "original");
   const indices = rows[0].map((_, i) => i);
   if (order !== "original")
     indices.sort((a, b) => (rows[0][a] - rows[0][b]) * (order === "ascending" ? 1 : -1));

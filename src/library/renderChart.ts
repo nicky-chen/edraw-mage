@@ -1,6 +1,12 @@
+import { specialOptions } from "./specialCharts";
 import { init, use } from "echarts/core";
 import {
   GaugeChart,
+  BoxplotChart,
+  CandlestickChart,
+  HeatmapChart,
+  SankeyChart,
+  SunburstChart,
   RadarChart,
   BarChart,
   LineChart,
@@ -8,11 +14,18 @@ import {
   ScatterChart,
   FunnelChart,
 } from "echarts/charts";
-import { TitleComponent, RadarComponent, GridComponent, LegendComponent } from "echarts/components";
+import {
+  VisualMapComponent,
+  TitleComponent,
+  RadarComponent,
+  GridComponent,
+  LegendComponent,
+} from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import type { PickedImage } from "@/lib/types/bindings/PickedImage";
 import {
   defaultDisplay,
+  specialized,
   chartValue,
   chartSeriesLabels,
   chartColor,
@@ -28,8 +41,14 @@ import {
 
 use([
   GaugeChart,
+  BoxplotChart,
+  CandlestickChart,
+  HeatmapChart,
+  SankeyChart,
+  SunburstChart,
   RadarChart,
   RadarComponent,
+  VisualMapComponent,
   BarChart,
   LineChart,
   PieChart,
@@ -297,7 +316,7 @@ export function renderChart(
         areaStyle: actual === "area" || actual === "stepArea" ? {} : undefined,
       };
     });
-    chart.setOption({
+    const base = {
       animation: false,
       color: spec.colors,
       backgroundColor: d.background,
@@ -309,74 +328,86 @@ export function renderChart(
           textStyle: { width: width - 32, overflow: "truncate", fontSize: 18, color: d.titleColor },
         },
       }),
-      legend: {
-        show: legend !== "hidden" && kind !== "gauge",
-        orient: left || right ? "vertical" : "horizontal",
-        ...(left || right
+    };
+    if (specialized(kind)) {
+      chart.setOption({ ...base, ...specialOptions(spec, rows, categories, seriesLabels, header) });
+    } else
+      chart.setOption({
+        ...base,
+        legend: {
+          show: legend !== "hidden" && kind !== "gauge",
+          orient: left || right ? "vertical" : "horizontal",
+          ...(left || right
+            ? {
+                ...(left ? { left: 6 } : { right: 6 }),
+                ...(legend.startsWith("bottom")
+                  ? { bottom: 6 }
+                  : { top: legend.startsWith("middle") ? "middle" : header + 6 }),
+              }
+            : top
+              ? { left: "center", top: header + 4 }
+              : { left: "center", bottom: 2 }),
+        },
+        ...(isRadar(kind)
           ? {
-              ...(left ? { left: 6 } : { right: 6 }),
-              ...(legend.startsWith("bottom")
-                ? { bottom: 6 }
-                : { top: legend.startsWith("middle") ? "middle" : header + 6 }),
+              radar: {
+                ...divisions,
+                shape: d.radarShape ? "circle" : "polygon",
+                splitLine: { show: d.grid },
+                splitArea: { show: d.grid },
+                axisName: { show: d.axisLabels },
+                axisLine: { show: d.axisLine },
+                indicator: categories.map((name) => ({
+                  name,
+                  min,
+                  max: max ?? maximum * 1.1,
+                })),
+                center: [centerX, centerY(bottom ? 0.46 : top ? 0.54 : 0.5)],
+                radius: plotHeight * 0.33,
+              },
             }
-          : top
-            ? { left: "center", top: header + 4 }
-            : { left: "center", bottom: 2 }),
-      },
-      ...(isRadar(kind)
-        ? {
-            radar: {
-              ...divisions,
-              shape: d.radarShape ? "circle" : "polygon",
-              splitLine: { show: d.grid },
-              splitArea: { show: d.grid },
-              axisName: { show: d.axisLabels },
-              axisLine: { show: d.axisLine },
-              indicator: categories.map((name) => ({
-                name,
-                min,
-                max: max ?? maximum * 1.1,
-              })),
-              center: [centerX, centerY(bottom ? 0.46 : top ? 0.54 : 0.5)],
-              radius: plotHeight * 0.33,
-            },
-          }
-        : single
-          ? {}
-          : {
-              grid: {
-                left: (d.yTitle ? 84 : 64) + (left ? 104 : 0),
-                right: (right ? 140 : 36) + (rightIndex >= 0 && d.rightTitle ? 40 : 0),
-                top: header + (top ? 62 : 28),
-                bottom: (bottom ? 68 : 42) + (d.xTitle ? 20 : 0),
-                containLabel: true,
-              },
-              xAxis: {
-                ...(horizontal ? values : axis),
-                name: d.xTitle,
-                nameLocation: "middle",
-                nameGap: 32,
-              },
-              yAxis,
-            }),
-      series:
-        kind === "gauge"
-          ? gauges()
-          : highlight === undefined
-            ? series
-            : series.map((item, index) =>
-                index === highlight
-                  ? item
-                  : {
-                      ...item,
-                      itemStyle: { ...("itemStyle" in item ? item.itemStyle : {}), opacity: 0.18 },
-                      lineStyle: { ...("lineStyle" in item ? item.lineStyle : {}), opacity: 0.18 },
-                      areaStyle:
-                        "areaStyle" in item && item.areaStyle ? { opacity: 0.04 } : undefined,
-                      label: { ...item.label, show: false },
-                    },
-              ),
-    });
+          : single
+            ? {}
+            : {
+                grid: {
+                  left: (d.yTitle ? 84 : 64) + (left ? 104 : 0),
+                  right: (right ? 140 : 36) + (rightIndex >= 0 && d.rightTitle ? 40 : 0),
+                  top: header + (top ? 62 : 28),
+                  bottom: (bottom ? 68 : 42) + (d.xTitle ? 20 : 0),
+                  containLabel: true,
+                },
+                xAxis: {
+                  ...(horizontal ? values : axis),
+                  name: d.xTitle,
+                  nameLocation: "middle",
+                  nameGap: 32,
+                },
+                yAxis,
+              }),
+        series:
+          kind === "gauge"
+            ? gauges()
+            : highlight === undefined
+              ? series
+              : series.map((item, index) =>
+                  index === highlight
+                    ? item
+                    : {
+                        ...item,
+                        itemStyle: {
+                          ...("itemStyle" in item ? item.itemStyle : {}),
+                          opacity: 0.18,
+                        },
+                        lineStyle: {
+                          ...("lineStyle" in item ? item.lineStyle : {}),
+                          opacity: 0.18,
+                        },
+                        areaStyle:
+                          "areaStyle" in item && item.areaStyle ? { opacity: 0.04 } : undefined,
+                        label: { ...item.label, show: false },
+                      },
+                ),
+      });
     const svg = chart
       .renderToSVGString()
       .replace(

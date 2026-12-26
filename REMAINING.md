@@ -7,7 +7,8 @@
 在参考软件的空白文档逐一切换模板、符号、文字、图片、图标、贴纸、图表和组件。复核本机离线索引的 LeftTemplateWidget、LibraryWidget、TextWidget、PictureWidget、IconFontWidget、ChartWidget 和 PluginsWidget，以及本地 edraw 的 grapheditor/Sidebar.js 中的分组、检索和延迟预览。
 
 - [左栏基础操作](scripts/smoke/left-materials.mjs)覆盖三语的键盘检索、点击、拖入、撤销和原位替换。[分栏内容](scripts/smoke/material-shelves.mjs)覆盖模板子类、放大预览、符号筛选、文字按项数排版、15 类本地插图、图标颜色及尺寸、贴纸主题、图表类型、组件操作和拖入空框。在 Chrome 与 WebKit 的 SVG 和 GPU 模式分别运行。
-- 本地图库使用自绘资源。参考软件的在线图库、社区详情、授权下载和生成服务没有接入。文字页用可编辑智能形状排版，参考软件的完整预设目录仍有差异。图表索引中的盒须图、K 线、热力图、桑基图、旭日图和瀑布图另行核对。
+- 本地图库使用自绘资源。参考软件的在线图库、社区详情、授权下载和生成服务没有接入。文字页用可编辑智能形状排版，参考软件的完整预设目录仍有差异。
+- 图表左栏和插入窗口共用 28 种图表。[常规 22 种](scripts/smoke/chart-gallery.mjs)按类型验证图例、样式及回编。[专用 6 种](scripts/smoke/special-charts.mjs)在三语下验证左栏直达、拒绝无效数据、双击改值、再次回读及两步撤销。盒须图和 K 线固定统计列，热力图与瀑布图允许负值，桑基图按两端流量矩阵、旭日图按两层分类绘制。专用图种依据参考索引补齐，未逐个确认参考端默认值。
 
 ## 待验收的 4 项
 

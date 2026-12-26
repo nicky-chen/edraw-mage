@@ -2758,6 +2758,20 @@
     "close": "Close symbol data"
   },
   "chartEdit": {
+    "boxplot": "Box plot",
+    "candlestick": "Candlestick",
+    "heatmap": "Heatmap",
+    "sankey": "Sankey",
+    "sunburst": "Sunburst",
+    "waterfall": "Waterfall",
+    "specialHint": {
+      "boxplot": "Use five rows for minimum, lower quartile, median, upper quartile and maximum. Each column is a group.",
+      "candlestick": "Enter four rows for open, close, low and high. Each column is a period.",
+      "heatmap": "One series per row and one category per column. Color intensity shows magnitude.",
+      "sankey": "Enter nonnegative flows from rows to columns. Series name the sources and categories name the destinations.",
+      "sunburst": "Series form the inner ring. Each row gives the nonnegative values of its outer categories.",
+      "waterfall": "Enter one row of signed changes, separated by spaces. The running total starts at zero."
+    },
     "categoryUp": "Move category up",
     "categoryDown": "Move category down",
     "seriesLeft": "Move series left",

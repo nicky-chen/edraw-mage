@@ -124,7 +124,7 @@ try {
       console.log("文字智能排版和图片主题插入通过");
       await choose("图表", "chart");
       await button(pane, "ECharts").click();
-      assert.equal(await pane.locator("[data-chart-kind]").count(), 22);
+      assert.equal(await pane.locator("[data-chart-kind]").count(), 28);
       await search.fill("堆叠柱状图");
       await button(pane, "堆叠柱状图").click();
       const modal = p.getByRole("dialog");

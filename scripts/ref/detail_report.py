@@ -54,6 +54,8 @@ def tree_rows(nodes, parent=(), prefix=""):
 
 # 对应命令必须有实际操作依据。相同文本在其他面板出现时仍按原规则匹配。
 def interaction_anchor(name, value):
+    if name == "ChartWidget" and value in {"盒须图", "K线图", "热力图", "桑基图", "旭日图", "瀑布图"}:
+        return "专用图表对应", "special-charts.mjs 三语插入、回编、撤销。桑基图为两端流量，旭日图为两层，参考端默认参数未逐个核对"
     if name == "LeftDockWidget" and value in {"左侧工具栏", "模板", "符号", "文字", "图片", "图标", "贴纸", "图表", "组件"}:
         return "左栏入口实测", "left-materials.mjs 三语切换、点击、拖放、撤销。入口可用不代表库内容相同"
     if name == "IconFontWidget" and value in {"全部", "单色", "多色", "搜索想要的图标", "取色器", "更多颜色"}:

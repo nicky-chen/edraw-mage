@@ -774,7 +774,7 @@ try {
       const dataField=chartDialog.getByRole("textbox",{name:"图表数据"});
       const chartButton=name=>chartDialog.getByRole("button",{name,exact:true});
       await gallery.waitFor();
-      await p.waitForFunction(()=>document.querySelectorAll('[role=dialog] img').length===22,null,{timeout:8000});
+      await p.waitForFunction(()=>document.querySelectorAll('[role=dialog] img').length===28,null,{timeout:8000});
       await snap("gallery125");
       await gallery.fill("环形图");
       await gallery.press("Enter");

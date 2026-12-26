@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useImageAsset } from "@/lib/imageSources";
 import {
   readChart,
+  specialized,
   chartData,
   isRadar,
   chartValue,
@@ -16,7 +17,7 @@ import { itemTransform } from "@/rendering/SvgScene";
 // 仅复用图表渲染器已写入的点轮廓和行列序号，绝不挂载原 SVG 或它的属性集合。
 function pointShapes(url: string | undefined, fallback: (index: number) => string) {
   const spec = readChart(url);
-  if (!url || !spec) return [];
+  if (!url || !spec || specialized(spec.kind)) return [];
   const data = chartData(spec);
   if (!data) return [];
   const xml = atob(url.slice(url.indexOf(",") + 1));
@@ -31,7 +32,7 @@ function pointShapes(url: string | undefined, fallback: (index: number) => strin
   for (const node of svg.querySelectorAll("path[ecmeta_data_index],polygon[ecmeta_data_index]")) {
     if (node.getAttribute("ecmeta_ssr_type") !== "chart" || shapes.length >= 2048) continue;
     const renderedSeries = Number(node.getAttribute("ecmeta_series_index"));
-    const series = spec.kind === "gauge" ? 0 : renderedSeries;
+    const series: number = spec.kind === "gauge" ? 0 : renderedSeries;
     const index =
       spec.kind === "gauge"
         ? renderedSeries

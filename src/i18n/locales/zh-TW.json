@@ -2758,6 +2758,20 @@
     "close": "關閉符號資料"
   },
   "chartEdit": {
+    "boxplot": "盒鬚圖",
+    "candlestick": "K線圖",
+    "heatmap": "熱力圖",
+    "sankey": "桑基圖",
+    "sunburst": "旭日圖",
+    "waterfall": "瀑布圖",
+    "specialHint": {
+      "boxplot": "每欄一組資料，五列依序填最小值、下四分位數、中位數、上四分位數、最大值。",
+      "candlestick": "四列依序填開盤、收盤、最低、最高價。每欄代表一個週期。",
+      "heatmap": "每列一個數列，每欄一個類別。顏色深淺表示數值大小。",
+      "sankey": "列是來源，欄是去向。填入非負流量，在數列和類別中填寫兩側名稱。",
+      "sunburst": "內圈為數列，外圈為類別。每列填寫該數列下各類別的非負數值。",
+      "waterfall": "輸入一列增減值，用空格分隔。第一項從零開始，各項依序累加。"
+    },
     "categoryUp": "上移類別",
     "categoryDown": "下移類別",
     "seriesLeft": "左移系列",

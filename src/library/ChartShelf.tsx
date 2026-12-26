@@ -3,6 +3,12 @@ import { chartLabelKey, type ChartKind } from "@/lib/chartSpec";
 import {
   ChartBarStacked,
   Gauge,
+  ChartCandlestick,
+  ChartNoAxesGantt,
+  Grid3X3,
+  Workflow,
+  Orbit,
+  ChartBarIncreasing,
   ChartColumn,
   ChartLine,
   ChartPie,
@@ -36,6 +42,12 @@ export const chartSamples = {
   percentLine: ChartLine,
   percentRadar: ChartNetwork,
   gauge: Gauge,
+  boxplot: ChartNoAxesGantt,
+  candlestick: ChartCandlestick,
+  heatmap: Grid3X3,
+  sankey: Workflow,
+  sunburst: Orbit,
+  waterfall: ChartBarIncreasing,
 
   bubble: ChartScatter,
   scatter: ChartScatter,
@@ -51,6 +63,12 @@ const families: ChartKind[][] = [
   ["pie", "ring", "rose"],
   ["gauge"],
   ["funnel"],
+  ["boxplot"],
+  ["candlestick"],
+  ["heatmap"],
+  ["sankey"],
+  ["sunburst"],
+  ["waterfall"],
 ];
 export function ChartShelf({
   matches,

@@ -208,12 +208,16 @@ it("标签格式保留于图表，表格导出不做数字格式化", () => {
 });
 
 it("逐类排除当前转换目标，仅展示可调设置", async () => {
-  const { chartSettings, chartVariants } = await import("./chartSpec");
+  const { chartSettings, chartVariants, specialized } = await import("./chartSpec");
   for (const kind of kinds) {
     const variants = chartVariants(kind);
     expect(variants).not.toContain(kind);
     expect(new Set(variants).size).toBe(variants.length);
     const options = chartSettings(kind);
+    if (specialized(kind)) {
+      expect(options).toEqual(["heading"]);
+      continue;
+    }
     expect(options.includes("axes")).toBe(!["pie", "ring", "rose", "funnel"].includes(kind));
     expect(options.includes("labels")).toBe(kind !== "gauge");
     expect(options.includes("legend")).toBe(kind !== "gauge");
@@ -295,4 +299,27 @@ it("图例重名编号避开已有名称，原始系列名和文件表头保持�
   const spec = { ...sampleChart("line"), names: "A,A", data: "1 2\n3 4" };
   expect(chartSheet(spec, "x", String)?.[0]).toEqual(["x", "A", "A"]);
   expect(readChart(asset(spec))).toEqual(spec);
+});
+
+it("专用图表拒绝错误行数、乱序五数、越界开收盘和负流量", () => {
+  for (const [kind, data] of [
+    ["boxplot", "1 2\n3 4"],
+    ["boxplot", "1 1\n2 2\n3 1\n4 4\n5 5"],
+    ["candlestick", "3 4\n4 3\n1 1"],
+    ["candlestick", "3 4\n4 3\n1 4\n5 5"],
+    ["candlestick", "3 4\n4 3\n1 2\n3 5"],
+    ["waterfall", "1 2\n2 3"],
+    ["sankey", "1 -2"],
+    ["sunburst", "-2 1"],
+  ] as const)
+    expect(chartData({ ...sampleChart(kind), data }), kind).toBeNull();
+  for (const kind of ["heatmap", "waterfall"] as const) {
+    const spec = {
+      ...sampleChart(kind),
+      data: "-3 -7 -1",
+      display: { ...defaultDisplay, order: "ascending" as const },
+    };
+    expect(chartData(spec)?.rows).toEqual([[-3, -7, -1]]);
+    expect(chartFromSheet(spec, chartSheet(spec, "x", String)!)?.data).toEqual(spec.data);
+  }
 });

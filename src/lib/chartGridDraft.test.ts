@@ -68,7 +68,7 @@ it.each(kinds)("%s 全行列交换及增删保持类别、格式、源顺序与�
       const moved = editGrid(initial, at, "categoryUp", String)!;
       expect(moved.draft.cells[row - 1]).toEqual(initial.cells[row]);
       expect(chartColor(moved.draft.spec, row - 2)).toBe(
-        chartColor(initial.spec, isSingle(kind) ? row - 1 : row - 2),
+        chartColor(initial.spec, isSingle(kind) && kind !== "waterfall" ? row - 1 : row - 2),
       );
       expect(editGrid(moved.draft, moved.focus, "categoryDown", String)!.draft.cells).toEqual(
         initial.cells,
@@ -82,7 +82,8 @@ it.each(kinds)("%s 全行列交换及增删保持类别、格式、源顺序与�
       expect(gridResult(drop.draft)).toEqual(gridResult(initial));
     }
     const series = editGrid(initial, at, "addSeries", String);
-    if (isSingle(kind)) expect(series).toBeUndefined();
+    if (isSingle(kind) || kind === "boxplot" || kind === "candlestick")
+      expect(series).toBeUndefined();
     else {
       const drop = editGrid(series!.draft, series!.focus, "dropSeries", String)!;
       expect(gridResult(drop.draft)).toEqual(gridResult(initial));
@@ -194,4 +195,16 @@ it("单系列按类别匹配，按值排序时仍依照原表顺序", () => {
   )!;
   expect(next.colors.slice(0, 3)).toEqual([spec.colors[1], spec.colors[2], spec.colors[0]]);
   expect(chartData(next)?.categories).toEqual(["C", "A", "B"]);
+});
+
+it("五数和开收盘固定列既不可换位也不能通过粘贴扩列", () => {
+  for (const kind of ["boxplot", "candlestick"] as const) {
+    const initial = sheet(sampleChart(kind));
+    const pos = { row: 1, col: 2 };
+    for (const action of ["seriesLeft", "seriesRight", "dropSeries", "addSeries"] as const)
+      expect(editGrid(initial, pos, action, String)).toBeUndefined();
+    expect(
+      writeGrid(initial, { row: 1, col: initial.cells[0].length - 1 }, [["5", "6"]]),
+    ).toBeNull();
+  }
 });

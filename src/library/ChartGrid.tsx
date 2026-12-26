@@ -13,7 +13,13 @@ import {
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
-import { chartColor, isSingle, type ChartSpec } from "@/lib/chartSpec";
+import {
+  chartDataHint,
+  usesColorPair,
+  chartColor,
+  isSingle,
+  type ChartSpec,
+} from "@/lib/chartSpec";
 import {
   editGrid,
   gridActions,
@@ -218,7 +224,7 @@ export function ChartGrid({
                           <span className="whitespace-nowrap px-2">{value}</span>
                         ) : (
                           <div className="flex items-center border-b border-r">
-                            {header && index >= 0 && (
+                            {header && !usesColorPair(spec.kind) && index >= 0 && (
                               <input
                                 type="color"
                                 className="ml-1 size-5 shrink-0 cursor-pointer"
@@ -272,13 +278,7 @@ export function ChartGrid({
         <div className="flex items-center justify-end gap-2 p-3">
           {(overflow || !next) && (
             <p role="alert" className="mr-auto text-xs text-destructive">
-              {t(
-                overflow
-                  ? "chartEdit.pasteError"
-                  : spec.kind === "gauge"
-                    ? "chartEdit.gaugeHint"
-                    : "chartEdit.invalid",
-              )}
+              {t(overflow ? "chartEdit.pasteError" : chartDataHint(spec.kind))}
             </p>
           )}
           <Button size="sm" variant="outline" onClick={() => finish()}>

@@ -34,6 +34,9 @@ import {
   chartData,
   chartSheet,
   isSingle,
+  specialized,
+  usesColorPair,
+  chartDataHint,
   kinds,
   sampleChart,
   type ChartSpec,
@@ -106,7 +109,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
   if (!valid)
     return (
       <p role="alert" className="p-5 text-destructive">
-        {t(spec.kind === "gauge" ? "chartEdit.gaugeHint" : "chartEdit.invalid")}
+        {t(chartDataHint(spec.kind))}
       </p>
     );
   const labels = chartSeriesLabels(data.names, data.rows.length, (index) =>
@@ -127,7 +130,7 @@ function Preview({ spec, ready }: { spec: ChartSpec; ready?: (img: PickedImage) 
         alt={ready && !pending ? t("insertMenu.preview") : ""}
         className="min-h-0 max-h-full w-full object-contain"
       />
-      {ready && data.rows.length > 1 && (
+      {ready && !specialized(spec.kind) && data.rows.length > 1 && (
         <div
           className={cn(
             "mt-2 flex shrink-0 flex-wrap justify-center gap-1 text-xs",
@@ -369,6 +372,7 @@ export function EChartForm({
               type="button"
               className={tool}
               disabled={
+                specialized(spec.kind) ||
                 isSingle(spec.kind) ||
                 isRadar(spec.kind) ||
                 isPercent(spec.kind) ||
@@ -497,7 +501,10 @@ export function EChartForm({
                 />
               </label>
               <p className="text-xs text-muted-foreground">
-                {t("chartEdit.hint")} {spec.kind === "bubble" && t("chartEdit.sizeHint")}
+                {specialized(spec.kind)
+                  ? t(`chartEdit.specialHint.${spec.kind}`)
+                  : t("chartEdit.hint")}{" "}
+                {spec.kind === "bubble" && t("chartEdit.sizeHint")}
               </p>
               <label>
                 {t("chartEdit.categories")}
@@ -518,18 +525,22 @@ export function EChartForm({
                 />
               </label>
               <div className="flex flex-wrap gap-1">
-                {spec.colors.slice(0, isSingle(spec.kind) ? 8 : series).map((color, i) => (
-                  <input
-                    type="color"
-                    className="h-6 w-6 cursor-pointer"
-                    key={i}
-                    value={color}
-                    aria-label={t("chartEdit.color") + " " + (i + 1)}
-                    onChange={(e) =>
-                      update({ colors: spec.colors.map((v, j) => (j === i ? e.target.value : v)) })
-                    }
-                  />
-                ))}
+                {spec.colors
+                  .slice(0, usesColorPair(spec.kind) ? 2 : isSingle(spec.kind) ? 8 : series)
+                  .map((color, i) => (
+                    <input
+                      type="color"
+                      className="h-6 w-6 cursor-pointer"
+                      key={i}
+                      value={color}
+                      aria-label={t("chartEdit.color") + " " + (i + 1)}
+                      onChange={(e) =>
+                        update({
+                          colors: spec.colors.map((v, j) => (j === i ? e.target.value : v)),
+                        })
+                      }
+                    />
+                  ))}
               </div>
             </fieldset>
           </div>

@@ -2766,6 +2766,20 @@
     "close": "关闭符号数据"
   },
   "chartEdit": {
+    "boxplot": "盒须图",
+    "candlestick": "K线图",
+    "heatmap": "热力图",
+    "sankey": "桑基图",
+    "sunburst": "旭日图",
+    "waterfall": "瀑布图",
+    "specialHint": {
+      "boxplot": "每列一组数据，五行依次填最小值、下四分位数、中位数、上四分位数、最大值。",
+      "candlestick": "四行依次填开盘、收盘、最低、最高价。每列代表一个周期。",
+      "heatmap": "每行一个系列，每列一个类别。颜色深浅表示数值大小。",
+      "sankey": "行是来源，列是去向。填入非负流量，在系列和类别中填写两侧名称。",
+      "sunburst": "内圈为系列，外圈为类别。每行填写该系列下各类别的非负数值。",
+      "waterfall": "输入一行增减值，用空格分隔。第一项从零开始，各项依次累加。"
+    },
     "categoryUp": "上移类别",
     "categoryDown": "下移类别",
     "seriesLeft": "左移系列",

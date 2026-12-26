@@ -6,6 +6,7 @@ import {
   defaultSeries,
   isRadar,
   isSingle,
+  usesColorPair,
   sampleChart,
   type ChartSpec,
 } from "./chartSpec";
@@ -34,22 +35,24 @@ export function gridLimits(spec: ChartSpec) {
   return {
     minRows: isRadar(spec.kind) ? 4 : spec.kind === "gauge" ? 2 : 3,
     rows: spec.kind === "gauge" ? 7 : 101,
-    cols: isSingle(spec.kind) ? 2 : 9,
+    cols:
+      spec.kind === "boxplot" ? 6 : spec.kind === "candlestick" ? 5 : isSingle(spec.kind) ? 2 : 9,
   };
 }
 
 export function gridActions({ cells, spec }: GridDraft, { row, col }: CellAddress) {
   const { minRows, rows, cols } = gridLimits(spec);
   const width = cells[0].length;
+  const fixed = spec.kind === "boxplot" || spec.kind === "candlestick";
   return {
     addCategory: cells.length < rows,
     dropCategory: row > 0 && cells.length > minRows,
     categoryUp: row > 1,
     categoryDown: row > 0 && row < cells.length - 1,
-    addSeries: width < cols,
-    dropSeries: col > 0 && width > 2,
-    seriesLeft: col > 1,
-    seriesRight: col > 0 && col < width - 1,
+    addSeries: !fixed && width < cols,
+    dropSeries: !fixed && col > 0 && width > 2,
+    seriesLeft: !fixed && col > 1,
+    seriesRight: !fixed && col > 0 && col < width - 1,
   };
 }
 
@@ -62,6 +65,7 @@ export function setGridColor(spec: ChartSpec, index: number, value: string): Cha
 
 // 记录原来的位置，允许重名系列。null 表示刚插入的系列或类别。
 function remap(spec: ChartSpec, sources: (number | null)[]) {
+  if (usesColorPair(spec.kind)) return spec;
   const defaults = defaultChartColors();
   const taken = new Set(sources.flatMap((i) => (i === null ? [] : [chartColor(spec, i)])));
   const colors = sources.map((source, i) => {

@@ -1,5 +1,13 @@
 import { afterEach, vi, it, expect } from "vitest";
-import { kinds, templateChart, readChart, chartData, sampleChart } from "@/lib/chartSpec";
+import {
+  specialized,
+  chartSettings,
+  kinds,
+  templateChart,
+  readChart,
+  chartData,
+  sampleChart,
+} from "@/lib/chartSpec";
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -54,11 +62,11 @@ it("全目录标签和单位切换不会改写可编辑的源数据", async () =
   }
 });
 
-it("非仪表图逐项验证八方图例、隐藏、导出坐标与源数据回读", async () => {
+it("带图例的图种逐项验证八方图例、隐藏、导出坐标与源数据回读", async () => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   const { renderChart } = await import("./renderChart");
   const { legendPositions } = await import("@/lib/chartSpec");
-  for (const kind of kinds.filter((k) => k !== "gauge")) {
+  for (const kind of kinds.filter((k) => chartSettings(k).includes("legend"))) {
     for (const legend of legendPositions) {
       const spec = { ...sampleChart(kind), legend, names: "Series", categories: "A,B,C,D,E,F" };
       const image = renderChart(spec, String);
@@ -202,6 +210,7 @@ it("不同量级系列独立绘制、标签按轴取单位，转为百分比或�
   expect(chartSheet(spec, "x", String)?.[1]).toEqual(["1", "3000", "30"]);
   for (const kind of kinds.filter(
     (k) =>
+      !specialized(k) &&
       !["pie", "rose", "ring", "gauge", "funnel", "radar", "outlineRadar", "percentRadar"].includes(
         k,
       ),
