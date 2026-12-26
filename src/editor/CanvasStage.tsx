@@ -658,7 +658,7 @@ function TextEditor({
       }}
       // 编辑文字时右键归浏览器：保留原生的「粘贴 / 复制 / 拼写检查」，不弹画布的右键菜单
       onContextMenu={(event) => event.stopPropagation()}
-      className="absolute flex min-w-0 flex-col overflow-visible whitespace-pre-wrap break-words bg-canvas-paper outline-dashed outline-1 outline-canvas-selection"
+      className="absolute flex min-w-0 select-text flex-col overflow-visible whitespace-pre-wrap break-words bg-canvas-paper outline-dashed outline-1 outline-canvas-selection"
       style={{
         pointerEvents:"auto",
         left: box.left,
@@ -2701,7 +2701,7 @@ export function CanvasStage({
               // 可聚焦（关掉右键菜单后焦点还回这里）；`overflow: clip` 让它不是滚动容器——平移归 `pan` 管，
               // 聚焦与方向键都不能把它滚走（老 WebKit 不认 clip，退回 hidden 并在按键里拦住滚动键）
               tabIndex={-1}
-              className={`relative min-w-0 flex-1 touch-none overflow-hidden overflow-clip bg-canvas-workspace outline-none ${canvasCursor}`}
+              className={`relative min-w-0 flex-1 touch-none select-none overflow-hidden overflow-clip bg-canvas-workspace outline-none ${canvasCursor}`}
               onPointerDownCapture={() => { if (view.nativeCanvas) setPressedOnCanvas(true); }}
               onPointerUpCapture={() => setPressedOnCanvas(false)}
               onPointerCancelCapture={() => setPressedOnCanvas(false)}
@@ -3047,7 +3047,7 @@ function GestureReadout({scene,kind,item,unit,scale,snap,alt,showHints}: {
   } else return null;
   const aligned = (kind==="move" || kind==="resize") && scene.guides.length>0;
   return <div data-canvas="gesture-readout" aria-hidden="true"
-    className="pointer-events-none absolute inset-x-1 bottom-3 z-10 mx-auto flex w-fit max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums shadow-md">
+    className="pointer-events-none absolute inset-x-1 bottom-3 z-10 mx-auto flex w-fit select-none max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums shadow-md">
     <span className="whitespace-pre-wrap font-medium">{text}</span>
     {aligned ? <span className="font-medium text-primary">{t("studio.snapped")}</span>
       : kind==="move" && (alt || !snap || showHints) ?

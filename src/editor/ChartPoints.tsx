@@ -98,7 +98,7 @@ export function ChartPoints({ item }: { item: RenderItem }) {
         createPortal(
           <span
             role="tooltip"
-            className="pointer-events-none fixed z-50 max-w-56 truncate rounded-md border bg-background px-3 py-2 text-xs"
+            className="pointer-events-none fixed z-50 max-w-56 select-none truncate rounded-md border bg-background px-3 py-2 text-xs"
             style={{
               left: Math.max(4, Math.min(window.innerWidth - 230, tip.x + 12)),
               top: Math.max(4, tip.y - 42),

@@ -97,6 +97,27 @@ try {
     const response = (cmd) => p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd));
     const scene = () => call("scene_get", { zoom: 1 });
     const hover = p.locator('[data-canvas="hover-guides"]');
+    // 读数位于纸面 SVG 外。鼠标穿透不代表文字禁选，两个内核都检查实际样式和选区。
+    const readout = p.locator('[data-canvas="gesture-readout"]');
+    const checkReadout = async (expected) => {
+      await readout.waitFor();
+      assert.match(await readout.innerText(), expected);
+      const state = await readout.evaluate((el) => ({
+        selection: window.getSelection()?.toString(),
+        selectable: [el, ...el.querySelectorAll("span")].some((part) => {
+          const style = getComputedStyle(part);
+          return (style.userSelect || style.webkitUserSelect) !== "none";
+        }),
+      }));
+      assert.deepEqual(state, { selection: "", selectable: false });
+    };
+    await p.mouse.move(...(await xy(-240, -120)));
+    await p.mouse.down();
+    await p.mouse.move(...(await xy(-180, -90)), { steps: 5 });
+    await checkReadout(/×/);
+    await p.keyboard.press("Escape");
+    await p.mouse.up();
+    await readout.waitFor({ state: "detached" });
     const beforeHover = await scene();
     await p.mouse.move(...(await xy(-120, 110)));
     await hover.waitFor();
@@ -174,6 +195,20 @@ try {
     assert.equal(await quick.first().getAttribute("data-for"), id);
     assert.deepEqual((await scene()).history, beforeHover.history);
     await shot("selected");
+    for (const [handle, expected] of [["se", /×/], ["rotate", /°/]]) {
+      const box = await p.locator('[data-handle="' + handle + '"]').boundingBox();
+      const px = box.x + box.width / 2;
+      const py = box.y + box.height / 2;
+      await p.mouse.move(px, py);
+      await p.mouse.down();
+      await p.mouse.move(px + 35, py + 22, { steps: 5 });
+      await checkReadout(expected);
+      await p.keyboard.press("Escape");
+      await p.mouse.up();
+      await readout.waitFor({ state: "detached" });
+      await handles.first().waitFor();
+    }
+    assert.deepEqual((await scene()).history, beforeHover.history);
     await p.mouse.move(...(await xy(120, 0)));
     await p.locator('[data-quick-add][data-for="' + other + '"]').first().waitFor();
     assert.equal(await quick.count(), 4);
@@ -204,6 +239,10 @@ try {
     assert.equal(await input.innerText(), "审批");
     assert.equal(await quick.count(), 0);
     await shot("editing");
+    assert.equal(await input.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return style.userSelect || style.webkitUserSelect;
+    }), "text");
     assert.equal(await p.evaluate(() => window.getSelection()?.toString()), "审批");
     assert.equal(await handles.count(), 0);
     assert.equal(await p.locator("[data-glue]").count(), 0);
@@ -297,6 +336,7 @@ try {
     );
     assert.deepEqual(centers, [x - 120, x]);
     await shot("guides");
+    await checkReadout(/X.*Y/);
     assert.equal(
       await p.evaluate(() => window.getSelection()?.toString()),
       "",
