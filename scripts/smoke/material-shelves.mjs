@@ -107,6 +107,32 @@ try {
       await choose("贴纸", "sticker");
       assert.equal(await pane.locator("details").count(), 6);
       assert.equal(await icons.count(), 48);
+      // 在原始尺寸沿每条边取三个截面，避开圆角，检查四边是否水平、垂直且居中。
+      const margins = await icons.locator("img").evaluateAll(async (images) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 96;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        const samples = new Set();
+        for (const image of images) {
+          await image.decode();
+          ctx.clearRect(0, 0, 96, 96);
+          ctx.drawImage(image, 0, 0, 96, 96);
+          const pixels = ctx.getImageData(0, 0, 96, 96).data;
+          const edge = (start, step) => {
+            let d = 0;
+            while (d < 48 && pixels[4 * (start + step * d) + 3] < 128) d++;
+            samples.add(d);
+          };
+          for (const i of [27, 48, 68]) {
+            edge(i, 96);
+            edge(95 * 96 + i, -96);
+            edge(i * 96, 1);
+            edge(i * 96 + 95, -1);
+          }
+        }
+        return [...samples];
+      });
+      assert.deepEqual(margins, [6]);
       const finance = pane.locator("details").filter({ has: p.getByText("金融", { exact: true }) });
       await finance.locator("summary").click();
       assert.equal(await finance.getAttribute("open"), null);

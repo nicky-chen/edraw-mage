@@ -110,7 +110,8 @@ try {
           await input.fill("2 3 7");
         }
         await search.fill("absentXYZ123");
-        assert.equal(await pane.locator("button[draggable=true]:visible").count(), 0);
+        // WebKit 在输入事件返回后才可能完成筛选，等可见结果清空再验证键盘行为。
+        await pane.locator("button[draggable=true]:visible").first().waitFor({ state: "hidden" });
         await search.press("ArrowDown");
         await focused(search);
         await search.press("Escape");

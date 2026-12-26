@@ -72,7 +72,7 @@ export function artwork(sticker: boolean, options: ArtOptions = {}) {
       const accent = colors.palette[swatches[(index + 2) % swatches.length]];
       const multi = style === "multi";
       const bg = sticker
-        ? '<path d="M-1 2Q0 -3 6 -2L22 -1Q27 0 26 7L25 22Q24 27 18 26L2 25Q-3 24 -2 18Z" fill="' +
+        ? '<rect x="-2" y="-2" width="28" height="28" rx="5" fill="' +
           color +
           '"/><circle cx="23" cy="1" r="3" fill="' +
           accent +
