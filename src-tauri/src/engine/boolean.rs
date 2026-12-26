@@ -176,7 +176,12 @@ fn rebind(endpoint: &mut Endpoint, at: Point, ids: &HashSet<&str>, results: &[Sh
     }
 }
 
-pub fn apply(page: &Page, selection: &[String], op: BooleanOp) -> AppResult<ops::ChangeSet> {
+pub fn apply(
+    page: &Page,
+    selection: &[String],
+    op: BooleanOp,
+    keep_originals: bool,
+) -> AppResult<ops::ChangeSet> {
     let ids: HashSet<_> = selection.iter().map(String::as_str).collect();
     let selected: Vec<_> = page
         .elements
@@ -209,6 +214,30 @@ pub fn apply(page: &Page, selection: &[String], op: BooleanOp) -> AppResult<ops:
         .collect();
     if results.is_empty() {
         return Ok(ops::ChangeSet::default());
+    }
+    if keep_originals {
+        // 只记新增的轮廓。原件与连线无需重排、复制或重新绑定。
+        let first = page
+            .elements
+            .iter()
+            .rposition(|e| ids.contains(e.base().id.as_str()))
+            .expect("eligible selection contains at least two shapes")
+            + 1;
+        return Ok(ops::ChangeSet {
+            page_id: Some(page.id.clone()),
+            elements: results
+                .into_iter()
+                .enumerate()
+                .map(|(i, shape)| ops::ElementChange {
+                    id: shape.base.id.clone(),
+                    before: None,
+                    before_index: None,
+                    after: Some(Element::Shape(shape)),
+                    after_index: Some(first + i),
+                })
+                .collect(),
+            pages: Vec::new(),
+        });
     }
     let mut after = Vec::new();
     for e in &page.elements {

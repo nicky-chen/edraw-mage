@@ -876,9 +876,15 @@ fn plan_arrange(
             ref action,
         } => crate::engine::table::edit(page, &selected, group, action.clone())?,
         ArrangeAction::Lane { action } => crate::engine::lanes::edit(page, &selected, action),
-        ArrangeAction::Boolean { operation } => {
-            crate::engine::boolean::apply(page, &selected, operation)?
-        }
+        ArrangeAction::Boolean {
+            operation,
+            keep_originals,
+        } => crate::engine::boolean::apply(
+            page,
+            &selected,
+            operation,
+            keep_originals.unwrap_or(false),
+        )?,
         ArrangeAction::SetCardPhoto { ref id, ref photo } => {
             crate::engine::org::set_photo(page, &movable, id, photo.clone())?
         }
@@ -2479,7 +2485,13 @@ mod tests {
             base_mut(&mut page.elements[1]).x = 30.0;
             let before = page.elements.clone();
             select(&mut state, &[1, 0]);
-            let scene = arrange(&mut state, ArrangeAction::Boolean { operation });
+            let scene = arrange(
+                &mut state,
+                ArrangeAction::Boolean {
+                    operation,
+                    keep_originals: None,
+                },
+            );
             assert_eq!(scene.items.len(), count, "{operation:?}");
             assert_eq!(scene.selection.unwrap().ids.len(), count);
             let page = &state.editor.as_ref().unwrap().doc.pages[0];
@@ -2508,6 +2520,103 @@ mod tests {
         }
     }
     #[test]
+    fn boolean_keep_originals_inserts_above_selection_without_moving_ports() {
+        use crate::engine::{
+            boolean::BooleanOp::*,
+            model::{Layer, PortRef},
+        };
+        for operation in [Union, Combine, Intersect, Split, ClipTop, ClipBottom] {
+            let mut state = state_with_rects(3);
+            handle_connector_insert(
+                &mut state,
+                ConnectorInsertRequest {
+                    start: Point::new(30., 30.),
+                    end: Point::new(130., 30.),
+                    connector: ConnectorKind::Straight,
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            base_mut(&mut page.elements[1]).x = 30.;
+            page.layers.push(Layer {
+                id: "L".into(),
+                name: "L".into(),
+                visible: true,
+                locked: false,
+                printable: None,
+            });
+            for el in &mut page.elements {
+                base_mut(el).layer_id = Some("L".into());
+            }
+            let start = Endpoint::Port {
+                element_id: page.elements[0].base().id.clone(),
+                port: PortRef::Index { index: 1 },
+            };
+            let Element::Connector(c) = &mut page.elements[3] else {
+                panic!()
+            };
+            c.start = start;
+            let originals = page.elements.clone();
+            select(&mut state, &[1, 0]);
+            let scene = arrange(
+                &mut state,
+                ArrangeAction::Boolean {
+                    operation,
+                    keep_originals: Some(true),
+                },
+            );
+            let after = state.editor.as_ref().unwrap().doc.pages[0].elements.clone();
+            let n = if operation == Split { 3 } else { 1 };
+            assert_eq!(after[..2], originals[..2]);
+            assert_eq!(after[2 + n..], originals[2..]);
+            let inserted = &after[2..2 + n];
+            assert!(inserted
+                .iter()
+                .all(|e| e.base().layer_id.as_deref() == Some("L")));
+            assert_eq!(
+                scene.selection.unwrap().ids,
+                inserted
+                    .iter()
+                    .map(|e| e.base().id.clone())
+                    .collect::<Vec<_>>()
+            );
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(
+                state.editor.as_ref().unwrap().doc.pages[0].elements,
+                originals
+            );
+            handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, after);
+        }
+    }
+
+    #[test]
+    fn boolean_keep_originals_skips_protected_and_empty_results() {
+        use crate::engine::boolean::BooleanOp;
+        for protected in [false, true] {
+            let mut state = state_with_rects(2);
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            base_mut(&mut page.elements[1]).protection.width = protected;
+            select(&mut state, &[1, 0]);
+            let scene = arrange(
+                &mut state,
+                ArrangeAction::Boolean {
+                    operation: if protected {
+                        BooleanOp::Union
+                    } else {
+                        BooleanOp::Intersect
+                    },
+                    keep_originals: Some(true),
+                },
+            );
+            assert_eq!(scene.items.len(), 2);
+            assert_eq!(scene.history.unwrap().undo.len(), 2);
+            assert_eq!(scene.selection.unwrap().ids.len(), 2);
+        }
+    }
+
+    #[test]
     fn boolean_hole_survives_save_and_connection_targets_result() {
         use crate::engine::{boolean::BooleanOp, geom::hit::hit_shape, model::PortRef};
         let mut state = state_with_rects(3);
@@ -2534,6 +2643,7 @@ mod tests {
             &mut state,
             ArrangeAction::Boolean {
                 operation: BooleanOp::Combine,
+                keep_originals: None,
             },
         );
         let result = scene.selection.unwrap().ids[0].clone();

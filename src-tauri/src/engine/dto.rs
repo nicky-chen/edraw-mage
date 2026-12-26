@@ -779,6 +779,9 @@ pub enum ArrangeAction {
     ClearProtection,
     Boolean {
         operation: super::boolean::BooleanOp,
+        #[serde(default)]
+        #[ts(optional)]
+        keep_originals: Option<bool>,
     },
     Lane {
         action: super::lanes::LaneAction,
