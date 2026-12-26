@@ -194,7 +194,7 @@ try {
       assert.deepEqual(first.pages.map(a=>a.name),["订单","复核"]);
       assert.equal(first.items.length,3);
       assert.deepEqual(first.items[0].ends[0],{x:150,y:60});
-      const downloadBook = async (format,ext) => {
+      const downloadBook = async (format,ext,configure) => {
         await p.getByRole("button",{name:"文件",exact:true}).first().click();
         const menu=p.getByRole("menu",{name:"文件"});
         await menu.getByRole("menuitem",{name:"导出为更多格式"}).hover();
@@ -208,6 +208,7 @@ try {
           assert.equal(await dialog.getByRole("radio",{name:"SVG"}).getAttribute("aria-checked"),"true");
           if (ext==="emf") await dialog.getByRole("radio",{name:"EMF"}).click();
         }
+        await configure?.(dialog);
         const pending=p.waitForEvent("download",{timeout:15000});
         await dialog.getByRole("button",{name:"导出",exact:true}).click();
         const download=await pending;
@@ -259,6 +260,84 @@ try {
       assert(local.url().endsWith("#page-2"));
       assert.deepEqual(await local.locator("img").evaluateAll(nodes=>nodes.map(i=>i.naturalWidth>0)),[true,true]);
       assert.deepEqual(requests,[]);
+      const check=(dialog,name)=>dialog.getByRole("checkbox",{name,exact:true}).check();
+      const radio=(dialog,name)=>dialog.getByRole("radio",{name,exact:true}).click();
+      const secondOnly=async dialog=>{
+        await radio(dialog,"指定页面");
+        const boxes=dialog.getByRole("group",{name:"指定页面"}).getByRole("checkbox");
+        await boxes.first().uncheck();
+        assert(await dialog.getByRole("button",{name:"导出",exact:true}).isDisabled());
+        await boxes.nth(1).check();
+      };
+      const secondWord=await downloadBook("Word","docx",secondOnly);
+      assert.equal(readPart(secondWord,"word/document.xml").match(/<w:drawing>/g).length,1);
+      const oneSheet=await downloadBook("Excel","xlsx",secondOnly);
+      assert.match(readPart(oneSheet,"xl/worksheets/sheet1.xml"),/记录/);
+      assert(!parts(oneSheet).includes("xl/worksheets/sheet2.xml"));
+      const standard=await downloadBook("PPT","pptx",async dialog=>{
+        await secondOnly(dialog);
+        await radio(dialog,"4∶3");
+        await radio(dialog,"75%");
+        await check(dialog,"移除背景色和背景图");
+      });
+      assert.match(readPart(standard,"ppt/presentation.xml"),/<p:sldSz cx="10972800" cy="8229600"/);
+      assert.match(readPart(standard,"ppt/slides/slide1.xml"),/cx="8229600" cy="6172200"/);
+      assert(!parts(standard).includes("ppt/slides/slide2.xml"));
+      const only=await downloadBook("SVG/EMF","svg",secondOnly);
+      assert.match(readFileSync(only,"utf8"),/记录/);
+      const stripped=await downloadBook("HTML","html",async dialog=>{
+        await secondOnly(dialog);
+        for (const name of ["显示文档标题","显示页面导航","导出网格线","裁去页边空白"])
+          await dialog.getByRole("checkbox",{name,exact:true}).click();
+      });
+      await local.goto(pathToFileURL(stripped).href+"?single");
+      assert.equal(await local.locator("nav,strong").count(),0);
+      assert.deepEqual(await local.locator("figcaption").allTextContents(),["复核"]);
+      const grid=decodeURIComponent(await local.locator("img").getAttribute("src"));
+      assert.match(grid,/paper-grid/);
+      assert.match(grid,/记录/);
+      assert.deepEqual(requests,[]);
+      const pdfOptions=async()=>{
+        await p.getByRole("button",{name:"导出",exact:true}).first().click();
+        await p.getByRole("menuitem",{name:"PDF 导出设置",exact:true}).click();
+        return p.getByRole("dialog",{name:"PDF 导出设置"});
+      };
+      for(const bitmap of [true,false]){
+        const dialog=await pdfOptions();
+        await secondOnly(dialog);
+        if(bitmap)await radio(dialog,"图片 PDF");
+        for(const name of ["导出网格线","裁去页边空白","移除背景色和背景图"])await check(dialog,name);
+        const [file]=await Promise.all([p.waitForEvent("download"),dialog.getByRole("button",{name:"导出",exact:true}).click()]);
+        const path=await file.path();
+        const pdf=readFileSync(path).toString("latin1");
+        assert.equal(pdf.match(/\/Type\/Page\//g).length,1);
+        assert.equal(pdf.includes("/Subtype/Image"),bitmap);
+        if(process.env.EM_PDF_CHECK){
+          const info=execFileSync("pdfinfo",[path],{encoding:"utf8"});
+          assert.match(info,/Pages:\s+1\b/);
+          const pixels=execFileSync("pdftoppm",["-scale-to","240","-singlefile","-gray",path]);
+          assert(pixels.subarray(64).some(v=>v<100));
+          console.log(bitmap?"图片":"矢量",info.match(/Page size:.*/)?.[0]);
+        }
+      }
+      const split=await pdfOptions();
+      await check(split,"每页单独保存为 PDF");
+      const files=[];
+      const collect=file=>files.push(file);
+      p.on("download",collect);
+      await split.getByRole("button",{name:"导出",exact:true}).click();
+      await split.waitFor({state:"detached"});
+      for(let i=0;i<50 && files.length<2;i++)await new Promise(r=>setTimeout(r,50));
+      p.off("download",collect);
+      assert.deepEqual(files.map(f=>f.suggestedFilename().slice(-6)),["-1.pdf","-2.pdf"]);
+      for(const f of files)assert.equal(readFileSync(await f.path()).toString("latin1").match(/\/Type\/Page\//g).length,1);
+      const switcher=(await pdfOptions()).getByRole("combobox",{name:"导出类型"});
+      await switcher.selectOption("image");
+      await p.getByRole("dialog",{name:"导出为图片"}).getByRole("combobox",{name:"导出类型"}).selectOption("dxf");
+      assert.equal(await p.getByRole("dialog").count(),1);
+      await p.getByRole("dialog",{name:"导出为 CAD (DXF)"}).getByRole("button",{name:"取消"}).click();
+      assert.deepEqual((await scene()).history,first.history);
+      console.log("指定第二页、比例和缩放、离线网页去导航、PDF 分文件、格式切换通过");
       await local.close();
       await p.getByRole("button",{name:"导出",exact:true}).first().click();
       await p.getByRole("menuitem",{name:"HTML",exact:true}).click();

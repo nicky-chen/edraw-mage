@@ -112,6 +112,21 @@ try {
         }
         return info;
       }
+      await open();
+      await radio(t.export.custom).click();
+      const custom=dialog.getByRole("spinbutton",{name:t.export.customScale});
+      await custom.fill("0");
+      assert(await save.isDisabled());
+      await custom.fill("1.5");
+      await dialog.getByText("750 × 600 px").waitFor();
+      await dialog.getByRole("checkbox",{name:t.export.omitBackground}).check();
+      const [plain]=await download();
+      assert.deepEqual([plain.width,plain.height,plain.rgba],[750,600,[255,255,255,255]]);
+      await open();
+      await dialog.getByRole("checkbox",{name:t.export.crop}).check();
+      await dialog.getByRole("checkbox",{name:t.export.grid}).check();
+      const [trimmed]=await download();
+      assert(trimmed.width>180 && trimmed.width<250 && trimmed.height>120 && trimmed.height<180);
       const context = (name) => p.getByRole("menuitem", { name, exact: true });
       const clickRight = (target) => target.click({ button: "right" });
       const activeTab = p.locator('[data-page-tab="1"]');

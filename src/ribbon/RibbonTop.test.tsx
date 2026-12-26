@@ -333,7 +333,7 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
-    expect(items).toEqual(["导出为图片", "导出为PDF", "Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)","GIF 动图", "打印"]);
+    expect(items).toEqual(["导出为图片", "导出为PDF", "PDF 导出设置", "Word","Excel","PPT","SVG/EMF","HTML","Visio","CAD (DXF)","GIF 动图", "打印"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "导出为图片" }));
     expect(view.actions.openExport).toHaveBeenCalledWith("image");
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());

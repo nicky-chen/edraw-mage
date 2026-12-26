@@ -9,6 +9,8 @@
 // 「另存为」里的文件类型名、出错提示——由调用方按当前语言传进来。
 
 import type { SceneDto } from "./types/bindings/SceneDto";
+import type { ExportSvgRequest } from "./types/bindings/ExportSvgRequest";
+import type { ExportPdfRequest } from "./types/bindings/ExportPdfRequest";
 import { isTauri } from "@tauri-apps/api/core";
 
 import { assetGet, exportDxf, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
@@ -51,14 +53,17 @@ export function canExport(format: (typeof EXPORT_FORMATS)[number], scene: Pick<S
 }
 
 /** 导出图片的选项。 */
-export interface ImageExportOptions {
+export type PaperOptions = Pick<ExportSvgRequest, "grid" | "omit_background" | "crop">;
+
+export interface ImageExportOptions extends PaperOptions {
   /** 指定页仍按文档顺序。页下标从零开始，输出文件从一编号。 */
   scope: "current" | "all" | "pages" | "selection";
   format?: (typeof IMAGE_FORMATS)[number]["extension"];
   pages?: number[];
   selection?: string[];
   /** 清晰度：页面上 1pt 画成几个像素。 */
-  scale: 1 | 2 | 3;
+  scale: number;
+  gridFor?: (index: number) => NonNullable<PaperOptions["grid"]>;
   /** 透明背景：去掉页面底色。 */
   transparent: boolean;
 }
@@ -403,7 +408,7 @@ export function siblingPath(template: PathTemplate, number: number): string {
 }
 
 /** 按运行环境给出文件的落点：桌面端另存为，浏览器下载。 */
-export function createFileSink(labels: ExportLabels): FileSink {
+export function createFileSink(labels: ExportLabels, signal?: AbortSignal): FileSink {
   if (!isTauri()) {
     return {
       open: async (file) => {
@@ -412,6 +417,7 @@ export function createFileSink(labels: ExportLabels): FileSink {
       },
       write: async (file) => {
         await delay(DOWNLOAD_GAP_MS);
+        signal?.throwIfAborted();
         download(file);
         return true;
       },
@@ -467,10 +473,15 @@ export async function imageSource(options: ImageExportOptions, page?: number, cu
   const selection = options.scope === "selection" ? options.selection : undefined;
   if (options.scope === "selection" && !selection?.length) throw new ExportError("rasterize");
   if (options.scope === "pages" && page === undefined) throw new ExportError("rasterize");
+  const grid = options.gridFor?.(page ?? currentPage ?? 0) ?? options.grid;
   const svg = await exportSvg({
     transparent:(!options.format || options.format === "png" || options.format === "tiff") && options.transparent,
     ...(page === undefined ? {} : {page}),
-    ...(selection ? {selection} : {}),
+    ...(selection ? {selection} : {
+      ...(grid ? {grid} : {}),
+      ...(options.omit_background ? {omit_background:true} : {}),
+      ...(options.crop ? {crop:true} : {}),
+    }),
   });
   return inlineAssetImages(new TextDecoder().decode(svg), page ?? currentPage);
 }
@@ -543,23 +554,32 @@ export async function exportImages(
 }
 
 /** 导出整份文档为矢量 PDF（每页对应 PDF 的一页）。返回是否保存（false = 用户取消）。 */
-export async function exportPdfFile(context: ExportContext): Promise<boolean> {
-  const file: ExportFile = {
-    stem: stemOf(context.title, context.labels, null),
-    extension: "pdf",
-    number: null,
-    data: (await exportPdf()).slice(),
-  };
-  return createFileSink(context.labels).open(file);
+export async function exportPdfFile(context: ExportContext, req?:ExportPdfRequest, signal?:AbortSignal): Promise<boolean> {
+  return pageWriter(context, false, signal)("pdf", (await exportPdf(req)).slice());
 }
 
-/** 导出当前页为 SVG 文件（可独立打开）。返回是否保存（false = 用户取消）。 */
+/** 逐页文件共享同一个落盘位置，保留源页号，不从一重排。 */
+export function pageWriter(context:ExportContext, numbered:boolean, signal?:AbortSignal) {
+  const sink=createFileSink(context.labels,signal);
+  let opened=false;
+  return async (extension:string,data:Uint8Array<ArrayBuffer>,page?:number) => {
+    signal?.throwIfAborted();
+    const number=numbered && page!==undefined?page+1:null;
+    const file={stem:stemOf(context.title,context.labels,number),extension,data,number};
+    const saved=await (opened?sink.write(file):sink.open(file));
+    opened ||= saved;
+    return saved;
+  };
+}
+
 export async function exportSvgFile(
   context: ExportContext,
   signal?: AbortSignal,
+  req:ExportSvgRequest={transparent:false},
+  write=pageWriter(context,false,signal),
 ): Promise<boolean> {
   const svg = await inlineAssetImages(
-    new TextDecoder().decode(await exportSvg({ transparent: false })), context.currentPage,
+    new TextDecoder().decode(await exportSvg(req)), req.page ?? context.currentPage,
   );
   signal?.throwIfAborted();
   // 独立文件的无单位长度会被按 CSS px 读取，回插时缩成原尺寸的 3/4。
@@ -567,17 +587,11 @@ export async function exportSvgFile(
   const { width, height } = rootPageSize(root);
   root.setAttribute("width", width + "pt");
   root.setAttribute("height", height + "pt");
-  const file: ExportFile = {
-    stem: stemOf(context.title, context.labels, null),
-    extension: "svg",
-    number: null,
-    data: new TextEncoder().encode(new XMLSerializer().serializeToString(root)),
-  };
-  return createFileSink(context.labels).open(file);
+  return write("svg",new TextEncoder().encode(new XMLSerializer().serializeToString(root)),req.page);
 }
 
-export async function exportDxfFile(context: ExportContext, signal: AbortSignal) {
-  const data = (await exportDxf()).slice();
+export async function exportDxfFile(context: ExportContext, signal: AbortSignal, selection?:string[]) {
+  const data = (await exportDxf(selection ? {selection} : undefined)).slice();
   signal.throwIfAborted();
   return createFileSink(context.labels).open({
     stem: stemOf(context.title, context.labels, null),
@@ -587,19 +601,40 @@ export async function exportDxfFile(context: ExportContext, signal: AbortSignal)
   });
 }
 
-export async function exportEmfFile(context: ExportContext, signal: AbortSignal) {
+export async function exportEmfFile(context: ExportContext, signal: AbortSignal,
+  req:ExportSvgRequest={transparent:false},write=pageWriter(context,false,signal)) {
   const svg = await inlineAssetImages(
-    new TextDecoder().decode(await exportSvg({ transparent: false })), context.currentPage,
+    new TextDecoder().decode(await exportSvg(req)), req.page ?? context.currentPage,
   );
   signal.throwIfAborted();
   const { encodeEmf } = await import("./emf");
   const canvas = await rasterCanvas(svg, 2, Math.floor((128 * 1024 * 1024 - 248) / 4));
   signal.throwIfAborted();
   const image = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-  return createFileSink(context.labels).open({
-    stem: stemOf(context.title, context.labels, null),
-    extension: "emf",
-    number: null,
-    data: encodeEmf(image, svgPageSize(svg)),
-  });
+  return write("emf",encodeEmf(image,svgPageSize(svg)),req.page);
+}
+
+/** 图片模式在每页完成后释放画布，只保留已压缩的数据。 */
+export async function rasterPdfPages(indices:number[], paper:(index:number)=>PaperOptions,
+  signal:AbortSignal, progress:(index:number)=>void) {
+  const {compressPrintPage,imagePdf}=await import("./printRaster");
+  const frames=[];
+  let size=0;
+  for(const [i,page] of indices.entries()){
+    signal.throwIfAborted();
+    progress(i+1);
+    const svg=await imageSource({scope:"pages",transparent:false,scale:2,...paper(page)},page);
+    signal.throwIfAborted();
+    const canvas=await rasterCanvas(svg,2,16*1024*1024);
+    try {
+      const frame=await compressPrintPage(canvas,svgPageSize(svg),false);
+      size+=frame.bytes.length;
+      if(size>128*1024*1024) throw new ExportError("packageLimit");
+      frames.push(frame);
+    }finally{
+      canvas.width=canvas.height=0;
+    }
+  }
+  signal.throwIfAborted();
+  return imagePdf(frames);
 }

@@ -1,7 +1,8 @@
 //! GIF 的同一时刻快照。底图只输出一次，每帧只附上沿实际连线路径运动的短引线。
 //! 断口分段保留，开放箭头附加的两个子路径不参与运动。
 use super::{
-    local_matrix, page_svg_at, path, render_page, Affine, FieldContext, Page, Point, TextMeasurer,
+    local_matrix, page_svg_with_options, path, render_page, Affine, FieldContext, Page, Point,
+    TextMeasurer,
 };
 use crate::engine::{model::Arrowhead, render::RenderItemKind, shapes::num};
 use std::fmt::Write;
@@ -45,7 +46,12 @@ fn trail(frames: &mut [String], segments: &[(Point, Point)], width: f64) {
 }
 
 /// 返回空帧集表示当前页无可用连线；超过附加数据预算则放弃整次导出。
-pub fn flow_svg(page: &Page, measurer: &dyn TextMeasurer, context: FieldContext) -> Option<String> {
+pub fn flow_svg(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    context: FieldContext,
+    req: &crate::engine::dto::ExportSvgRequest,
+) -> Option<String> {
     let mut frames = vec![String::new(); FRAMES];
     for item in render_page(page, measurer) {
         if item.kind != RenderItemKind::Connector
@@ -84,7 +90,7 @@ pub fn flow_svg(page: &Page, measurer: &dyn TextMeasurer, context: FieldContext)
             return None;
         }
     }
-    let mut svg = page_svg_at(page, measurer, false, context);
+    let mut svg = page_svg_with_options(page, measurer, context, req);
     if !frames[0].is_empty() {
         svg.truncate(svg.strip_suffix("</svg>")?.len());
         svg.push_str("<defs data-flow-frames=\"1\">");

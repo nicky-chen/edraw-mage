@@ -35,7 +35,7 @@ function sheetName(name: string, used: Set<string>) {
 }
 
 // 只负责 OOXML 封装。整页图像来自同一个 SVG 渲染器，Excel 的表格来自只读渲染列表。
-export function officePackage(kind: "docx" | "xlsx", headers: string[]) {
+export function officePackage(kind: "docx" | "xlsx", headers: string[], percent = 100) {
   const word = kind === "docx";
   const zip = new JSZip();
   const root = word ? "word/document.xml" : "xl/workbook.xml";
@@ -57,7 +57,7 @@ export function officePackage(kind: "docx" | "xlsx", headers: string[]) {
     const file = "media/page" + n + ".png";
     zip.file((word ? "word/" : "xl/") + file, png);
     // OOXML 的图像尺寸用 EMU。固定纸型内等比缩放，预留 Word 段落行尾空间。
-    const scale = Math.min((word ? 720 : 960) / width, (word ? 476 : 720) / height);
+    const scale = (percent / 100) * Math.min((word ? 720 : 960) / width, (word ? 476 : 720) / height);
     const extent = `cx="${Math.max(1, Math.round(width * scale * 12700))}" cy="${Math.max(1, Math.round(height * scale * 12700))}"`;
     const art = `<a:xfrm><a:off x="0" y="0"/><a:ext ${extent}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
     const label = xml(name);

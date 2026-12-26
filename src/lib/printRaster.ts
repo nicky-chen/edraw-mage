@@ -152,3 +152,75 @@ ${pw} ${ph} scale
   }
   return out;
 }
+
+// 将已经压缩的 RGB 画面逐页封装为 PDF。所有对象偏移按字节累计，纸张尺寸沿用引擎的点数。
+export function imagePdf(pages: RasterPage[]) {
+  const encoder = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  const offsets = [0];
+  let length = 0;
+  function append(value: string | Uint8Array) {
+    const part = typeof value === "string" ? encoder.encode(value) : value;
+    length += part.length;
+    parts.push(part);
+  }
+  function object(body: string, stream?: Uint8Array) {
+    const id = offsets.length;
+    offsets.push(length);
+    append(id + " 0 obj\n<<" + body);
+    if (stream) {
+      append(" /Length " + stream.length + ">>\nstream\n");
+      append(stream);
+      append("\nendstream");
+    } else append(">>");
+    append("\nendobj\n");
+  }
+  append("%PDF-1.4\n");
+  append(new Uint8Array([37, 226, 227, 207, 211, 10]));
+  object("/Type/Catalog /Pages 2 0 R");
+  object(
+    "/Type/Pages /Count " +
+      pages.length +
+      " /Kids [" +
+      pages.map((_, i) => 3 + i * 3 + " 0 R").join(" ") +
+      "]",
+  );
+  for (const { points, width, height, bytes } of pages) {
+    const id = offsets.length;
+    const w = points.width.toFixed(4),
+      h = points.height.toFixed(4);
+    object(
+      "/Type/Page/Parent 2 0 R /MediaBox [0 0 " +
+        w +
+        " " +
+        h +
+        "] /Resources <</XObject <</Picture " +
+        (id + 2) +
+        " 0 R>>>> /Contents " +
+        (id + 1) +
+        " 0 R",
+    );
+    object("", encoder.encode("q " + w + " 0 0 " + h + " 0 0 cm /Picture Do Q"));
+    object(
+      "/Type/XObject /Subtype/Image /Width " +
+        width +
+        " /Height " +
+        height +
+        " /ColorSpace/DeviceRGB /BitsPerComponent 8 /Filter/FlateDecode",
+      bytes,
+    );
+  }
+  const start = length;
+  append("xref\n0 " + offsets.length + "\n0000000000 65535 f \n");
+  for (const offset of offsets.slice(1)) append(String(offset).padStart(10, "0") + " 00000 n \n");
+  append(
+    "trailer\n<</Size " + offsets.length + " /Root 1 0 R>>\nstartxref\n" + start + "\n%%EOF\n",
+  );
+  const result = new Uint8Array(length);
+  let pos = 0;
+  for (const part of parts) {
+    result.set(part, pos);
+    pos += part.length;
+  }
+  return result;
+}

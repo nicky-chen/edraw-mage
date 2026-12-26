@@ -2527,21 +2527,34 @@ fn item_transform(item: &RenderItem, with_flip: bool) -> String {
 /// 「导出为 SVG」与模板缩略图走它；导出文件的外壳（XML 声明、透明背景）见 `engine::export`。
 #[cfg(test)]
 pub fn page_to_svg(page: &Page, measurer: &dyn TextMeasurer) -> String {
-    page_to_svg_at(page, measurer, Default::default())
+    page_to_svg_at(page, measurer, Default::default(), None, false)
 }
+pub(super) fn export_extent(items: &[RenderItem]) -> Option<Bounds> {
+    items
+        .iter()
+        .filter_map(|item| item.paint_bounds)
+        .reduce(|a, b| a.union(b))
+        .map(|bounds| bounds.expand(2.))
+}
+
 pub(super) fn page_to_svg_at(
     page: &Page,
     measurer: &dyn TextMeasurer,
     context: super::page_fields::FieldContext,
+    grid: Option<Point>,
+    crop: bool,
 ) -> String {
+    let items = render_page(page, measurer);
+    let ink = if crop { export_extent(&items) } else { None };
+    let (x, y, width, height) = ink.map_or((0., 0., page.size.width, page.size.height), |b| {
+        (b.min_x, b.min_y, b.width(), b.height())
+    });
+    let (x, y, w, h) = (num(x), num(y), num(width), num(height));
     let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">\n",
-        num(page.size.width),
-        num(page.size.height),
-        num(page.size.width),
-        num(page.size.height)
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="{x} {y} {w} {h}">"#
     );
-    out.push_str(&page_svg_fragment_at(page, measurer, context));
+    out.push('\n');
+    out.push_str(&svg_layers(page, measurer, context, items, grid));
     out.push_str("</svg>");
     out
 }
@@ -2587,14 +2600,21 @@ fn background_image_svg(image: &super::model::BackgroundImage, page: &Page) -> S
 }
 
 pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
-    page_svg_fragment_at(page, measurer, Default::default())
+    svg_layers(
+        page,
+        measurer,
+        Default::default(),
+        render_page(page, measurer),
+        None,
+    )
 }
-pub(super) fn page_svg_fragment_at(
+fn svg_layers(
     page: &Page,
     measurer: &dyn TextMeasurer,
     context: super::page_fields::FieldContext,
+    items: Vec<RenderItem>,
+    grid: Option<Point>,
 ) -> String {
-    let items = render_page(page, measurer);
     let mut out = String::new();
     if let Some(background) = &page.background {
         out.push_str(&format!(
@@ -2607,6 +2627,10 @@ pub(super) fn page_svg_fragment_at(
     // 页面背景图：背景色之上、水印之前
     if let Some(image) = &page.background_image {
         out.push_str(&background_image_svg(image, page));
+    }
+    if let Some(step) = grid {
+        let (w, h) = (num(step.x), num(step.y));
+        out.push_str(&format!(r##"<defs><pattern id="paper-grid" width="{w}" height="{h}" patternUnits="userSpaceOnUse"><path d="M0 {h}V0H{w}" fill="none" stroke="#94a3b8" stroke-width="0.7" stroke-opacity="0.6"/></pattern></defs><rect width="{}" height="{}" fill="url(#paper-grid)"/>"##,num(page.size.width),num(page.size.height)));
     }
     // 页面装饰（水印 → 边框与标题）：背景之上、元素之下
     out.push_str(&super::decoration::decorations_svg(

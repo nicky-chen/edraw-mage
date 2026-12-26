@@ -2223,6 +2223,46 @@ pub struct ExportSvgRequest {
     #[serde(default)]
     #[ts(optional)]
     pub selection: Option<Vec<String>>,
+    /// 去掉底色和背景图，不改原页。
+    #[serde(default)]
+    #[ts(optional)]
+    pub omit_background: Option<bool>,
+    /// 裁到可见图元的绘制范围。
+    #[serde(default)]
+    #[ts(optional)]
+    pub crop: Option<bool>,
+    /// 纸面网格间距，单位为 pt。
+    #[serde(default)]
+    #[ts(optional)]
+    pub grid: Option<Point>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ExportPdfRequest.ts")]
+pub struct ExportPdfRequest {
+    /// 源文档中的页下标，缺省导出全部页面。
+    #[serde(default)]
+    #[ts(optional)]
+    pub pages: Option<Vec<u32>>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub omit_background: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub crop: Option<bool>,
+    /// 按源页下标查找各页网格，保留不同的绘图比例。
+    #[serde(default)]
+    #[ts(optional)]
+    pub grids: Option<Vec<Point>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ExportDxfRequest.ts")]
+pub struct ExportDxfRequest {
+    /// 仅输出当前选区，缺省输出当前页。
+    #[serde(default)]
+    #[ts(optional)]
+    pub selection: Option<Vec<String>>,
 }
 
 /// `file_save` 入参：另存为对话框 + 写文件。桌面端才有对话框；浏览器联调桥下界面走下载、不调它。

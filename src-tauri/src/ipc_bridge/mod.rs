@@ -560,17 +560,23 @@ pub fn binary_routes() -> &'static [(&'static str, BinaryHandler)] {
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
             commands::export::handle_export_svg(&guard, req)
         }),
-        ("export_flow_svg", |state, _body| {
+        ("export_flow_svg", |state, mut body| {
+            let req = serde_json::from_value(body["req"].take())
+                .map_err(|err| AppError::InvalidInput(err.to_string()))?;
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
-            commands::export::handle_export_flow_svg(&guard)
+            commands::export::handle_export_flow_svg(&guard, req)
         }),
-        ("export_dxf", |state, _body| {
+        ("export_dxf", |state, mut body| {
+            let req = serde_json::from_value(body["req"].take())
+                .map_err(|err| AppError::InvalidInput(err.to_string()))?;
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
-            commands::export::handle_export_dxf(&guard)
+            commands::export::handle_export_dxf(&guard, req)
         }),
-        ("export_pdf", |state, _body| {
+        ("export_pdf", |state, mut body| {
+            let req = serde_json::from_value(body["req"].take())
+                .map_err(|err| AppError::InvalidInput(err.to_string()))?;
             let guard = state.lock().map_err(|_| AppError::StateLock)?;
-            commands::export::handle_export_pdf(&guard)
+            commands::export::handle_export_pdf(&guard, req)
         }),
     ]
 }

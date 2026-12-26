@@ -1,9 +1,9 @@
 import { applyPalette, GIFEncoder, quantize } from "gifenc";
 import { exportFlowSvg } from "./ipc";
 import {
-  createFileSink,
+  pageWriter,
   ExportError,
-  fileStem,
+  type PaperOptions,
   inlineAssetImages,
   rasterCanvas,
   svgPageSize,
@@ -17,9 +17,11 @@ export async function exportGif(
   loop: boolean,
   signal: AbortSignal,
   progress: (index: number, count: number) => void,
+  req: PaperOptions & { page?: number } = {},
+  write = pageWriter(context, false, signal),
 ) {
   signal.throwIfAborted();
-  const source = new TextDecoder().decode(await exportFlowSvg());
+  const source = new TextDecoder().decode(await exportFlowSvg({ ...req, transparent: false }));
   signal.throwIfAborted();
   const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
   if (svg.localName !== "svg") throw new ExportError("rasterize");
@@ -33,7 +35,7 @@ export async function exportGif(
     Math.max(size.width, size.height) * scale > 8192
   )
     throw new ExportError("gifLimit");
-  const base = await inlineAssetImages(svg.outerHTML, context.currentPage);
+  const base = await inlineAssetImages(svg.outerHTML, req.page ?? context.currentPage);
   signal.throwIfAborted();
   const background = await rasterCanvas(base, scale);
   const { width, height } = background;
@@ -69,10 +71,5 @@ export async function exportGif(
   }
   signal.throwIfAborted();
   encoder.finish();
-  return createFileSink(context.labels).open({
-    stem: fileStem(context.title, context.labels.untitled),
-    extension: "gif",
-    number: null,
-    data: encoder.bytes(),
-  });
+  return write("gif", encoder.bytes(), req.page);
 }

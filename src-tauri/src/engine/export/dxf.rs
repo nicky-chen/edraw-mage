@@ -215,7 +215,11 @@ impl Dxf {
     }
 }
 
-pub fn page_dxf(page: &Page, measurer: &dyn TextMeasurer) -> Vec<u8> {
+pub fn page_dxf(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    selection: Option<&std::collections::HashSet<&str>>,
+) -> Vec<u8> {
     let mut writer = Dxf {
         handle: 0xff,
         ..Dxf::default()
@@ -247,6 +251,9 @@ pub fn page_dxf(page: &Page, measurer: &dyn TextMeasurer) -> Vec<u8> {
         .map(|el| (el.base().id.as_str(), layers::rank(page, el)))
         .collect();
     for item in render_page(page, measurer) {
+        if selection.is_some_and(|ids| !ids.contains(item.id.as_str())) {
+            continue;
+        }
         let index = by_id.get(item.id.as_str()).copied().unwrap_or(0);
         if let Some(name) = names.get(index).and_then(Option::as_deref) {
             writer.item(&item, name, page.size.height);

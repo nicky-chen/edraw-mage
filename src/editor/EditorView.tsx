@@ -41,7 +41,7 @@ import {
   exportErrorMessage,
   exportImages,
   exportPdfFile,
-  type BookKind,
+  type ExportKind,
   type ExportContext,
   type ImageExportOptions,
 } from "@/lib/export";
@@ -141,6 +141,7 @@ import {
   revealTemplateView,
   fitZoom,
   insertArea,
+  gridSpacing,
   pagePlacement,
   panCenteredAt,
   visibleRect,
@@ -557,7 +558,7 @@ export function EditorView({
   const [bottomLayers, setBottomLayers] = useState(false);
   const [layersDoc, setLayersDoc] = useState<string | null>(null);
   /** 「导出为图片」的选项浮层是否打开。 */
-  const [book,setBook]=useState<BookKind|null>(null);
+  const [book,setBook]=useState<Exclude<ExportKind,"image">|null>(null);
   const [imageScope, setImageScope] = useState<"current" | "selection" | null>(null);
   /** 预览与系统打印属于同一份只读任务。 */
   const [printing, setPrinting] = useState<string>();
@@ -1472,6 +1473,12 @@ export function EditorView({
 
   // 功能区与面板能做的动作：它们只认 lib 里的契约，不反向依赖编辑器
   /** 导出用的文档信息与文案（文件名、「另存为」里的文件类型名按当前语言给）。 */
+  const exportGrid = (index: number) =>
+    gridSpacing(view, rulerUnit, zoom, Math.max(1, scene?.pages[index]?.setup?.scale ?? 1));
+  const switchExport = (kind: ExportKind) => {
+    setImageScope(kind === "image" ? "current" : null);
+    setBook(kind === "image" ? null : kind);
+  };
   const exportContext = (): ExportContext => ({
     title: scene?.doc.title ?? "",
     pageCount: scene?.doc.page_count ?? 1,
@@ -1683,10 +1690,10 @@ export function EditorView({
     // 导出与打印：选项浮层挂在这里，流程在 lib/export（桌面另存为 / 浏览器下载的分流也在那）
     openExport: (kind, scope = "current") => {
       if (kind === "image") {
-        setImageScope(scope);
+        setImageScope(scope === "selection" ? scope : "current");
         return;
       }
-      if (kind !== "pdf") {
+      if (kind !== "pdf" || scope === "settings") {
         setBook(kind);
         return;
       }
@@ -2392,11 +2399,15 @@ export function EditorView({
         )}
         {slideshow && <Slideshow {...slideshow} onClose={() => setSlideshow(null)} />}
         {book && scene && (
-          <BookDialog kind={book} pages={scene.pages} context={exportContext()} onClose={()=>setBook(null)}/>
+          <BookDialog key={book} kind={book} pages={scene.pages} context={exportContext()}
+            selection={scene.selection?.ids} gridFor={exportGrid} onSwitch={switchExport}
+            onClose={() => setBook(null)} />
         )}
         {imageScope && (
           <ExportImageDialog
             initialScope={imageScope}
+            gridFor={exportGrid}
+            onSwitch={switchExport}
             pageCount={scene?.doc.page_count ?? 1}
             pages={scene?.pages}
             currentPage={scene?.page.index}

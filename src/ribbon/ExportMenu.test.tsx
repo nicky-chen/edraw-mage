@@ -113,11 +113,36 @@ describe("「导出为图片」选项浮层", () => {
       ["1×", "false"],
       ["2×", "true"],
       ["3×", "false"],
+      ["自定义", "false"],
     ]);
     const transparent = screen.getByRole("checkbox", { name: "透明背景" });
     expect(transparent).toHaveAttribute("aria-checked", "false");
     fireEvent.click(transparent);
     expect(transparent).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("自定义倍率限制无效值，切回预设保持纸面选项", async () => {
+    const { onExport } = open();
+    fireEvent.click(screen.getByRole("radio", { name: "自定义" }));
+    const input = screen.getByRole("spinbutton");
+    const submit = screen.getByRole("button", { name: "导出" });
+    for (const value of ["", "0", "9"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(submit).toBeDisabled();
+    }
+    fireEvent.change(input, { target: { value: "1.25" } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "裁去页边空白" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "移除背景色和背景图" }));
+    fireEvent.click(screen.getByRole("radio", { name: "1×" }));
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(onExport).toHaveBeenCalledWith(
+        { scope: "current", scale: 1, transparent: false, crop: true, omit_background: true },
+        expect.any(Function),
+      ),
+    );
   });
 
   it("取消后续页的另存时保留已保存页数，浮层允许重试", async () => {

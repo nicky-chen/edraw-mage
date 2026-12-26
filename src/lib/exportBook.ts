@@ -7,13 +7,23 @@ import {
   ExportError,
   type ExportContext,
   type BookKind,
+  type PaperOptions,
 } from "./export";
 import { exportSlides } from "./exportSlides";
 import { exportSvg, pagesRender } from "./ipc";
 import type { PageSummary } from "./types/bindings/PageSummary";
 
 const limit = 128 * 1024 * 1024;
-function htmlBook(title: string) {
+interface BookOptions {
+  title?: boolean;
+  navigation?: boolean;
+  standard?: boolean;
+  percent?: number;
+  omitBackground?: boolean;
+  paper?: (page: PageSummary) => PaperOptions;
+}
+
+function htmlBook(title: string, options: BookOptions) {
   const doc = document.implementation.createHTMLDocument(title);
   const charset = doc.createElement("meta");
   charset.setAttribute("charset", "utf-8");
@@ -33,8 +43,8 @@ img{display:block;width:100%;height:auto;background:white;box-shadow:0 1px 6px c
   const nav = doc.createElement("nav");
   const header = doc.createElement("strong");
   header.textContent = title;
-  nav.append(header);
-  doc.body.append(nav);
+  if (options.title !== false) nav.append(header);
+  if (options.title !== false || options.navigation !== false) doc.body.append(nav);
   function add(page: PageSummary, svg: string) {
     const fig = doc.createElement("figure");
     fig.id = "page-" + (page.index + 1);
@@ -42,7 +52,7 @@ img{display:block;width:100%;height:auto;background:white;box-shadow:0 1px 6px c
     anchor.setAttribute("href", "#" + fig.id);
     const caption = doc.createElement("figcaption");
     caption.textContent = anchor.textContent = page.name;
-    nav.append(anchor);
+    if (options.navigation !== false) nav.append(anchor);
     // 使用非交互图片隔离各页的 SVG id、样式与内容，标题和页名只写入文本节点。
     const img = doc.createElement("img");
     img.alt = page.name;
@@ -64,6 +74,7 @@ export async function exportBook(
   headers: string[],
   signal: AbortSignal,
   progress: (n: number) => void,
+  options: BookOptions = {},
 ) {
   const title = ctx.title || ctx.labels.untitled;
   if (kind === "pptx") {
@@ -74,21 +85,26 @@ export async function exportBook(
       ctx.labels,
       signal,
       progress,
+      options,
     );
   }
   const preview = kind === "xlsx" ? await pagesRender() : null;
-  const html = kind === "html" ? htmlBook(title) : null;
+  const html = kind === "html" ? htmlBook(title, options) : null;
   const archive =
     kind === "html"
       ? null
       : kind === "vsdx"
         ? (await import("./officePackage")).visioPackage()
-        : (await import("./officePackage")).officePackage(kind, headers);
+        : (await import("./officePackage")).officePackage(kind, headers, options.percent);
   let size = 0;
-  for (const page of pages) {
+  for (const [i, page] of pages.entries()) {
     signal.throwIfAborted();
-    progress(page.index + 1);
-    const bytes = await exportSvg({ page: page.index, transparent: false });
+    progress(i + 1);
+    const bytes = await exportSvg({
+      page: page.index,
+      transparent: false,
+      ...options.paper?.(page),
+    });
     const svg = await inlineAssetImages(new TextDecoder().decode(bytes), page.index);
     signal.throwIfAborted();
     if (archive) {

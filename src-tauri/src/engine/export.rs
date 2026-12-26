@@ -66,23 +66,49 @@ pub fn page_svg(page: &Page, measurer: &dyn TextMeasurer, transparent: bool) -> 
 }
 
 /// `<svg>…</svg>`（不带 XML 声明）：渲染器的整页 SVG，底色按 `transparent` 处理。
-pub fn page_svg_at(
+#[cfg(test)]
+fn page_svg_at(
     page: &Page,
     measurer: &dyn TextMeasurer,
     transparent: bool,
     context: FieldContext,
 ) -> String {
-    let wanted = match (transparent, page.background.as_deref()) {
-        (true, _) => None,
-        (false, Some(color)) => Some(color.to_string()),
-        (false, None) => Some(PAPER_WHITE.to_string()),
-    };
-    // 渲染器照页面上的背景色铺底：换一份只差背景色的页面给它
+    page_svg_with_options(
+        page,
+        measurer,
+        context,
+        &super::dto::ExportSvgRequest {
+            transparent,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn page_svg_with_options(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    context: FieldContext,
+    req: &super::dto::ExportSvgRequest,
+) -> String {
     let mut paper = page.clone();
-    paper.background = wanted;
+    if req.omit_background == Some(true) {
+        paper.background_image = None;
+        paper.background = None;
+    }
+    if req.transparent {
+        paper.background = None;
+    } else if paper.background.is_none() {
+        paper.background = Some(PAPER_WHITE.to_string());
+    }
     // 渲染器已按底色、背景图、装饰、元素顺序绘制整页。
     let mut out = String::from(XML_DECLARATION);
-    out.push_str(&page_to_svg_at(&paper, measurer, context));
+    out.push_str(&page_to_svg_at(
+        &paper,
+        measurer,
+        context,
+        req.grid,
+        req.crop == Some(true),
+    ));
     out
 }
 
@@ -846,7 +872,13 @@ impl<'a> PagePainter<'a> {
         }
     }
 
-    fn page(&mut self, page: &Page, measurer: &dyn TextMeasurer, context: FieldContext) {
+    fn page(
+        &mut self,
+        page: &Page,
+        measurer: &dyn TextMeasurer,
+        context: FieldContext,
+        options: &super::dto::ExportPdfRequest,
+    ) -> Option<Bounds> {
         let (width, height) = paper_size(page);
         self.content.save_state();
         self.content
@@ -862,13 +894,35 @@ impl<'a> PagePainter<'a> {
             parse_color(paper),
         );
         self.page_background(page);
+        if let Some(step) = options.grids.as_ref().and_then(|v| v.get(context.index)) {
+            self.content.save_state();
+            self.apply_alpha(0.6);
+            self.content
+                .set_stroke_rgb(148. / 255., 163. / 255., 184. / 255.)
+                .set_line_width(0.35);
+            for n in 0..=(width / step.x).floor() as usize {
+                let x = coord(n as f64 * step.x);
+                self.content.move_to(x, 0.).line_to(x, coord(height));
+            }
+            for n in 0..=(height / step.y).floor() as usize {
+                let y = coord(n as f64 * step.y);
+                self.content.move_to(0., y).line_to(coord(width), y);
+            }
+            self.content.stroke().restore_state();
+        }
         for decoration in context.decorations(page, measurer) {
             self.paint_decoration(&decoration, measurer);
         }
-        for item in render_page(page, measurer) {
-            self.item(&item, measurer);
+        let items = render_page(page, measurer);
+        for item in &items {
+            self.item(item, measurer);
         }
         self.content.restore_state();
+        if options.crop == Some(true) {
+            super::render::export_extent(&items)
+        } else {
+            None
+        }
     }
 
     /// 页面背景图：铺满 / 居中一张 / 按原始显示尺寸平铺。
@@ -1537,7 +1591,15 @@ fn write_pdf(
     compress: bool,
     raster: &HashMap<String, EmbeddedImage>,
 ) -> Vec<u8> {
-    write_pdf_at(doc, measurer, compress, raster, FieldContext::default())
+    write_pdf_at(
+        doc,
+        measurer,
+        compress,
+        raster,
+        FieldContext::default(),
+        None,
+        &Default::default(),
+    )
 }
 pub fn write_pdf_at(
     doc: &Document,
@@ -1545,6 +1607,8 @@ pub fn write_pdf_at(
     compress: bool,
     raster: &HashMap<String, EmbeddedImage>,
     context: FieldContext,
+    original: Option<&[usize]>,
+    options: &super::dto::ExportPdfRequest,
 ) -> Vec<u8> {
     let mut pdf = Pdf::with_settings(Settings { pretty: false });
     // 对象号从这里顺次发
@@ -1565,26 +1629,31 @@ pub fn write_pdf_at(
 
     // 先把每页的内容流画出来（画的过程中字形表与透明度表会长大）
     let mut shared = Shared::default();
-    let painted: Vec<PaintedPage> = doc
+    let painted: Vec<_> = doc
         .pages
         .iter()
         .enumerate()
         .map(|(index, page)| {
             let mut painter = PagePainter::new(&mut shared, &mut alloc, raster);
-            painter.page(
+            let crop = painter.page(
                 page,
                 measurer,
                 FieldContext {
-                    index,
-                    count: doc.pages.len(),
+                    index: original.map_or(index, |pages| pages[index]),
+                    count: if original.is_some() {
+                        context.count
+                    } else {
+                        doc.pages.len()
+                    },
                     ..context
                 },
+                options,
             );
-            painter.finish()
+            (painter.finish(), crop)
         })
         .collect();
     shared.write_cells(&mut pdf, &mut alloc, raster, compress);
-    for ((page, painted), (page_id, content_id)) in doc
+    for ((page, (painted, crop)), (page_id, content_id)) in doc
         .pages
         .iter()
         .zip(&painted)
@@ -1622,7 +1691,17 @@ pub fn write_pdf_at(
         let mut page_writer = pdf.page(*page_id);
         page_writer
             .parent(page_tree_id)
-            .media_box(Rect::new(0.0, 0.0, coord(width), coord(height)))
+            .media_box(crop.map_or_else(
+                || Rect::new(0.0, 0.0, coord(width), coord(height)),
+                |b| {
+                    Rect::new(
+                        coord(b.min_x),
+                        coord(height - b.max_y),
+                        coord(b.max_x),
+                        coord(height - b.min_y),
+                    )
+                },
+            ))
             .contents(*content_id);
         {
             // `/Resources` 只能写一次：两个子字典都从同一个写手取

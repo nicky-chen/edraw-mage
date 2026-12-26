@@ -1,5 +1,13 @@
 import { copyPng } from "@/lib/systemClipboard";
-import { PRIMARY_FORMATS, MORE_FORMATS, IMAGE_FORMATS, canExport, type ExportKind, type BookKind, type ExportContext } from "@/lib/export";
+import {
+  PRIMARY_FORMATS,
+  MORE_FORMATS,
+  IMAGE_FORMATS,
+  canExport,
+  type ExportKind,
+  type BookKind,
+  type ExportContext,
+} from "@/lib/export";
 import { exportBook } from "@/lib/exportBook";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import {
@@ -14,7 +22,7 @@ import {
   Film,
 } from "lucide-react";
 import { PdfIcon, PrintIcon } from "./fileMenuIcons";
-import { useEffect, useMemo, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
@@ -22,6 +30,10 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import {
   IMAGE_SCALES,
+  EXPORT_FORMATS,
+  pageWriter,
+  rasterPdfPages,
+  type PaperOptions,
   imageSource,
   imagePageIndices,
   pixelSize,
@@ -34,6 +46,7 @@ import {
   type ImageExportOptions,
   DEFAULT_IMAGE_OPTIONS,
 } from "@/lib/export";
+import { exportPdf } from "@/lib/ipc";
 import { useEditorActions } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
 
@@ -98,6 +111,12 @@ export function ExportMenuButton() {
       popupClassName="min-w-file-popup"
       items={[
         ...PRIMARY_FORMATS.map(row),
+        {
+          label: t("export.pdfOptions"),
+          iconNode: <PdfIcon />,
+          disabled: !scene?.pages.length,
+          onPick: () => openExport("pdf", "settings"),
+        },
         { separator: true },
         ...MORE_FORMATS.map(row),
         { separator: true },
@@ -169,17 +188,162 @@ function ChoiceChips<T extends string | number>({
   );
 }
 
-function ImagePreview({ options, page, currentPage }: { options: ImageExportOptions; page?: number; currentPage: number }) {
-  const { scope, selection, transparent } = options;
+type ExportControls = {
+  gridFor?: ImageExportOptions["gridFor"];
+  onSwitch?: (kind: ExportKind) => void;
+};
+function FormatPicker({
+  kind,
+  busy,
+  onSwitch,
+}: ExportControls & { kind: ExportKind; busy: boolean }) {
   const { t } = useTranslation();
-  const [preview, setPreview] = useState<{
-    url: string;
-    size: ReturnType<typeof svgPageSize>;
-  } | string>();
+  if (!onSwitch) return null;
+  return (
+    <label className="flex items-center justify-between gap-2 text-xs">
+      {t("export.destination")}
+      <select
+        className="h-7 min-w-32 rounded-sm border border-border bg-background px-2"
+        value={kind}
+        disabled={busy}
+        onChange={(event) => onSwitch(event.target.value as ExportKind)}
+      >
+        {EXPORT_FORMATS.map((f) => (
+          <option key={f.kind} value={f.kind}>
+            {t(f.label)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function PageList({
+  busy,
+  pageCount,
+  pages,
+  picked,
+  setPicked,
+}: {
+  busy: boolean;
+  pageCount: number;
+  pages?: PageSummary[];
+  picked: number[];
+  setPicked: (update: (old: number[]) => number[]) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <fieldset
+      disabled={busy}
+      aria-label={t("export.scopePages")}
+      className="max-h-32 overflow-y-auto rounded-md border border-border p-1"
+    >
+      {Array.from({ length: pageCount }, (_, i) => (
+        <label key={i} className="flex items-center gap-2 px-2 py-1 text-xs hover:bg-secondary">
+          <input
+            type="checkbox"
+            checked={picked.includes(i)}
+            onChange={(event) => {
+              const on = event.currentTarget.checked;
+              setPicked((old) => (on ? [...old, i] : old.filter((n) => n !== i)));
+            }}
+          />
+          <span className="truncate">
+            {i + 1} · {pages?.[i]?.name}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function Check({
+  label,
+  checked,
+  change,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  change: (value: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <label className="flex min-h-6 cursor-pointer items-center gap-2 text-xs">
+      <input
+        type="checkbox"
+        className="accent-primary"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => change(e.currentTarget.checked)}
+      />
+      {label}
+    </label>
+  );
+}
+
+function usePaper(gridFor: ExportControls["gridFor"], busy: boolean, extras: boolean) {
+  const { t } = useTranslation();
+  const [omit, setOmit] = useState(false);
+  const [crop, setCrop] = useState(false);
+  const [grid, setGrid] = useState(false);
+  const options: PaperOptions = {
+    ...(omit ? { omit_background: true } : {}),
+    ...(crop ? { crop: true } : {}),
+  };
+  const forPage = (index: number) => ({
+    ...options,
+    ...(grid && gridFor ? { grid: gridFor(index) } : {}),
+  });
+  const controls = (
+    <div className="flex flex-wrap gap-x-3">
+      <Check label={t("export.omitBackground")} checked={omit} change={setOmit} disabled={busy} />
+      {extras && <Check label={t("export.crop")} checked={crop} change={setCrop} disabled={busy} />}
+      {extras && gridFor && (
+        <Check label={t("export.grid")} checked={grid} change={setGrid} disabled={busy} />
+      )}
+    </div>
+  );
+  return { controls, forPage, omit, options: { ...options, ...(grid ? { gridFor } : {}) } };
+}
+
+function ImagePreview({
+  options,
+  page,
+  currentPage,
+}: {
+  options: ImageExportOptions;
+  page?: number;
+  currentPage: number;
+}) {
+  const { scope, selection, transparent, omit_background, crop } = options;
+  const point = options.gridFor?.(page ?? currentPage) ?? options.grid;
+  const x = point?.x,
+    y = point?.y;
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState<
+    | {
+        url: string;
+        size: ReturnType<typeof svgPageSize>;
+      }
+    | string
+  >();
   useEffect(() => {
     let active = true;
     let url: string | undefined;
-    void imageSource({ scope, selection, transparent, scale: 1 }, page, currentPage)
+    void imageSource(
+      {
+        scope,
+        selection,
+        transparent,
+        scale: 1,
+        omit_background,
+        crop,
+        grid: x && y ? { x, y } : undefined,
+      },
+      page,
+      currentPage,
+    )
       .then((svg) => {
         if (!active) return;
         const size = svgPageSize(svg);
@@ -193,7 +357,7 @@ function ImagePreview({ options, page, currentPage }: { options: ImageExportOpti
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [scope, selection, transparent, page, currentPage, t]);
+  }, [scope, selection, transparent, page, currentPage, t, omit_background, crop, x, y]);
   const pixels = preview && typeof preview !== "string" && pixelSize(preview.size, options.scale);
   return (
     <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 bg-secondary p-4">
@@ -226,7 +390,9 @@ export function ExportImageDialog({
   initialScope = "current",
   onExport,
   onClose,
-}: {
+  gridFor,
+  onSwitch,
+}: ExportControls & {
   /** 文档的页数：给「全部页」的提示用。 */
   pageCount: number;
   pages?: PageSummary[];
@@ -241,25 +407,33 @@ export function ExportImageDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [options, setOptions] = useState<ImageExportOptions>({ ...DEFAULT_IMAGE_OPTIONS, scope: initialScope });
+  const [options, setOptions] = useState<ImageExportOptions>({
+    ...DEFAULT_IMAGE_OPTIONS,
+    scope: initialScope,
+  });
   const [picked, setPicked] = useState([currentPage]);
   const format = options.format ?? "png";
   const spec = IMAGE_FORMATS.find((item) => item.extension === format)!;
   const opaque = !spec.transparent;
   const combined = format === "tiff" || format === "ps";
-  const target = useMemo<ImageExportOptions>(
-    () => ({
-      ...options,
-      ...(opaque ? { transparent: false } : {}),
-      ...(!spec.multi && options.scope !== "selection" ? { scope: "current" as const } : {}),
-      ...(options.scope === "selection" ? { selection } : {}),
-      ...(options.scope === "pages" && spec.multi ? { pages: picked } : {}),
-    }),
-    [options, opaque, spec.multi, selection, picked],
-  );
-  const indices = imagePageIndices(target, pageCount);
-  const ready = indices.length > 0 && (target.scope !== "selection" || !!target.selection?.length);
   const [busy, setBusy] = useState(false);
+  const paper = usePaper(gridFor, busy, true);
+  const [custom, setCustom] = useState<string | null>(null);
+  const validScale = custom === null || (Number(custom) >= 0.25 && Number(custom) <= 8);
+  const target: ImageExportOptions = {
+    ...(options.scope === "selection" ? {} : paper.options),
+    ...options,
+    ...(custom !== null && validScale ? { scale: Number(custom) } : {}),
+    ...(opaque ? { transparent: false } : {}),
+    ...(!spec.multi && options.scope !== "selection" ? { scope: "current" as const } : {}),
+    ...(options.scope === "selection" ? { selection } : {}),
+    ...(options.scope === "pages" && spec.multi ? { pages: picked } : {}),
+  };
+  const indices = imagePageIndices(target, pageCount);
+  const ready =
+    validScale &&
+    indices.length > 0 &&
+    (target.scope !== "selection" || !!target.selection?.length);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
@@ -269,7 +443,7 @@ export function ExportImageDialog({
     setProgress(null);
     setError(null);
     const ok = await copyPng(async () =>
-      rasterizePage(await imageSource(target, indices[0]), target.scale),
+      rasterizePage(await imageSource(target, indices[0], currentPage), target.scale),
     );
     setBusy(false);
     if (ok) onClose();
@@ -296,7 +470,7 @@ export function ExportImageDialog({
     <Modal
       title={t("export.imageTitle")}
       onClose={busy ? () => undefined : onClose}
-      className="w-dialog-w max-w-full"
+      className="w-dialog-w max-w-full max-h-full"
     >
       <form
         className="flex min-h-0 flex-1 flex-col"
@@ -307,6 +481,7 @@ export function ExportImageDialog({
       >
         <div className="flex min-h-0 overflow-auto">
           <div className="flex w-80 max-w-full shrink-0 flex-col gap-3 p-4">
+            <FormatPicker kind="image" busy={busy} onSwitch={onSwitch} />
             <OptionRow label={t("export.fileFormat")}>
               <ChoiceChips<NonNullable<ImageExportOptions["format"]>>
                 options={IMAGE_FORMATS.map(({ extension }) => ({
@@ -322,17 +497,21 @@ export function ExportImageDialog({
               label={t("export.scope")}
               hint={
                 target.scope === "all" || target.scope === "pages"
-                  ? t(combined ? "export.combinedHint" : "export.pagesHint", { count: indices.length })
+                  ? t(combined ? "export.combinedHint" : "export.pagesHint", {
+                      count: indices.length,
+                    })
                   : undefined
               }
             >
               <ChoiceChips
                 options={[
                   { value: "current" as const, label: t("export.scopeCurrent") },
-                  ...(!spec.multi ? [] : [
-                    { value: "all" as const, label: t("export.scopeAll") },
-                    { value: "pages" as const, label: t("export.scopePages") },
-                  ]),
+                  ...(!spec.multi
+                    ? []
+                    : [
+                        { value: "all" as const, label: t("export.scopeAll") },
+                        { value: "pages" as const, label: t("export.scopePages") },
+                      ]),
                   ...(selection?.length
                     ? [{ value: "selection" as const, label: t("export.scopeSelection") }]
                     : []),
@@ -343,42 +522,43 @@ export function ExportImageDialog({
               />
             </OptionRow>
             {target.scope === "pages" && (
-              <fieldset
-                disabled={busy}
-                aria-label={t("export.scopePages")}
-                className="max-h-32 overflow-y-auto rounded-md border border-border p-1"
-              >
-                {Array.from({ length: pageCount }, (_, i) => (
-                  <label
-                    key={i}
-                    className="flex items-center gap-2 px-2 py-1 text-xs hover:bg-secondary"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={picked.includes(i)}
-                      onChange={(event) => {
-                        const on = event.currentTarget.checked;
-                        setPicked((old) => (on ? [...old, i] : old.filter((n) => n !== i)));
-                      }}
-                    />
-                    <span className="truncate">
-                      {i + 1} · {pages?.[i]?.name}
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              <PageList {...{ busy, pageCount, pages, picked, setPicked }} />
             )}
             <OptionRow label={t("export.quality")}>
-              <ChoiceChips
-                options={IMAGE_SCALES.map((scale) => ({
-                  value: scale,
-                  label: t("export.scale", { times: scale }),
-                }))}
-                value={options.scale}
+              <ChoiceChips<number>
+                options={[
+                  ...IMAGE_SCALES.map((scale) => ({
+                    value: scale,
+                    label: t("export.scale", { times: scale }),
+                  })),
+                  { value: 0, label: t("export.custom") },
+                ]}
+                value={custom === null ? options.scale : 0}
                 disabled={busy}
-                onPick={(scale) => setOptions((current) => ({ ...current, scale }))}
+                onPick={(scale) => {
+                  setCustom(scale ? null : String(options.scale));
+                  if (scale) setOptions((current) => ({ ...current, scale }));
+                }}
               />
+              {custom !== null && (
+                <label className="mt-1 flex items-center gap-2 text-xs">
+                  {t("export.customScale")}
+                  <input
+                    type="number"
+                    required
+                    step="any"
+                    min="0.25"
+                    max="8"
+                    value={custom}
+                    disabled={busy}
+                    aria-invalid={!validScale}
+                    onChange={(e) => setCustom(e.currentTarget.value)}
+                    className="h-7 w-20 rounded-sm border border-border bg-background px-2"
+                  />
+                </label>
+              )}
             </OptionRow>
+            {target.scope !== "selection" && paper.controls}
             <div className="flex flex-col gap-1">
               <button
                 type="button"
@@ -403,7 +583,13 @@ export function ExportImageDialog({
                 {t("export.transparent")}
               </button>
               <p className="px-1.5 text-xs text-tertiary">
-                {t(format === "ps" || format === "eps" ? "export.printHint" : format === "jpg" ? "export.jpgHint" : "export.transparentHint")}
+                {t(
+                  format === "ps" || format === "eps"
+                    ? "export.printHint"
+                    : format === "jpg"
+                      ? "export.jpgHint"
+                      : "export.transparentHint",
+                )}
               </p>
             </div>
             {error && (
@@ -419,7 +605,15 @@ export function ExportImageDialog({
           </div>
           {pages && ready && (
             <ImagePreview
-              key={JSON.stringify([target.scope, indices[0], target.transparent, target.selection])}
+              key={JSON.stringify([
+                target.scope,
+                indices[0],
+                target.transparent,
+                target.selection,
+                target.crop,
+                target.omit_background,
+                !!target.gridFor,
+              ])}
               options={target}
               page={indices[0]}
               currentPage={currentPage}
@@ -454,8 +648,12 @@ export function BookDialog({
   context,
   pages,
   onClose,
-}: {
-  kind: BookKind;
+  selection,
+  gridFor,
+  onSwitch,
+}: ExportControls & {
+  kind: BookKind | "pdf";
+  selection?: string[];
   context: ExportContext;
   pages: PageSummary[];
   onClose: () => void;
@@ -466,7 +664,27 @@ export function BookDialog({
   const [scale, setScale] = useState<1 | 2>(1);
   const [repeat, setRepeat] = useState<"loop" | "once">("loop");
   const [frameCount, setFrameCount] = useState(0);
-  const count = kind === "gif" ? frameCount : kind === "svg" || kind === "dxf" ? 1 : pages.length;
+  const current = context.currentPage ?? 0;
+  const [scope, setScope] = useState<ImageExportOptions["scope"]>(
+    kind === "dxf" || kind === "svg" || kind === "gif" ? "current" : "all",
+  );
+  const [picked, setPicked] = useState([current]);
+  const chosen = pages.filter(
+    (p) => scope === "all" || (scope === "pages" ? picked.includes(p.index) : p.index === current),
+  );
+  const ready = chosen.length > 0 && (scope !== "selection" || !!selection?.length);
+  const busy = index > 0;
+  const [pdfMode, setPdfMode] = useState<"vector" | "bitmap">("vector");
+  const [split, setSplit] = useState(false);
+  const [title, setTitle] = useState(true);
+  const [navigation, setNavigation] = useState(true);
+  const [percent, setPercent] = useState(100);
+  const [ratio, setRatio] = useState<"16∶9" | "4∶3">("16∶9");
+  const office = kind === "docx" || kind === "xlsx" || kind === "pptx";
+  const paper = usePaper(gridFor, busy, kind === "html" || kind === "gif" || kind === "pdf");
+  const separate =
+    kind === "svg" || kind === "gif" || (kind === "pdf" && split && chosen.length > 1);
+  const count = kind === "gif" ? frameCount : chosen.length;
   const [error, setError] = useState("");
   const task = useRef<AbortController | null>(null);
   useEffect(() => () => task.current?.abort(), []);
@@ -474,34 +692,92 @@ export function BookDialog({
     task.current?.abort();
     onClose();
   };
+  const writeFiles = async (signal: AbortSignal) => {
+    if (kind === "dxf")
+      return exportDxfFile(context, signal, scope === "selection" ? selection : undefined);
+    if (kind === "pdf") {
+      const write = pageWriter(context, separate, signal);
+      const grids = paper.options.gridFor
+        ? pages.map((p) => paper.options.gridFor!(p.index))
+        : undefined;
+      const batches = separate ? chosen.map((p) => [p.index]) : [chosen.map((p) => p.index)];
+      for (const [i, indices] of batches.entries()) {
+        signal.throwIfAborted();
+        setIndex(i + 1);
+        const bytes =
+          pdfMode === "bitmap"
+            ? await rasterPdfPages(indices, paper.forPage, signal, (n) => setIndex(i + n))
+            : (
+                await exportPdf({
+                  pages: indices,
+                  grids,
+                  omit_background: paper.omit,
+                  crop: paper.options.crop,
+                })
+              ).slice();
+        if (!(await write("pdf", bytes, indices[0]))) return false;
+      }
+      return true;
+    }
+    if (kind === "svg" || kind === "gif") {
+      const write = pageWriter(context, scope !== "current", signal);
+      for (const [i, p] of chosen.entries()) {
+        signal.throwIfAborted();
+        const page = p.index;
+        if (kind !== "gif") setIndex(i + 1);
+        let ok: boolean;
+        if (kind === "gif") {
+          const { exportGif } = await import("@/lib/exportGif");
+          ok = await exportGif(
+            context,
+            scale,
+            repeat === "loop",
+            signal,
+            (frame, total) => {
+              setFrameCount(chosen.length * total);
+              setIndex(i * total + frame);
+            },
+            { page: scope === "current" ? undefined : page, ...paper.forPage(page) },
+            write,
+          );
+        } else {
+          ok = await (format === "svg" ? exportSvgFile : exportEmfFile)(
+            context,
+            signal,
+            { page: scope === "current" ? undefined : page, transparent: false },
+            write,
+          );
+        }
+        if (!ok) return false;
+      }
+      return true;
+    }
+    return exportBook(
+      kind,
+      context,
+      chosen,
+      [t("export.columnNumber"), t("export.columnText")],
+      signal,
+      setIndex,
+      {
+        title,
+        navigation,
+        percent,
+        standard: ratio === "4∶3",
+        omitBackground: paper.omit,
+        paper: (p) => paper.forPage(p.index),
+      },
+    );
+  };
   const save = async () => {
-    if (task.current) return;
+    if (task.current || !ready) return;
     const control = new AbortController();
     task.current = control;
     setIndex(1);
     setError("");
     try {
       setFrameCount(0);
-      const saved =
-        kind === "gif"
-          ? await (
-              await import("@/lib/exportGif")
-            ).exportGif(context, scale, repeat === "loop", control.signal, (frame, total) => {
-              setFrameCount(total);
-              setIndex(frame);
-            })
-          : kind === "svg" || kind === "dxf"
-            ? await (
-                kind === "dxf" ? exportDxfFile : format === "svg" ? exportSvgFile : exportEmfFile
-              )(context, control.signal)
-            : await exportBook(
-                kind,
-                context,
-                pages,
-                [t("export.columnNumber"), t("export.columnText")],
-                control.signal,
-                setIndex,
-              );
+      const saved = await writeFiles(control.signal);
       if (saved && !control.signal.aborted) close();
     } catch (e) {
       if (!control.signal.aborted) setError(exportErrorMessage(e, (k) => t(k)));
@@ -513,11 +789,105 @@ export function BookDialog({
   return (
     <Modal
       centeredTitle
-      title={t("export.packTitle", { format: t(`export.${kind}`) })}
-      className="w-96 max-w-full"
+      title={
+        kind === "pdf"
+          ? t("export.pdfOptions")
+          : t("export.packTitle", { format: t(`export.${kind}`) })
+      }
+      className="w-96 max-w-full max-h-full"
       onClose={close}
     >
-      <div className="flex flex-col gap-4 px-6 pb-5 pt-2 text-menu">
+      <div className="flex min-h-0 flex-col gap-3 overflow-auto px-5 py-3 text-menu">
+        <FormatPicker {...{ kind, busy, onSwitch }} />
+        <OptionRow
+          label={t("export.scope")}
+          hint={
+            !ready
+              ? t("export.choosePages")
+              : scope === "all" || scope === "pages"
+                ? t(separate ? "export.pagesHint" : "export.combinedHint", { count: chosen.length })
+                : undefined
+          }
+        >
+          <ChoiceChips<ImageExportOptions["scope"]>
+            options={[
+              { value: "current", label: t("export.scopeCurrent") },
+              ...(kind !== "dxf"
+                ? [
+                    { value: "all" as const, label: t("export.scopeAll") },
+                    { value: "pages" as const, label: t("export.scopePages") },
+                  ]
+                : selection?.length
+                  ? [{ value: "selection" as const, label: t("export.scopeSelection") }]
+                  : []),
+            ]}
+            value={scope}
+            disabled={busy}
+            onPick={(v) => {
+              setScope(v);
+              setError("");
+            }}
+          />
+        </OptionRow>
+        {scope === "pages" && (
+          <PageList pageCount={pages.length} {...{ busy, pages, picked, setPicked }} />
+        )}
+        {kind === "pdf" && (
+          <OptionRow label={t("export.fileFormat")}>
+            <ChoiceChips<"vector" | "bitmap">
+              value={pdfMode}
+              onPick={setPdfMode}
+              disabled={busy}
+              options={[
+                { value: "vector", label: t("export.vector") },
+                { value: "bitmap", label: t("export.bitmap") },
+              ]}
+            />
+          </OptionRow>
+        )}
+        {kind === "pdf" && chosen.length > 1 && (
+          <Check label={t("export.split")} checked={split} change={setSplit} disabled={busy} />
+        )}
+        {kind === "html" && (
+          <div className="flex flex-wrap gap-x-3">
+            <Check
+              label={t("export.showTitle")}
+              checked={title}
+              change={setTitle}
+              disabled={busy}
+            />
+            <Check
+              label={t("export.navigation")}
+              checked={navigation}
+              change={setNavigation}
+              disabled={busy}
+            />
+          </div>
+        )}
+        {kind === "pptx" && (
+          <OptionRow label={t("export.ratio")}>
+            <ChoiceChips<"16∶9" | "4∶3">
+              value={ratio}
+              onPick={setRatio}
+              disabled={busy}
+              options={[
+                { value: "16∶9", label: "16∶9" },
+                { value: "4∶3", label: "4∶3" },
+              ]}
+            />
+          </OptionRow>
+        )}
+        {office && (
+          <OptionRow label={t("export.fitScale")}>
+            <ChoiceChips
+              value={percent}
+              disabled={busy}
+              onPick={setPercent}
+              options={[50, 75, 100].map((value) => ({ value, label: value + "%" }))}
+            />
+          </OptionRow>
+        )}
+        {(office || kind === "pdf" || kind === "gif" || kind === "html") && paper.controls}
         {kind === "gif" && (
           <>
             <OptionRow label={t("export.quality")}>
@@ -563,7 +933,11 @@ export function BookDialog({
             />
           </OptionRow>
         )}
-        <p>{t("export.detail." + (kind === "svg" ? format : kind))}</p>
+        <p>
+          {kind === "pdf" && pdfMode === "bitmap"
+            ? t("export.bitmapHint")
+            : t("export.detail." + (kind === "svg" ? format : kind))}
+        </p>
         {index > 0 && (
           <div role="status">
             {count
@@ -579,14 +953,14 @@ export function BookDialog({
             {error}
           </div>
         )}
-        <div className="flex justify-end gap-3">
-          <Button variant="secondary" size="sm" onClick={close}>
-            {t("common.cancel")}
-          </Button>
-          <Button size="sm" disabled={index > 0} onClick={() => void save()}>
-            {t("export.confirm")}
-          </Button>
-        </div>
+      </div>
+      <div className="flex h-12 shrink-0 items-center justify-end gap-3 border-t border-border px-5">
+        <Button variant="secondary" size="sm" onClick={close}>
+          {t("common.cancel")}
+        </Button>
+        <Button size="sm" disabled={busy || !ready} onClick={() => void save()}>
+          {t("export.confirm")}
+        </Button>
       </div>
     </Modal>
   );

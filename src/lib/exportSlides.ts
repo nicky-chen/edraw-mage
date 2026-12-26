@@ -26,11 +26,12 @@ export async function exportSlides(
   labels: ExportLabels,
   signal?: AbortSignal,
   progress?: (index: number) => void,
+  options?: { standard?: boolean; omitBackground?: boolean; percent?: number },
 ) {
   const { default: PptxGenJS } = await import("pptxgenjs");
   const ppt = new PptxGenJS();
-  const width = wide ? 16 : 15;
-  const height = wide ? 9 : 10;
+  const width = options?.standard ? 12 : wide ? 16 : 15;
+  const height = options?.standard || wide ? 9 : 10;
   ppt.defineLayout({ name: "slides", width, height });
   ppt.layout = "slides";
   ppt.title = title;
@@ -38,7 +39,14 @@ export async function exportSlides(
     signal?.throwIfAborted();
     progress?.(i + 1);
     const svg = await inlineAssetImages(
-      new TextDecoder().decode(await exportSvg({ page, transparent: false })), page,
+      new TextDecoder().decode(
+        await exportSvg({
+          page,
+          transparent: false,
+          ...(options?.omitBackground ? { omit_background: true } : {}),
+        }),
+      ),
+      page,
     );
     const box = plan.regions?.[i] ?? { x: 0, y: 0, ...svgPageSize(svg) };
     const source = new DOMParser().parseFromString(svg, "image/svg+xml");
@@ -54,7 +62,16 @@ export async function exportSlides(
     sheet.setAttribute("viewBox", [0, 0, box.width, box.height].join(" "));
     sheet.append(root);
     const bytes = await rasterizePage(new XMLSerializer().serializeToString(sheet), 1);
-    ppt.addSlide().addImage({ data: await imageData(bytes), x: 0, y: 0, w: width, h: height });
+    const factor = (options?.percent ?? 100) / 100;
+    ppt
+      .addSlide()
+      .addImage({
+        data: await imageData(bytes),
+        x: (width * (1 - factor)) / 2,
+        y: (height * (1 - factor)) / 2,
+        w: width * factor,
+        h: height * factor,
+      });
   }
   signal?.throwIfAborted();
   const buffer = await ppt.write({ outputType: "arraybuffer", compression: true });

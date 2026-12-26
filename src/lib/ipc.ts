@@ -105,6 +105,8 @@ import type { TextCommitRequest } from "@/lib/types/bindings/TextCommitRequest";
 import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import type { TextStyleRequest } from "@/lib/types/bindings/TextStyleRequest";
 import type { CanvasRequest } from "@/lib/types/bindings/CanvasRequest";
+import type { ExportDxfRequest } from "@/lib/types/bindings/ExportDxfRequest";
+import type { ExportPdfRequest } from "@/lib/types/bindings/ExportPdfRequest";
 import type { ExportSvgRequest } from "@/lib/types/bindings/ExportSvgRequest";
 import type { FileSaveRequest } from "@/lib/types/bindings/FileSaveRequest";
 import type { FileSaveResult } from "@/lib/types/bindings/FileSaveResult";
@@ -680,19 +682,19 @@ export function exportSvg(req: ExportSvgRequest = { transparent: false }): Promi
   return callBinary("export_svg", { req });
 }
 
-/** 当前页底图及由引擎生成的独立流向帧。 */
-export function exportFlowSvg(): Promise<Uint8Array> {
-  return callBinary("export_flow_svg");
+/** 指定页或当前页底图及由引擎生成的独立流向帧。 */
+export function exportFlowSvg(req?: ExportSvgRequest): Promise<Uint8Array> {
+  return callBinary("export_flow_svg", req ? { req } : undefined);
 }
 
 /** 当前页的可编辑 CAD 线稿。 */
-export function exportDxf(): Promise<Uint8Array> {
-  return callBinary("export_dxf");
+export function exportDxf(req?: ExportDxfRequest): Promise<Uint8Array> {
+  return callBinary("export_dxf", req ? { req } : undefined);
 }
 
-/** 把整份文档写成矢量 PDF（每页对应 PDF 的一页）。只读，不动文档。 */
-export function exportPdf(): Promise<Uint8Array> {
-  return callBinary("export_pdf");
+/** 把所选页面写成矢量 PDF（每页对应 PDF 的一页）。只读，不动文档。 */
+export function exportPdf(req?: ExportPdfRequest): Promise<Uint8Array> {
+  return callBinary("export_pdf", req ? { req } : undefined);
 }
 
 /**

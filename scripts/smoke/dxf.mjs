@@ -81,6 +81,14 @@ try {
           ["scripts/smoke/read_dxf.py", path, String(before.page.height)],
           { stdio: "inherit" },
         );
+      assert.deepEqual(before.selection.ids,line.selection.ids);
+      const selected = await open();
+      await selected.getByRole("radio",{name:t.export.scopeSelection,exact:true}).click();
+      const [one]=await Promise.all([p.waitForEvent("download"),button(t.export.confirm,selected).click()]);
+      const only=readFileSync(await one.path(),"utf8");
+      assert.equal(only,(await call("export_dxf",{selection:before.selection.ids})).toString());
+      assert(only.includes("LWPOLYLINE") && !only.includes("订单 CAD"));
+      await assert.rejects(call("export_dxf",{selection:[id]}));
       const after = await run("scene_get");
       for (const k of ["doc", "pages", "page", "items", "selection", "history"])
         assert.deepEqual(after[k], before[k]);

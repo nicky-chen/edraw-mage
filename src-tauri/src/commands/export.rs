@@ -1,4 +1,4 @@
-//! 导出命令：`export_svg`（当前页的 SVG 文件内容）/ `export_pdf`（整份文档的矢量 PDF）/
+//! 导出命令：`export_svg`（单页或选区的 SVG 内容）/ `export_pdf`（指定页面的矢量 PDF）/
 //! `file_save`（另存为对话框 + 写文件）。
 //!
 //! 前两个是只读的导出：`handle_*` 只拿引擎状态，桌面 IPC 与联调桥调用同一份实现，返回原始字节
@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 
 use tauri::State;
 
-use crate::engine::dto::{ExportSvgRequest, FileSaveRequest, FileSaveResult};
+use crate::engine::dto::{
+    ExportDxfRequest, ExportPdfRequest, ExportSvgRequest, FileSaveRequest, FileSaveResult,
+};
 use crate::engine::export::{self, EmbeddedImage};
 use crate::engine::model::{Document, Element};
 use crate::error::{AppError, AppResult};
@@ -27,9 +29,20 @@ fn open_document(state: &EngineState) -> AppResult<&crate::engine::model::Docume
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))
 }
 
+fn check_grid(req: &ExportSvgRequest) -> AppResult<()> {
+    if req
+        .grid
+        .is_some_and(|step| [step.x, step.y].iter().any(|v| !(0.01..=1e7).contains(v)))
+    {
+        return Err(AppError::InvalidInput("无效的网格间隔".into()));
+    }
+    Ok(())
+}
+
 /// 一页写成 SVG 文件（UTF-8 字节）：`req.page` 指定哪一页，不给是当前页。只读：不动文档、不进撤销栈。
 pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
+    check_grid(&req)?;
     let index = req.page.map_or(doc.active_page, |page| page as usize);
     let page = doc.pages.get(index).ok_or_else(|| {
         AppError::InvalidInput(format!(
@@ -60,42 +73,123 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
     }
     let mut context = super::field_context(state, doc)?;
     context.index = index;
-    Ok(export::page_svg_at(page, &state.fonts, req.transparent, context).into_bytes())
+    Ok(export::page_svg_with_options(page, &state.fonts, context, &req).into_bytes())
 }
 
-/// 一次取当前页静态底图和运动帧，避免逐帧跨 IPC 或混入另一个版本的路线。
-pub fn handle_export_flow_svg(state: &EngineState) -> AppResult<Vec<u8>> {
+/// 一次取指定页底图和运动帧，避免逐帧跨 IPC 或混入另一个版本的路线。
+pub fn handle_export_flow_svg(
+    state: &EngineState,
+    req: Option<ExportSvgRequest>,
+) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
+    let req = req.unwrap_or_default();
+    check_grid(&req)?;
+    if req.selection.is_some() || req.thumbnail.is_some() || req.transparent {
+        return Err(AppError::InvalidInput("动图只支持整页".into()));
+    }
+    let index = req.page.map_or(doc.active_page, |n| n as usize);
     let page = doc
         .pages
-        .get(doc.active_page)
-        .ok_or_else(|| AppError::NotFound("没有当前页".into()))?;
-    export::flow_svg(page, &state.fonts, super::field_context(state, doc)?)
+        .get(index)
+        .ok_or_else(|| AppError::InvalidInput("页面不存在".into()))?;
+    let mut context = super::field_context(state, doc)?;
+    context.index = index;
+    export::flow_svg(page, &state.fonts, context, &req)
         .map(String::into_bytes)
         .ok_or_else(|| AppError::InvalidInput("动图路径过多".into()))
 }
 
-/// 当前页转换为可编辑的 CAD 线稿。与画布共用渲染项，不改选择和历史。
-pub fn handle_export_dxf(state: &EngineState) -> AppResult<Vec<u8>> {
+/// CAD 选区先渲染完整页面，保留指向选区外的端点与绕障结果。
+pub fn handle_export_dxf(state: &EngineState, req: Option<ExportDxfRequest>) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
     let page = doc
         .pages
         .get(doc.active_page)
         .ok_or_else(|| AppError::NotFound("没有当前页".into()))?;
-    Ok(export::page_dxf(page, &state.fonts))
+    let selection = req.and_then(|r| r.selection);
+    let targets = if let Some(ids) = &selection {
+        let wanted: std::collections::HashSet<_> = ids.iter().map(String::as_str).collect();
+        if ids.is_empty()
+            || ids.len() != wanted.len()
+            || state.editor.as_ref().is_none_or(|e| &e.selection != ids)
+            || page
+                .elements
+                .iter()
+                .filter(|e| {
+                    wanted.contains(e.base().id.as_str())
+                        && !crate::engine::layers::is_hidden(page, e)
+                })
+                .count()
+                != ids.len()
+        {
+            return Err(AppError::InvalidInput("导出选区已改变".into()));
+        }
+        Some(wanted)
+    } else {
+        None
+    };
+    Ok(export::page_dxf(page, &state.fonts, targets.as_ref()))
 }
 
-/// 整份文档写成矢量 PDF（每一页对应 PDF 的一页）。只读。
-/// 只读取打印范围内的图片，缺失或损坏时停止，避免生成空白图片。
-pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
+/// 按原页号导出。默认整份直接借用文档，仅指定范围或去背景时复制需要输出的页。
+pub fn handle_export_pdf(state: &EngineState, req: Option<ExportPdfRequest>) -> AppResult<Vec<u8>> {
     let doc = open_document(state)?;
-    let images = embedded_images(state, doc)?;
+    let req = req.unwrap_or_default();
+    let context = super::field_context(state, doc)?;
+    let mut indices: Vec<usize> = match &req.pages {
+        Some(pages) => pages.iter().map(|&n| n as usize).collect(),
+        None => (0..doc.pages.len()).collect(),
+    };
+    indices.sort_unstable();
+    indices.dedup();
+    if indices.last().is_none_or(|&i| i >= doc.pages.len()) {
+        return Err(AppError::InvalidInput("请选择有效页面".into()));
+    }
+    if let Some(steps) = &req.grids {
+        if steps.len() != doc.pages.len()
+            || indices.iter().any(|&i| {
+                let step = steps[i];
+                let size = doc.pages[i].size;
+                ![step.x, step.y].iter().all(|v| (0.01..=1e7).contains(v))
+                    || size.width / step.x + size.height / step.y > 50000.
+            })
+        {
+            return Err(AppError::InvalidInput("无效的页面网格".into()));
+        }
+    }
+    let subset;
+    let output = if indices.len() == doc.pages.len() && req.omit_background != Some(true) {
+        doc
+    } else {
+        subset = Document {
+            id: doc.id.clone(),
+            title: doc.title.clone(),
+            active_page: 0,
+            theme: doc.theme.clone(),
+            template: doc.template.clone(),
+            pages: indices
+                .iter()
+                .map(|&n| {
+                    let mut page = doc.pages[n].clone();
+                    if req.omit_background == Some(true) {
+                        page.background = None;
+                        page.background_image = None;
+                    }
+                    page
+                })
+                .collect(),
+        };
+        &subset
+    };
+    let images = embedded_images(state, output, Some(&indices))?;
     Ok(export::write_pdf_at(
-        doc,
+        output,
         &state.fonts,
         true,
         &images,
-        super::field_context(state, doc)?,
+        context,
+        Some(&indices),
+        &req,
     ))
 }
 
@@ -103,9 +197,11 @@ pub fn handle_export_pdf(state: &EngineState) -> AppResult<Vec<u8>> {
 fn embedded_images(
     state: &EngineState,
     doc: &Document,
+    original: Option<&[usize]>,
 ) -> AppResult<HashMap<String, EmbeddedImage>> {
     let mut images = HashMap::new();
     for (index, page) in doc.pages.iter().enumerate() {
+        let index = original.map_or(index, |pages| pages[index]);
         let mut add = |asset_id: &str, kind: &str| -> AppResult<()> {
             if images.contains_key(asset_id) {
                 return Ok(());
@@ -382,21 +478,32 @@ pub fn export_svg(
 }
 
 #[tauri::command]
-pub fn export_flow_svg(state: State<'_, SharedState>) -> AppResult<tauri::ipc::Response> {
+pub fn export_flow_svg(
+    state: State<'_, SharedState>,
+    req: Option<ExportSvgRequest>,
+) -> AppResult<tauri::ipc::Response> {
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
-    Ok(tauri::ipc::Response::new(handle_export_flow_svg(&guard)?))
+    Ok(tauri::ipc::Response::new(handle_export_flow_svg(
+        &guard, req,
+    )?))
 }
 
 #[tauri::command]
-pub fn export_dxf(state: State<'_, SharedState>) -> AppResult<tauri::ipc::Response> {
+pub fn export_dxf(
+    state: State<'_, SharedState>,
+    req: Option<ExportDxfRequest>,
+) -> AppResult<tauri::ipc::Response> {
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
-    Ok(tauri::ipc::Response::new(handle_export_dxf(&guard)?))
+    Ok(tauri::ipc::Response::new(handle_export_dxf(&guard, req)?))
 }
 
 #[tauri::command]
-pub fn export_pdf(state: State<'_, SharedState>) -> AppResult<tauri::ipc::Response> {
+pub fn export_pdf(
+    state: State<'_, SharedState>,
+    req: Option<ExportPdfRequest>,
+) -> AppResult<tauri::ipc::Response> {
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
-    Ok(tauri::ipc::Response::new(handle_export_pdf(&guard)?))
+    Ok(tauri::ipc::Response::new(handle_export_pdf(&guard, req)?))
 }
 
 /// `window` 是发出调用的那个窗口：另存为对话框以它为父窗口。
@@ -452,7 +559,7 @@ mod tests {
     fn cad_export_is_read_only_and_separates_text_from_the_outline() {
         let state = state_with_content();
         let doc = open_document(&state).unwrap().clone();
-        let bytes = handle_export_dxf(&state).unwrap();
+        let bytes = handle_export_dxf(&state, None).unwrap();
         let data = String::from_utf8(bytes).unwrap();
         assert!(data.contains("$INSUNITS\r\n70\r\n4\r\n"));
         assert!(data.contains("LWPOLYLINE\r\n"));
@@ -461,11 +568,50 @@ mod tests {
         assert!(data.ends_with("0\r\nEOF\r\n"));
         assert_eq!(open_document(&state).unwrap(), &doc);
         assert_eq!(
-            handle_export_dxf(&EngineState::in_memory())
+            handle_export_dxf(&EngineState::in_memory(), None)
                 .unwrap_err()
                 .code(),
             "not_found"
         );
+    }
+
+    #[test]
+    fn export_options_are_read_only_and_validate_scope() {
+        let state = state_with_content();
+        let doc = open_document(&state).unwrap().clone();
+        let ids = state.editor.as_ref().unwrap().selection.clone();
+        let selected = |selection| {
+            handle_export_dxf(
+                &state,
+                Some(ExportDxfRequest {
+                    selection: Some(selection),
+                }),
+            )
+        };
+        assert_eq!(
+            selected(ids.clone()).unwrap(),
+            handle_export_dxf(&state, None).unwrap()
+        );
+        assert!(selected(vec![]).is_err());
+        assert!(selected(vec!["stale".into()]).is_err());
+        let req = ExportSvgRequest {
+            crop: Some(true),
+            grid: Some(crate::engine::geom::Point::new(8., 12.)),
+            ..Default::default()
+        };
+        let svg = String::from_utf8(handle_export_svg(&state, req.clone()).unwrap()).unwrap();
+        assert!(svg.contains("paper-grid") && !svg.contains("viewBox=\"0 0 842 595\""));
+        let flow = String::from_utf8(handle_export_flow_svg(&state, Some(req)).unwrap()).unwrap();
+        assert!(flow.contains("paper-grid"));
+        assert!(handle_export_svg(
+            &state,
+            ExportSvgRequest {
+                grid: Some(crate::engine::geom::Point::ZERO),
+                ..Default::default()
+            }
+        )
+        .is_err());
+        assert_eq!(open_document(&state).unwrap(), &doc);
     }
 
     #[test]
@@ -474,7 +620,9 @@ mod tests {
         let svg = handle_export_svg(&state, ExportSvgRequest::default());
         assert_eq!(svg.expect_err("没有文档").code(), "not_found");
         assert_eq!(
-            handle_export_pdf(&state).expect_err("没有文档").code(),
+            handle_export_pdf(&state, None)
+                .expect_err("没有文档")
+                .code(),
             "not_found"
         );
     }
@@ -545,7 +693,7 @@ mod tests {
         doc.pages[1].name = "附图".into();
         let base = doc.pages[1].elements[0].base().clone();
         let check = |state: &EngineState, doc: &Document, kind: &str| {
-            let err = embedded_images(state, doc)
+            let err = embedded_images(state, doc, None)
                 .expect_err("缺少图片时不能输出")
                 .to_string();
             for part in ["第 2 页", "附图", "missing", kind] {
@@ -562,7 +710,7 @@ mod tests {
         ))];
         check(&state, &doc, "图片");
         doc.pages[1].default_layer.visible = false;
-        assert!(embedded_images(&state, &doc).unwrap().is_empty());
+        assert!(embedded_images(&state, &doc, None).unwrap().is_empty());
         doc.pages[1].default_layer.visible = true;
         doc.pages[1].elements = doc.pages[0].elements.clone();
         let Element::Shape(card) = &mut doc.pages[1].elements[0] else {
@@ -573,7 +721,7 @@ mod tests {
             width: 1,
             height: 1,
         }));
-        assert!(embedded_images(&state, &doc).unwrap().is_empty());
+        assert!(embedded_images(&state, &doc, None).unwrap().is_empty());
         let Element::Shape(card) = &mut doc.pages[1].elements[0] else {
             unreachable!()
         };
@@ -599,7 +747,23 @@ mod tests {
             .unwrap();
         check(&state, &doc, "无法解码");
         state.editor.as_mut().unwrap().doc = doc;
-        assert!(handle_export_pdf(&state).is_err());
+        assert!(handle_export_pdf(&state, None).is_err());
+        assert!(handle_export_pdf(
+            &state,
+            Some(ExportPdfRequest {
+                pages: Some(vec![0]),
+                ..Default::default()
+            })
+        )
+        .is_ok());
+        assert!(handle_export_pdf(
+            &state,
+            Some(ExportPdfRequest {
+                omit_background: Some(true),
+                ..Default::default()
+            })
+        )
+        .is_ok());
     }
 
     #[test]
@@ -613,12 +777,35 @@ mod tests {
             },
         )
         .expect("加页");
-        let pdf = handle_export_pdf(&state).expect("pdf");
+        let pdf = handle_export_pdf(&state, None).expect("pdf");
         assert!(pdf.starts_with(b"%PDF-"), "PDF 文件头");
         // 两页各一个页面对象
         let text = String::from_utf8_lossy(&pdf).into_owned();
         let pages = text.matches("/Type/Page/").count();
         assert_eq!(pages, 2, "{text}");
+        let subset = |pages| {
+            handle_export_pdf(
+                &state,
+                Some(ExportPdfRequest {
+                    pages: Some(pages),
+                    ..Default::default()
+                }),
+            )
+        };
+        assert!(subset(vec![]).is_err());
+        assert!(subset(vec![0, 2]).is_err());
+        assert_eq!(
+            String::from_utf8_lossy(&subset(vec![1, 1]).unwrap())
+                .matches("/Type/Page/")
+                .count(),
+            1
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&subset(vec![1, 0]).unwrap())
+                .matches("/Type/Page/")
+                .count(),
+            2
+        );
         // 只读：当前页、文档都不动
         let editor = state.editor.as_ref().expect("editor");
         assert_eq!(editor.doc.active_page, 1);
