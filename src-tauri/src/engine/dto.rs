@@ -2118,7 +2118,7 @@ pub struct LayerAddRequest {
     pub zoom: f64,
 }
 
-/// `layer_remove` 入参：删掉一个图层，里面的元素进默认层。
+/// `layer_remove` 入参：删掉一个图层，未指定处理方式时保留图元并转到默认层。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/LayerIdRequest.ts")]
 pub struct LayerIdRequest {
@@ -2127,6 +2127,14 @@ pub struct LayerIdRequest {
     #[ts(optional)]
     pub id: Option<String>,
     pub zoom: f64,
+    /// 转入图层，缺省为默认层。
+    #[serde(default)]
+    #[ts(optional)]
+    pub destination: Option<String>,
+    /// 仅在明确选择同时删除图元时传入已确认的数量，数量不符则取消整步。
+    #[serde(default)]
+    #[ts(optional)]
+    pub delete_count: Option<u32>,
 }
 
 /// `layer_rename` 入参。

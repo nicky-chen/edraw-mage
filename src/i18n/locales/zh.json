@@ -1666,6 +1666,19 @@
     "theme": {
       "apply": "套用主题"
     },
+    "layer": {
+      "add": "新建图层",
+      "remove": "删除图层并保留图形",
+      "discard": "删除图层和图形",
+      "rename": "重命名图层",
+      "reorder": "调整图层顺序",
+      "visibility": "设置图层可见性",
+      "lock": "设置图层锁定",
+      "activate": "切换当前图层",
+      "print": "设置图层打印",
+      "settings": "设置图层",
+      "move": "移入图层"
+    },
     "page": {
       "add": "新建页面",
       "delete": "删除页面",
@@ -1711,7 +1724,16 @@
     "defaultName": "默认图层",
     "add": "新建图层",
     "remove": "删除图层",
-    "removeHint": "删除当前图层，里面的元素移到默认图层",
+    "removeHint": "删除当前图层，可将图形转移到其他图层",
+    "removeSummary": "「{{name}}」包含 {{count}} 个图形",
+    "transfer": "将图形转移到其他图层",
+    "destination": "目标图层",
+    "noTarget": "没有可用的目标图层。请先显示并解锁其他图层。",
+    "discard": "同时删除图形",
+    "confirmTransfer": "转移并删层",
+    "confirmDiscard": "删除图层和 {{count}} 个图形",
+    "removeFailed": "无法删除。请检查图形和连接线保护，或重新选择目标图层。",
+    "moveBlocked": "请先显示并解锁目标图层",
     "cannotRemoveDefault": "默认图层不能删除",
     "pinPanel": "固定图层面板",
     "count": "图形：{{count}}",

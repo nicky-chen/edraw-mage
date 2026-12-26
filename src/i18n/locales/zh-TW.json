@@ -1658,6 +1658,19 @@
     "theme": {
       "apply": "套用主題"
     },
+    "layer": {
+      "add": "新增圖層",
+      "remove": "刪除圖層並保留圖形",
+      "discard": "刪除圖層和圖形",
+      "rename": "重新命名圖層",
+      "reorder": "調整圖層順序",
+      "visibility": "設定圖層可見性",
+      "lock": "設定圖層鎖定",
+      "activate": "切換目前圖層",
+      "print": "設定圖層列印",
+      "settings": "設定圖層",
+      "move": "移入圖層"
+    },
     "page": {
       "add": "新增頁面",
       "delete": "刪除頁面",
@@ -1703,7 +1716,16 @@
     "defaultName": "預設圖層",
     "add": "新增圖層",
     "remove": "刪除圖層",
-    "removeHint": "刪除目前圖層，其中的元素移到預設圖層",
+    "removeHint": "刪除目前圖層，可將圖形轉移到其他圖層",
+    "removeSummary": "「{{name}}」包含 {{count}} 個圖形",
+    "transfer": "將圖形轉移到其他圖層",
+    "destination": "目標圖層",
+    "noTarget": "沒有可用的目標圖層。請先顯示並解鎖其他圖層。",
+    "discard": "同時刪除圖形",
+    "confirmTransfer": "轉移並刪層",
+    "confirmDiscard": "刪除圖層和 {{count}} 個圖形",
+    "removeFailed": "無法刪除。請檢查圖形和連接線保護，或重新選擇目標圖層。",
+    "moveBlocked": "請先顯示並解鎖目標圖層",
     "cannotRemoveDefault": "預設圖層不能刪除",
     "pinPanel": "固定圖層面板",
     "count": "圖形：{{count}}",

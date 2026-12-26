@@ -26,6 +26,11 @@ describe("图层操作的转发", () => {
     await runLayerAction({ kind: "remove", id: null }, 2);
     expect(ipc.layerRemove).toHaveBeenLastCalledWith({ zoom: 2 });
 
+    await runLayerAction({ kind: "remove", id: "a", destination: "b" }, 1);
+    expect(ipc.layerRemove).toHaveBeenLastCalledWith({ id: "a", destination: "b", zoom: 1 });
+    await runLayerAction({ kind: "remove", id: "a", delete_count: 3 }, 1);
+    expect(ipc.layerRemove).toHaveBeenLastCalledWith({ id: "a", delete_count: 3, zoom: 1 });
+
     await runLayerAction({ kind: "rename", id: "a", name: "底稿" }, 1);
     expect(ipc.layerRename).toHaveBeenLastCalledWith({ id: "a", name: "底稿", zoom: 1 });
 

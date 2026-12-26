@@ -313,6 +313,9 @@ describe("历史行的文案", () => {
   });
 
   it("页面操作、套主题与连接线不带数量", () => {
+    expect(text({ kind: "layer.discard", count: 3, steps: 1 })).toBe("删除图层和图形");
+    expect(text({ kind: "layer.remove", count: 3, steps: 1 })).toBe("删除图层并保留图形");
+    expect(text({ kind: "layer.move", count: 3, steps: 1 })).toBe("移入图层 3 个元素");
     expect(text({ kind: "page.add", count: 0, steps: 1 })).toBe("新建页面");
     expect(text({ kind: "page.fit", count: 8, steps: 1 })).toBe("适应到绘图");
     expect(text({ kind: "theme.apply", count: 5, steps: 1 })).toBe("套用主题");
@@ -323,7 +326,7 @@ describe("历史行的文案", () => {
   it("「更早的 N 步」带步数；引擎新添、界面还没跟进的种类按「修改」显示", () => {
     expect(text({ count: 0, older: 12, steps: 40 })).toBe("更早的 12 步");
     expect(text({ kind: "edit", count: 2, steps: 1 })).toBe("修改 2 个元素");
-    expect(text({ kind: "layer.add" as unknown as HistoryKind, count: 1, steps: 1 })).toBe("修改");
+    expect(text({ kind: "unknown.action" as unknown as HistoryKind, count: 1, steps: 1 })).toBe("修改");
   });
 
   it("英文界面下是英文", async () => {
@@ -387,6 +390,17 @@ const ALL_KINDS = {
   "connector.endpoint": true,
   "connector.waypoint": true,
   "theme.apply": true,
+  "layer.add": true,
+  "layer.remove": true,
+  "layer.discard": true,
+  "layer.rename": true,
+  "layer.reorder": true,
+  "layer.visibility": true,
+  "layer.lock": true,
+  "layer.activate": true,
+  "layer.print": true,
+  "layer.settings": true,
+  "layer.move": true,
   "page.add": true,
   "page.delete": true,
   "page.duplicate": true,

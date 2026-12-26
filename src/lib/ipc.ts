@@ -595,7 +595,7 @@ export function layerAdd(req: LayerAddRequest): Promise<SceneDto> {
   return call<SceneDto>("layer_add", { req });
 }
 
-/** 删掉一个图层，里面的元素进默认层；默认层删不掉（引擎会报错）。 */
+/** 删除图层并同时处理内容，默认层不可删除。 */
 export function layerRemove(req: LayerIdRequest): Promise<SceneDto> {
   return call<SceneDto>("layer_remove", { req });
 }

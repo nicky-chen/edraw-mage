@@ -21,7 +21,12 @@ export function runLayerAction(action: LayerAction, zoom: number): Promise<Scene
     case "add":
       return layerAdd({ ...withName(action.name), zoom });
     case "remove":
-      return layerRemove({ ...withId(action.id), zoom });
+      return layerRemove({
+        ...withId(action.id),
+        ...(action.destination === undefined ? {} : { destination: action.destination }),
+        ...(action.delete_count === undefined ? {} : { delete_count: action.delete_count }),
+        zoom,
+      });
     case "rename":
       return layerRename({ id: action.id, name: action.name, zoom });
     case "reorder":

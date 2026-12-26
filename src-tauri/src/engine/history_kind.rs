@@ -97,6 +97,17 @@ history_kinds! {
     /// 调整连接线的拐点。
     ConnectorWaypoint => "connector.waypoint",
     ThemeApply => "theme.apply",
+    LayerAdd => "layer.add",
+    LayerRemove => "layer.remove",
+    LayerDiscard => "layer.discard",
+    LayerRename => "layer.rename",
+    LayerReorder => "layer.reorder",
+    LayerVisibility => "layer.visibility",
+    LayerLock => "layer.lock",
+    LayerActivate => "layer.activate",
+    LayerPrint => "layer.print",
+    LayerSettings => "layer.settings",
+    LayerMove => "layer.move",
     PageAdd => "page.add",
     PageDelete => "page.delete",
     /// 复制页面（副本插到源页之后）。

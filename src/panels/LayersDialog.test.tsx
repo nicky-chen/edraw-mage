@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
@@ -85,6 +85,57 @@ describe("图层对话框", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "删除图层" }));
     expect(second.layerAction).toHaveBeenLastCalledWith({ kind: "remove", id: "a" });
+  });
+
+  it("非空层先确认，默认保留，取消不发命令，转移只能到可见且未锁定的其他层", async () => {
+    const { layerAction, onClose } = renderDialog({
+      layers: [
+        layer(),
+        layer({ id: "a", name: "图纸", active: true, count: 3 }),
+        layer({ id: "b", name: "标注" }),
+        layer({ id: "locked", name: "锁定", locked: true }),
+        layer({ id: "hidden", name: "隐藏", visible: false }),
+      ],
+      currentLayer: "a",
+      selection: ["e1"],
+    });
+    for (const name of ["锁定", "隐藏"]) {
+      expect(within(rowOf(name)).getByRole("button", { name: /移到图层/ })).toBeDisabled();
+    }
+    const remove = screen.getByRole("button", { name: "删除图层" });
+    fireEvent.click(remove);
+    expect(screen.getByRole("radio", { name: "将图形转移到其他图层" })).toBeChecked();
+    expect(screen.getByRole("combobox")).toHaveValue("");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["默认图层", "标注"]);
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    expect(layerAction).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(remove);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "b" } });
+    fireEvent.click(screen.getByRole("button", { name: "转移并删层" }));
+    expect(layerAction).toHaveBeenCalledWith({ kind: "remove", id: "a", destination: "b" });
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+  });
+
+  it("无可用目标不会代选删除，主动选择后带上数量，失败保留对话框并允许取消", async () => {
+    const { layerAction } = renderDialog({
+      layers: [layer({ locked: true }), layer({ id: "a", name: "草稿", count: 2, active: true })],
+      currentLayer: "a",
+    });
+    layerAction.mockRejectedValueOnce(new Error("protected"));
+    fireEvent.click(screen.getByRole("button", { name: "删除图层" }));
+    expect(screen.getByRole("button", { name: "转移并删层" })).toBeDisabled();
+    const radio = screen.getByRole("radio", { name: "同时删除图形" });
+    expect(radio).not.toBeChecked();
+    fireEvent.click(radio);
+    const confirm = screen.getByRole("button", { name: "删除图层和 2 个图形" });
+    fireEvent.click(confirm);
+    expect(confirm).toBeDisabled();
+    expect(layerAction).toHaveBeenCalledWith({ kind: "remove", id: "a", delete_count: 2 });
+    expect(await screen.findByRole("alert")).toHaveTextContent("请检查图形和连接线保护");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(layerAction).toHaveBeenCalledTimes(1);
   });
 
   it("行自上而下是从前到后：底稿盖住标注、标注盖住默认层；最上面的不能上移，贴着默认层的不能下移", () => {

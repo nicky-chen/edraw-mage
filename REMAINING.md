@@ -217,3 +217,9 @@ macOS 测试客户端原图重开后，末尾偏左的 0.422 pt 移至中段，�
 本地参考索引 MainWindow、PageWidget、PagePreviewWidget 中核对选区导出、当前页导出、发送至图层和页面操作，同时参考 edraw 工作区的 grapheditor/Dialogs.js 图层子菜单及 diagramly/Pages.js 页签。参考端页面菜单的项序未获实机确认。项目将图片导出接到当前页签和当前页缩略图，未激活的页面只保留原有另存与转移操作。选区右键直接以选中范围预览导出，单对象可打开属性，多图层可移动选区。
 
 [图片回归](scripts/smoke/image-export.mjs)在 Chrome 和 WebKit 三语核对当前、非当前页签和选区的默认范围与取消，原有多格式下载及尺寸检查通过。[图层回归](scripts/smoke/import-layers.mjs)在两内核从画布右键打开数据面板、核对隐藏层和锁定层禁用、移入默认层并撤销。Mac 隔离客户端从页签实测导出当前页，4213 从当前页缩略图打开导出预览并取消，原图内容和历史不变。
+
+### 图层删除、转移与撤销菜单
+
+本地参考软件的 DeleteLayerDialog 有删除内容、转移到其他层两种选择。对照本地 edraw 工作区 grapheditor/Dialogs.js 的 LayersWindow 和 Editor.js 的撤销处理。参考端图纸未执行删除，保留优先和跨层连线原位脱开是本项目的安全选择。图层操作在快捷栏的撤销与重做菜单中分别命名。
+
+[图层命令](src-tauri/src/commands/layers.rs)验证转入顺序、无效目标、数量变化、锁定、端点与删除保护、一步撤销、重做及重开。[双内核实测](scripts/smoke/import-layers.mjs)覆盖取消、Esc 焦点、内容保留与删除、从历史菜单恢复、重做行名及导入往返。Mac 隔离版对 1 个形状及 4 条线执行新建、移入、取消、转回默认层，再回退三步，SQLite 页面记录逐行一致。4213 的原图默认层 16 个图元、选区和历史保持不变。

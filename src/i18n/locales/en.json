@@ -1658,6 +1658,19 @@
     "theme": {
       "apply": "Apply theme"
     },
+    "layer": {
+      "add": "Add layer",
+      "remove": "Delete layer and keep shapes",
+      "discard": "Delete layer and shapes",
+      "rename": "Rename layer",
+      "reorder": "Reorder layers",
+      "visibility": "Change layer visibility",
+      "lock": "Change layer lock",
+      "activate": "Switch active layer",
+      "print": "Change layer printing",
+      "settings": "Change layer settings",
+      "move": "Move to layer"
+    },
     "page": {
       "add": "Add page",
       "delete": "Delete page",
@@ -1703,7 +1716,16 @@
     "defaultName": "Default layer",
     "add": "New layer",
     "remove": "Delete layer",
-    "removeHint": "Delete the current layer; its elements move to the default layer",
+    "removeHint": "Delete this layer and choose what to do with its contents",
+    "removeSummary": "Shapes in “{{name}}” ({{count}})",
+    "transfer": "Move shapes to another layer",
+    "destination": "Destination layer",
+    "noTarget": "Show and unlock another layer to move these shapes.",
+    "discard": "Delete shapes too",
+    "confirmTransfer": "Move and delete layer",
+    "confirmDiscard": "Delete layer and shapes ({{count}})",
+    "removeFailed": "Cannot delete this layer. Check shape and connector protection or choose another destination.",
+    "moveBlocked": "Show and unlock the destination layer first",
     "cannotRemoveDefault": "The default layer can’t be deleted",
     "pinPanel": "Pin layers panel",
     "count": "Shapes: {{count}}",

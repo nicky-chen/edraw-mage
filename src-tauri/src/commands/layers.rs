@@ -5,11 +5,14 @@
 
 use tauri::State;
 
-use crate::commands::{active_page, commit_autosave, commit_change, editor_of_mut, scene_snapshot};
+use crate::commands::{
+    active_page, commit_autosave, commit_change_as, editor_of_mut, scene_snapshot,
+};
 use crate::engine::dto::{
     LayerAddRequest, LayerIdRequest, LayerMoveElementsRequest, LayerRenameRequest,
     LayerReorderRequest, LayerSetRequest, SceneDto,
 };
+use crate::engine::history_kind::HistoryKind;
 use crate::engine::layers;
 use crate::error::AppResult;
 use crate::store::{Editor, EngineState, SharedState};
@@ -19,11 +22,16 @@ fn drop_hidden_from_selection(editor: &mut Editor) {
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
         return;
     };
-    editor.selection.retain(|id| {
-        page.elements
-            .iter()
-            .any(|element| element.base().id == *id && !layers::is_hidden(page, element))
-    });
+    if editor.selection.is_empty() {
+        return;
+    }
+    let visible: std::collections::HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|element| !layers::is_hidden(page, element))
+        .map(|element| element.base().id.as_str())
+        .collect();
+    editor.selection.retain(|id| visible.contains(id.as_str()));
 }
 
 /// 新建图层（放在最上面，并设为当前层）。
@@ -33,20 +41,36 @@ pub fn handle_layer_add(state: &mut EngineState, req: LayerAddRequest) -> AppRes
         let editor = editor_of_mut(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::add(&editor.doc, &page_id, req.name.as_deref())?;
-        commit_change(editor, change, None)?;
+        commit_change_as(editor, change, None, HistoryKind::LayerAdd)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
 }
 
-/// 删除图层：里面的元素进默认层。默认层删不掉。
+/// 删除图层，内容的转移或移除与删层同一步。
 pub fn handle_layer_remove(state: &mut EngineState, req: LayerIdRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
         let editor = editor_of_mut(state)?;
         let page_id = active_page(editor)?.id.clone();
-        let change = layers::remove(&editor.doc, &page_id, req.id.as_deref())?;
-        commit_change(editor, change, None)?;
+        let change = layers::remove(
+            &editor.doc,
+            &page_id,
+            req.id.as_deref(),
+            req.destination.as_deref(),
+            req.delete_count,
+        )?;
+        commit_change_as(
+            editor,
+            change,
+            None,
+            if req.delete_count.is_some() {
+                HistoryKind::LayerDiscard
+            } else {
+                HistoryKind::LayerRemove
+            },
+        )?;
+        drop_hidden_from_selection(editor);
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -62,7 +86,7 @@ pub fn handle_layer_rename(
         let editor = editor_of_mut(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::rename(&editor.doc, &page_id, req.id.as_deref(), &req.name)?;
-        commit_change(editor, change, None)?;
+        commit_change_as(editor, change, None, HistoryKind::LayerRename)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -78,7 +102,7 @@ pub fn handle_layer_reorder(
         let editor = editor_of_mut(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::reorder(&editor.doc, &page_id, req.id.as_deref(), req.order)?;
-        commit_change(editor, change, None)?;
+        commit_change_as(editor, change, None, HistoryKind::LayerReorder)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -99,7 +123,19 @@ pub fn handle_layer_set(state: &mut EngineState, req: LayerSetRequest) -> AppRes
             req.active,
             req.printable,
         )?;
-        commit_change(editor, change, None)?;
+        let kind = match (
+            req.visible,
+            req.locked,
+            req.active == Some(true),
+            req.printable,
+        ) {
+            (Some(_), None, false, None) => HistoryKind::LayerVisibility,
+            (None, Some(_), false, None) => HistoryKind::LayerLock,
+            (None, None, true, None) => HistoryKind::LayerActivate,
+            (None, None, false, Some(_)) => HistoryKind::LayerPrint,
+            _ => HistoryKind::LayerSettings,
+        };
+        commit_change_as(editor, change, None, kind)?;
         drop_hidden_from_selection(editor);
     }
     commit_autosave(state)?;
@@ -117,7 +153,7 @@ pub fn handle_layer_move_elements(
         let page_id = active_page(editor)?.id.clone();
         let ids = req.ids.unwrap_or_else(|| editor.selection.clone());
         let change = layers::move_elements(&editor.doc, &page_id, &ids, req.layer.as_deref())?;
-        commit_change(editor, change, None)?;
+        commit_change_as(editor, change, None, HistoryKind::LayerMove)?;
         // 移进隐藏层的元素从选择集里出去；选择集里本来就有、但没动的照旧
         drop_hidden_from_selection(editor);
     }
@@ -286,6 +322,8 @@ mod tests {
 
     fn layer_request(id: Option<&str>) -> LayerIdRequest {
         LayerIdRequest {
+            destination: None,
+            delete_count: None,
             id: id.map(str::to_string),
             zoom: ZOOM,
         }
@@ -915,6 +953,104 @@ mod tests {
         let second = &editor.doc.pages[1];
         assert_eq!(second.elements.len(), 1);
         assert_eq!(second.elements[0].base().layer_id, None);
+    }
+
+    #[test]
+    fn removal_transfers_above_target_without_reordering_items() {
+        let mut state = state();
+        let a = layer(&mut state, "源");
+        let first = rect(&mut state, 0);
+        let second = text(&mut state, 1);
+        let b = layer(&mut state, "目标");
+        let existing = rect(&mut state, 2);
+        let before = page(&state).clone();
+        for target in [&a, &"missing".to_string()] {
+            let mut request = layer_request(Some(&a));
+            request.destination = Some(target.clone());
+            assert!(handle_layer_remove(&mut state, request).is_err());
+        }
+        let mut request = layer_request(Some(&a));
+        request.destination = Some(b.clone());
+        set(&mut state, Some(&b), None, Some(true), None);
+        assert!(handle_layer_remove(&mut state, request.clone()).is_err());
+        handle_undo(&mut state, scene_req()).unwrap();
+        handle_layer_remove(&mut state, request).unwrap();
+        assert_eq!(order(&state), [existing, first, second]);
+        assert!(page(&state)
+            .elements
+            .iter()
+            .all(|e| e.base().layer_id.as_ref() == Some(&b)));
+        handle_undo(&mut state, scene_req()).unwrap();
+        assert_eq!(page(&state), &before);
+    }
+
+    #[test]
+    fn deleting_layer_contents_is_atomic_and_detaches_other_layers_in_place() {
+        use crate::engine::model::{Endpoint, PortRef};
+        let mut state = state();
+        let other = rect(&mut state, 1);
+        connector(&mut state, 2);
+        let a = layer(&mut state, "源");
+        let shape = rect(&mut state, 0);
+        fn current(s: &mut EngineState) -> &mut crate::engine::model::Page {
+            &mut s.editor.as_mut().unwrap().doc.pages[0]
+        }
+        let Element::Connector(line) = &mut current(&mut state).elements[1] else {
+            panic!()
+        };
+        line.start = Endpoint::Port {
+            element_id: shape.clone(),
+            port: PortRef::Index { index: 1 },
+        };
+        line.end = Endpoint::Port {
+            element_id: other.clone(),
+            port: PortRef::Index { index: 3 },
+        };
+        line.base.protection.start = true;
+        let mut request = layer_request(Some(&a));
+        request.delete_count = Some(1);
+        let start = depth(&state);
+        assert!(handle_layer_remove(&mut state, request.clone()).is_err());
+        let Element::Connector(line) = &mut current(&mut state).elements[1] else {
+            panic!()
+        };
+        line.base.protection.start = false;
+        let Element::Shape(s) = &mut current(&mut state).elements[2] else {
+            panic!()
+        };
+        s.base.protection.delete = true;
+        assert!(handle_layer_remove(&mut state, request.clone()).is_err());
+        let Element::Shape(s) = &mut current(&mut state).elements[2] else {
+            panic!()
+        };
+        s.base.protection.delete = false;
+        request.delete_count = Some(2);
+        assert!(handle_layer_remove(&mut state, request.clone()).is_err());
+        assert_eq!(depth(&state), start);
+        request.delete_count = Some(1);
+        let before = page(&state).clone();
+        handle_layer_remove(&mut state, request).unwrap();
+        assert_eq!(depth(&state), start + 1);
+        assert!(selection(&state).is_empty());
+        let after = page(&state).clone();
+        assert_eq!(after.elements.len(), 2);
+        let Element::Connector(line) = &after.elements[1] else {
+            panic!()
+        };
+        assert_eq!(
+            line.start,
+            Endpoint::Free {
+                point: spot(0).add(Point::new(SIZE, SIZE / 2.0))
+            }
+        );
+        assert!(matches!(&line.end,Endpoint::Port{element_id,..} if element_id==&other));
+        handle_undo(&mut state, scene_req()).unwrap();
+        assert_eq!(page(&state), &before);
+        handle_redo(&mut state, scene_req()).unwrap();
+        assert_eq!(page(&state), &after);
+        state.editor = None;
+        handle_doc_restore(&mut state).unwrap();
+        assert_eq!(page(&state), &after);
     }
 
     #[test]

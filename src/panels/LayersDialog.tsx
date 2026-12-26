@@ -1,10 +1,17 @@
 import { Circle, CircleDot, Pin, Printer } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
-import { ModelessDialog } from "@/components/ui/Modal";
+import { Modal, ModelessDialog } from "@/components/ui/Modal";
 import { useEditorActions, type LayerAction } from "@/lib/editorActions";
 import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
 import { cn } from "@/lib/utils";
@@ -51,9 +58,10 @@ export interface LayersDialogProps {
  */
 export function LayersDialog({ onClose, className, popup = false }: LayersDialogProps) {
   const [pinned, setPinned] = useState(false);
+  const [removing, setRemoving] = useState<LayerSummary | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!popup) return;
+    if (!popup || removing) return;
     const host = toolbar.current?.closest("[data-layer-popup]");
     const trigger = host?.querySelector<HTMLButtonElement>("button[aria-haspopup]");
     const outside = (event: PointerEvent) => {
@@ -78,7 +86,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape, true);
     };
-  }, [popup, pinned, onClose]);
+  }, [popup, pinned, onClose, removing]);
   const { t } = useTranslation();
   const { scene, layers, currentLayer, layerAction } = useEditorActions();
   /** 对话框里的一句话提示：操作被引擎拒收的原因（红色），或点了一下点不动的东西的说明。 */
@@ -145,14 +153,14 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
     else cancelRename();
   };
 
-  return (
+  const panel = (
     <ModelessDialog title={t("layer.title")} onClose={onClose} className={className}>
       <div ref={toolbar} className="flex items-center gap-1 border-b border-border px-3 py-2">
         <Button size="sm" variant="outline" onClick={() => void act({ kind: "add" })}>
           <Icon name="plus" size={16} />
           {t("layer.add")}
         </Button>
-        {/* 删的是当前层：里面的元素进默认层。默认层是当前层时删不了 */}
+        {/* 非空层先选择内容的去向，默认层不可删除 */}
         <Hinted
           hint={currentLayer === null ? t("layer.cannotRemoveDefault") : t("layer.removeHint")}
         >
@@ -160,7 +168,15 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
             size="sm"
             variant="outline"
             disabled={currentLayer === null}
-            onClick={() => void act({ kind: "remove", id: currentLayer })}
+            onClick={(event) => {
+              const source = layers.find((layer) => layer.id === currentLayer);
+              if (!source || source.id === null) return;
+              if (source.count) {
+                event.currentTarget.focus({ preventScroll: true });
+                setMessage(null);
+                setRemoving(source);
+              } else void act({ kind: "remove", id: currentLayer });
+            }}
           >
             <Icon name="trash" size={16} />
             {t("layer.remove")}
@@ -184,6 +200,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
         {rows.map((layer, row) => {
           const name = nameOf(layer);
           const isDefault = layer.id === null;
+          const usable = layer.visible && !layer.locked;
           // 最前面的一层不能再上移；紧挨默认层的一层不能再下移
           const top = row === 0;
           const bottom = row === rows.length - 2;
@@ -234,12 +251,20 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                     {name}
                   </button>
                 )}
-                <Hinted hint={hasSelection ? undefined : t("layer.noSelection")}>
+                <Hinted
+                  hint={
+                    !hasSelection
+                      ? t("layer.noSelection")
+                      : !usable
+                        ? t("layer.moveBlocked")
+                        : undefined
+                  }
+                >
                   <button
                     type="button"
                     title={t("layer.moveHere", { name })}
                     aria-label={t("layer.moveHere", { name })}
-                    disabled={!hasSelection}
+                    disabled={!hasSelection || !usable}
                     onClick={() => void act({ kind: "move_elements", layer: layer.id })}
                     className={ICON_BUTTON}
                   >
@@ -353,5 +378,125 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
         {t("layer.current", { name: activeName })}
       </p>
     </ModelessDialog>
+  );
+  return (
+    <>
+      {panel}
+      {removing &&
+        currentLayer === removing.id &&
+        createPortal(
+          <RemoveLayerDialog source={removing} layers={layers} onClose={() => setRemoving(null)} />,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** 与图层浮窗同级，避免 Esc 关闭两层、底栏的定位和裁切影响遮罩。 */
+function RemoveLayerDialog({
+  source,
+  layers,
+  onClose,
+}: {
+  source: LayerSummary;
+  layers: LayerSummary[];
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { layerAction } = useEditorActions();
+  const targets = layers.filter((l) => l.id !== source.id && l.visible && !l.locked);
+  const [target, setTarget] = useState(targets[0]?.id ?? "");
+  const [discard, setDiscard] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  const count = source.count;
+  const available = targets.some((l) => (l.id ?? "") === target);
+  const disabled = pending || (discard ? !count : !available);
+  const submit = async () => {
+    if (disabled) return;
+    setPending(true);
+    setError(false);
+    try {
+      await layerAction({
+        kind: "remove",
+        id: source.id,
+        ...(discard ? { delete_count: count } : target ? { destination: target } : {}),
+      });
+      onClose();
+    } catch {
+      setError(true);
+      setPending(false);
+    }
+  };
+  return (
+    <Modal
+      title={t("layer.remove")}
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+      className="mx-4 w-96 min-w-0 text-sm text-foreground"
+    >
+      <div className="flex flex-col gap-3 px-5 py-4">
+        <p className="break-words font-medium">
+          {t("layer.removeSummary", { name: source.name, count })}
+        </p>
+        <label className="flex items-center gap-2">
+          <input
+            type="radio"
+            name="layer-removal"
+            checked={!discard}
+            disabled={pending}
+            onChange={() => setDiscard(false)}
+            className="accent-primary"
+          />
+          {t("layer.transfer")}
+        </label>
+        {targets.length ? (
+          <select
+            aria-label={t("layer.destination")}
+            value={target}
+            disabled={discard || pending}
+            onChange={(e) => setTarget(e.currentTarget.value)}
+            className="ml-5 h-8 min-w-0 truncate rounded-md border border-border bg-background px-2 text-sm disabled:opacity-50"
+          >
+            {targets.map((l) => (
+              <option key={l.id ?? ""} value={l.id ?? ""}>
+                {l.id === null ? t("layer.defaultName") : l.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p className="ml-5 text-xs text-muted-foreground">{t("layer.noTarget")}</p>
+        )}
+        <label className="flex items-center gap-2">
+          <input
+            type="radio"
+            name="layer-removal"
+            checked={discard}
+            disabled={pending || !count}
+            onChange={() => setDiscard(true)}
+            className="accent-destructive"
+          />
+          {t("layer.discard")}
+        </label>
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {t("layer.removeFailed")}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-3">
+        <Button variant="outline" disabled={pending} onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          variant={discard ? "destructive" : "default"}
+          disabled={disabled}
+          onClick={() => void submit()}
+        >
+          {discard ? t("layer.confirmDiscard", { count }) : t("layer.confirmTransfer")}
+        </Button>
+      </div>
+    </Modal>
   );
 }

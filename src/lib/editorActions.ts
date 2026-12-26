@@ -13,6 +13,7 @@ import type { AutoFit } from "@/lib/types/bindings/AutoFit";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
+import type { LayerIdRequest } from "@/lib/types/bindings/LayerIdRequest";
 import type { LayerOrder } from "@/lib/types/bindings/LayerOrder";
 import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
@@ -66,8 +67,8 @@ export type PasteFormat = "elements" | "text" | "image";
 export type LayerAction =
   /** 新建图层（放在最上面并设为当前层）；不给名字引擎起「图层-N」。 */
   | { kind: "add"; name?: string }
-  /** 删除图层：里面的元素进默认层。默认层删不掉（引擎会报错）。 */
-  | { kind: "remove"; id: string | null }
+  /** 删除图层，未指定目标时移至默认层。 */
+  | ({ kind: "remove"; id: string | null } & Pick<LayerIdRequest, "destination" | "delete_count">)
   /** 改名：默认层没有名字可改（引擎会报错）。 */
   | { kind: "rename"; id: string; name: string }
   /** 上移 / 下移 / 挪到某个位置：「上」是盖住别的层的那一头。 */

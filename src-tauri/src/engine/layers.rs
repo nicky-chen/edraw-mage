@@ -311,9 +311,14 @@ pub fn add(doc: &Document, page_id: &str, name: Option<&str>) -> AppResult<Chang
     })
 }
 
-/// `layer_remove`：删掉一个图层，里面的元素进默认层（落在默认层的最上面，彼此先后不变）。默认层
-/// 删不掉；删的是当前层时当前层顺延。图层不在页面上报 `not_found`。
-pub fn remove(doc: &Document, page_id: &str, id: Option<&str>) -> AppResult<ChangeSet> {
+/// 删除层与处理内容共用一份快照。旧请求仍转入默认层。
+pub fn remove(
+    doc: &Document,
+    page_id: &str,
+    id: Option<&str>,
+    destination: Option<&str>,
+    delete_count: Option<u32>,
+) -> AppResult<ChangeSet> {
     let page = page_of(doc, page_id)?;
     let Some(id) = id else {
         return Err(AppError::InvalidInput("默认图层不能删除".to_string()));
@@ -321,15 +326,80 @@ pub fn remove(doc: &Document, page_id: &str, id: Option<&str>) -> AppResult<Chan
     if layer_by_id(page, Some(id)).is_none() {
         return Err(layer_not_found(Some(id)));
     }
-    edit_page(doc, page_id, |page| {
-        page.layers.retain(|layer| layer.id != id);
-        for element in &mut page.elements {
-            if element.base().layer_id.as_deref() == Some(id) {
-                set_layer(element, None);
-            }
+    let ids: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| e.base().layer_id.as_deref() == Some(id))
+        .map(|e| e.base().id.clone())
+        .collect();
+    let mut next = page.clone();
+    if let Some(count) = delete_count {
+        if destination.is_some() || count as usize != ids.len() || !is_usable(page, Some(id)) {
+            return Err(AppError::InvalidInput(
+                "图层状态已变化，请重新确认".to_string(),
+            ));
         }
-        normalize(page);
-    })
+        remove_contents(page, &mut next, &ids)?;
+    } else {
+        if destination.is_some() && layer_by_id(page, destination).is_none() {
+            return Err(layer_not_found(destination));
+        }
+        if destination == Some(id) || (!ids.is_empty() && !is_usable(page, destination)) {
+            return Err(AppError::InvalidInput("目标图层不可用".to_string()));
+        }
+        if !ids.is_empty() {
+            reflow_moved(&mut next, &ids.into_iter().collect(), destination);
+        }
+    }
+    next.layers.retain(|layer| layer.id != id);
+    normalize(&mut next);
+    ops::update_page(doc, next)
+}
+
+/// 只删除当前层内的图元。沿用普通删除的保护、表格完整性与引用清理规则，
+/// 其他层的连接线只解开指向被删图形的那一端，坐标按删除前的页面解析。
+fn remove_contents(page: &Page, next: &mut Page, ids: &[String]) -> AppResult<()> {
+    use super::model::Endpoint;
+    let protected = || AppError::InvalidInput("图层包含受保护的图形或连接，请转移图形".to_string());
+    if super::table::removal_targets(page, ids).0.len() != ids.len() {
+        return Err(protected());
+    }
+    let refs: Vec<_> = ids.iter().map(String::as_str).collect();
+    let change = ops::delete_elements(page, &refs)?;
+    if change
+        .elements
+        .iter()
+        .any(|c| c.after.is_some() && c.before.as_ref().is_some_and(|e| is_locked(page, e)))
+    {
+        return Err(protected());
+    }
+    ops::apply_elements(&mut next.elements, &change.elements);
+    let removed: HashSet<_> = refs.into_iter().collect();
+    let detach = |end: &Endpoint| matches!(end,Endpoint::Port{element_id,..} if removed.contains(element_id.as_str()));
+    for e in &mut next.elements {
+        let Element::Connector(line) = e else {
+            continue;
+        };
+        let (start, end) = (detach(&line.start), detach(&line.end));
+        if !start && !end {
+            continue;
+        }
+        if line.base.locked
+            || layer_locked(page, line.base.layer_id.as_deref())
+            || (start && line.base.protection.start)
+            || (end && line.base.protection.end)
+        {
+            return Err(protected());
+        }
+        let (a, b, _, _) = super::render::connector_ends(&page.elements, line);
+        if start {
+            line.start = Endpoint::Free { point: a };
+        }
+        if end {
+            line.end = Endpoint::Free { point: b };
+        }
+    }
+    Ok(())
 }
 
 /// `layer_rename`：给图层改名（首尾空白去掉）。空名字报错；名字没变是空修改。默认层没有名字可改。
@@ -814,7 +884,7 @@ mod tests {
             ],
         );
         doc.pages[0].active_layer = Some("a".to_string());
-        let change = remove(&doc, "p1", Some("a")).expect("删除");
+        let change = remove(&doc, "p1", Some("a"), None, None).expect("删除");
         undo_roundtrip(&doc, &change);
         change.apply(&mut doc).expect("应用");
         let page = &doc.pages[0];
@@ -826,7 +896,7 @@ mod tests {
         assert_eq!(page.active_layer.as_deref(), Some("b"));
 
         // 删最上面的 b：它的元素落到默认层的最上面、a 层元素之前
-        let change = remove(&doc, "p1", Some("b")).expect("删除");
+        let change = remove(&doc, "p1", Some("b"), None, None).expect("删除");
         change.apply(&mut doc).expect("应用");
         let page = &doc.pages[0];
         assert!(page.layers.is_empty());
@@ -834,10 +904,12 @@ mod tests {
         assert_eq!(page.active_layer, None, "没有图层了：当前层是默认层");
 
         // 默认层删不掉；不存在的图层报 not_found
-        let err = remove(&doc, "p1", None).expect_err("默认层");
+        let err = remove(&doc, "p1", None, None, None).expect_err("默认层");
         assert_eq!(err.code(), "invalid_input");
         assert_eq!(
-            remove(&doc, "p1", Some("nope")).expect_err("不存在").code(),
+            remove(&doc, "p1", Some("nope"), None, None)
+                .expect_err("不存在")
+                .code(),
             "not_found"
         );
     }

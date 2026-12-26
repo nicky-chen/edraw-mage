@@ -46,6 +46,8 @@ export function historyRows(
 /** 行文案里不带「几个元素」的种类：页面操作与套主题不说数量，连接线的一次只动它自己。 */
 const UNCOUNTED: ReadonlySet<HistoryKind> = new Set<HistoryKind>([
   "theme.apply",
+  "layer.remove",
+  "layer.discard",
   "page.add",
   "page.delete",
   "page.duplicate",
