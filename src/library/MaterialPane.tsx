@@ -20,7 +20,7 @@ import { SymbolGrid } from "./SymbolGrid";
 import { ArtShelf, IconFilters } from "./ArtShelf";
 import type { ArtOptions } from "./vectorArt";
 import { ChartShelf } from "./ChartShelf";
-import type { ChartKind } from "@/lib/chartSpec";
+import type { InsertChart } from "./ChartShelf";
 import { IllustrationGroup, illustrations } from "./Illustrations";
 import {
   Search,
@@ -255,7 +255,7 @@ export function MaterialPane({
 }: {
   pane: Pane;
   memory: Map<string, MaterialView>;
-  onChart: (kind: ChartKind) => void;
+  onChart: InsertChart;
 }) {
   const { t } = useTranslation();
   const actions = useEditorActions();

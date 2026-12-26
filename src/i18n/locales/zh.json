@@ -2766,6 +2766,10 @@
     "close": "关闭符号数据"
   },
   "chartEdit": {
+    "clusterColumn": "簇状柱状图",
+    "clusterBar": "簇状条形图",
+    "gridUndo": "撤销表格编辑",
+    "gridRedo": "重做表格编辑",
     "boxplot": "盒须图",
     "candlestick": "K线图",
     "heatmap": "热力图",

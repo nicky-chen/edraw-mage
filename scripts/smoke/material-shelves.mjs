@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { launchSmokeBrowser } from "./browser.mjs";
 import { withBridge, useSvgFixture } from "./bridge.mjs";
@@ -125,16 +126,75 @@ try {
       await choose("图表", "chart");
       await button(pane, "ECharts").click();
       assert.equal(await pane.locator("[data-chart-kind]").count(), 28);
+      const tiles = pane.locator("[data-chart-kind] img");
+      await tiles.nth(27).waitFor();
+      await tiles.evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+      if (process.env.EM_SHOTS)
+        await pane.screenshot({ path: join(process.env.EM_SHOTS, "echarts.png") });
+      const one = await tiles.first().boundingBox(),
+        two = await tiles.nth(1).boundingBox(),
+        three = await tiles.nth(2).boundingBox();
+      assert(two.x > one.x && two.y === one.y && three.x === one.x && three.y > one.y);
       await search.fill("堆叠柱状图");
-      await button(pane, "堆叠柱状图").click();
+      const stacked = button(pane, "堆叠柱状图");
+      await stacked.hover();
+      await preview.waitFor();
+      const inserted = await fire("image_insert", stacked);
       const modal = p.getByRole("dialog");
-      await modal.waitFor();
-      assert.equal(
-        await modal.getByRole("combobox", { name: "图表类型", exact: true }).inputValue(),
-        "stacked",
-      );
-      await p.keyboard.press("Escape");
-      await modal.waitFor({ state: "hidden" });
+      const dock = p.locator('aside[data-editor-panel="chart"]');
+      await dock.waitFor();
+      assert.equal(await modal.count(), 0);
+      assert.equal(inserted.items.length, 1);
+      if (process.env.EM_SHOTS)
+        await dock.screenshot({ path: join(process.env.EM_SHOTS, "dock.png") });
+      const cell = dock.getByRole("textbox", { name: "第 2 行第 2 列", exact: true });
+      assert.equal(await cell.inputValue(), "55");
+      assert.equal(await dock.locator("td.bg-accent").count(), 0);
+      await cell.fill("bad");
+      assert(await button(dock, "应用").isDisabled());
+      await button(dock, "撤销表格编辑").click();
+      assert.equal(await cell.inputValue(), "55");
+      await dock.locator("input[type=file]").setInputFiles({
+        name: "demo.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("name,A,B\nOne,30,40\nTwo,50,60"),
+      });
+      await dock.locator('input[value="30"]').first().waitFor();
+      await cell.fill("68");
+      for (const format of ["CSV", "XLSX"]) {
+        const download = p.waitForEvent("download");
+        await button(dock, "导出 " + format).click();
+        const file = await download;
+        const buffer = await readFile(await file.path());
+        await cell.fill("21");
+        await dock
+          .locator("input[type=file]")
+          .setInputFiles({
+            name: file.suggestedFilename(),
+            mimeType: "application/octet-stream",
+            buffer,
+          });
+        await dock.locator('input[value="68"]').waitFor();
+        assert.equal(await cell.inputValue(), "68");
+      }
+      const updated = await fire("image_replace", button(dock, "应用"));
+      assert.equal(updated.history.undo.length, 2);
+      assert.notEqual(updated.items[0].href, inserted.items[0].href);
+      assert.equal(updated.items[0].id, inserted.items[0].id);
+      assert.equal((await undo()).items[0].href, inserted.items[0].href);
+      assert.equal((await undo()).items.length, 0);
+      await dock.waitFor({ state: "hidden" });
+      const box = await stacked.boundingBox();
+      const response = p.waitForResponse((r) => r.url().endsWith("/ipc/image_insert"));
+      await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(633, 428, { steps: 15 });
+      await p.mouse.up();
+      assert.equal((await (await response).json()).items.length, 1);
+      await dock.waitFor();
+      await button(dock, "取消").click();
+      await dock.waitFor({ state: "hidden" });
+      assert.equal((await undo()).items.length, 0);
       await choose("组件", "component");
       for (const name of [
         "时间线",

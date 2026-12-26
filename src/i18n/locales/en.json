@@ -2758,6 +2758,10 @@
     "close": "Close symbol data"
   },
   "chartEdit": {
+    "clusterColumn": "Clustered column",
+    "clusterBar": "Clustered bar",
+    "gridUndo": "Undo table edit",
+    "gridRedo": "Redo table edit",
     "boxplot": "Box plot",
     "candlestick": "Candlestick",
     "heatmap": "Heatmap",

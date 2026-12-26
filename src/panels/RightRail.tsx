@@ -26,6 +26,7 @@ export function RightRail({
   visible,
   onManage,
   onVersions,
+  chart,
 }: {
   active: PanelId | null;
   /** 收起状态下再展开时打开的面板。 */
@@ -34,11 +35,12 @@ export function RightRail({
   visible?: readonly (PanelId | "versions")[];
   onManage?: () => void;
   onVersions?: () => void;
+  chart?: {active:boolean; toggle:()=>void};
 }) {
   const { t } = useTranslation();
   const fallback = PANEL_ITEMS.find((item) => visible?.includes(item.id))?.id;
   const expand = visible && !visible.includes(resume) ? (fallback ?? resume) : resume;
-  const toggle = () => onSelect(active === null ? expand : null);
+  const toggle = () => chart?.active ? chart.toggle() : onSelect(active === null ? expand : null);
   return (
     <nav
       onKeyDown={(event) => {
@@ -63,23 +65,28 @@ export function RightRail({
     >
       <button
         type="button"
-        title={active === null ? t("panel.expand") : t("panel.collapse")}
-        aria-label={active === null ? t("panel.expand") : t("panel.collapse")}
-        aria-expanded={active !== null}
+        title={active === null && !chart?.active ? t("panel.expand") : t("panel.collapse")}
+        aria-label={active === null && !chart?.active ? t("panel.expand") : t("panel.collapse")}
+        aria-expanded={active !== null || !!chart?.active}
         onClick={toggle}
         className="flex h-8 shrink-0 w-full items-center justify-center text-foreground hover:text-primary"
       >
         <Icon
-          name={active === null ? "chevronsLeft" : "chevronsRight"}
+          name={active === null && !chart?.active ? "chevronsLeft" : "chevronsRight"}
           size={18}
           strokeWidth={2.5}
         />
       </button>
       <div className="flex min-h-0 w-full flex-col gap-2.5 overflow-y-auto pt-1.5">
+        {chart && <button type="button" title={t("chartEdit.edit")} aria-label={t("rail.chart")}
+          aria-pressed={chart.active} onClick={chart.toggle}
+          className={cn("flex h-strip-item shrink-0 w-full items-center justify-center", chart.active?"bg-primary text-primary-foreground":"text-foreground hover:text-primary")}>
+          <Icon name="chart" size={20} className={chart.active?"text-primary-foreground":undefined}/>
+        </button>}
         {PANEL_ITEMS.map(({ id, icon }) => {
           if (visible && !visible.includes(id) && id !== active)
             return null;
-          const selected = id === active;
+          const selected = !chart?.active && id === active;
           return (
             <button
               key={id}

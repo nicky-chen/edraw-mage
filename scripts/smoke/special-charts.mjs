@@ -57,27 +57,58 @@ try {
           assert.equal(await values.inputValue(), raw);
         };
         const scene = () => call("scene_get", { zoom: 1 });
-        for (const type of [
-          "boxplot",
-          "candlestick",
-          "heatmap",
-          "sankey",
-          "sunburst",
-          "waterfall",
-        ]) {
+        const special = ["boxplot", "candlestick", "heatmap", "sankey", "sunburst", "waterfall"];
+        const all = await pane
+          .locator("[data-chart-kind]")
+          .evaluateAll((nodes) => nodes.map((node) => node.dataset.chartKind));
+        assert.equal(all.length, 28);
+        assert.equal(new Set(all).size, 28);
+        for (const type of all.filter((type) => !special.includes(type))) {
           await pane.locator('[data-chart-kind="' + type + '"]').click();
-          const raw = await values.inputValue();
+          const dock = p.locator('aside[data-editor-panel="chart"]');
+          await dock.getByRole("table").waitFor();
+          assert.equal(await dialog.count(), 0);
+          const meta = await chart.evaluate((el) =>
+            JSON.parse(
+              atob(
+                atob(el.getAttribute("href").split(",")[1]).match(
+                  /<metadata id="local-chart-v1">([^<]+)</,
+                )[1],
+              ),
+            ),
+          );
+          assert.equal(meta.kind, type);
+          assert.equal(
+            await dock.locator("tr").count(),
+            1 + meta.data.split("\n")[0].split(" ").length,
+          );
+          await button(t.qat.undo).click();
+          await dock.waitFor({ state: "hidden" });
+          await chart.waitFor({ state: "hidden" });
+          assert.equal((await scene()).items.length, 0);
+        }
+        console.log(lang, "常规22图逐种验证左栏直插、数据行数与撤销通过");
+        for (const type of special) {
+          await pane.locator('[data-chart-kind="' + type + '"]').click();
+          await p.locator('aside[data-editor-panel="chart"]').waitFor();
+          const raw = await chart.evaluate(
+            (el) =>
+              JSON.parse(
+                atob(
+                  atob(el.getAttribute("href").split(",")[1]).match(
+                    /<metadata id="local-chart-v1">([^<]+)</,
+                  )[1],
+                ),
+              ).data,
+          );
+          await reopen(type, raw);
           const preview = get("img", t.insertMenu.preview);
           await preview.evaluate((img) => img.decode());
           if (process.env.EM_SHOTS && lang === "zh")
             await preview.screenshot({ path: process.env.EM_SHOTS + "/" + type + ".png" });
           await values.fill("0 0");
           await dialog.getByRole("alert").waitFor();
-          assert(await button(t.chartEdit.apply).isDisabled());
-          await values.fill(raw);
-          await button(t.chartEdit.apply).click();
-          await chart.waitFor();
-          await reopen(type, raw);
+          assert(await button(t.chartEdit.update).isDisabled());
           const next = raw.replace(/^\d+/, (n) => String(Number(n) + 1));
           await values.fill(next);
           await button(t.chartEdit.update).click();
@@ -101,7 +132,7 @@ try {
         await p.close();
       },
       undefined,
-      90000,
+      150000,
     );
   }
 } finally {

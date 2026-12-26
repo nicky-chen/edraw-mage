@@ -171,6 +171,7 @@ import { readFormula, type FormulaSpec } from "@/lib/formulaSpec";
 import { readVertical } from "@/lib/verticalDraft";
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { ImageContent } from "@/lib/imageAssets";
+import { ChartDataPanel } from "@/library/ChartDataPanel";
 import { ChartVariantTools } from "./ChartVariantTools";
 import { sampleChart, readChart, type ChartSetting, type ChartSpec } from "@/lib/chartSpec";
 import { loadImageAsset, useImageAsset } from "@/lib/imageSources";
@@ -433,6 +434,7 @@ export function EditorView({
     query.addEventListener?.("change",update);
     return ()=>query.removeEventListener?.("change",update);
   },[]);
+  const [chartPanelId,setChartPanelId]=useState<string>();
   const [preferRight,setPreferRight]=useState(false);
   const revealLeft=()=>{
     setSidebarOpen(true);
@@ -480,9 +482,10 @@ export function EditorView({
   /** 上次打开的面板：收起后再展开回到它。 */
   const [lastPanel, setLastPanel] = useState<PanelId>(()=>panel??"guide");
   const visiblePanel=compact&&!preferRight?null:panel;
-  const visibleSidebar=sidebarOpen&&!(compact&&(ai.task||visiblePanel));
+
   const changePanel = useCallback((id: PanelId | null) => {
     if(guideKey && (id==="guide" || (id===null && panel==="guide"))) preferences.setItem(guideKey,String(id===null));
+    setChartPanelId(undefined);
     setPanel(id);
     setPreferRight(!!id);
     if (id) {
@@ -495,6 +498,7 @@ export function EditorView({
   const [handledRequest, setHandledRequest] = useState<EditorViewProps["showPanel"]>(null);
   if (showPanel && showPanel !== handledRequest) {
     setHandledRequest(showPanel);
+    setChartPanelId(undefined);
     setPanel(showPanel.panel);
     setPreferRight(true);
     setLastPanel(showPanel.panel);
@@ -727,6 +731,7 @@ export function EditorView({
   const openStyleTab = useCallback((tab: StyleTab) => {
     setFocusMode(false);
     setStyleTab(tab);
+    setChartPanelId(undefined);
     setPanel("style");
     setPreferRight(true);
   }, [setStyleTab]);
@@ -1482,6 +1487,13 @@ export function EditorView({
     ? selectionFocus.href : undefined;
   const selectedAsset = useImageAsset(ocrImage);
   const selectedChart = useMemo(() => readChart(selectedAsset?.data_url), [selectedAsset]);
+  const editableChart = selectedChart && selectionFocus && !selectionFocus.protection?.style && !selectionFocus.protection?.select ? selectionFocus : undefined;
+  const chartDock = !!editableChart && chartPanelId===editableChart.id && (!compact || preferRight);
+  const visibleSidebar=sidebarOpen&&!(compact&&(ai.task||visiblePanel||chartDock));
+  const toggleChartDock = () => {
+    setChartPanelId(chartDock ? undefined : editableChart?.id);
+    setPreferRight(!chartDock);
+  };
   /** 应用链接（null 是去掉）：命令一步撤销，随后重取场景；失败原样抛出，原因留在对话框里。 */
   const applyLink = useCallback(
     async (link: string | null, links?: LinkEntry[], link_click?: LinkClick) => {
@@ -1855,7 +1867,7 @@ export function EditorView({
       }
     },
     openTimeline: () => setTimelineOpen(true),
-    shapeDataOpen: !ai.task && visiblePanel==="properties",
+    shapeDataOpen: !ai.task && !chartDock && visiblePanel==="properties",
     openVertical: () => setVerticalDoc({}),
     editEmbeddedImage: requestImageEdit,
     openMaterials: (pane) => {
@@ -1900,6 +1912,20 @@ export function EditorView({
     stepDocument: onStepDocument,
   }, !!(editingId || slideshow || capture || bitmapEdit || chart || verticalDoc));
 
+  const insertShelfChart = async ({name,data_url}:ImageContent, at?:Point) => {
+    const { x, y, within } = placeAtVisibleCenter(0, 0);
+    try {
+      const inserted = await insertEmbeddedImage({
+        name, data_url, zoom, x: at?.x ?? x, y: at?.y ?? y,
+        ...(!at && within ? { within } : {}),
+      });
+      await session.loadScene(zoom);
+      setChartPanelId(inserted.selection?.ids[0]);
+      setPreferRight(true);
+    } catch {
+      setActionError(t("insertMenu.failed"));
+    }
+  };
   const saveEmbedded = (id?:string) => async ({name,data_url}:ImageContent) => {
     if(id) await replaceEmbeddedImage({id,name,data_url,zoom});
     else {
@@ -2101,7 +2127,7 @@ export function EditorView({
               }}/>
             ) : railActive==="symbols"? (
               <LibraryPane memory={symbolMemory} catalogState={session.catalogState} search={symbolSearch} onSearchHandled={()=>setSymbolSearch(null)} onStructure={role=>{const {x,y}=placeAtVisibleCenter(0,0);void session.arrange({kind:"structure",action:{kind:"symbol",role,at:{x,y}}},zoom)}} onChart={kind=>setChart({spec:sampleChart(kind)})} onOpenDialog={() => setLibraryOpen(true)} naming={naming} onNaming={setNaming} refresh={refreshCatalog} />
-            ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory} onChart={kind=>setChart({spec:sampleChart(kind)})}/>)}
+            ):<MaterialPane key={railActive + materialRevision} pane={railActive} memory={materialMemory} onChart={insertShelfChart}/>)}
           <StructureProvider scene={scene}>
           <ToolbarViewport.Provider value={{origin:placement.origin,zoom}}>
           <div data-editor-stage="" data-dock-bottom={dockBelow || undefined} className="relative flex min-w-0 flex-1 flex-col">
@@ -2191,7 +2217,7 @@ export function EditorView({
           </div>
           </ToolbarViewport.Provider>
           </StructureProvider>
-          {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail active={visiblePanel} resume={lastPanel} onSelect={changePanel}
+          {ai.task?<AiWorkspace key={ai.task} zoom={zoom} selectedImage={ocrImage}/>:<RightRail chart={editableChart ? {active:chartDock,toggle:toggleChartDock}:undefined} active={visiblePanel} resume={lastPanel} onSelect={changePanel}
             visible={rails.right} onManage={()=>setManageRail({side:"right"})}
             onVersions={projects ? ()=>projects.manage(false) : undefined} />}
           {commentsOpen && docId && (
@@ -2213,7 +2239,11 @@ export function EditorView({
               choose={(index) => void session.page({kind:"switch", index}, zoom)} />
           )}
           </div>
-          {!ai.task && visiblePanel && (
+          {!ai.task && chartDock && editableChart && selectedChart && (
+            <ChartDataPanel key={editableChart.id+":"+editableChart.href} spec={selectedChart}
+              close={toggleChartDock} save={saveEmbedded(editableChart.id)}/>
+          )}
+          {!ai.task && !chartDock && visiblePanel && (
             <aside data-editor-panel={panel} className={cn("flex shrink-0 flex-col border-l border-border bg-background",
               panel === "properties" || (workspace && panel==="guide") ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
               {panel === "properties" && scene ? (
