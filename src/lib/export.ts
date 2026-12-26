@@ -53,7 +53,7 @@ export function canExport(format: (typeof EXPORT_FORMATS)[number], scene: Pick<S
 }
 
 /** 导出图片的选项。 */
-export type PaperOptions = Pick<ExportSvgRequest, "grid" | "omit_background" | "crop">;
+export type PaperOptions = Pick<ExportSvgRequest, "grid" | "omit_background" | "crop" | "paginate">;
 
 export interface ImageExportOptions extends PaperOptions {
   /** 指定页仍按文档顺序。页下标从零开始，输出文件从一编号。 */
@@ -79,12 +79,16 @@ export const DEFAULT_IMAGE_OPTIONS: Readonly<ImageExportOptions> = {
 export const IMAGE_SCALES = [1, 2, 3] as const;
 
 /** 界面这边会出的失败；`code` 对应语言包 `export.error.<code>`。后端的错误照旧是 `IpcError`。 */
-export type ExportErrorCode = "asset" | "rasterize" | "encode" | "write" | "packageLimit" | "noFlow" | "gifLimit";
+export type ExportErrorCode =
+  "asset" | "rasterize" | "encode" | "write" | "packageLimit" | "noFlow" | "gifLimit";
 
 export class ExportError extends Error {
   readonly code: ExportErrorCode;
 
-  constructor(code: ExportErrorCode, readonly detail?: string) {
+  constructor(
+    code: ExportErrorCode,
+    readonly detail?: string,
+  ) {
     super(code);
     this.name = "ExportError";
     this.code = code;
@@ -93,7 +97,8 @@ export class ExportError extends Error {
 
 /** 导出失败的提示文案：界面这边的失败按 `export.error.<code>` 翻译，其余的 message 可直接展示。 */
 export function exportErrorMessage(error: unknown, translate: (key: string) => string): string {
-  if (error instanceof ExportError) return [translate(`export.error.${error.code}`), error.detail].filter(Boolean).join(" · ");
+  if (error instanceof ExportError)
+    return [translate(`export.error.${error.code}`), error.detail].filter(Boolean).join(" · ");
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -130,7 +135,7 @@ export function fileStem(title: string, fallback: string): string {
 }
 
 /** 多页导出的文件名主体：单页就是标题，多页在后面加序号（`标题-1`、`标题-2`…）。 */
-function stemOf(title: string, labels: ExportLabels, number: number | null): string {
+function stemOf(title: string, labels: ExportLabels, number: number | string | null): string {
   const stem = fileStem(title, labels.untitled);
   return number === null ? stem : `${stem}-${number}`;
 }
@@ -236,7 +241,10 @@ function blobBytes(blob: Blob): Promise<Uint8Array<ArrayBuffer>> {
   });
 }
 
-function canvasBytes(canvas: HTMLCanvasElement,mime="image/png"): Promise<Uint8Array<ArrayBuffer>> {
+function canvasBytes(
+  canvas: HTMLCanvasElement,
+  mime = "image/png",
+): Promise<Uint8Array<ArrayBuffer>> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (!blob) {
@@ -270,7 +278,10 @@ export async function inlineAssetImages(svg: string, page?: number): Promise<str
       await image.decode();
       urls.set(id, url);
     } catch {
-      throw new ExportError("asset", [page === undefined ? "" : "#" + (page + 1), id].filter(Boolean).join(" · "));
+      throw new ExportError(
+        "asset",
+        [page === undefined ? "" : "#" + (page + 1), id].filter(Boolean).join(" · "),
+      );
     }
   }
   return svg.replace(pattern, (_, prefix: string, id: string) => prefix + urls.get(id) + '"');
@@ -280,14 +291,14 @@ export async function rasterizePage(svg: string, scale: number): Promise<Uint8Ar
   return canvasBytes(await rasterCanvas(svg, scale));
 }
 
-export async function rasterizeJpeg(svg:string, scale = 1):Promise<Uint8Array<ArrayBuffer>>{
-  const canvas=await rasterCanvas(svg,scale);
-  const context=canvas.getContext("2d");
-  if(!context)throw new ExportError("rasterize");
-  context.globalCompositeOperation="destination-over";
-  context.fillStyle="white";
-  context.fillRect(0,0,canvas.width,canvas.height);
-  return canvasBytes(canvas,"image/jpeg");
+export async function rasterizeJpeg(svg: string, scale = 1): Promise<Uint8Array<ArrayBuffer>> {
+  const canvas = await rasterCanvas(svg, scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new ExportError("rasterize");
+  context.globalCompositeOperation = "destination-over";
+  context.fillStyle = "white";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return canvasBytes(canvas, "image/jpeg");
 }
 
 export async function rasterCanvas(svg: string, scale: number, limit = MAX_CANVAS_PIXELS) {
@@ -319,7 +330,7 @@ interface ExportFile {
   stem: string;
   extension: string;
   /** 多页导出时的页序号（从 1 起）；单文件没有。桌面端靠它给后续文件续编号。 */
-  number: number | null;
+  number: number | string | null;
   data: Uint8Array<ArrayBuffer>;
 }
 
@@ -381,7 +392,7 @@ interface PathTemplate {
   directory: string;
   stem: string;
   extension: string;
-  number: number | null;
+  number: number | string | null;
 }
 
 function splitPath(path: string, file: ExportFile): PathTemplate {
@@ -398,7 +409,7 @@ function splitPath(path: string, file: ExportFile): PathTemplate {
  * 后续文件挨着第一个放。用户保留了默认名（`标题-1`）就把序号换成这一页的；改了名字
  * （`报告`）就在新名字后面续编号（`报告-2`、`报告-3`）。
  */
-export function siblingPath(template: PathTemplate, number: number): string {
+export function siblingPath(template: PathTemplate, number: number | string): string {
   const first = template.number === null ? "" : `-${template.number}`;
   const base =
     first !== "" && template.stem.endsWith(first)
@@ -459,31 +470,68 @@ export interface ExportContext {
   labels: ExportLabels;
 }
 
-export function imagePageIndices(options: ImageExportOptions, count: number): (number | undefined)[] {
-  if (options.scope === "all") return Array.from({length:Math.max(1,count)},(_,index)=>index);
+export function imagePageIndices(
+  options: ImageExportOptions,
+  count: number,
+): (number | undefined)[] {
+  if (options.scope === "all")
+    return Array.from({ length: Math.max(1, count) }, (_, index) => index);
   if (options.scope === "pages") {
     const pages = Array.from(new Set(options.pages));
-    if (pages.some(p=>!Number.isInteger(p) || p<0 || p>=count)) throw new ExportError("rasterize");
-    return pages.sort((a,b)=>a-b);
+    if (pages.some((p) => !Number.isInteger(p) || p < 0 || p >= count))
+      throw new ExportError("rasterize");
+    return pages.sort((a, b) => a - b);
   }
   return [undefined];
 }
 
-export async function imageSource(options: ImageExportOptions, page?: number, currentPage?: number) {
+export async function imageSource(
+  options: ImageExportOptions,
+  page?: number,
+  currentPage?: number,
+) {
   const selection = options.scope === "selection" ? options.selection : undefined;
   if (options.scope === "selection" && !selection?.length) throw new ExportError("rasterize");
   if (options.scope === "pages" && page === undefined) throw new ExportError("rasterize");
   const grid = options.gridFor?.(page ?? currentPage ?? 0) ?? options.grid;
   const svg = await exportSvg({
-    transparent:(!options.format || options.format === "png" || options.format === "tiff") && options.transparent,
-    ...(page === undefined ? {} : {page}),
-    ...(selection ? {selection} : {
-      ...(grid ? {grid} : {}),
-      ...(options.omit_background ? {omit_background:true} : {}),
-      ...(options.crop ? {crop:true} : {}),
-    }),
+    transparent:
+      (!options.format || options.format === "png" || options.format === "tiff") &&
+      options.transparent,
+    ...(page === undefined ? {} : { page }),
+    ...(selection
+      ? { selection }
+      : {
+          ...(grid ? { grid } : {}),
+          ...(options.omit_background ? { omit_background: true } : {}),
+          ...(options.crop ? { crop: true } : {}),
+          ...(options.paginate ? { paginate: true } : {}),
+        }),
   });
   return inlineAssetImages(new TextDecoder().decode(svg), page ?? currentPage);
+}
+
+/** 原图只解析一次，每张纸仅套用引擎给出的视框，不在前端重算分页或复制整套画面。 */
+export function sheetViews(source: string) {
+  if (!source.includes('data-sheet="1"')) return { count: 1, at: () => source };
+  const root = parseSvg(source).documentElement;
+  const boxes = Array.from(root.querySelectorAll("view[data-sheet]"), (view) => {
+    const box = view.getAttribute("viewBox")!;
+    view.remove();
+    return box;
+  });
+  if (!boxes.length) throw new ExportError("rasterize");
+  return {
+    count: boxes.length,
+    at: (index: number) => {
+      const box = boxes[index];
+      const [, , width, height] = box.split(" ");
+      root.setAttribute("viewBox", box);
+      root.setAttribute("width", width);
+      root.setAttribute("height", height);
+      return new XMLSerializer().serializeToString(root);
+    },
+  };
 }
 
 /**
@@ -528,45 +576,57 @@ export async function exportImages(
       extension: format,
       number: null,
       data,
-    })) ? 1 : 0;
+    }))
+      ? 1
+      : 0;
   }
-  for (let index = 0; index < total; index += 1) {
-    const page = pages[index];
-    const source = await imageSource(options, page, context.currentPage);
-    const data = options.format === "jpg"
-      ? await rasterizeJpeg(source, options.scale)
-      : await rasterizePage(source, options.scale);
-    const number = numbered && page !== undefined ? page + 1 : null;
-    const file: ExportFile = {
-      stem: stemOf(context.title, context.labels, number),
-      extension: options.format ?? "png",
-      number,
-      data,
-    };
-    if (index === 0) {
-      if (!(await sink.open(file))) return 0;
-    } else {
-      if (!(await sink.write(file))) return 0;
+  let written = 0;
+  for (const [index, page] of pages.entries()) {
+    const views = sheetViews(await imageSource(options, page, context.currentPage));
+    for (let j = 0; j < views.count; j++) {
+      const source = views.at(j);
+      const data =
+        options.format === "jpg"
+          ? await rasterizeJpeg(source, options.scale)
+          : await rasterizePage(source, options.scale);
+      const number =
+        views.count > 1
+          ? String((page ?? context.currentPage ?? 0) + 1) + "-" + (j + 1)
+          : numbered && page !== undefined
+            ? page + 1
+            : null;
+      const file = {
+        stem: stemOf(context.title, context.labels, number),
+        extension: options.format ?? "png",
+        number,
+        data,
+      };
+      if (!(await (written ? sink.write(file) : sink.open(file)))) return 0;
+      written++;
     }
     onProgress?.(index + 1, total);
   }
-  return total;
+  return written;
 }
 
 /** 导出整份文档为矢量 PDF（每页对应 PDF 的一页）。返回是否保存（false = 用户取消）。 */
-export async function exportPdfFile(context: ExportContext, req?:ExportPdfRequest, signal?:AbortSignal): Promise<boolean> {
+export async function exportPdfFile(
+  context: ExportContext,
+  req?: ExportPdfRequest,
+  signal?: AbortSignal,
+): Promise<boolean> {
   return pageWriter(context, false, signal)("pdf", (await exportPdf(req)).slice());
 }
 
 /** 逐页文件共享同一个落盘位置，保留源页号，不从一重排。 */
-export function pageWriter(context:ExportContext, numbered:boolean, signal?:AbortSignal) {
-  const sink=createFileSink(context.labels,signal);
-  let opened=false;
-  return async (extension:string,data:Uint8Array<ArrayBuffer>,page?:number) => {
+export function pageWriter(context: ExportContext, numbered: boolean, signal?: AbortSignal) {
+  const sink = createFileSink(context.labels, signal);
+  let opened = false;
+  return async (extension: string, data: Uint8Array<ArrayBuffer>, page?: number) => {
     signal?.throwIfAborted();
-    const number=numbered && page!==undefined?page+1:null;
-    const file={stem:stemOf(context.title,context.labels,number),extension,data,number};
-    const saved=await (opened?sink.write(file):sink.open(file));
+    const number = numbered && page !== undefined ? page + 1 : null;
+    const file = { stem: stemOf(context.title, context.labels, number), extension, data, number };
+    const saved = await (opened ? sink.write(file) : sink.open(file));
     opened ||= saved;
     return saved;
   };
@@ -575,11 +635,12 @@ export function pageWriter(context:ExportContext, numbered:boolean, signal?:Abor
 export async function exportSvgFile(
   context: ExportContext,
   signal?: AbortSignal,
-  req:ExportSvgRequest={transparent:false},
-  write=pageWriter(context,false,signal),
+  req: ExportSvgRequest = { transparent: false },
+  write = pageWriter(context, false, signal),
 ): Promise<boolean> {
   const svg = await inlineAssetImages(
-    new TextDecoder().decode(await exportSvg(req)), req.page ?? context.currentPage,
+    new TextDecoder().decode(await exportSvg(req)),
+    req.page ?? context.currentPage,
   );
   signal?.throwIfAborted();
   // 独立文件的无单位长度会被按 CSS px 读取，回插时缩成原尺寸的 3/4。
@@ -587,11 +648,19 @@ export async function exportSvgFile(
   const { width, height } = rootPageSize(root);
   root.setAttribute("width", width + "pt");
   root.setAttribute("height", height + "pt");
-  return write("svg",new TextEncoder().encode(new XMLSerializer().serializeToString(root)),req.page);
+  return write(
+    "svg",
+    new TextEncoder().encode(new XMLSerializer().serializeToString(root)),
+    req.page,
+  );
 }
 
-export async function exportDxfFile(context: ExportContext, signal: AbortSignal, selection?:string[]) {
-  const data = (await exportDxf(selection ? {selection} : undefined)).slice();
+export async function exportDxfFile(
+  context: ExportContext,
+  signal: AbortSignal,
+  selection?: string[],
+) {
+  const data = (await exportDxf(selection ? { selection } : undefined)).slice();
   signal.throwIfAborted();
   return createFileSink(context.labels).open({
     stem: stemOf(context.title, context.labels, null),
@@ -601,38 +670,52 @@ export async function exportDxfFile(context: ExportContext, signal: AbortSignal,
   });
 }
 
-export async function exportEmfFile(context: ExportContext, signal: AbortSignal,
-  req:ExportSvgRequest={transparent:false},write=pageWriter(context,false,signal)) {
+export async function exportEmfFile(
+  context: ExportContext,
+  signal: AbortSignal,
+  req: ExportSvgRequest = { transparent: false },
+  write = pageWriter(context, false, signal),
+) {
   const svg = await inlineAssetImages(
-    new TextDecoder().decode(await exportSvg(req)), req.page ?? context.currentPage,
+    new TextDecoder().decode(await exportSvg(req)),
+    req.page ?? context.currentPage,
   );
   signal.throwIfAborted();
   const { encodeEmf } = await import("./emf");
   const canvas = await rasterCanvas(svg, 2, Math.floor((128 * 1024 * 1024 - 248) / 4));
   signal.throwIfAborted();
   const image = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-  return write("emf",encodeEmf(image,svgPageSize(svg)),req.page);
+  return write("emf", encodeEmf(image, svgPageSize(svg)), req.page);
 }
 
 /** 图片模式在每页完成后释放画布，只保留已压缩的数据。 */
-export async function rasterPdfPages(indices:number[], paper:(index:number)=>PaperOptions,
-  signal:AbortSignal, progress:(index:number)=>void) {
-  const {compressPrintPage,imagePdf}=await import("./printRaster");
-  const frames=[];
-  let size=0;
-  for(const [i,page] of indices.entries()){
+export async function rasterPdfPages(
+  indices: number[],
+  paper: (index: number) => PaperOptions,
+  signal: AbortSignal,
+  progress: (index: number) => void,
+) {
+  const { compressPrintPage, imagePdf } = await import("./printRaster");
+  const frames = [];
+  let size = 0;
+  for (const [i, page] of indices.entries()) {
     signal.throwIfAborted();
-    progress(i+1);
-    const svg=await imageSource({scope:"pages",transparent:false,scale:2,...paper(page)},page);
-    signal.throwIfAborted();
-    const canvas=await rasterCanvas(svg,2,16*1024*1024);
-    try {
-      const frame=await compressPrintPage(canvas,svgPageSize(svg),false);
-      size+=frame.bytes.length;
-      if(size>128*1024*1024) throw new ExportError("packageLimit");
-      frames.push(frame);
-    }finally{
-      canvas.width=canvas.height=0;
+    progress(i + 1);
+    const views = sheetViews(
+      await imageSource({ scope: "pages", transparent: false, scale: 2, ...paper(page) }, page),
+    );
+    for (let j = 0; j < views.count; j++) {
+      const svg = views.at(j);
+      signal.throwIfAborted();
+      const canvas = await rasterCanvas(svg, 2, 16 * 1024 * 1024);
+      try {
+        const frame = await compressPrintPage(canvas, svgPageSize(svg), false);
+        size += frame.bytes.length;
+        if (size > 128 * 1024 * 1024) throw new ExportError("packageLimit");
+        frames.push(frame);
+      } finally {
+        canvas.width = canvas.height = 0;
+      }
     }
   }
   signal.throwIfAborted();

@@ -2537,6 +2537,45 @@ pub(super) fn export_extent(items: &[RenderItem]) -> Option<Bounds> {
         .map(|bounds| bounds.expand(2.))
 }
 
+/// 以设计页原点为锚，向四周扩纸。只在最外沿裁白，不把接缝附近的内容重复算入下一张。
+pub fn export_sheets(page: &Page, measurer: &dyn TextMeasurer, crop: bool) -> Option<Vec<Bounds>> {
+    let (w, h) = (page.size.width, page.size.height);
+    if !(w >= 1. && h >= 1.) {
+        return None;
+    }
+    let base = Bounds::from_rect(0., 0., w, h);
+    let items = render_page(page, measurer);
+    let Some(ink) = items
+        .iter()
+        .filter_map(|i| i.paint_bounds)
+        .reduce(|a, b| a.union(b))
+    else {
+        return Some(vec![base]);
+    };
+    let extent = if crop { ink } else { base.union(ink) };
+    let (left, top) = ((extent.min_x / w).floor(), (extent.min_y / h).floor());
+    let cols = ((extent.max_x / w).ceil() - left).max(1.);
+    let rows = ((extent.max_y / h).ceil() - top).max(1.);
+    if !(1. ..=256.).contains(&(rows * cols)) {
+        return None;
+    }
+    let mut sheets = Vec::new();
+    let margin = ink.expand(2.);
+    for row in 0..rows as usize {
+        for col in 0..cols as usize {
+            let mut b = Bounds::from_rect((left + col as f64) * w, (top + row as f64) * h, w, h);
+            if crop {
+                b.min_x = b.min_x.max(margin.min_x);
+                b.min_y = b.min_y.max(margin.min_y);
+                b.max_x = b.max_x.min(margin.max_x);
+                b.max_y = b.max_y.min(margin.max_y);
+            }
+            sheets.push(b);
+        }
+    }
+    Some(sheets)
+}
+
 pub(super) fn page_to_svg_at(
     page: &Page,
     measurer: &dyn TextMeasurer,

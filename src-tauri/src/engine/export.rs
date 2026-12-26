@@ -884,9 +884,11 @@ impl<'a> PagePainter<'a> {
         self.content
             .transform([1.0, 0.0, 0.0, -1.0, 0.0, coord(height)]);
         // 伸出页面的内容不画
-        self.content.rect(0.0, 0.0, coord(width), coord(height));
-        self.content.clip_nonzero();
-        self.content.end_path();
+        if options.paginate != Some(true) && options.crop != Some(true) {
+            self.content.rect(0.0, 0.0, coord(width), coord(height));
+            self.content.clip_nonzero();
+            self.content.end_path();
+        }
         let paper = page.background.as_deref().unwrap_or(PAPER_WHITE);
         self.fill_rect(
             Bounds::from_rect(0.0, 0.0, width, height),
@@ -1607,7 +1609,7 @@ pub fn write_pdf_at(
     compress: bool,
     raster: &HashMap<String, EmbeddedImage>,
     context: FieldContext,
-    original: Option<&[usize]>,
+    source: Option<(&[usize], &[Vec<Bounds>])>,
     options: &super::dto::ExportPdfRequest,
 ) -> Vec<u8> {
     let mut pdf = Pdf::with_settings(Settings { pretty: false });
@@ -1616,12 +1618,22 @@ pub fn write_pdf_at(
     let catalog_id = alloc.bump();
     let page_tree_id = alloc.bump();
     let info_id = alloc.bump();
-    let page_ids: Vec<Ref> = doc.pages.iter().map(|_| alloc.bump()).collect();
+    let (original, sheets) = source.map_or((None, &[][..]), |(ids, sheets)| (Some(ids), sheets));
+    let page_ids: Vec<Vec<Ref>> = doc
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(i, _)| {
+            (0..sheets.get(i).map_or(1, Vec::len))
+                .map(|_| alloc.bump())
+                .collect()
+        })
+        .collect();
     let content_ids: Vec<Ref> = doc.pages.iter().map(|_| alloc.bump()).collect();
     pdf.catalog(catalog_id).pages(page_tree_id);
     pdf.pages(page_tree_id)
-        .kids(page_ids.iter().copied())
-        .count(doc.pages.len() as i32);
+        .kids(page_ids.iter().flatten().copied())
+        .count(page_ids.iter().map(|ids| ids.len() as i32).sum());
     // 标题写进文档信息：查看器的标题栏用
     pdf.document_info(info_id)
         .title(TextStr(&doc.title))
@@ -1653,11 +1665,12 @@ pub fn write_pdf_at(
         })
         .collect();
     shared.write_cells(&mut pdf, &mut alloc, raster, compress);
-    for ((page, (painted, crop)), (page_id, content_id)) in doc
+    for (i, ((page, (painted, crop)), (ids, content_id))) in doc
         .pages
         .iter()
         .zip(&painted)
         .zip(page_ids.iter().zip(&content_ids))
+        .enumerate()
     {
         write_stream(&mut pdf, *content_id, &painted.content, compress);
         let (width, height) = paper_size(page);
@@ -1688,49 +1701,54 @@ pub fn write_pdf_at(
         for gradient in &painted.gradients {
             gradient.write(&mut pdf, &mut alloc);
         }
-        let mut page_writer = pdf.page(*page_id);
-        page_writer
-            .parent(page_tree_id)
-            .media_box(crop.map_or_else(
-                || Rect::new(0.0, 0.0, coord(width), coord(height)),
-                |b| {
-                    Rect::new(
-                        coord(b.min_x),
-                        coord(height - b.max_y),
-                        coord(b.max_x),
-                        coord(height - b.min_y),
-                    )
-                },
-            ))
-            .contents(*content_id);
-        {
-            // `/Resources` 只能写一次：两个子字典都从同一个写手取
-            let mut resources = page_writer.resources();
-            if !painted.gradients.is_empty() {
-                let mut shades = resources.shadings();
-                for (index, gradient) in painted.gradients.iter().enumerate() {
-                    shades.pair(Name(format!("Sh{index}").as_bytes()), gradient.id);
-                }
-            }
-            if let Some(tile) = &painted.tile {
-                resources.patterns().pair(Name(b"Background"), tile.pattern);
-            }
-            if !painted.glyphs.is_empty() || !painted.images.is_empty() || !painted.fills.is_empty()
+        for (j, page_id) in ids.iter().enumerate() {
+            let crop = sheets.get(i).map(|bounds| bounds[j]).or(*crop);
+            let mut page_writer = pdf.page(*page_id);
+            page_writer
+                .parent(page_tree_id)
+                .media_box(crop.map_or_else(
+                    || Rect::new(0.0, 0.0, coord(width), coord(height)),
+                    |b| {
+                        Rect::new(
+                            coord(b.min_x),
+                            coord(height - b.max_y),
+                            coord(b.max_x),
+                            coord(height - b.min_y),
+                        )
+                    },
+                ))
+                .contents(*content_id);
             {
-                let mut xobjects = resources.x_objects();
-                for (index, fill) in painted.fills.iter().enumerate() {
-                    xobjects.pair(Name(format!("Fill{index}").as_bytes()), fill.form);
+                // `/Resources` 只能写一次：两个子字典都从同一个写手取
+                let mut resources = page_writer.resources();
+                if !painted.gradients.is_empty() {
+                    let mut shades = resources.shadings();
+                    for (index, gradient) in painted.gradients.iter().enumerate() {
+                        shades.pair(Name(format!("Sh{index}").as_bytes()), gradient.id);
+                    }
                 }
-                for (index, id) in &painted.glyphs {
-                    xobjects.pair(Name(format!("G{index}").as_bytes()), *id);
+                if let Some(tile) = &painted.tile {
+                    resources.patterns().pair(Name(b"Background"), tile.pattern);
                 }
-                for (index, id) in &painted.images {
-                    xobjects.pair(Name(format!("I{index}").as_bytes()), *id);
+                if !painted.glyphs.is_empty()
+                    || !painted.images.is_empty()
+                    || !painted.fills.is_empty()
+                {
+                    let mut xobjects = resources.x_objects();
+                    for (index, fill) in painted.fills.iter().enumerate() {
+                        xobjects.pair(Name(format!("Fill{index}").as_bytes()), fill.form);
+                    }
+                    for (index, id) in &painted.glyphs {
+                        xobjects.pair(Name(format!("G{index}").as_bytes()), *id);
+                    }
+                    for (index, id) in &painted.images {
+                        xobjects.pair(Name(format!("I{index}").as_bytes()), *id);
+                    }
                 }
+                painted.write_states(&mut resources);
             }
-            painted.write_states(&mut resources);
+            page_writer.finish();
         }
-        page_writer.finish();
     }
     // 字形表：每个字形一个 Form XObject，整份文档共用
     for (key, id, outline) in &shared.glyphs {

@@ -1823,7 +1823,7 @@
       "emf": "每页生成一个包含白底位图的 EMF 文件，无法单独编辑图形。",
       "svg": "每页生成一张 SVG 矢量图，图片嵌入文件。",
       "gif": "每页沿可见连线播放流向，每轮 1.6 秒。GIF 最多支持 256 色。",
-      "pdf": "每个绘图页对应一页矢量 PDF。"
+      "pdf": "以矢量格式保存绘图。"
     },
     "packTitle": "导出为 {{format}}",
     "packProgress": "正在处理第 {{index}} 页，共 {{count}} 页",
@@ -1841,6 +1841,9 @@
     "vector": "矢量 PDF",
     "bitmap": "图片 PDF",
     "bitmapHint": "每页作为一张图片嵌入 PDF，放大后可能变模糊。",
+    "paginate": "自动分页",
+    "paginateHint": "超出纸面的内容按设计页尺寸分张，先从左到右，再从上到下。",
+    "sheetCount": "预览页的第 1 张，共 {{count}} 张",
     "pdfOptions": "PDF 导出设置",
     "split": "每页单独保存为 PDF",
     "omitBackground": "移除背景色和背景图",

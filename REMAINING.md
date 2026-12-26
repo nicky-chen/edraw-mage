@@ -11,11 +11,15 @@
 - [ ] D2.3 显卡与屏幕。已有 [M4 内外屏采样](RENDERING.md#display-density)。在 Windows 和其他显卡上复测发布版，记录驱动、像素比、缩放、实际呈现路径、帧间隔 P95 和慢帧。覆盖五千与十万图元、平移折返、拖拽、快速缩放、连线播放、跨屏、GPU 初始化失败和恢复。检查纸面与图元同步、文字无闪动、纸外灰底和标尺不透底。模拟合成不抵实机。
 - [ ] F1.3 安装、升级与终验。macOS 已隔离升级并重开旧库，Windows x64 仅核过安装包内容。按[构建与检查](RENDERING.md#win-check)在 Windows 首装、从旧版本升级、重开既有库并校验内容，检查 WebView2 合成、输入法、剪贴板和原生文件框。另跑[托管安装测试](.github/workflows/windows.yml)，同版本重装不替代跨版本升级。完成下方全量回归并记录差异。
 
-### 本轮导出比对
+## 本轮导出比对
 
 macOS 实际打开参考软件六组系统菜单和导出窗口的十个格式页签。交叉核对本地索引的 WPSGraphicsPage、WPSPDFPage、OfficePage、HtmlPage，以及本地 edraw 的 diagramly/EditorUi.js、Menus.js、Dialogs.js。参考端只读观察，没有向桌面写文件。当前 Mac 图片下拉只见 JPG、PNG，本地继续保留 TIFF、PS、EPS。离线网页始终嵌入图片。快速导出整份 PDF 仍可用，另设范围和格式窗口。
 
-Chrome 和 WebKit 使用双页样例复核[导出内容](scripts/smoke/projects.mjs)。指定第二页的工作表保留该页文字，PPT 支持标准与宽屏，网页可关标题和导航，图片与矢量 PDF 裁后都是 162.7 × 103.7 pt，独立阅读器解析并渲染，拆分文件名保留源页号。三语复核[CAD 选区](scripts/smoke/dxf.mjs)、[图片倍率、网格、裁边](scripts/smoke/image-export.mjs)、[动图与切页](scripts/smoke/gif.mjs)。取消、错误、空选和过期选区均不会修改文档。单测 Rust 1676 通过、7 忽略，前端 1474 通过。设备验收仍按上文单列。
+Chrome 和 WebKit 使用双页样例复核[导出内容](scripts/smoke/projects.mjs)。指定第二页的工作表保留该页文字，PPT 支持标准与宽屏，网页可关标题和导航，图片与矢量 PDF 裁后都是 162.7 × 103.7 pt，独立阅读器解析并渲染，拆分文件名保留源页号。三语复核[CAD 选区](scripts/smoke/dxf.mjs)、[图片倍率、网格、裁边](scripts/smoke/image-export.mjs)、[动图与切页](scripts/smoke/gif.mjs)。取消、错误、空选和过期选区均不会修改文档。最终全量验证 Rust 1677 通过、7 忽略，前端 1474 通过。设备验收仍按上文单列。
+
+参考端点击图片的「自动分页」，本地 WPSGraphicsPage 和 WPSPDFPage 说明以设计页尺寸切开溢出内容。本地 edraw 的 diagramly/EditorUi.js 打印分幅沿用原始页面精度。实现见[引擎分幅](src-tauri/src/engine/render.rs)，默认关闭，每个源页最多 256 张。Chrome 与 WebKit 三语测试跨页矩形，PNG 接缝两侧均为同一绿色，两种 PDF 各输出两张，独立阅读器验证第二张有内容。Rust 补验负坐标、边界裁切、隐藏层及超限。Mac 测试版验证 PDF 切图片、开启分页、预览和取消。4213 上的订单图启用分页、网格和裁边，预览从 1190 × 1684 变为 899 × 1470，退出后 16 个图元、选区和历史均未改变。
+
+参考软件的对象及页签右键已再次实点，当前 Mac 窗口采集和辅助功能树均未提供菜单文字，无法确认逐项次序。此处只记本地功能与测试证据。
 
 ## 已修复，待原生复验
 

@@ -29,6 +29,15 @@ fn open_document(state: &EngineState) -> AppResult<&crate::engine::model::Docume
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))
 }
 
+fn sheets(
+    page: &crate::engine::model::Page,
+    state: &EngineState,
+    crop: Option<bool>,
+) -> AppResult<Vec<crate::engine::geom::Bounds>> {
+    crate::engine::render::export_sheets(page, &state.fonts, crop == Some(true))
+        .ok_or_else(|| AppError::InvalidInput("自动分页超过 256 张，请调整页面尺寸".into()))
+}
+
 fn check_grid(req: &ExportSvgRequest) -> AppResult<()> {
     if req
         .grid
@@ -73,7 +82,27 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
     }
     let mut context = super::field_context(state, doc)?;
     context.index = index;
-    Ok(export::page_svg_with_options(page, &state.fonts, context, &req).into_bytes())
+    let mut svg = export::page_svg_with_options(page, &state.fonts, context, &req);
+    if req.paginate == Some(true) {
+        use crate::engine::shapes::num;
+        use std::fmt::Write;
+        let bounds = sheets(page, state, req.crop)?;
+        let end = svg.rfind("</svg>").expect("完整的页面 SVG");
+        svg.truncate(end);
+        for b in bounds {
+            write!(
+                svg,
+                r#"<view data-sheet="1" viewBox="{} {} {} {}"/>"#,
+                num(b.min_x),
+                num(b.min_y),
+                num(b.width()),
+                num(b.height())
+            )
+            .unwrap();
+        }
+        svg.push_str("</svg>");
+    }
+    Ok(svg.into_bytes())
 }
 
 /// 一次取指定页底图和运动帧，避免逐帧跨 IPC 或混入另一个版本的路线。
@@ -181,6 +210,15 @@ pub fn handle_export_pdf(state: &EngineState, req: Option<ExportPdfRequest>) -> 
         };
         &subset
     };
+    let plan = if req.paginate == Some(true) {
+        output
+            .pages
+            .iter()
+            .map(|page| sheets(page, state, req.crop))
+            .collect::<AppResult<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
     let images = embedded_images(state, output, Some(&indices))?;
     Ok(export::write_pdf_at(
         output,
@@ -188,7 +226,7 @@ pub fn handle_export_pdf(state: &EngineState, req: Option<ExportPdfRequest>) -> 
         true,
         &images,
         context,
-        Some(&indices),
+        Some((&indices, &plan)),
         &req,
     ))
 }
@@ -612,6 +650,37 @@ mod tests {
         )
         .is_err());
         assert_eq!(open_document(&state).unwrap(), &doc);
+    }
+
+    #[test]
+    fn sheets_keep_the_origin_and_cut_only_the_outer_margins() {
+        let state = state_with_content();
+        let mut page = open_document(&state).unwrap().pages[0].clone();
+        let Element::Shape(shape) = &mut page.elements[0] else {
+            panic!()
+        };
+        shape.base.x = -60.;
+        shape.base.y = -30.;
+        let whole = sheets(&page, &state, None).unwrap();
+        assert_eq!(whole.len(), 4);
+        assert_eq!(
+            (whole[0].min_x, whole[0].min_y),
+            (-page.size.width, -page.size.height)
+        );
+        assert_eq!((whole[1].min_x, whole[2].min_y), (0., 0.));
+        let trimmed = sheets(&page, &state, Some(true)).unwrap();
+        assert_eq!(trimmed.len(), 4);
+        assert!(trimmed[0].min_x > whole[0].min_x);
+        assert_eq!((trimmed[0].max_x, trimmed[0].max_y), (0., 0.));
+        assert_eq!((trimmed[3].min_x, trimmed[3].min_y), (0., 0.));
+        page.default_layer.visible = false;
+        assert_eq!(sheets(&page, &state, Some(true)).unwrap(), vec![whole[3]]);
+        page.default_layer.visible = true;
+        let Element::Shape(shape) = &mut page.elements[0] else {
+            panic!()
+        };
+        shape.base.width = 300. * page.size.width;
+        assert!(sheets(&page, &state, None).is_err());
     }
 
     #[test]

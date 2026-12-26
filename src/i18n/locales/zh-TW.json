@@ -1815,7 +1815,7 @@
       "emf": "每頁產生一個包含白底點陣圖的 EMF 檔案，無法單獨編輯圖形。",
       "svg": "每頁產生一張 SVG 向量圖，圖片內嵌於檔案。",
       "gif": "每頁沿可見連線播放流向，每輪 1.6 秒。GIF 最多支援 256 色。",
-      "pdf": "每個繪圖頁對應一頁向量 PDF。"
+      "pdf": "以向量格式儲存繪圖。"
     },
     "packTitle": "匯出為 {{format}}",
     "packProgress": "正在處理第 {{index}} 頁，共 {{count}} 頁",
@@ -1833,6 +1833,9 @@
     "vector": "向量 PDF",
     "bitmap": "圖片 PDF",
     "bitmapHint": "每頁以圖片內嵌於 PDF，放大後可能變模糊。",
+    "paginate": "自動分頁",
+    "paginateHint": "超出紙面的內容依設計頁尺寸分張，先從左到右，再從上到下。",
+    "sheetCount": "預覽頁的第 1 張，共 {{count}} 張",
     "pdfOptions": "PDF 匯出設定",
     "split": "每頁單獨儲存為 PDF",
     "omitBackground": "移除背景色與背景圖",

@@ -1815,7 +1815,7 @@
       "emf": "Each EMF contains a bitmap on white. Individual shapes cannot be edited.",
       "svg": "Each page becomes a separate SVG file with embedded images.",
       "gif": "Flow follows visible connectors on each page. Each cycle lasts 1.6 seconds. GIF supports up to 256 colors.",
-      "pdf": "Each drawing page becomes one vector PDF page."
+      "pdf": "Save drawings in vector format."
     },
     "packTitle": "Export to {{format}}",
     "packProgress": "Processing page {{index}} of {{count}}",
@@ -1833,6 +1833,9 @@
     "vector": "Vector PDF",
     "bitmap": "Image PDF",
     "bitmapHint": "Each page is embedded as an image. Zooming in may reduce clarity.",
+    "paginate": "Automatic page breaks",
+    "paginateHint": "Split overflow at the drawing page size, from left to right and then top to bottom.",
+    "sheetCount": "Sheet 1 of {{count}} on the preview page",
     "pdfOptions": "PDF export settings",
     "split": "Save a separate PDF for each page",
     "omitBackground": "Remove background color and image",

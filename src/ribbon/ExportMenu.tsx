@@ -35,6 +35,7 @@ import {
   rasterPdfPages,
   type PaperOptions,
   imageSource,
+  sheetViews,
   imagePageIndices,
   pixelSize,
   rasterizePage,
@@ -282,14 +283,21 @@ function Check({
   );
 }
 
-function usePaper(gridFor: ExportControls["gridFor"], busy: boolean, extras: boolean) {
+function usePaper(
+  gridFor: ExportControls["gridFor"],
+  busy: boolean,
+  extras: boolean,
+  canPaginate = false,
+) {
   const { t } = useTranslation();
   const [omit, setOmit] = useState(false);
+  const [paginate, setPaginate] = useState(false);
   const [crop, setCrop] = useState(false);
   const [grid, setGrid] = useState(false);
   const options: PaperOptions = {
     ...(omit ? { omit_background: true } : {}),
     ...(crop ? { crop: true } : {}),
+    ...(canPaginate && paginate ? { paginate: true } : {}),
   };
   const forPage = (index: number) => ({
     ...options,
@@ -297,6 +305,17 @@ function usePaper(gridFor: ExportControls["gridFor"], busy: boolean, extras: boo
   });
   const controls = (
     <div className="flex flex-wrap gap-x-3">
+      {canPaginate && (
+        <div className="w-full">
+          <Check
+            label={t("export.paginate")}
+            checked={paginate}
+            change={setPaginate}
+            disabled={busy}
+          />
+          {paginate && <p className="mb-1 text-xs text-tertiary">{t("export.paginateHint")}</p>}
+        </div>
+      )}
       <Check label={t("export.omitBackground")} checked={omit} change={setOmit} disabled={busy} />
       {extras && <Check label={t("export.crop")} checked={crop} change={setCrop} disabled={busy} />}
       {extras && gridFor && (
@@ -316,7 +335,7 @@ function ImagePreview({
   page?: number;
   currentPage: number;
 }) {
-  const { scope, selection, transparent, omit_background, crop } = options;
+  const { scope, selection, transparent, omit_background, crop, paginate } = options;
   const point = options.gridFor?.(page ?? currentPage) ?? options.grid;
   const x = point?.x,
     y = point?.y;
@@ -325,6 +344,7 @@ function ImagePreview({
     | {
         url: string;
         size: ReturnType<typeof svgPageSize>;
+        count: number;
       }
     | string
   >();
@@ -339,6 +359,7 @@ function ImagePreview({
         scale: 1,
         omit_background,
         crop,
+        paginate,
         grid: x && y ? { x, y } : undefined,
       },
       page,
@@ -346,9 +367,11 @@ function ImagePreview({
     )
       .then((svg) => {
         if (!active) return;
-        const size = svgPageSize(svg);
-        url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-        setPreview({ url, size });
+        const views = sheetViews(svg);
+        const first = views.at(0);
+        const size = svgPageSize(first);
+        url = URL.createObjectURL(new Blob([first], { type: "image/svg+xml" }));
+        setPreview({ url, size, count: views.count });
       })
       .catch((error: unknown) => {
         if (active) setPreview(exportErrorMessage(error, (key) => t(key)));
@@ -357,12 +380,15 @@ function ImagePreview({
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [scope, selection, transparent, page, currentPage, t, omit_background, crop, x, y]);
+  }, [scope, selection, transparent, page, currentPage, t, omit_background, crop, paginate, x, y]);
   const pixels = preview && typeof preview !== "string" && pixelSize(preview.size, options.scale);
   return (
     <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 bg-secondary p-4">
       {preview && typeof preview !== "string" && pixels ? (
         <>
+          {paginate && (
+            <span className="text-xs">{t("export.sheetCount", { count: preview.count })}</span>
+          )}
           <img src={preview.url} alt={t("export.preview")} className="h-52 w-full object-contain" />
           <span className="text-xs text-muted-foreground">
             {pixels.width} × {pixels.height} px
@@ -417,7 +443,7 @@ export function ExportImageDialog({
   const opaque = !spec.transparent;
   const combined = format === "tiff" || format === "ps";
   const [busy, setBusy] = useState(false);
-  const paper = usePaper(gridFor, busy, true);
+  const paper = usePaper(gridFor, busy, true, format === "png" || format === "jpg");
   const [custom, setCustom] = useState<string | null>(null);
   const validScale = custom === null || (Number(custom) >= 0.25 && Number(custom) <= 8);
   const target: ImageExportOptions = {
@@ -496,7 +522,7 @@ export function ExportImageDialog({
             <OptionRow
               label={t("export.scope")}
               hint={
-                target.scope === "all" || target.scope === "pages"
+                !target.paginate && (target.scope === "all" || target.scope === "pages")
                   ? t(combined ? "export.combinedHint" : "export.pagesHint", {
                       count: indices.length,
                     })
@@ -611,6 +637,7 @@ export function ExportImageDialog({
                 target.transparent,
                 target.selection,
                 target.crop,
+                target.paginate,
                 target.omit_background,
                 !!target.gridFor,
               ])}
@@ -621,7 +648,7 @@ export function ExportImageDialog({
           )}
         </div>
         <div className="flex h-12 shrink-0 items-center justify-end gap-2 border-t border-border px-4">
-          {format === "png" && indices.length === 1 && (
+          {format === "png" && !target.paginate && indices.length === 1 && (
             <Button
               variant="outline"
               className="mr-auto"
@@ -681,7 +708,12 @@ export function BookDialog({
   const [percent, setPercent] = useState(100);
   const [ratio, setRatio] = useState<"16∶9" | "4∶3">("16∶9");
   const office = kind === "docx" || kind === "xlsx" || kind === "pptx";
-  const paper = usePaper(gridFor, busy, kind === "html" || kind === "gif" || kind === "pdf");
+  const paper = usePaper(
+    gridFor,
+    busy,
+    kind === "html" || kind === "gif" || kind === "pdf",
+    kind === "pdf",
+  );
   const separate =
     kind === "svg" || kind === "gif" || (kind === "pdf" && split && chosen.length > 1);
   const count = kind === "gif" ? frameCount : chosen.length;
@@ -713,6 +745,7 @@ export function BookDialog({
                   grids,
                   omit_background: paper.omit,
                   crop: paper.options.crop,
+                  paginate: paper.options.paginate,
                 })
               ).slice();
         if (!(await write("pdf", bytes, indices[0]))) return false;

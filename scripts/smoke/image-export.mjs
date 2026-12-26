@@ -1,4 +1,5 @@
 import { inflateSync } from "node:zlib";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { launchSmokeBrowser } from "./browser.mjs";
@@ -103,6 +104,8 @@ try {
               return {
                 width: image.width,
                 height: image.height,
+                left: Array.from(ctx.getImageData(1,350,1,1).data),
+                right: Array.from(ctx.getImageData(image.width-2,350,1,1).data),
                 rgba: Array.from(ctx.getImageData(0, 0, 1, 1).data),
               };
             },
@@ -285,6 +288,36 @@ try {
       const after = await run("scene_get");
       for (const key of ["history", "selection", "items", "page"])
         assert.deepEqual(after[key], before[key]);
+      await run("page",{action:{kind:"set_auto_expand",enabled:false}});
+      await run("element_insert",{shape:"rectangle",x:460,y:150,width:90,height:60,exact:true});
+      await run("element_style_set",{fill:{kind:"solid",color:"#12a456"}});
+      await open();
+      await dialog.getByRole("checkbox",{name:t.export.paginate}).check();
+      await dialog.getByText(t.export.sheetCount.replace("{{count}}","2")).waitFor();
+      assert.equal(await copy.count(),0);
+      const tiles=await download(2);
+      assert.deepEqual(tiles.map(tile=>tile.name),["Export-2-1.png","Export-2-2.png"]);
+      assert.deepEqual(tiles.map(tile=>[tile.width,tile.height]),[[1000,800],[1000,800]]);
+      assert.deepEqual(tiles[0].right,[18,164,86,255]);
+      assert.deepEqual(tiles[1].left,tiles[0].right);
+      for(const bitmap of [true,false]){
+        await p.getByRole("button",{name:t.qat.export,exact:true}).click();
+        await p.getByRole("menuitem",{name:t.export.pdfOptions,exact:true}).click();
+        const pdf=p.getByRole("dialog",{name:t.export.pdfOptions});
+        await pdf.getByRole("radio",{name:t.export.scopeCurrent,exact:true}).click();
+        if(bitmap)await pdf.getByRole("radio",{name:t.export.bitmap,exact:true}).click();
+        await pdf.getByRole("checkbox",{name:t.export.paginate}).check();
+        const [file]=await Promise.all([p.waitForEvent("download"),pdf.getByRole("button",{name:t.export.confirm,exact:true}).click()]);
+        const path=await file.path();
+        assert.equal(readFileSync(path).toString("latin1").match(/\/Type\/Page\//g)?.length,2);
+        if(process.env.EM_PDF_CHECK){
+          const info=execFileSync("pdfinfo",[path],{encoding:"utf8"});
+          assert.match(info,/Pages:\s+2\b/);
+          const pixels=execFileSync("pdftoppm",["-f","2","-l","2","-r","72","-singlefile",path]);
+          assert(pixels.includes(Buffer.from([18,164,86])));
+        }
+        await pdf.waitFor({state:"detached"});
+      }
       assert.deepEqual(errors, []);
       console.log(lang, "多页 TIFF、PS、选区 EPS、透明 PNG、当前页 JPG、不连续页文件名与尺寸、预览切换及取消通过");
       await p.close();

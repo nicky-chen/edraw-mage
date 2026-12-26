@@ -2235,6 +2235,10 @@ pub struct ExportSvgRequest {
     #[serde(default)]
     #[ts(optional)]
     pub grid: Option<Point>,
+    /// 按设计页宽高平铺超出纸面的内容。
+    #[serde(default)]
+    #[ts(optional)]
+    pub paginate: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, TS)]
@@ -2254,6 +2258,10 @@ pub struct ExportPdfRequest {
     #[serde(default)]
     #[ts(optional)]
     pub grids: Option<Vec<Point>>,
+    /// 按设计页宽高平铺超出纸面的内容。
+    #[serde(default)]
+    #[ts(optional)]
+    pub paginate: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, TS)]
