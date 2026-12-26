@@ -34,13 +34,13 @@ export interface TitleBarProps {
   commands?: TabCommands;
 }
 
-/** 标签的外形（DESIGN.md 第六节）：高 28、贴着标题栏底边、上圆角 4。 */
-const TAB_SHAPE = "flex h-7 items-center gap-1.5 rounded-t-sm text-xs";
+/** 标签的外形（DESIGN.md 第六节）：高 32、贴着标题栏底边、上圆角 8。 */
+const TAB_SHAPE = "flex h-8 items-center gap-1.5 rounded-t-lg text-menu";
 
-/** 当前所在的标签白底 + 品牌蓝文字；其余透明，悬停加一层半透明白底。 */
+/** 当前所在的标签与快捷访问栏连为一体；其余透明，悬停加一层半透明白底。 */
 const tabTone = (active: boolean) =>
   active
-    ? "bg-background font-medium text-primary"
+    ? "bg-secondary font-medium text-foreground"
     : "text-foreground hover:bg-background/60 hover:text-primary";
 
 /** 标签上键盘看得见的那一圈（画在标签里面，不压到下方的快捷访问栏）。 */
@@ -145,7 +145,7 @@ export function TitleBar({
         title={versionTip}
         className="flex h-full shrink-0 items-center gap-1.5 pr-4"
       >
-        <img src={mark} width={18} height={18} alt="" draggable={false} />
+        <img src={mark} width={24} height={24} alt="" draggable={false} />
         <span className="hidden text-sm font-semibold text-foreground sm:inline">
           {t("app.name")}
         </span>
@@ -228,7 +228,7 @@ export function TitleBar({
                     TAB_FOCUS,
                   )}
                 >
-                  <Icon name="doc" size={14} />
+                  <Icon name="doc" size={18} />
                   {editing === doc.id ? (
                     <input
                       autoFocus
@@ -270,13 +270,13 @@ export function TitleBar({
                       onCloseDoc(doc.id);
                     }}
                     className={cn(
-                      "ml-auto flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-tertiary hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "ml-auto flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-ribbon-ink hover:bg-border hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
                         ? "opacity-100"
                         : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
                     )}
                   >
-                    <Icon name="close" size={10} />
+                    <Icon name="close" size={14} className="text-current" />
                   </button>
                 </div>
               );
@@ -301,7 +301,7 @@ export function TitleBar({
           onClick={onNewDoc}
           className="mb-1 ml-2 mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-foreground hover:bg-background/60"
         >
-          <Icon name="plus" size={14} />
+          <Icon name="plus" size={18} className="text-current" />
         </button>
       </div>
       {menu && commands && (

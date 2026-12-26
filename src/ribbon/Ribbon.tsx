@@ -506,9 +506,9 @@ export function Ribbon({
                     toggleCollapsed();
                   }}
                   className={cn(
-                    "relative flex h-full items-center gap-0.5 px-2 text-xs text-foreground hover:text-primary",
+                    "relative flex h-full items-center gap-0.5 px-2 text-xs font-medium text-foreground hover:text-primary",
                     id === "ai" ? "xl:px-1.5" : "xl:px-4",
-                    selected && "font-medium text-primary",
+                    selected && "font-bold text-primary",
                     disabledTab && "text-disabled hover:text-disabled",
                   )}
                 >
@@ -517,14 +517,14 @@ export function Ribbon({
                     // 角标是装饰：不进选项卡的无障碍名称（否则读成「AIHOT」）
                     <span
                       aria-hidden="true"
-                      className="mt-0.5 self-start rounded-sm bg-gradient-to-r from-hero-from to-hero-to px-1 text-xs italic leading-3 text-white"
+                      className="mt-0.5 self-start rounded-r-full rounded-tl-full bg-gradient-to-r from-hero-to to-primary px-1 text-xs font-medium italic lowercase leading-3 text-white"
                     >
                       {t("tabs.aiBadge")}
                     </span>
                   )}
                   {selected && (
                     <span className={cn(
-                      "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary",
+                      "absolute inset-x-2 bottom-0 h-0.5 bg-primary",
                       id === "ai" ? "xl:inset-x-1.5" : "xl:inset-x-4",
                     )} />
                   )}

@@ -402,8 +402,8 @@ export function MaterialPane({
         pane === "template" && "xl:w-template-panel",
       )}
     >
-      <label className="flex h-8 shrink-0 items-center gap-1.5 rounded-sm border border-border px-2 focus-within:border-primary">
-        <Search size={15} className="shrink-0 text-tertiary" />
+      <label className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-panel-line px-2 hover:border-tertiary focus-within:border-primary">
+        <Search size={15} strokeWidth={2.5} className="shrink-0 text-tertiary" />
         <input
           className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-tertiary"
           type="search"
@@ -564,7 +564,10 @@ export function MaterialPane({
       <div
         ref={scroll}
         onScroll={(e) => memory.set(pane, { ...view, offset: e.currentTarget.scrollTop })}
-        className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-3"
+        className={cn(
+          "min-h-0 flex-1 space-y-2 overflow-y-auto pb-3",
+          pane === "sticker" && "-mr-3.5 pr-3.5 pt-px",
+        )}
       >
         <MaterialGroups.Provider
           value={{

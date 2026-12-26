@@ -99,8 +99,8 @@ function SearchBox({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="flex h-7 items-center gap-1.5 rounded-sm border border-border px-2 text-tertiary focus-within:border-primary">
-      <Icon name="search" size={14} />
+    <label className="flex h-guide-search items-center gap-1.5 rounded-md border border-panel-line px-2 text-tertiary hover:border-tertiary focus-within:border-primary">
+      <Icon name="search" size={15} strokeWidth={2.5} className="text-current" />
       <input
         type="search"
         placeholder={placeholder}
@@ -207,60 +207,63 @@ function DefaultGuide() {
 
   return (
     <div className="flex min-h-0 w-full flex-col">
-      <div role="tablist" className="grid h-8 shrink-0 grid-cols-2">
+      <div role="tablist" className="grid h-8 box-content shrink-0 grid-cols-2 border-b border-panel-line">
         <PanelTab
+          underline={false}
           label={t("panel.guide")}
           selected={tab === "guide"}
           onSelect={() => setTab("guide")}
         />
         <PanelTab
+          underline={false}
           label={t("panel.shortcuts")}
           selected={tab === "shortcuts"}
           onSelect={() => setTab("shortcuts")}
         />
       </div>
-      <div className="px-4 pt-3">
+      <div className="px-4 pt-4">
         <SearchBox placeholder={t("panel.search")} value={query} onChange={setQuery} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
         {tab === "guide" ? (
           <div className="px-4">
             {/* 面包屑：首页图标回到顶层列表（收起全部条目） */}
-            <div className="flex h-8 items-center gap-1 text-muted-foreground">
+            <div className="mt-4 flex h-6 items-center gap-1 font-medium text-foreground">
               <button
                 type="button"
                 title={t("panel.home")}
                 aria-label={t("panel.home")}
-                aria-disabled={!pages && expanded === null}
+                aria-disabled={!pages && expanded === null && !query}
                 onClick={() => { setOpen(null); setPages(false); setQuery(""); }}
-                className="flex h-5 w-5 items-center justify-center rounded-sm text-foreground hover:bg-secondary hover:text-primary"
+                className="flex size-6 items-center justify-center rounded-sm text-ribbon-ink hover:bg-secondary hover:text-primary"
               >
-                <Icon name="home" size={14} />
+                <Icon name="home" size={17} className="text-current" strokeWidth={2.5} />
               </button>
               <Icon name="chevronRight" size={10} className="text-tertiary" />
+              {!pages && !expanded && <span>{t("panel.howToTitle")}</span>}
               {pages && <span>{t("ribbon.groups.pageSetup")}</span>}
               {expanded && (
                 <span className="truncate text-xs text-foreground">{t(`panel.${expanded}`)}</span>
               )}
             </div>
-            <h3 className="text-base font-semibold text-foreground">{t(pages ? "ribbon.groups.pageSetup" : "panel.howToTitle")}</h3>
+            <h3 className="mt-4 text-sm font-bold text-foreground">{t(pages ? "ribbon.groups.pageSetup" : "panel.howToTitle")}</h3>
             {pages ? <PageGuide needle={needle} /> : entries.length === 0 && !showPages ? (
               <p className="mt-3 text-sm text-muted-foreground">
                 {t("panel.noResults", { query: query.trim() })}
               </p>
             ) : (
-              <ul className="mt-3 text-sm text-foreground">
+              <ul className="mt-3 text-xs font-medium text-foreground">
                 {entries.map((entry) => {
                   const isOpen = entry.id === expanded;
                   return (
-                    <li key={entry.id} className="mt-1 first:mt-0">
+                    <li key={entry.id}>
                       <button
                         type="button"
                         aria-expanded={isOpen}
                         aria-controls={`guide-steps-${entry.id}`}
                         onClick={() => setOpen(isOpen ? null : entry.id)}
                         className={cn(
-                          "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-secondary",
+                          "flex min-h-8 w-full items-center gap-1.5 rounded-sm pl-0.5 py-1 text-left hover:bg-secondary hover:text-primary",
                           isOpen && "bg-accent text-primary",
                         )}
                       >

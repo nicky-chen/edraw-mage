@@ -29,7 +29,7 @@ export function ArtworkTile({
   return (
     <button
       type="button"
-      className={`flex aspect-square min-w-0 bg-secondary/60 items-center justify-center rounded-md border border-transparent hover:border-primary hover:bg-accent focus-visible:ring-1 focus-visible:ring-primary ${illustration ? "p-0" : "p-1"}`}
+      className={`relative flex aspect-square min-h-0 min-w-0 bg-shelf-tile items-center justify-center rounded-md border border-transparent hover:border-primary hover:bg-accent focus-visible:ring-1 focus-visible:ring-primary ${illustration ? "p-0" : "p-1"}`}
       data-preview-name={source ? undefined : name}
       title={source ? name : undefined}
       aria-label={name}
@@ -46,7 +46,7 @@ export function ArtworkTile({
         src={item.data_url}
         alt=""
         draggable={false}
-        className={illustration ? "size-full object-contain" : "size-7 max-w-full object-contain"}
+        className={illustration ? "absolute inset-0 size-full object-contain" : "size-7 max-w-full object-contain"}
       />
     </button>
   );

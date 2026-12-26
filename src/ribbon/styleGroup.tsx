@@ -499,11 +499,15 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
               disabled={disabled}
               onClick={() => onPick(preset)}
               className={cn(
-                "flex h-quick-thumb w-quick-thumb shrink-0 snap-start items-center justify-center rounded-sm disabled:opacity-50",
-                active ? "ring-2 ring-primary ring-offset-1" : "hover:ring-1 hover:ring-primary",
+                "flex h-quick-thumb w-quick-thumb shrink-0 snap-start items-center justify-center rounded-sm disabled:border disabled:border-scrollbar-thumb disabled:bg-background disabled:text-ribbon-arrow",
+                active ? "ring-2 ring-primary ring-offset-1" : "enabled:hover:ring-1 enabled:hover:ring-primary",
               )}
             >
-              <QuickStyleThumb preset={preset} kind={kind} gradientId={gradientId + preset.id} />
+              {disabled ? (
+                <span aria-hidden className="font-medium">Abc</span>
+              ) : (
+                <QuickStyleThumb preset={preset} kind={kind} gradientId={gradientId + preset.id} />
+              )}
             </button>
           );
         })}

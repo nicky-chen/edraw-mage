@@ -171,7 +171,7 @@ export function WorkspaceGuide({
   };
   return (
     <div className="flex min-h-0 w-full flex-col text-xs">
-      <div className="flex shrink-0 border-b">
+      <div className="relative flex shrink-0 border-b border-panel-line">
       <div role="tablist" className="grid h-8 flex-1 grid-cols-2">
         {[false, true].map((next) => (
           <button
@@ -179,7 +179,7 @@ export function WorkspaceGuide({
             role="tab"
             key={String(next)}
             aria-selected={video === next}
-            className="aria-selected:font-semibold aria-selected:text-primary hover:bg-menu-hover"
+            className="aria-selected:font-bold aria-selected:text-primary hover:bg-menu-hover"
             onClick={() => tab(next)}
             onKeyDown={(e) => {
               if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
@@ -194,12 +194,12 @@ export function WorkspaceGuide({
           </button>
         ))}
       </div>
-      <button type="button" className="flex size-8 items-center justify-center rounded-sm hover:bg-menu-hover" onClick={()=>a.openPanel(null)}
+      <button type="button" className="absolute right-0 flex size-8 items-center justify-center rounded-sm hover:bg-menu-hover" onClick={()=>a.openPanel(null)}
         aria-label={t("interaction.hideGuide")} title={t("interaction.hideGuide")}><Icon name="chevronsRight" size={16}/></button>
       </div>
       <div className="px-4 pt-4">
-        <label className="flex h-8 items-center gap-1.5 rounded-md border border-border px-2 text-tertiary focus-within:border-primary">
-          <Icon name="search" size={14} />
+        <label className="flex h-guide-search items-center gap-1.5 rounded-md border border-panel-line px-2 text-tertiary hover:border-tertiary focus-within:border-primary">
+          <Icon name="search" size={15} strokeWidth={2.5} className="text-current" />
           <input
             type="search"
             value={query}
@@ -212,14 +212,14 @@ export function WorkspaceGuide({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-4" key={section + String(video)}>
         <div className="px-4">
-          <div className="mt-4 flex h-6 items-center gap-1">
+          <div className="mt-4 flex h-6 items-center gap-1 font-medium">
             <button
               type="button"
               aria-label={t("panel.home")}
               className="flex h-6 w-6 items-center justify-center rounded-sm hover:bg-secondary"
               onClick={() => navigate("")}
             >
-              <Icon name="home" size={17} />
+              <Icon name="home" size={17} strokeWidth={2.5} className="text-ribbon-ink" />
             </button>
             {section && (
               <>
@@ -228,7 +228,7 @@ export function WorkspaceGuide({
               </>
             )}
           </div>
-          <h3 className="mt-4 text-sm font-semibold">
+          <h3 className="mt-4 text-sm font-bold">
             {video ? t("guide.video") : section ? heading : t("panel.guide")}
           </h3>
           {section === "pages" && <PageGuide needle={needle} />}
@@ -244,7 +244,7 @@ export function WorkspaceGuide({
                   <li key={id}>
                     <button
                       type="button"
-                      className="flex h-8 w-full items-center gap-1.5 rounded-sm pl-0.5 text-left hover:bg-secondary hover:text-primary"
+                      className="flex min-h-8 w-full items-center gap-1.5 rounded-sm pl-0.5 text-left font-medium hover:bg-secondary hover:text-primary"
                       aria-expanded={section || video ? expanded : undefined}
                       onClick={() => {
                         if (!section && !video) navigate(id);

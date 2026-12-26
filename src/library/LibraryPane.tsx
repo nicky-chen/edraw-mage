@@ -628,8 +628,8 @@ export function LibraryPane({
       onKeyDown={materialKeys}
     >
       <div className="px-4">
-        <div className="mt-3 flex h-8 items-center gap-1.5 rounded-sm border border-border bg-background px-2 text-tertiary focus-within:border-primary">
-          <Icon name="search" size={16} className="text-tertiary" />
+        <div className="mt-4 flex h-8 items-center gap-1.5 rounded-md border border-panel-line bg-background px-2 text-tertiary hover:border-tertiary focus-within:border-primary">
+          <Icon name="search" size={15} strokeWidth={2.5} className="text-tertiary" />
           <input
             type="search"
             ref={searchField}

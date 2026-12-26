@@ -61,7 +61,7 @@ export function RightRail({
         )
           event.stopPropagation();
       }}
-      className="flex w-right-strip shrink-0 flex-col items-center border-l border-border bg-background"
+      className="flex w-right-strip shrink-0 flex-col items-center border-l border-panel-line bg-background text-ribbon-ink"
     >
       <button
         type="button"
@@ -69,18 +69,19 @@ export function RightRail({
         aria-label={active === null && !chart?.active ? t("panel.expand") : t("panel.collapse")}
         aria-expanded={active !== null || !!chart?.active}
         onClick={toggle}
-        className="flex h-8 shrink-0 w-full items-center justify-center text-foreground hover:text-primary"
+        className="flex h-8 shrink-0 w-full items-center justify-center hover:text-primary"
       >
         <Icon
           name={active === null && !chart?.active ? "chevronsLeft" : "chevronsRight"}
-          size={18}
+          size={22}
+          className="text-current"
           strokeWidth={2.5}
         />
       </button>
-      <div className="flex min-h-0 w-full flex-col gap-2.5 overflow-y-auto pt-1.5">
+      <div className="flex min-h-0 w-full flex-col gap-2.5 overflow-y-auto">
         {chart && <button type="button" title={t("chartEdit.edit")} aria-label={t("rail.chart")}
           aria-pressed={chart.active} onClick={chart.toggle}
-          className={cn("flex h-strip-item shrink-0 w-full items-center justify-center", chart.active?"bg-primary text-primary-foreground":"text-foreground hover:text-primary")}>
+          className={cn("flex h-strip-item shrink-0 w-full items-center justify-center", chart.active?"bg-primary text-primary-foreground":"hover:text-primary")}>
           <Icon name="chart" size={20} className={chart.active?"text-primary-foreground":undefined}/>
         </button>}
         {PANEL_ITEMS.map(({ id, icon }) => {
@@ -99,14 +100,14 @@ export function RightRail({
                 "flex h-strip-item shrink-0 w-full items-center justify-center",
                 selected
                   ? "bg-primary text-primary-foreground"
-                  : "text-foreground hover:text-primary",
+                  : "hover:text-primary",
               )}
             >
               <Icon
                 name={icon}
-                size={20}
-                strokeWidth={2}
-                className={selected ? "text-primary-foreground" : undefined}
+                size={22}
+                strokeWidth={2.2}
+                className="text-current"
               />
             </button>
           );

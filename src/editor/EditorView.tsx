@@ -2245,7 +2245,7 @@ export function EditorView({
           )}
           {!ai.task && !chartDock && visiblePanel && (
             <aside data-editor-panel={panel} className={cn("flex shrink-0 flex-col border-l border-border bg-background",
-              panel === "properties" || (workspace && panel==="guide") ? "w-properties-panel" : panel === "guide" ? "w-right-panel" : "w-style-panel")}>
+              panel === "properties" || panel === "guide" ? "w-properties-panel" : "w-style-panel")}>
               {panel === "properties" && scene ? (
                 <ShapeDataPanel scene={scene} apply={action=>session.arrange(action,zoom)} item={selectionCount===1?selectionFocus:null}
                   key={selectionCount===1?selectionFocus?.id:scene.page.id}

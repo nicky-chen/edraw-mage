@@ -32,6 +32,9 @@
     --disabled: 0 0% 73%; /* 不可用状态的图标与文字 */
     --badge: 29 88% 56%; /* 「NEW」角标底色 #f28b2b */
     --menu-hover: 225 27% 94%;
+    --rail-active: 210 100% 96%;
+    --panel-line: 0 0% 92%;
+    --shelf-tile: 225 33% 98%;
     --ribbon-ink: 0 0% 26%;
     --ribbon-arrow: 0 0% 47%;
     --accent: 210 100% 93%; /* 选中底色 #d9ecff */
@@ -169,7 +172,15 @@ html:lang(en) .save-symbol-label { display: none; }
   }
 }
 
-[data-ribbon-tab="home"] > div { @apply my-1.5 h-auto; }
+[data-ribbon-tab="home"] > div { @apply my-1.5 h-auto border-transparent; }
+[data-ribbon-tab="home"] > div:not(:first-child)::before {
+  content: "";
+  @apply absolute inset-y-1 -left-px w-px bg-panel-line;
+}
+[data-ribbon-tab="home"] > div:last-child::after {
+  content: "";
+  @apply absolute inset-y-1 right-0 w-px bg-panel-line;
+}
 [data-ribbon-tab="home"] > div > div:first-child { @apply pt-0; }
 /* 工具绘图图标与功能区同色，复选框和文字各按弹层的列宽对齐。 */
 .tool-popup {
@@ -277,7 +288,7 @@ html:lang(en) .save-symbol-label { display: none; }
 @media (min-width: 1440px) {
   [data-ribbon-tab="home"] > div:has(.style-tools) { @apply pl-4 pr-1.5; }
   [data-ribbon-tab="home"] > div:has(.style-tools) > div:first-child { @apply gap-1; }
-  .quick-strip { @apply h-design-action pl-1.5 pr-1; }
+  .quick-strip { @apply h-style-strip pl-1.5 pr-1; }
   .quick-strip > div:last-child { @apply w-5; }
   .style-tools > div > [data-split] > button:first-child,
   .arrange-actions > div > button,

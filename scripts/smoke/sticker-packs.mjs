@@ -33,6 +33,9 @@ try {
     const undo = page.getByRole("button", { name: "撤销", exact: true }).first();
     const seen = new Set();
     await covers.first().waitFor();
+    const origin = await shelf.boundingBox();
+    const first = await covers.first().boundingBox();
+    assert.deepEqual([first.x - origin.x, first.y - origin.y], [16, 141]);
     const keys = await covers.evaluateAll((nodes) => nodes.map((n) => n.dataset.stickerPack));
     assert.equal(keys.length, 10);
     for (const key of keys) {
@@ -44,6 +47,8 @@ try {
       const back = shelf.locator("[data-pack-back]");
       await back.waitFor();
       const tiles = shelf.locator('button[draggable="true"]');
+      const tile = await tiles.first().boundingBox();
+      assert.deepEqual([tile.x, tile.y, tile.width, tile.height], [first.x, first.y, 40, 40]);
       const all = await tiles.locator("img").evaluateAll(async (images) => {
         await Promise.all(images.map((i) => i.decode()));
         return images.map((i) => i.src);

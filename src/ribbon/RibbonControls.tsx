@@ -171,11 +171,11 @@ export function RibbonGroup({
   className?: string;
 }) {
   return (
-    <div className="relative flex h-full shrink-0 flex-col border-l border-border px-2 first:border-l-0">
+    <div className="relative flex h-full shrink-0 flex-col border-l border-panel-line px-2 first:border-l-0">
       <div className={cn("flex min-h-0 flex-1 items-start gap-0.5 pt-1", className)}>
         {children}
       </div>
-      <div className="flex h-5 items-center justify-center text-xs text-tertiary">{label}</div>
+      <div className="flex h-5 items-center justify-center text-xs font-medium text-ribbon-arrow">{label}</div>
       {launcher === true && (
         <span className="absolute bottom-1 right-0.5 text-tertiary" aria-hidden="true">
           <Icon name="launcher" size={10} />

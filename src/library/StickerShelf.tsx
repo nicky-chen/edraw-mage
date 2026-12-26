@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronLeft, Sparkles } from "lucide-react";
+import { ChevronLeft, Sparkles } from "lucide-react";
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
+import { Icon } from "@/components/icons/Icon";
 import { AiContext } from "@/components/LocalAi";
 import { ArtworkTile } from "./ArtworkTile";
 import { MaterialGroup } from "./MaterialGroup";
@@ -21,8 +22,8 @@ export function StickerHeader({
   const ai = useContext(AiContext);
   return (
     <>
-      <div className="-mx-4 flex h-9 shrink-0 items-center justify-between border-b border-border px-4 pb-1">
-        <h2 className="font-semibold">{t("rail.sticker")}</h2>
+      <div className="-mx-4 flex h-9 shrink-0 items-center justify-between border-b border-panel-line px-4 pb-1">
+        <h2 className="font-bold">{t("rail.sticker")}</h2>
         <button
           type="button"
           disabled={!!ai.task}
@@ -47,15 +48,15 @@ export function StickerHeader({
           data-pack-back
           aria-label={t("shelf.backToPacks") + " · " + t(`shelf.${pack}`)}
           onClick={back}
-          className="flex h-8 shrink-0 items-center gap-1 self-start rounded-sm font-semibold hover:text-primary"
+          className="flex h-8 shrink-0 items-center gap-1 self-start rounded-sm font-bold hover:text-primary"
         >
-          <ChevronLeft size={14} aria-hidden />
+          <ChevronLeft className="-ml-0.5" size={14} strokeWidth={2.5} aria-hidden />
           {t(`shelf.${pack}`)}
         </button>
       ) : (
-        <label className="relative flex h-8 shrink-0 items-center gap-1 self-start rounded-sm font-semibold hover:text-primary focus-within:ring-1 focus-within:ring-primary">
+        <label className="relative flex h-8 shrink-0 items-center gap-1 self-start rounded-sm font-bold hover:text-primary focus-within:ring-1 focus-within:ring-primary">
           <span aria-hidden>{category ? t(`shelf.${category}`) : t("rail.all")}</span>
-          <ChevronDown size={12} aria-hidden className="text-muted-foreground" />
+          <Icon name="menuTriangle" size={9} className="text-tertiary" />
           <select
             aria-label={t("rail.stickerCategory")}
             value={category}
@@ -97,16 +98,16 @@ export function StickerShelf({
             data-material-action
             data-sticker-pack={key}
             onClick={() => enter(key)}
-            className="group min-w-0 rounded-md text-left focus-visible:ring-1 focus-visible:ring-primary"
+            className="group min-w-0 rounded-md text-left focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary"
           >
-            <span className="grid aspect-square grid-cols-3 grid-rows-3 place-items-center rounded-md border border-transparent bg-secondary/60 p-1 group-hover:border-primary group-hover:bg-accent">
+            <span className="grid aspect-square grid-cols-3 grid-rows-3 place-items-center rounded-md border border-transparent bg-shelf-tile p-1 group-hover:border-primary group-hover:bg-accent">
               {items.slice(0, 9).map((item) => (
                 <img
                   key={item.id}
                   src={item.data_url}
                   alt=""
                   draggable={false}
-                  className="size-4 object-contain"
+                  className="size-5 object-contain"
                 />
               ))}
             </span>

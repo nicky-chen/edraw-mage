@@ -361,8 +361,8 @@ function Scrollbar({ vertical, track, visible, range, fraction, label, onChange 
       <span
         className={
           vertical
-            ? "absolute left-1/2 w-1.5 -translate-x-1/2 rounded-full bg-scrollbar-thumb"
-            : "absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-scrollbar-thumb"
+            ? "absolute left-1/2 w-2.5 -translate-x-1/2 rounded-full bg-scrollbar-thumb"
+            : "absolute top-1/2 h-2.5 -translate-y-1/2 rounded-full bg-scrollbar-thumb"
         }
         style={vertical ? { top: start, height: thumb } : { left: start, width: thumb }}
       />

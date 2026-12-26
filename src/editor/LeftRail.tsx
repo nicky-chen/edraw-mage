@@ -50,7 +50,7 @@ export function LeftRail({
   const { t } = useTranslation();
   return (
     <nav
-      className="flex w-rail shrink-0 flex-col items-center border-r border-border bg-background"
+      className="flex w-rail shrink-0 flex-col items-center border-r border-panel-line bg-background"
       aria-label={t("rail.nav")}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -97,9 +97,9 @@ export function LeftRail({
         aria-label={collapsed ? t("rail.expand") : t("rail.collapse")}
         aria-expanded={!collapsed}
         onClick={onToggleCollapse}
-        className="flex h-10 shrink-0 w-full items-center justify-center text-foreground hover:text-primary"
+        className="flex h-10 shrink-0 w-full items-center justify-center text-ribbon-ink hover:text-primary"
       >
-        <Icon name={collapsed ? "chevronsRight" : "chevronsLeft"} size={20} strokeWidth={2.5} />
+        <Icon name={collapsed ? "chevronsRight" : "chevronsLeft"} size={22} strokeWidth={2.5} className="text-current" />
       </button>
       <div className="flex min-h-0 max-h-rail-list w-full flex-1 flex-col items-center justify-between gap-1 overflow-y-auto">
         {RAIL_ITEMS.map(({ id, icon }) => {
@@ -116,17 +116,17 @@ export function LeftRail({
               aria-pressed={selected}
               onClick={() => onSelect(id)}
               className={cn(
-                "group flex h-rail-item w-full shrink-0 flex-col items-center text-xs leading-4",
+                "group flex h-rail-item w-full shrink-0 flex-col items-center text-xs font-medium leading-4",
                 selected ? "text-primary" : "text-foreground",
               )}
             >
               <span
                 className={cn(
                   "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
-                  selected ? "bg-accent" : "group-hover:bg-secondary",
+                  selected ? "bg-rail-active" : "text-ribbon-ink group-hover:bg-secondary group-hover:text-primary",
                 )}
               >
-                <Icon name={icon} size={20} className="text-current" />
+                <Icon name={icon} size={id === "sticker" ? 22 : 20} className="text-current" />
               </span>
               <span>{label}</span>
             </button>

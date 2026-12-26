@@ -109,8 +109,13 @@ describe("操作指南面板", () => {
     fireEvent.change(search(), { target: { value: "泳道" } });
     expect(screen.queryByRole("button", { name: "从头开始创建流程图" })).not.toBeInTheDocument();
     expect(stepsFor("从头开始创建流程图")).toBeNull();
-    // 面包屑回到顶层
-    expect(screen.getByRole("button", { name: "首页" })).toHaveAttribute("aria-disabled", "true");
+    // 仍有搜索词，面包屑首页可以回到未筛选的列表。
+    const home = screen.getByRole("button", { name: "首页" });
+    expect(home).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(home);
+    expect(search()).toHaveValue("");
+    expect(home).toHaveAttribute("aria-disabled", "true");
+    expect(stepsFor("从头开始创建流程图")).toBeNull();
   });
 
   it("搜索命中步骤文字时，展开后步骤都在", () => {

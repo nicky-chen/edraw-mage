@@ -10,6 +10,7 @@ import type { Point } from "@/lib/types/bindings/Point";
 import type { SmartRule } from "@/lib/types/bindings/SmartRule";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 import {
+  Search,
   Circle,
   Diamond,
   Triangle,
@@ -191,18 +192,21 @@ export function TextPane({
       data-pane="text"
       onKeyDown={materialKeys}
     >
-      <input
-        type="search"
-        aria-label={search}
-        placeholder={search}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          body.current?.scrollTo?.(0, 0);
-        }}
-        onKeyDown={(e) => clearMaterialSearch(e, query ? () => setQuery("") : undefined)}
-        className="h-8 shrink-0 rounded-sm border border-border bg-background px-2 outline-none focus:border-primary"
-      />
+      <label className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-panel-line px-2 hover:border-tertiary focus-within:border-primary">
+        <Search size={15} strokeWidth={2.5} className="shrink-0 text-tertiary" />
+        <input
+          type="search"
+          aria-label={search}
+          placeholder={search}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            body.current?.scrollTo?.(0, 0);
+          }}
+          onKeyDown={(e) => clearMaterialSearch(e, query ? () => setQuery("") : undefined)}
+          className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-tertiary"
+        />
+      </label>
       <div
         ref={body}
         onScroll={(e) => {

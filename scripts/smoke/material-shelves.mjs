@@ -25,11 +25,30 @@ try {
       const rail = p.getByRole("navigation", { name: "左侧工具栏" });
       const pane = p.locator("aside[data-pane]");
       const search = pane.getByRole("searchbox");
+      const activeDoc = p.locator("[data-doc-id][aria-selected=true]");
+      assert.equal((await activeDoc.boundingBox()).height, 32);
+      const right = p.locator("nav.w-right-strip");
+      const guideButton = button(right, "操作指南");
+      if ((await guideButton.getAttribute("aria-pressed")) !== "true") await guideButton.click();
+      const guide = p.locator('[data-editor-panel="guide"]');
+      await guide.waitFor();
+      assert.equal((await guide.boundingBox()).width, 399);
+      assert.equal((await guide.getByRole("searchbox").locator("..").boundingBox()).height, 34);
+      const stripBox = await right.boundingBox();
+      const guideBox = await guideButton.boundingBox();
+      assert.deepEqual([stripBox.width, guideBox.width, guideBox.height, guideBox.y - stripBox.y],
+        [36, 35, 35, 167]);
+      await guideButton.click();
+      await guide.waitFor({ state: "detached" });
       const choose = async (name, id) => {
         const tab = button(rail, name);
         if ((await tab.getAttribute("aria-pressed")) !== "true") await tab.click();
         await p.locator('aside[data-pane="' + id + '"]').waitFor();
         await search.waitFor();
+        const searchBox = await search.locator("..").boundingBox();
+        const panelBox = await pane.boundingBox();
+        assert.deepEqual([searchBox.x - panelBox.x, searchBox.y - panelBox.y,
+          searchBox.width, searchBox.height], [16, 16, panelBox.width - 32, 32], id);
         assert(await pane.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), id);
         if (process.env.EM_SHOTS)
           await pane.screenshot({ path: join(process.env.EM_SHOTS, id + ".png") });
@@ -115,7 +134,9 @@ try {
       assert.equal(await packs.first().locator("img").count(), 9);
       const faceCover = await packs.nth(2).boundingBox();
       const secondCover = await packs.nth(1).boundingBox();
-      assert(faceCover.y > secondCover.y && faceCover.x < secondCover.x);
+      const cover = await packs.first().locator("span").first().boundingBox();
+      assert.deepEqual([cover.width, cover.height, secondCover.x - cover.x, faceCover.y - cover.y],
+        [88, 88, 96, 118]);
       const beforePacks = await call("scene_get", { zoom: 1 });
       await search.press("ArrowDown");
       await p.keyboard.press("ArrowDown");
@@ -124,6 +145,21 @@ try {
       const back = pane.locator("[data-pack-back]");
       await back.waitFor();
       assert.equal(await icons.count(), 30);
+      const grid = await icons.evaluateAll((buttons) => buttons.map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x, y, width, height };
+      }));
+      const bounds = await pane.boundingBox();
+      // 上一步保留了选中的图片，「替换」一行高 28，加上下方 8 的留白。
+      assert(await pane.getByRole("checkbox").isVisible());
+      assert.equal(cover.y, bounds.y + 141 + 28 + 8);
+      for (const [i, tile] of grid.entries()) {
+        assert.deepEqual(tile, {
+          x: bounds.x + 16 + 48 * (i % 4),
+          y: cover.y + 48 * Math.floor(i / 4),
+          width: 40, height: 40,
+        });
+      }
       if (process.env.EM_SHOTS)
         await pane.screenshot({ path: join(process.env.EM_SHOTS, "faces.png") });
       await choose("图标", "icon");

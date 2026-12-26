@@ -163,7 +163,10 @@ describe("设计基线 · 尺寸与间距", () => {
       colorstrip: 18,
       "color-scope": 30,
       "color-swatch": 14,
-      "right-strip": 35,
+      "right-strip": 36,
+      "guide-search": 34,
+      "properties-panel": 399,
+      "style-strip": 58,
       "right-panel": 361,
       "search-box": 365,
       "start-sidebar": 207,
@@ -269,8 +272,8 @@ describe("设计基线 · 尺寸与间距", () => {
       "| 标尺 | 厚 18",
       "| 滚动条 | 15",
       "| 取色色带 | 高 18",
-      "| 右侧图标条 | 宽 35",
-      "| 右侧面板 | 宽 361",
+      "| 右侧图标条 | 宽 36",
+      "| 右侧面板 | 宽 399",
       "搜索框 365×24",
       "| 边栏 | 宽 207",
       "主按钮宽 166",
@@ -329,7 +332,8 @@ describe("设计基线 · 左栏禁用态与库目录对话框", () => {
     expect(designDoc).toContain("八个内容分栏");
     expect(rail.match(/icon: "rail/g)).toHaveLength(8);
     expect(rail).toContain("overflow-y-auto");
-    expect(rail).toContain("name={icon} size={20}");
+    expect(rail).toContain('name={icon} size={id === "sticker" ? 22 : 20}');
+    expect(rail).toContain('selected ? "bg-rail-active"');
     const drawings = read("src/components/icons/customIcons.tsx");
     expect(drawings.match(/^  rail\w+: /gm)).toHaveLength(8);
     expect(rail).not.toContain("available: false");
@@ -498,7 +502,7 @@ describe("设计基线 · 选项对话框、右侧图标条与放映层", () => 
     for (const phrase of [
       "幻灯片演示层是 `fixed inset-0`",
       "静止 3 秒后连同鼠标指针一起隐藏",
-      "自上而下只有 折叠 / 展开按钮、样式、操作指南三个按钮",
+      "右栏默认依次显示样式、属性、幻灯片和操作指南",
       "收起后再展开回到上次的面板",
       "左侧是分组导航（宽 160，`w-40`）",
       "底部按钮行高 56（`h-14`）",
@@ -557,7 +561,7 @@ describe("设计基线 · 文档标签条与「打开」对话框", () => {
       "**文档标签条**（`app-shell/TitleBar.tsx`，多文档）",
       "是 `tablist`（名称「文档标签」）",
       "「+」（新建文档，永远可见）",
-      "标签高 28（`h-7`）、贴着标题栏底边、上圆角 4（`rounded-t-sm`）",
+      "标签高 32（`h-8`）、贴着标题栏底边、上圆角 8（`rounded-t-lg`）",
       "停在首页时高亮的只有首页标签",
       "关闭按钮的可读名称带上文档标题",
       "标签最宽 256，`max-w-64`",
@@ -576,18 +580,18 @@ describe("设计基线 · 文档标签条与「打开」对话框", () => {
     }
   });
 
-  it("标签条：tablist + tab，只有所在的那一个选中；高 28、上圆角 4；关闭按钮的名称带标题", () => {
+  it("标签条：tablist + tab，只有所在的那一个选中；高 32、上圆角 8；关闭按钮的名称带标题", () => {
     expect(titleBar).toContain('role="tablist"');
     expect(titleBar).toContain('aria-label={t("doc.tabs")}');
     expect(titleBar).toContain(
-      'const TAB_SHAPE = "flex h-7 items-center gap-1.5 rounded-t-sm text-xs"',
+      'const TAB_SHAPE = "flex h-8 items-center gap-1.5 rounded-t-lg text-menu"',
     );
     expect(titleBar).toContain("aria-selected={homeActive}");
     // 停在首页时文档标签都不算选中
     expect(titleBar).toContain("const active = !homeActive && doc.id === currentId");
     expect(titleBar).toContain('t("doc.closeTab", { title: doc.title })');
-    // 当前标签白底 + 品牌蓝文字；其余悬停是一层半透明白底
-    expect(titleBar).toContain('"bg-background font-medium text-primary"');
+    // 当前标签延续快捷访问栏底色；其余悬停是一层半透明白底
+    expect(titleBar).toContain('"bg-secondary font-medium text-foreground"');
     expect(titleBar).toContain("hover:bg-background/60");
     // 关闭按钮：非当前标签平时透明，悬停 / 键盘聚焦到标签时才出现
     expect(titleBar).toContain("opacity-0 group-hover:opacity-100 group-focus-within:opacity-100");
