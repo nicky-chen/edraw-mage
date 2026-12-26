@@ -1,3 +1,5 @@
+import { selectionKinds } from "./drawingTools";
+import { hasSelectableKind, canSaveSymbol } from "@/lib/selectionCaps";
 import { shortcutCommands } from "./commandSearch";
 import { pasteAvailable, toggleBrush } from "./clipboardTools";
 import { Fragment, createContext, useContext, useEffect, useRef, useState } from "react";
@@ -27,10 +29,13 @@ type Keys = NonNullable<AppSettings["key_bindings"]>;
 type Command = [string, string, (actions: EditorActions) => void];
 const basic: Command[] = [
   ["brush", "ribbon.formatPainter", toggleBrush],
-  ["lines", "menu.selectAllConnectors", (a) => a.selectByKind(["connector"])],
-  ["shapes", "menu.selectAllShapes", (a) => a.selectByKind(["shape"])],
-  ["texts", "menu.selectAllTexts", (a) => a.selectByKind(["text"])],
-  ["symbol", "ribbon.saveSymbol", (a) => a.saveSelectionAsSymbol()],
+  ...selectionKinds.map<Command>(([kind, key]) => [
+    kind === "connector" ? "lines" : kind + "s", key,
+    (a) => { if (hasSelectableKind(a.scene, kind)) a.selectByKind([kind]); },
+  ]),
+  ["symbol", "ribbon.saveSymbol", (a) => {
+    if (canSaveSymbol(a.scene)) a.saveSelectionAsSymbol();
+  }],
 ];
 // 设置库中的旧标识保持不变，新增操作直接沿用命令表标识。
 const legacy: Record<string, string> = {

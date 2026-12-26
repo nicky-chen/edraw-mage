@@ -10,7 +10,8 @@ import { protectionSections } from "@/lib/selectionCaps";
 
 import { readQuickAccess } from "./QuickAccess";
 import { Ribbon } from "./Ribbon";
-import { makeActions, testScene, type TestActions } from "./testActions";
+import { shortcutCommands } from "./commandSearch";
+import { callCount, makeActions, testScene, type TestActions } from "./testActions";
 
 const COLLAPSED_KEY = "editor.ribbonCollapsed";
 const SEARCH_PLACEHOLDER = "搜索功能、素材和帮助…";
@@ -423,6 +424,67 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
       expect(actions.openAttachments).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
+    }
+  });
+
+  it("快捷键逐行录制后均能分发，禁用项拦住按键且不发动作", async () => {
+    const read = vi.spyOn(ipc, "appSettingsGet").mockResolvedValue({} as Awaited<ReturnType<typeof ipc.appSettingsGet>>);
+    const write = vi.spyOn(ipc, "appSettingsSet").mockImplementation(async (settings) => settings);
+    try {
+      const { rerender } = renderRibbon();
+      fireEvent.click(screen.getByRole("button", { name: "帮助" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "键盘快捷键" }));
+      fireEvent.click(screen.getByRole("button", { name: "自定义快捷键" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "自定义快捷键" }));
+      const rows = dialog.getAllByRole("button", { pressed: false });
+      const keys = [false, true].flatMap(ctrlKey => [false, true].flatMap(shiftKey =>
+        [..."abcdefghijklmnopqrstuvwxyz0123456789"].map(key => ({ key, ctrlKey, shiftKey, altKey: true })),
+      )).filter(e => !e.ctrlKey || e.shiftKey || e.key !== "v");
+      rows.forEach((row, i) => fireEvent.keyDown(row, keys[i]));
+      fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+      await screen.findByRole("button", { name: "自定义快捷键" });
+      fireEvent.keyDown(document, { key: "Escape" });
+      const entries = write.mock.calls[0][0].key_bindings!;
+      expect(entries).toHaveLength(rows.length);
+      const base = testScene();
+      const shape = { ...base.items[0], text_style: base.text_defaults };
+      const selected = (ids: string[], locked = false) => testScene({
+        items: [
+          ...["e1", "e2", "e3"].map(id => ({ ...shape, id, locked })),
+          { ...shape, id: "line", kind: "connector" }, { ...shape, id: "text", kind: "text" },
+        ],
+        selection: { ids, all_locked: locked, can_boolean: ids.length > 1 },
+        outline: [],
+      });
+      const executed = new Set<string>();
+      for (const scene of [base, selected(["e1"]), selected(["e1", "e2", "e3"]), selected(["e1"], true)]) {
+        const actions = makeActions({
+          scene, canRestoreView: scene !== base,
+          setAvoidObstacles: vi.fn(), setTextDefaults: vi.fn(), setTextProps: vi.fn(),
+        });
+        rerender(<Harness actions={actions} spies={spies()} />);
+        const disabled = new Set(scene === base ? ["lines", "texts", "brush", "symbol"] : []);
+        if (scene.selection?.all_locked) disabled.add("shapes");
+        if (scene.selection?.ids.length !== 1) disabled.add("symbol");
+        for (const cmd of shortcutCommands) {
+          if (cmd.available && !cmd.available(actions)) disabled.add(cmd.id);
+        }
+        for (const [i, [id]] of entries.entries()) {
+          if (id === "table") continue;
+          const before = callCount(actions);
+          expect(fireEvent.keyDown(window, keys[i]), id).toBe(false);
+          const called = callCount(actions) > before;
+          expect(called, id).toBe(!disabled.has(id));
+          if (called) executed.add(id);
+        }
+      }
+      expect(entries.filter(([id]) => id !== "table" && !executed.has(id))).toEqual([]);
+      const table = entries.findIndex(([id]) => id === "table");
+      expect(fireEvent.keyDown(window, keys[table])).toBe(false);
+      expect(screen.getByRole("dialog")).toBeVisible();
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
     }
   });
 
