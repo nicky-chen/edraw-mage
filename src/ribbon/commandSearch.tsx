@@ -682,6 +682,8 @@ const COMMANDS: CommandEntry[] = [
   })),
   ...booleanActions.map<CommandEntry>(([key,,operation])=>({
     id:"symbols."+key, tab:"symbols", groupKey:"ribbon.groups.boolean",
+    keywords: operation === "clip_top" ? ["剪裁顶层", "裁剪上層"] :
+      operation === "clip_bottom" ? ["裁剪下層"] : undefined,
     available: ({scene}) => canBoolean(scene),
     labelKey:"ribbon."+key,run:({actions})=>{
       if(canBoolean(actions.scene)) actions.arrange({kind:"boolean",operation});

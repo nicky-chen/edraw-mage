@@ -1,7 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { isTauriMock, insertMock, pickMock, readMock, replaceMock } = vi.hoisted(() => ({
+const { uploadMock, isTauriMock, insertMock, pickMock, readMock, replaceMock } = vi.hoisted(() => ({
+  uploadMock: vi.fn(),
   isTauriMock: vi.fn(() => false),
   insertMock: vi.fn(),
   pickMock: vi.fn(),
@@ -11,6 +12,7 @@ const { isTauriMock, insertMock, pickMock, readMock, replaceMock } = vi.hoisted(
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: isTauriMock }));
 vi.mock("@/lib/ipc", () => ({
+  assetUpload: uploadMock,
   insertImage: insertMock,
   replaceImage: replaceMock,
   imageReadFile: readMock,
@@ -34,6 +36,7 @@ const TOO_LARGE = "图片太大了：最大 20 MB";
 /** 把钩子跑起来：`within` 给 null 表示画布还没量出尺寸。 */
 function setup(options: { within?: Bounds | null } = {}) {
   const session = {
+    page: vi.fn(),
     loadScene: vi.fn(() => Promise.resolve(null)),
   } as unknown as EditorSession;
   const spot: { within: Bounds | null; x: number; y: number } = {
@@ -66,7 +69,7 @@ beforeEach(() => {
   document.body.innerHTML = "";
   isTauriMock.mockReset();
   isTauriMock.mockReturnValue(false);
-  for (const mock of [insertMock, pickMock, readMock, replaceMock]) mock.mockReset();
+  for (const mock of [uploadMock, insertMock, pickMock, readMock, replaceMock]) mock.mockReset();
   insertMock.mockResolvedValue(null);
   replaceMock.mockResolvedValue(null);
   readMock.mockResolvedValue({ name: "c.png", mime: "image/png", width: 1, height: 1, data_url: PNG_DATA_URL });
@@ -254,5 +257,35 @@ describe("替换图片", () => {
     await act(async () => undefined);
     expect(replaceMock).not.toHaveBeenCalled();
     expect(flow.onError).not.toHaveBeenCalled();
+  });
+});
+
+describe("背景图片", () => {
+  it("上传完成时页面已关闭，不把图片写到新页面", async () => {
+    let finish!: (value: { id: string }) => void;
+    uploadMock.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const { chooseBackgroundImage, session, view } = setup();
+    chooseBackgroundImage();
+    await chooseInDialog(picture("background.png"));
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await act(async () => finish({ id: "old" }));
+    expect(session.page).not.toHaveBeenCalled();
+  });
+
+  it("上传失败给出提示，能重新选择并应用", async () => {
+    uploadMock.mockRejectedValueOnce(new Error("读取失败"))
+      .mockResolvedValueOnce({ id: "new", width_pt: 30, height_pt: 40 });
+    const { chooseBackgroundImage, session, onError } = setup();
+    chooseBackgroundImage();
+    await chooseInDialog(picture("bad.png"));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("读取失败"));
+    expect(session.page).not.toHaveBeenCalled();
+    chooseBackgroundImage();
+    await chooseInDialog(picture("good.png"));
+    await waitFor(() => expect(session.page).toHaveBeenCalledWith({
+      kind: "set_background_image",
+      image: { asset_id: "new", fit: "stretch", width: 30, height: 40 },
+    }, 1));
   });
 });

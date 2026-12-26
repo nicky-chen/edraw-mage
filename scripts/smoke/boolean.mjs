@@ -76,10 +76,38 @@ try {
       await p.keyboard.press(process.platform === "darwin" ? "Meta+a" : "Control+a");
       assert((await pressed).ok());
     };
+    const keep = p.getByRole("checkbox", { name: "保留原图形" });
+    assert(!(await keep.isChecked()));
+    await keep.check();
+    assert.deepEqual((await scene()).history, before.history);
+    for (const [name, count] of [["联合", 1], ["拆分", 3]]) {
+      await p.locator("[data-canvas-viewport]").focus();
+      await all();
+      if (name === "联合") {
+        const query = p.locator("[data-command-search]");
+        await query.fill("剪裁顶层");
+        await p.locator('[role=option][id$="-symbols.boolClipTop"]').filter({hasText:"剪除顶层"}).waitFor();
+        await query.fill(name);
+        const done = p.waitForResponse((r) => r.url().endsWith("/arrange"));
+        await p.locator('[role=option][id$="-symbols.boolUnion"]').click();
+        assert((await done).ok());
+      } else {
+        await act(name, "arrange");
+      }
+      const kept = await scene();
+      assert.deepEqual(kept.items.slice(0, 2), before.items);
+      assert.equal(kept.items.length, 2 + count);
+      assert.deepEqual(kept.selection.ids, kept.items.slice(2).map((item) => item.id));
+      assert.deepEqual((await act("撤销", "undo")).items, before.items);
+      assert.deepEqual((await act("重做", "redo")).items, kept.items);
+      assert.deepEqual((await act("撤销", "undo")).items, before.items);
+    }
+    await keep.uncheck();
+    await p.locator("[data-canvas-viewport]").focus();
     for (const [name, count] of [
       ["联合", 1],
       ["相交", 1],
-      ["剪裁顶层", 1],
+      ["剪除顶层", 1],
       ["剪除底层", 1],
       ["拆分", 3],
       ["合并", 1],

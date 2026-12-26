@@ -81,6 +81,16 @@ export const moreViewOptions: ViewOption[] = [
   },
 ];
 
+export const inspectorOptions = [
+  flag("grid", "interaction.grid"),
+  flag("guides", "interaction.guides"),
+  flag("snap", "interaction.snap"),
+  flag("containsOnly", "interaction.contains"),
+  flag("highlightFlow", "interaction.flow"),
+  flag("fullFlow", "interaction.all"),
+  playFlow,
+];
+
 export function showBackground(a: EditorActions) {
   a.setView({ background: true });
   a.selectRibbonTab("design");

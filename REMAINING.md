@@ -11,6 +11,17 @@
 - [ ] D2.3 显卡与屏幕。已有 [M4 内外屏采样](RENDERING.md#display-density)。在 Windows 和其他显卡上复测发布版，记录驱动、像素比、缩放、实际呈现路径、帧间隔 P95 和慢帧。覆盖五千与十万图元、平移折返、拖拽、快速缩放、连线播放、跨屏、GPU 初始化失败和恢复。检查纸面与图元同步、文字无闪动、纸外灰底和标尺不透底。模拟合成不抵实机。
 - [ ] F1.3 安装、升级与终验。macOS 已隔离升级并重开旧库，Windows x64 仅核过安装包内容。按[构建与检查](RENDERING.md#win-check)在 Windows 首装、从旧版本升级、重开既有库并校验内容，检查 WebView2 合成、输入法、剪贴板和原生文件框。另跑[托管安装测试](.github/workflows/windows.yml)，同版本重装不替代跨版本升级。完成下方全量回归并记录差异。
 
+## 右栏与符号页复查
+
+在 Mac 参考软件实点样式和符号页，核对空选禁用、六个布尔按钮的名称和次序，并查看操作指南「页面设置」的五个主题。对照本地索引 `offline-audit.json` 的右栏搜索路径 198–205 和功能 134–139，结合本地 edraw 的 `grapheditor/Format.js`、`Menus.js`、`Actions.js` 和 `Graph.js` 中的页面操作和复制逻辑。参考端未动原图，未实测两个方向剪除后的样式继承。
+
+- [右栏页面区](src/editor/SelectionFeedback.tsx)保留空选时的样式页签，另提供背景色和图片的独立移除、水印、主题试色、整份文档的页码和日期。背景图读取及上传在换页或关闭后失效，失败可重试。当前 Mac 参考窗口未显示旧索引中的全部右栏入口，直接入口是本地补充。
+- [页面指南](src/panels/PageGuide.tsx)在普通文档和模板指南首页均可进入。页面操作、页面布局、页面视图、背景与图层、水印分别可打开页面预览、设计页、网格和页边距、图层、自定义水印。Mac 隔离客户端实点网格窗口、右栏水印和保留开关。4213 检查最小化功能区、空选页码菜单、二级展开及两次 Esc，原图 16 个图元和历史未变。
+- [页面和指南回归](scripts/smoke/page-inspector.mjs)在 Chrome、WebKit 以简中 1440、繁中 960、英文 595 检查焦点、菜单边界、上传、背景移除、整份文档字段、撤销、选区切换及指南跳转。[主题回归](scripts/smoke/themes.mjs)两内核均检查预览、应用和撤销。[模板检查](scripts/smoke/catalog-workspaces.mjs)两内核各通过 40 个子分类和 57 个模板。
+- [布尔运算](scripts/smoke/boolean.mjs)在两内核检查六种替换、保留原图时的搜索联合和工具栏拆分、选区、历史和重开。旧名称「剪裁顶层」仍可搜到「剪除顶层」。[引擎测试](src-tauri/src/commands/arrange.rs)检查六种保留模式、反向点选、图层、附着线、受保护图形和空交集。
+- [工具栏采集](scripts/smoke/ribbon-inventory.mjs)覆盖文件和七页签。三语、两档宽度、四种选区，每个内核 24 组、展开 1,188 次、命中检查 115,026 次、固定拖动和斜移各 222 次，未报异常。简中 1454 宽的 [163 条路径对照](scripts/ref/ribbon_comparison.py)两内核结果一致。另测 19 档宽度，已修正英文符号页在 1100 宽时溢出 23 像素。
+- [图形逐项脚本](scripts/smoke/symbol-operations.mjs)通过引擎联调桥测试 2,340 个符号，轮廓拾取 9,360 次、手柄 18,188 个、端口及重接各 11,889 次。此项未通过鼠标逐个操作界面。全量验证通过，Rust 1,679 通过、7 忽略，前端 1,477 通过，320 个绑定一致。复核清单时仍以设备条件逐项验收，以上结果没有替代 Windows 与实体打印测试。
+
 ## 本轮导出比对
 
 macOS 实际打开参考软件六组系统菜单和导出窗口的十个格式页签。交叉核对本地索引的 WPSGraphicsPage、WPSPDFPage、OfficePage、HtmlPage，以及本地 edraw 的 diagramly/EditorUi.js、Menus.js、Dialogs.js。参考端只读观察，没有向桌面写文件。当前 Mac 图片下拉只见 JPG、PNG，本地继续保留 TIFF、PS、EPS。离线网页始终嵌入图片。快速导出整份 PDF 仍可用，另设范围和格式窗口。
@@ -134,7 +145,7 @@ python3 scripts/ref/ribbon_comparison.py "$report_dir/menu.json"
 - P0-1、P0-2 已有[设计断言](src/lib/designBaseline.test.ts)、[背景图与 PDF 冒烟](scripts/smoke/export.mjs)和仓库验证说明。本轮复跑 57 个模板、三种背景摆放、图片内嵌、撤销重做和高密度平铺通过。
 - P1-1 使用 [ZIP 工程包](src-tauri/src/engine/file_format.rs)，上限 50 MiB，含清单和资源。[往返测试](scripts/smoke/projects.mjs)覆盖导回与错误回滚。P1-2 [外部图导入](src-tauri/src/engine/drawio/mod.rs)按几何可编辑、样式子集交付，上限 100 页、每页 5,000 个单元、展开后 16 MiB。复杂样例的测量条件见前文。
 - P2-3 已有[默认样式和作用范围说明](src/ribbon/DesignDefaults.tsx)。P2-5 已有离线 HTML，在线短链和托管发布继续排除。P3-1 的渐进 JPEG、GIF、WebP、SVG、背景平铺、表格合并与局部样式、二维码标志及配色、类图、状态图和 ER 图均已有实现，格式边界见[导出回归](scripts/smoke/export.mjs)。
-- P2-1 的「保留原图形副本」仍是原计划中的开放选择。现行为替换并支持撤销，尚无保留开关。是否增加开关及默认值尚未决定，不列作已承诺的缺陷。原计划提出的具体命令名、数据库列名和外部服务方案均不单独计缺口。
+- P2-1 已增加「保留原图形」，默认关闭，切换文档后重置。这是本地扩展。六种运算使用相同的几何结果，开启后在最上方所选图形之后插入结果，只选中新轮廓，原图形和端口绑定不变。原计划提出的具体命令名、数据库列名和外部服务方案均不单独计缺口。
 
 ## 已知限制和补测范围
 

@@ -1,4 +1,5 @@
 import { styleSelection } from "@/lib/styleSelection";
+import { PageGuide, matchesPageGuide } from "./PageGuide";
 import {WorkspaceGuide} from "./WorkspaceGuide";
 import type {ChartSpec} from "@/lib/chartSpec";
 import { PropertyColor, PropertyPercent } from "@/components/PropertyFields";
@@ -189,8 +190,10 @@ function DefaultGuide() {
   const [tab, setTab] = useState<"guide" | "shortcuts">("guide");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<GuideEntryId | null>(null);
+  const [pages, setPages] = useState(false);
   const needle = query.trim().toLowerCase();
 
+  const showPages = matchesPageGuide(t, needle);
   const entries = GUIDE_ENTRIES.map((id) => ({
     id,
     title: t(`panel.${id}`),
@@ -228,19 +231,20 @@ function DefaultGuide() {
                 type="button"
                 title={t("panel.home")}
                 aria-label={t("panel.home")}
-                aria-disabled={expanded === null}
-                onClick={() => setOpen(null)}
+                aria-disabled={!pages && expanded === null}
+                onClick={() => { setOpen(null); setPages(false); setQuery(""); }}
                 className="flex h-5 w-5 items-center justify-center rounded-sm text-foreground hover:bg-secondary hover:text-primary"
               >
                 <Icon name="home" size={14} />
               </button>
               <Icon name="chevronRight" size={10} className="text-tertiary" />
+              {pages && <span>{t("ribbon.groups.pageSetup")}</span>}
               {expanded && (
                 <span className="truncate text-xs text-foreground">{t(`panel.${expanded}`)}</span>
               )}
             </div>
-            <h3 className="text-base font-semibold text-foreground">{t("panel.howToTitle")}</h3>
-            {entries.length === 0 ? (
+            <h3 className="text-base font-semibold text-foreground">{t(pages ? "ribbon.groups.pageSetup" : "panel.howToTitle")}</h3>
+            {pages ? <PageGuide needle={needle} /> : entries.length === 0 && !showPages ? (
               <p className="mt-3 text-sm text-muted-foreground">
                 {t("panel.noResults", { query: query.trim() })}
               </p>
@@ -293,6 +297,13 @@ function DefaultGuide() {
                   );
                 })}
               </ul>
+            )}
+            {!pages && showPages && (
+              <button type="button" className="mt-3 flex w-full items-center justify-between rounded-md px-1.5 py-2 text-sm hover:bg-secondary"
+                onClick={() => { setOpen(null); setPages(true); setQuery(""); }}>
+                {t("ribbon.groups.pageSetup")}
+                <Icon name="chevronRight" size={12} />
+              </button>
             )}
           </div>
         ) : shortcutRows.length === 0 ? (

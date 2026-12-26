@@ -1,5 +1,6 @@
 import { useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
+import { PageGuide, matchesPageGuide } from "./PageGuide";
 import { Icon } from "@/components/icons/Icon";
 import { useEditorActions } from "@/lib/editorActions";
 import { workspaceLibrary } from "@/lib/templateWorkspace";
@@ -16,6 +17,7 @@ const sections = [
   "common",
   "chart",
   "gantt",
+  "pages",
   "shortcuts",
 ];
 const charts = ["line", "bar", "pie", "compare", "radar", "bubble"];
@@ -63,6 +65,8 @@ export function WorkspaceGuide({
     switch (id) {
       case "chart":
         return t("guide.chart");
+      case "pages":
+        return t("ribbon.groups.pageSetup");
       case "shortcuts":
         return t("panel.shortcuts");
       case "layout":
@@ -123,9 +127,11 @@ export function WorkspaceGuide({
     setVideo(next);
     navigate(next ? "" : initial);
   };
-  const list = video ? movies : section === "" ? sections : entries;
+  const list = video ? movies : section === "" ? sections :
+    section === "pages" || section === "shortcuts" ? [] : entries;
   const rows = list.filter(
     (id) =>
+      (id === "pages" && matchesPageGuide(t, needle)) ||
       match(title(id)) ||
       (!video && section !== "" && (match(tips(id)) || (id === entries[0] && match(heading)))),
   );
@@ -225,7 +231,8 @@ export function WorkspaceGuide({
           <h3 className="mt-4 text-sm font-semibold">
             {video ? t("guide.video") : section ? heading : t("panel.guide")}
           </h3>
-          {section !== "shortcuts" && (
+          {section === "pages" && <PageGuide needle={needle} />}
+          {section !== "shortcuts" && section !== "pages" && (
             <ul className="mt-3">
               {rows.map((id) => {
                 const expanded = open === id && (video || !!section);

@@ -132,7 +132,7 @@ describe("五个选项卡不留空壳", () => {
         expect(control.parentElement?.getAttribute("title")).not.toBe("即将推出");
         continue;
       }
-      if(tab==="symbols" && ["联合","合并","剪裁顶层","拆分","相交","剪除底层"].includes(nameOf(control))){
+      if(tab==="symbols" && ["联合","合并","剪除顶层","拆分","相交","剪除底层"].includes(nameOf(control))){
         expect(control.parentElement?.getAttribute("title")).toContain("闭合图形");
         continue;
       }
@@ -942,7 +942,7 @@ describe("符号选项卡", () => {
   it("闭合图形选区的六种运算分别交给引擎",()=>{
     const scene = testScene({ selection:{ids:["e1","e2"],can_boolean:true} });
     const {actions}=renderTab("symbols",{scene});
-    for(const [name,operation] of [["联合","union"],["合并","combine"],["剪裁顶层","clip_top"],["拆分","split"],["相交","intersect"],["剪除底层","clip_bottom"]]){
+    for(const [name,operation] of [["联合","union"],["合并","combine"],["剪除顶层","clip_top"],["拆分","split"],["相交","intersect"],["剪除底层","clip_bottom"]]){
       fireEvent.click(screen.getByRole("button",{name}));
       expect(actions.arrange).toHaveBeenLastCalledWith({kind:"boolean",operation});
     }
@@ -970,7 +970,7 @@ describe("符号选项卡", () => {
     for (const name of [
       "联合",
       "合并",
-      "剪裁顶层",
+      "剪除顶层",
       "拆分",
       "相交",
       "剪除底层",

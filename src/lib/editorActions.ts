@@ -459,6 +459,9 @@ export interface EditorActions {
   retryCatalog: () => void;
   openZoomDialog: () => void;
   moveToLayer: (layer: string | null, ids: string[]) => void;
+  keepOriginals: boolean;
+  setKeepOriginals: (keep: boolean) => void;
+  chooseBackgroundImage: () => void;
 }
 
 const noop = () => undefined;
@@ -616,6 +619,9 @@ const EMPTY_ACTIONS: EditorActions = {
   retryCatalog: noop,
   openZoomDialog: noop,
   moveToLayer: noop,
+  keepOriginals: false,
+  setKeepOriginals: noop,
+  chooseBackgroundImage: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

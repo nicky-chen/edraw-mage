@@ -31,7 +31,7 @@ class RibbonPaths(unittest.TestCase):
 # 额外面板不属于入口编号，按面板核对回归脚本。
 PANELS = {
     "顶栏、文件、主页": "quick-access advanced-cancel home-keyboard home-categories doc-tabs recovery",
-    "左右栏": "rail-settings left-materials",
+    "左右栏": "rail-settings left-materials page-inspector",
     "符号库": "gallery libraries library-files arrange-entries",
     "画布、浮动条": "selection-tools link-click workspaces style-permissions",
     "状态栏": "style-permissions pageSetup page-transfer",

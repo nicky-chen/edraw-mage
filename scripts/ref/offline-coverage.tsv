@@ -136,8 +136,8 @@ number	area	label	source	anchor	regression	smoke	browser
 135	E1	拆分	src/ribbon/booleanActions.ts	"split"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C/W
 136	E1	合并	src/ribbon/booleanActions.ts	"combine"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C/W
 137	E1	相交	src/ribbon/booleanActions.ts	"intersect"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C/W
-138	E1	剪上层	src/ribbon/booleanActions.ts	"clip_top"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C/W
-139	E1	剪下层	src/ribbon/booleanActions.ts	"clip_bottom"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C/W
+138	E1	剪除顶层	src/ribbon/booleanActions.ts	"clip_top"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C/W
+139	E1	剪除底层	src/ribbon/booleanActions.ts	"clip_bottom"	scripts/smoke/boolean.mjs	scripts/smoke/boolean.mjs	C/W
 140	E1	文本工具	src/ribbon/RibbonTabs.tsx	tool==="text"	src/ribbon/OtherTabs.test.tsx	scripts/smoke/offline-entries.mjs	C/W
 141	E1	控制点文本框	src/ribbon/RibbonTabs.tsx	setTool("textFrame")	src/ribbon/OtherTabs.test.tsx	scripts/smoke/editor.mjs	C/W
 142	E1	附着文字	src/ribbon/RibbonTabs.tsx	setTool("shapeText")	src/ribbon/OtherTabs.test.tsx	scripts/smoke/editor.mjs	C/W

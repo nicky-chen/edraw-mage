@@ -749,6 +749,8 @@ body:has([data-present]),
 }
 @media (max-width: 1279px) {
   .compact-symbolEdit { --command-label: none; --compact-size: theme("spacing.9"); --compact-align: center; }
+  html:lang(en) .boolean-caption { @apply sr-only; }
+  html:lang(en) .boolean-keep { @apply ml-0; }
   html:lang(en) .compact-boolean button { @apply w-10 justify-center; }
   html:lang(en) .compact-boolean button > span { @apply hidden; }
 }

@@ -523,6 +523,7 @@ export function EditorView({
   /** 重复当前工具：画完不回选择工具（F4 切换，记在本地）。 */
   const [repeatTool, setRepeatToolState] = useState<boolean>(readRepeatTool);
   /** 嵌套选择：点组成员 / 框到组成员只选成员。 */
+  const [keepOriginals, setKeepOriginals] = useState(false);
   const [nestedPick, setNestedPick] = useState(false);
   /** 新画的连接线自动避障（没选中连接线时的默认值）。 */
   const [avoidObstacles, setAvoidObstacles] = useState(true);
@@ -1272,7 +1273,7 @@ export function EditorView({
   }, [viewport.width, viewport.height, zoom, pageSize, placement.origin]);
 
   // 图片：插入（功能区「图片」、拖文件进画布）与替换（图片工具条、样式面板）
-  const { insertImage, replaceImage } = useImageActions({
+  const { insertImage, replaceImage, chooseBackgroundImage } = useImageActions({
     session,
     zoom,
     placeAtVisibleCenter,
@@ -1493,7 +1494,13 @@ export function EditorView({
     scene,
     tool,
     setTool,
-    arrange: (action) => void session.arrange(action, zoom),
+    keepOriginals,
+    setKeepOriginals,
+    chooseBackgroundImage,
+    arrange: (action) => void session.arrange(
+      action.kind === "boolean" && keepOriginals ? { keep_originals: true, ...action } : action,
+      zoom,
+    ),
     // 粘贴先看系统剪贴板；复制 / 剪切成功后同步写系统剪贴板
     clipboard: (action) => {
       if (action === "paste") void paste();

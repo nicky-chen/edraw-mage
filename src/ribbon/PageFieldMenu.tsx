@@ -64,12 +64,12 @@ function FieldOptions({ kind }: { kind: "number" | "date" }) {
   );
 }
 
-export function PageFieldMenu({ kind }: { kind: "number" | "date" }) {
+export function PageFieldMenu({ kind, compact = false }: { kind: "number" | "date"; compact?: boolean }) {
   const { t } = useTranslation();
   return (
     <RibbonMenu
-      searchCommand={kind === "number" ? "insert.pageNumber" : "insert.date"}
-      trigger={BigButtonTrigger}
+      searchCommand={compact ? undefined : kind === "number" ? "insert.pageNumber" : "insert.date"}
+      trigger={compact ? undefined : BigButtonTrigger}
       label={t(kind === "number" ? "ribbon.pageNumber" : "ribbon.date")}
       icon={kind === "number" ? "insertNumber" : "insertDate"}
     >

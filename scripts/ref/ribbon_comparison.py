@@ -62,7 +62,7 @@ def find(entry, tables):
     if name == "嵌套选择":
         tab, note = "视图", "移至更多视图选项"
     if name == "剪除":
-        target = "剪裁顶层" if entry["id"] == "1.6.3.3" else "剪除底层"
+        target = "剪除顶层" if entry["id"] == "1.6.3.3" else "剪除底层"
         note = "两种方向分列，旧索引未注明方向"
     protection = str(entry["id"]).startswith("1.2.5.2.")
     if protection:

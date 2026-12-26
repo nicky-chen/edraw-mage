@@ -6,7 +6,7 @@ import {
   readImagePick,
   type ImagePick,
 } from "@/lib/imageAssets";
-import { insertImage as insertImageRequest, replaceImage as replaceImageRequest } from "@/lib/ipc";
+import { assetUpload, insertImage as insertImageRequest, replaceImage as replaceImageRequest } from "@/lib/ipc";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { Point } from "@/lib/types/bindings/Point";
 
@@ -112,7 +112,23 @@ export function useImageActions({
     [run, session, zoom, isCurrent],
   );
 
-  return { insertImage, replaceImage };
+  const chooseBackgroundImage = useCallback(() => {
+    const fit = session.scene?.page.background_image?.fit ?? "stretch";
+    run(async () => {
+      const pick = await chooseImage();
+      if (!pick || !isCurrent()) return;
+      const image = await readImagePick(pick);
+      if (!isCurrent()) return;
+      const uploaded = await assetUpload({ data_url: image.data_url, name: image.name });
+      if (!isCurrent()) return;
+      await session.page({
+        kind: "set_background_image",
+        image: { asset_id: uploaded.id, fit, width: uploaded.width_pt, height: uploaded.height_pt },
+      }, zoom);
+    });
+  }, [session, zoom, run, isCurrent]);
+
+  return { insertImage, replaceImage, chooseBackgroundImage };
 }
 
 /** 选文件（没给现成的图片时）：取消按「一张都没有」处理。 */

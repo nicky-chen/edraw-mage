@@ -253,7 +253,7 @@
     "convertAnchor": "转换锚点类型",
     "boolUnion": "联合",
     "boolCombine": "合并",
-    "boolClipTop": "剪裁顶层",
+    "boolClipTop": "剪除顶层",
     "boolSplit": "拆分",
     "boolIntersect": "相交",
     "boolClipBottom": "剪除底层",
@@ -2635,6 +2635,7 @@
     "adjustHint": "拖动文字区移动，拖动角点调整大小，点击文字区编辑"
   },
   "booleanHint": {
+    "keep": "保留原图形",
     "required": "请选择同层至少两个未组合、未保护的闭合图形",
     "boolUnion": "合为一个图形，保留全部区域",
     "boolCombine": "重叠偶数次的区域留空",
@@ -3070,6 +3071,28 @@
     "dividerRemove": "删除分割线"
   },
   "guide": {
+    "pages": {
+      "manage": {
+        "title": "页面操作",
+        "tip": "在底部单击页签切换页面，拖动页签排序。右键可重命名、复制或删除。打开页面预览可按缩略图跳转。"
+      },
+      "layout": {
+        "title": "页面布局",
+        "tip": "在设计页选择纸张大小和方向。开启自动扩展可随绘图增大纸面。要收紧空白，使用页面适应到绘图。"
+      },
+      "view": {
+        "title": "页面视图",
+        "tip": "在视图页选择页宽或整页。用网格和页边距设置间距，参考线控制提示，粘附控制对齐。"
+      },
+      "layers": {
+        "title": "背景与图层",
+        "tip": "在设计页为当前页设置背景颜色或图片。图层可以单独隐藏或锁定。插入的图形进入当前图层。"
+      },
+      "watermark": {
+        "title": "水印",
+        "tip": "在设计页的水印菜单选择预设，或自定义文字、透明度和角度。选择无水印可移除当前页水印。"
+      }
+    },
     "video": "视频教程",
     "chart": "常用图表",
     "insert": "插入{{name}}",
@@ -3302,6 +3325,7 @@
     "artwork": "图片素材"
   },
   "interaction": {
+    "wholeDocument": "整份文档",
     "pack": "整理容器 ({{n}})",
     "autoMembers": "自动接纳与移出",
     "enterContainer": "加入容器",

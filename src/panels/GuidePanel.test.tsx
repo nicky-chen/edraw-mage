@@ -31,6 +31,20 @@ describe("操作指南面板", () => {
     expect(document.querySelector("[id^='guide-steps-']")).toBeNull();
   });
 
+  it("普通文档指南可按说明搜索页面设置、展开五个主题并返回", () => {
+    render(<GuidePanel />);
+    fireEvent.change(search(), { target: { value: "透明度" } });
+    fireEvent.click(screen.getByRole("button", {name:"页面设置"}));
+    expect(screen.getByRole("heading", {name:"页面设置"})).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", {name:"水印"}));
+    expect(screen.getByText(/预设.*透明度/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"页面布局"}));
+    expect(screen.queryByText(/预设.*透明度/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name:"首页"}));
+    expect(screen.getByRole("heading", {name:"如何制作流程图？"})).toBeInTheDocument();
+  });
+
   it("点一条在面板里展开自写的分步说明，再点收起", () => {
     render(<GuidePanel />);
     const entry = screen.getByRole("button", { name: "从模板创建流程图" });

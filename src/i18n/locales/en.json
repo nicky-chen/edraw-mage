@@ -2627,6 +2627,7 @@
     "adjustHint": "Drag to move, drag a corner to resize, or click the text area to edit"
   },
   "booleanHint": {
+    "keep": "Keep originals",
     "required": "Select at least two ungrouped, unprotected closed shapes on one layer",
     "boolUnion": "Unite all regions in a single shape",
     "boolCombine": "Cut out regions covered an even number of times",
@@ -3062,6 +3063,28 @@
     "dividerRemove": "Delete divider"
   },
   "guide": {
+    "pages": {
+      "manage": {
+        "title": "Manage pages",
+        "tip": "Click a page tab to switch pages or drag it to reorder. Right-click to rename, duplicate or delete. Use the preview strip to navigate by thumbnail."
+      },
+      "layout": {
+        "title": "Page layout",
+        "tip": "Choose the paper size and orientation on the Design tab. Enable automatic expansion to grow the page or fit it to the drawing to trim whitespace."
+      },
+      "view": {
+        "title": "Page view",
+        "tip": "Fit the page or its width on the View tab. Set grid spacing and margins, show alignment guides or enable snapping."
+      },
+      "layers": {
+        "title": "Background and layers",
+        "tip": "Set the current page’s background color or image on the Design tab. Hide or lock individual layers. New shapes go on the active layer."
+      },
+      "watermark": {
+        "title": "Watermark",
+        "tip": "Choose a preset or customize the text, opacity and angle on the Design tab. Select no watermark to remove it from this page."
+      }
+    },
     "video": "Video tutorials",
     "chart": "Common charts",
     "insert": "Insert {{name}}",
@@ -3294,6 +3317,7 @@
     "artwork": "Image assets"
   },
   "interaction": {
+    "wholeDocument": "Entire document",
     "pack": "Arrange container ({{n}})",
     "autoMembers": "Automatically add and remove members",
     "enterContainer": "Add to container",

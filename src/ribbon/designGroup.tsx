@@ -2,8 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useEditorActions } from "@/lib/editorActions";
-import { assetIdOfHref, chooseImage, readImagePick } from "@/lib/imageAssets";
-import { assetUpload } from "@/lib/ipc";
+import { assetIdOfHref } from "@/lib/imageAssets";
 import {
   FRAME_PRESET_IDS,
   WATERMARK_PRESET_IDS,
@@ -176,9 +175,9 @@ const BACKGROUND_FITS = ["stretch", "tile", "center"] as const;
  * 「背景图片」：选一张图存进资源表，再把当前页的背景图设成它（默认铺满）；
  * 下拉里切换摆放方式、或把背景图去掉。图片本身是资源、文档只记引用。
  */
-export function BackgroundImageButton() {
+export function BackgroundImageButton({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
-  const { scene, page } = useEditorActions();
+  const { scene, page, chooseBackgroundImage } = useEditorActions();
   const current = scene?.page.background_image ?? null;
   const label = t("ribbon.bgImage");
   const withFit = (fit: (typeof BACKGROUND_FITS)[number]) => {
@@ -189,32 +188,17 @@ export function BackgroundImageButton() {
       image: { asset_id: assetId, fit, width: current.width, height: current.height },
     });
   };
-  const choose = async () => {
-    const choice = await chooseImage();
-    if (!choice) return;
-    const content = await readImagePick(choice);
-    const uploaded = await assetUpload({ data_url: content.data_url, name: content.name });
-    page({
-      kind: "set_background_image",
-      image: {
-        asset_id: uploaded.id,
-        fit: current?.fit ?? "stretch",
-        width: uploaded.width_pt,
-        height: uploaded.height_pt,
-      },
-    });
-  };
   return (
-    <RibbonMenu searchCommand="design.bgImage"
+    <RibbonMenu searchCommand={compact ? undefined : "design.bgImage"}
       label={label}
       icon="bgImage"
       disabled={!scene}
-      trigger={BigButtonTrigger}
+      trigger={compact ? undefined : BigButtonTrigger}
     >
       <RibbonMenuIconItem
         label={t("ribbon.backgroundImage.pick")}
         icon="image"
-        onPick={() => void choose()}
+        onPick={chooseBackgroundImage}
       />
       <RibbonMenuSeparator />
       {BACKGROUND_FITS.map((fit) => (
@@ -237,7 +221,7 @@ export function BackgroundImageButton() {
   );
 }
 
-export function WatermarkButton() {
+export function WatermarkButton({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
   const { scene, page, openWatermark } = useEditorActions();
   const watermark = scene?.page.watermark ?? null;
@@ -245,12 +229,12 @@ export function WatermarkButton() {
   const presetOf = (id: (typeof WATERMARK_PRESET_IDS)[number]) =>
     watermarkPreset(t(`ribbon.watermarkMenu.presets.${id}`));
   return (
-    <RibbonMenu searchCommand="design.watermark"
+    <RibbonMenu<SplitTriggerProps> searchCommand={compact ? undefined : "design.watermark"}
       label={label}
       icon="watermark"
       disabled={!scene}
-      trigger={BigSplitTrigger}
-      triggerProps={{
+      trigger={compact ? undefined : BigSplitTrigger}
+      triggerProps={compact ? undefined : {
         active: watermark !== null,
         onMain: () =>
           page(

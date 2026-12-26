@@ -156,7 +156,7 @@ export function RibbonGroup({
   children,
   className,
 }: {
-  label?: string;
+  label?: ReactNode;
   launcher?:
     | boolean
     | {

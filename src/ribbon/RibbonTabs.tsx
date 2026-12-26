@@ -675,7 +675,7 @@ function SymbolToolIcon({ name }: { name: (typeof symbolTools)[number] }) {
 
 function SymbolsTab() {
   const { t } = useTranslation();
-  const { tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, openPrecision, setDrawTool, drawTool, saveSelectionAsSymbol, openSmartShape, scene } = useEditorActions();
+  const { keepOriginals, setKeepOriginals, tool, setTool, openLibraryDialog, newLibrary, toggleSymbolSheet, symbolSheetOpen, openPrecision, setDrawTool, drawTool, saveSelectionAsSymbol, openSmartShape, scene } = useEditorActions();
   const b = (id: string) => t(`ribbon.${id}`);
   const g = (id: string) => t(`ribbon.groups.${id}`);
   return (
@@ -724,7 +724,14 @@ function SymbolsTab() {
           })}
         </div>
       </RibbonGroup>
-      <RibbonGroup label={g("boolean")} className="compact-boolean">
+      <RibbonGroup className="compact-boolean" label={<>
+        <span className="boolean-caption">{g("boolean")}</span>
+        <label className="boolean-keep ml-3 flex h-full cursor-pointer items-center gap-1 text-secondary-foreground">
+          <input type="checkbox" checked={keepOriginals}
+            onChange={(event) => setKeepOriginals(event.currentTarget.checked)} />
+          {t("booleanHint.keep")}
+        </label>
+      </>}>
         <SymbolBoolean />
       </RibbonGroup>
       <RibbonGroup label={g("symbolEdit")} className="compact-symbolEdit">

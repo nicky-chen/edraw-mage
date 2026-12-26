@@ -253,10 +253,10 @@
     "convertAnchor": "轉換錨點類型",
     "boolUnion": "聯集",
     "boolCombine": "合併",
-    "boolClipTop": "裁剪上層",
+    "boolClipTop": "剪除頂層",
     "boolSplit": "分割",
     "boolIntersect": "交集",
-    "boolClipBottom": "裁剪下層",
+    "boolClipBottom": "剪除底層",
     "textTool": "文字工具",
     "portTool": "連接點工具",
     "symbolData": "符號資料",
@@ -2627,6 +2627,7 @@
     "adjustHint": "拖曳文字區移動，拖曳角點調整大小，點選文字區編輯"
   },
   "booleanHint": {
+    "keep": "保留原圖形",
     "required": "請選取同一圖層至少兩個未組合、未保護的封閉圖形",
     "boolUnion": "合為一個圖形，保留全部區域",
     "boolCombine": "重疊偶數次的區域留空",
@@ -3062,6 +3063,28 @@
     "dividerRemove": "刪除分隔線"
   },
   "guide": {
+    "pages": {
+      "manage": {
+        "title": "頁面操作",
+        "tip": "按一下底部頁籤切換頁面，拖曳頁籤排序。按右鍵可重新命名、複製或刪除。開啟頁面預覽可依縮圖跳轉。"
+      },
+      "layout": {
+        "title": "頁面配置",
+        "tip": "在設計頁選擇紙張大小和方向。開啟自動擴展可隨繪圖增大紙面。若要縮小留白，可讓頁面符合繪圖大小。"
+      },
+      "view": {
+        "title": "頁面檢視",
+        "tip": "在檢視頁選擇頁寬或整頁。用格線和邊界設定間距，參考線控制提示，吸附控制對齊。"
+      },
+      "layers": {
+        "title": "背景與圖層",
+        "tip": "在設計頁為目前頁面設定背景顏色或圖片。圖層可以個別隱藏或鎖定。插入的圖形會放在目前圖層。"
+      },
+      "watermark": {
+        "title": "浮水印",
+        "tip": "在設計頁的浮水印選單選擇預設，或自訂文字、透明度和角度。選擇無浮水印可移除目前頁面的浮水印。"
+      }
+    },
     "video": "影片教學",
     "chart": "常用圖表",
     "insert": "插入{{name}}",
@@ -3294,6 +3317,7 @@
     "artwork": "圖片素材"
   },
   "interaction": {
+    "wholeDocument": "整份文件",
     "pack": "整理容器 ({{n}})",
     "autoMembers": "自動接納與移出",
     "enterContainer": "加入容器",

@@ -10,6 +10,9 @@ import type { BoardTarget } from "@/lib/types/bindings/BoardTarget";
 import type { TaskView } from "@/lib/types/bindings/TaskView";
 import type { LineJumpStyle } from "@/lib/types/bindings/LineJumpStyle";
 import { Button } from "@/components/ui/button";
+import { autoExpand, inspectorOptions } from "@/lib/viewOptions";
+import { BackgroundImageButton, WatermarkButton } from "@/ribbon/designGroup";
+import { PageFieldMenu } from "@/ribbon/PageFieldMenu";
 import { PageSetupDialog } from "@/ribbon/PageSetupDialog";
 import { ACTUAL_SIZE } from "./layout";
 import { SelectionToolbar, type ToolbarPlacement } from "./SelectionToolbar";
@@ -416,12 +419,13 @@ export function SelectionFilter({
 const jumps: LineJumpStyle[] = ["arc", "gap", "square", "two_side", "three_side", "dot"];
 export function PageInspector() {
   const { t } = useTranslation();
-  const { scene, page, view, setView, openGridSetup } = useEditorActions();
+  const actions = useEditorActions();
+  const { scene, page, openGridSetup, openThemeStudio, themes } = actions;
   const [setup, setSetup] = useState(false);
   if (!scene) return null;
   const p = scene.page;
   return (
-    <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 text-menu">
+    <div data-page-inspector="" className="flex flex-col gap-2 p-4 text-menu">
       <h2 className="font-medium">{t("interaction.page")}</h2>
       <Button
         variant="outline"
@@ -432,50 +436,45 @@ export function PageInspector() {
         {Math.round(p.width)} × {Math.round(p.height)} pt
       </Button>
       {setup && <PageSetupDialog current={p} onClose={() => setSetup(false)} onApply={page} />}
-      <label className="flex items-center justify-between">
-        {t("interaction.background")}
-        <input
-          type="color"
-          className="h-6 w-10 rounded-sm border bg-background"
-          value={p.background ?? documentColors.fillTiles.background}
-          onChange={(e) => page({ kind: "background", color: e.currentTarget.value })}
-        />
-      </label>
       <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={p.auto_expand}
-          onChange={(e) => page({ kind: "set_auto_expand", enabled: e.currentTarget.checked })}
-        />
+        <input type="checkbox" checked={autoExpand.checked(actions)} onChange={() => autoExpand.run(actions)} />
         {t("interaction.expand")}
       </label>
       <Button size="sm" variant="outline" onClick={() => page({ kind: "fit_to_drawing" })}>
         {t("interaction.fit")}
       </Button>
-      <hr className="border-border" />
-      {(
-        [
-          "grid",
-          "guides",
-          "snap",
-          "containsOnly",
-          "highlightFlow",
-          "fullFlow",
-          "animateFlow",
-        ] as const
-      ).map((key, i) => (
-        <label key={key} className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2">
+          {t("interaction.background")}
           <input
-            type="checkbox"
-            checked={!!view[key]}
-            onChange={(e) =>
-              setView({
-                [key]: e.currentTarget.checked,
-                ...(i > 4 && e.currentTarget.checked ? { highlightFlow: true } : {}),
-              })
-            }
+            type="color"
+            className="h-6 w-10 rounded-sm border bg-background"
+            value={p.background ?? documentColors.fillTiles.background}
+            onChange={(e) => page({ kind: "background", color: e.currentTarget.value })}
           />
-          {t(`interaction.${["grid", "guides", "snap", "contains", "flow", "all", "play"][i]}`)}
+        </label>
+        <Button size="sm" variant="outline" disabled={!p.background}
+          onClick={() => page({kind: "background", color: null})}>
+          {t("ribbon.menu.noBackground")}
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <BackgroundImageButton compact />
+        <WatermarkButton compact />
+      </div>
+      <Button size="sm" variant="outline" disabled={!themes.length} onClick={() => openThemeStudio()}>
+        {t("studio.tryTheme")}
+      </Button>
+      <h3 className="mt-1 border-t border-border pt-3 font-medium">{t("interaction.wholeDocument")}</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <PageFieldMenu compact kind="number" />
+        <PageFieldMenu compact kind="date" />
+      </div>
+      <h3 className="mt-1 border-t border-border pt-3 font-medium">{t("tabs.view")}</h3>
+      {inspectorOptions.map((option) => (
+        <label key={option.id} className="flex items-center gap-2">
+          <input type="checkbox" checked={option.checked(actions)} onChange={() => option.run(actions)} />
+          {t(option.labelKey)}
         </label>
       ))}
       <Button variant="outline" size="sm" onClick={openGridSetup}>
