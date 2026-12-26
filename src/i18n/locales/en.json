@@ -678,6 +678,8 @@
     "openAssistant": "Open diagram assistant (tap Space twice to resume the last task)",
     "moreView": "More view options",
     "previewError": "Some page previews could not be loaded",
+    "scrollBack": "Scroll ribbon left",
+    "scrollNext": "Scroll ribbon right",
     "viewScrollBack": "Scroll view tools left",
     "viewScrollNext": "Scroll view tools right"
   },

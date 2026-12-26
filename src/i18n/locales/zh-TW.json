@@ -678,6 +678,8 @@
     "openAssistant": "開啟圖示助手（連按兩下空白鍵回到上次工作）",
     "moreView": "更多檢視選項",
     "previewError": "部分頁面預覽無法載入",
+    "scrollBack": "向左捲動功能區",
+    "scrollNext": "向右捲動功能區",
     "viewScrollBack": "向左捲動檢視工具",
     "viewScrollNext": "向右捲動檢視工具"
   },

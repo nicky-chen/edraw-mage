@@ -48,6 +48,45 @@ try {
       const view = tabList.getByRole("tab", { name: t.tabs.view, exact: true });
       const collapse = p.locator("[data-ribbon-collapse]");
       const canvasTop = async () => (await p.locator("[data-canvas-viewport]").boundingBox()).y;
+      await p.setViewportSize({ width: 595, height: 740 });
+      const left = p.getByRole("button", { name: t.ribbon.scrollBack });
+      const right = p.getByRole("button", { name: t.ribbon.scrollNext });
+      const homeBar = p.locator('[data-ribbon-tab="home"]');
+      const scrollToEdge = async (arrow, direction) => {
+        const start = await canvasTop();
+        const offset = () => homeBar.evaluate(el => el.scrollLeft);
+        await arrow.waitFor();
+        let turns = 0;
+        while (await arrow.isEnabled()) {
+          const before = await offset();
+          assert(++turns <= 8);
+          await arrow.click();
+          await p.waitForFunction(({ before, direction }) =>
+            (document.querySelector('[data-ribbon-tab="home"]').scrollLeft - before) * direction > 0,
+            { before, direction });
+          const atEnd = await homeBar.evaluate((el, dir) => dir < 0
+            ? el.scrollLeft <= 0.5
+            : el.scrollLeft + el.clientWidth >= el.scrollWidth - 0.5, direction);
+          if (atEnd) {
+            await arrow.and(p.locator(":disabled")).waitFor();
+            break;
+          }
+        }
+        assert(turns > 0);
+        assert.equal(await canvasTop(), start);
+      };
+      await scrollToEdge(right, 1);
+      await scrollToEdge(left, -1);
+      await home.dblclick();
+      assert.equal(await collapse.getAttribute("aria-expanded"), "false");
+      await home.click();
+      await scrollToEdge(right, 1);
+      await p.keyboard.press("Escape");
+      await homeBar.waitFor({ state: "hidden" });
+      await home.dblclick();
+      await p.setViewportSize({ width: 1100, height: 700 });
+      await right.waitFor({ state: "detached" });
+      await left.waitFor({ state: "detached" });
       const top = await canvasTop();
       await home.dblclick();
       assert.equal(await collapse.getAttribute("aria-expanded"), "false");

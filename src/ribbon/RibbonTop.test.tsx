@@ -952,7 +952,7 @@ describe("功能区顶部 · 最小化", () => {
       fireEvent.click(tab, { detail: 2 });
       fireEvent.doubleClick(tab);
     };
-    expect(tabpanel()).not.toHaveClass("shadow-md");
+    expect(tabpanel()?.parentElement).not.toHaveClass("shadow-md");
     twice("开始");
     expect(view.onTabChange).toHaveBeenCalledTimes(1);
     expect(isCollapsed()).toBe(true);
@@ -976,7 +976,9 @@ describe("功能区顶部 · 最小化", () => {
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
     expect(view.onTabChange).toHaveBeenCalledWith("view");
     expect(tabpanel()).toHaveTextContent("幻灯片");
-    expect(tabpanel()).toHaveClass("absolute", "shadow-md");
+    // 两侧翻组按钮和中间轨道一起浮在画布上，只有中间的工具组滚动。
+    expect(tabpanel()?.parentElement).toHaveClass("absolute", "shadow-md");
+    expect(tabpanel()).toHaveClass("overflow-x-auto");
     // 临时展开不改变最小化状态
     expect(isCollapsed()).toBe(true);
     expect(screen.getByRole("button", { name: "展开功能区" })).toBeInTheDocument();

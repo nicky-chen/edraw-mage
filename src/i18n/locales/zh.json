@@ -673,6 +673,8 @@
       "bottom": "页边距（下）"
     },
     "pagePreview": "页面预览",
+    "scrollBack": "向左滚动功能区",
+    "scrollNext": "向右滚动功能区",
     "viewScrollBack": "向左滚动视图工具",
     "viewScrollNext": "向右滚动视图工具",
     "canvasQuickTools": "美化与 AI 浮栏",

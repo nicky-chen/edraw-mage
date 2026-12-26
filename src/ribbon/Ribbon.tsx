@@ -2,6 +2,7 @@ import { fontCaps } from "@/lib/selectionCaps";
 import { fontAction, useTextFormat } from "./fontGroup";
 import { preferences } from "@/preferences";
 import { useQuickAccess } from "./QuickAccess";
+import { useGroupScroll } from "./ViewGroups";
 import { HelpMenu } from "./HelpMenu";
 import { RibbonHint } from "./RibbonHint";
 import { ProjectContext } from "@/components/Projects";
@@ -209,6 +210,10 @@ export function Ribbon({
   const rootRef = useRef<HTMLDivElement>(null);
   const ribbonId = useId();
   const activePanel = useRef<HTMLDivElement>(null);
+  const arrows = useGroupScroll(
+    activePanel,
+    activeTab === "view" || (collapsed && !poppedOut) ? null : activeTab,
+  );
   const enterOnOpen = useRef(false);
   useLayoutEffect(() => {
     if (!poppedOut || !enterOnOpen.current) return;
@@ -586,28 +591,32 @@ export function Ribbon({
             value={{ host: rootRef, tab, shown, order, activate, release }}
           >
             <div
-              role="tabpanel"
-              id={ribbonId + "-panel-" + tab}
-              aria-labelledby={ribbonId + "-tab-" + tab}
-              ref={shown ? activePanel : undefined}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element) ||
-                  event.target.closest('.ribbon-popup, [role="dialog"], input, textarea, select, [contenteditable]')) return;
-                event.preventDefault();
-                event.stopPropagation();
-                setPoppedOut(false);
-                document.getElementById(ribbonId + "-tab-" + tab)?.focus();
-              }}
-              data-ribbon-tab={tab}
-              hidden={!shown}
               className={cn(
-                shown
-                  ? "flex h-ribbon items-stretch overflow-x-auto border-b border-border bg-background"
-                  : "hidden",
+                shown ? "flex h-ribbon border-b border-panel-line bg-background" : "hidden",
                 shown && collapsed && "absolute inset-x-0 top-full z-20 shadow-md",
               )}
             >
-              {Content ? <Content /> : null}
+              {shown && arrows.back}
+              <div
+                role="tabpanel"
+                id={ribbonId + "-panel-" + tab}
+                aria-labelledby={ribbonId + "-tab-" + tab}
+                ref={shown ? activePanel : undefined}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element) ||
+                    event.target.closest('.ribbon-popup, [role="dialog"], input, textarea, select, [contenteditable]')) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setPoppedOut(false);
+                  document.getElementById(ribbonId + "-tab-" + tab)?.focus();
+                }}
+                data-ribbon-tab={tab}
+                hidden={!shown}
+                className="flex h-full min-w-0 flex-1 items-stretch overflow-x-auto"
+              >
+                {Content ? <Content /> : null}
+              </div>
+              {shown && arrows.next}
             </div>
           </PinnedMenus.Provider>
         );
