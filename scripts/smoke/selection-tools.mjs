@@ -64,7 +64,26 @@ try {
       assert.equal(await tools.getAttribute("data-pinned"), "true");
       const full = await tools.boundingBox();
       await button(l.minimizeTools).click();
+      const original = await tools.boundingBox();
+      const grip = button(l.dragTools);
+      const area = await p.locator("[data-canvas-viewport]").boundingBox();
+      const drag = async (x, y, cancel = false) => {
+        const b = await grip.boundingBox();
+        await p.mouse.move(b.x + 8, b.y + 8);
+        await p.mouse.down();
+        await p.mouse.move(x, y, { steps: 5 });
+        if (cancel) await p.keyboard.press("Escape");
+        await p.mouse.up();
+        return tools.boundingBox();
+      };
+      const moved = await drag(area.x + 80, area.y + 160);
+      assert(moved.y > area.y + 100 && moved.y < area.y + 170);
+      assert.notEqual(moved.y, original.y);
+      assert.deepEqual(await drag(4, 4, true), moved);
+      await grip.press("Shift+ArrowRight");
       const small = await tools.boundingBox();
+      assert(Math.abs(small.x - moved.x - 10) <= 1);
+      assert.deepEqual((await call("scene_get", { zoom: 1 })).history, selected.history);
       assert(small.height < full.height && small.width < full.width);
       await button(l.play).click();
       const pulses = p.locator("[data-flow-head]");
@@ -81,7 +100,11 @@ try {
       await button(l.expandTools).waitFor();
       assert.deepEqual(await tools.boundingBox(), small);
       await button(l.expandTools).click();
+      const edge = await drag(1450, 900);
+      assert(Math.abs(area.x + area.width - edge.x - edge.width - 4) < 1);
+      assert(Math.abs(area.y + area.height - edge.y - edge.height - 4) < 1);
       await button(l.unpinTools).click();
+      assert.equal(await grip.count(), 0);
       await button(labels.ribbon.align).click();
       await p.getByRole("menuitem", { name: labels.ribbon.menu.alignLeft, exact: true }).waitFor();
       await p.keyboard.press("Escape");

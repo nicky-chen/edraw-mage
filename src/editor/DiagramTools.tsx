@@ -1,3 +1,6 @@
+import { FormatToolbar } from "./FormatToolbar";
+import type { ToolbarProps } from "./ToolbarFrame";
+import { Button } from "@/components/ui/button";
 import { SymbolThumb } from "@/components/SymbolThumb";
 import { PhotoCrop } from "./PhotoCrop";
 import type { ImageContent } from "@/lib/imageAssets";
@@ -25,6 +28,7 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { ShapeKind } from "@/lib/types/bindings/ShapeKind";
 
 export function DiagramTools({
+  toolbar,
   dockBelow,
   item,
   arrange,
@@ -34,6 +38,7 @@ export function DiagramTools({
   add,
   edit,
 }: {
+  toolbar?: ToolbarProps;
   dockBelow?: boolean;
   item: RenderItem;
   arrange: (action: ArrangeAction) => Promise<SceneDto | null>;
@@ -49,8 +54,16 @@ export function DiagramTools({
   const [sizes, setSizes] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [mapping, setMapping] = useState(false);
+  const [format, setFormat] = useState(false);
   const ws = a.scene?.doc.workspace;
   if (!ws || item.locked) return null;
+  if (format && toolbar)
+    return <FormatToolbar {...toolbar} item={item} backToDiagram={() => setFormat(false)} />;
+  const formatButton = toolbar && (
+    <Button variant="ghost" size="sm" className="px-2 font-normal" onClick={() => setFormat(true)}>
+      {t("interaction.quickFormat")}
+    </Button>
+  );
   if (mapping && a.scene && ws.category === "org")
     return <CardMapping scene={a.scene} apply={arrange} close={() => setMapping(false)} />;
   const toolbarStyle =
@@ -102,6 +115,7 @@ export function DiagramTools({
     return (
       <div role="toolbar" aria-label={t("ribbon.connector")} className={toolbarStyle}>
         <StructureTools item={item} />
+        {formatButton}
         <button type="button" className={style} disabled={item.protection?.text} onClick={edit}>
           {t("interaction.edgeLabel")}
         </button>
@@ -131,7 +145,8 @@ export function DiagramTools({
       </div>
     );
   }
-  if (item.kind !== "shape") return null;
+  if (item.kind !== "shape")
+    return toolbar && item.kind === "connector" ? <FormatToolbar {...toolbar} item={item} /> : null;
   if (item.task)
     return (
       <TaskTools
@@ -586,6 +601,7 @@ export function DiagramTools({
         <TopicNumbers key={"numbers" + item.id} item={item} />
       )}
       {ws.category === "mindmap" && <TopicTools key={"mark" + item.id} item={item} />}
+      {!lane && formatButton}
       </div>
       {tools.map(({ label, click, hint, probe }) => (
         <button
@@ -601,7 +617,7 @@ export function DiagramTools({
         </button>
       ))}
     </div>
-  ) : null;
+  ) : toolbar ? <FormatToolbar {...toolbar} item={item} /> : null;
 }
 
 const marks: Record<TopicMark, string> = {

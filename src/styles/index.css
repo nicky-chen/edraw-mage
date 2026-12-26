@@ -698,8 +698,8 @@ body:has([data-present]),
   .theme-choices button { flex-direction: column; gap: .125rem; text-align: center; }
 }
 
-[data-selection-tools] [data-selection-action]:first-child svg { @apply stroke-icon-purple fill-accent; }
-[data-selection-tools] [data-selection-action]:first-child svg :is(path, circle):first-child { @apply stroke-icon-blue fill-icon-blue; }
+[data-selection-tools] > [data-selection-action]:first-of-type svg { @apply stroke-icon-purple fill-accent; }
+[data-selection-tools] > [data-selection-action]:first-of-type svg :is(path, circle):first-child { @apply stroke-icon-blue fill-icon-blue; }
 [data-selection-tools][data-compact="true"] [data-selection-action] { @apply px-1; }
 [data-selection-tools][data-compact="true"] [data-selection-action] > span { display: none; }
 [data-selection-tools][data-compact="true"] [data-selection-controls] { flex-direction: row; }
@@ -708,6 +708,42 @@ body:has([data-present]),
   [data-selection-tools] [data-selection-controls] button { @apply px-1; }
   [data-selection-tools] [data-selection-action] > span { display: none; }
   [data-selection-tools] [data-selection-controls] { flex-direction: row; }
+}
+
+[data-format-more], [data-format-text] [data-format-button] span { display: none; }
+[data-format-text] .w-combo-wide { @apply w-32; }
+[data-format-tools] [data-format-button] span { @apply max-w-12 truncate; }
+[data-format-tools] [data-format-button] svg { @apply shrink-0; }
+[data-format-tools] [data-format-more] { @apply shrink-0; }
+[data-format-tools][data-compact="true"] [data-format-text] .w-combo-wide { @apply w-24; }
+[data-format-tools] > [data-format-button]:first-of-type svg { @apply stroke-icon-purple; }
+[data-format-tools][data-compact="true"] :is([data-format-text], [data-format-paints]) { flex-direction: row; }
+[data-format-tools][data-compact="true"] [data-format-button] span { display: none; }
+@container (max-width: 49rem) {
+  [data-format-tools] [data-format-button] span { display: none; }
+  [data-format-tools] [data-format-text] .w-combo-wide { @apply w-28; }
+}
+@container (max-width: 40rem) {
+  [data-format-tools] > [data-format-settings],
+  [data-format-tools] [data-format-secondary] { display: none; }
+  [data-format-tools] [data-format-more] { display: block; }
+  [data-format-tools] [data-format-text] .w-combo-wide { @apply w-24; }
+}
+@container (max-width: 32rem) {
+  [data-format-tools][data-compact="true"] [data-format-family] { display: none; }
+  [data-format-tools] [data-format-text] { @apply border-0 px-0; }
+  [data-format-tools] [data-format-paints] { flex-direction: row; }
+}
+
+@container (max-width: 23rem) {
+  /* 小画布让抓手、文字和固定控件共用首行，避免出现单独的一行图钉。 */
+  [data-format-tools] > [data-toolbar-grip] { order: -3; }
+  [data-format-tools] [data-format-text] { order: -2; align-items: center; }
+  [data-format-tools] [data-format-text] .w-combo-wide { @apply w-20; }
+  [data-format-tools] > [data-selection-controls] { order: -1; @apply border-0; }
+  [data-format-tools][data-compact="false"] > [data-selection-controls] { flex-direction: column; }
+  [data-format-tools] [data-format-font] { @apply gap-1; }
+  [data-format-tools][data-compact="true"] [data-format-font] { @apply gap-0; }
 }
 
 .canvas-quick-action {
@@ -724,6 +760,7 @@ body:has([data-present]),
   }
 }
 /* 选择工具停在下边时，优先给它让位，避免窄画布上的两个工具条重叠。 */
+[data-editor-stage]:has(> [data-selection-tools][data-low]) [data-canvas-quick-tools],
 [data-editor-stage]:has(> [role="toolbar"].bottom-10) [data-canvas-quick-tools],
 [data-editor-stage][data-dock-bottom]:has(> [role="toolbar"].top-7) [data-canvas-quick-tools] {
   display: none;

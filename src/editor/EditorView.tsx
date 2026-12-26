@@ -10,6 +10,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { ProjectContext } from "@/components/Projects";
 import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
+import { FormatToolbar } from "./FormatToolbar";
+import type { ToolbarPlacement } from "./ToolbarFrame";
 import {SelectionFilter,PageInspector,usePageFlow} from "./SelectionFeedback";
 import { alwaysOpenLibraries, rememberSymbol } from "@/lib/symbolDiscovery";
 import { preferences } from "@/preferences";
@@ -573,7 +575,7 @@ export function EditorView({
 
   const scene = session.scene;
   const [flowPaused, setFlowPaused] = usePageFlow(scene);
-  const [selectionBar, setSelectionBar] = useState<{compact:boolean; pinnedBelow?:boolean}>({compact:false});
+  const [selectionBar, setSelectionBar] = useState<ToolbarPlacement>({compact:false});
   const autoFitTemplate = useRef(!!workspace && !!scene?.items.length && !rememberedView);
   const [previousView, setPreviousView] = useState<(DocView & { page: string; auto: boolean }) | null>(null);
   const canRestoreView = !!previousView && previousView.page === scene?.page.id;
@@ -2068,6 +2070,14 @@ export function EditorView({
             )}
             {scene&&selectionCount>1&&!scene.gesture_token&&!editingId&&!selectionFocus?.table_cell&&!scene.selection?.timeline&&!scene.selection?.smart?.rule&&tool==="select"&&
               <SelectionFilter bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} scene={scene} edit={setEditingId} subtract={kind=>void runSceneCommand(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
+            {scene && selectionCount === 1 && selectionFocus &&
+              (selectionFocus.kind === "text" || (!workspace && (selectionFocus.kind === "shape" || selectionFocus.kind === "connector"))) &&
+              !selectionFocus.floor && !selectionFocus.table_cell && !scene.selection?.timeline &&
+              !scene.selection?.smart?.rule && !scene.gesture_token && !editingId &&
+              view.actionButton && tool === "select" && (
+                <FormatToolbar key={selectionFocus.id} item={selectionFocus} bar={selectionBar}
+                  updateBar={setSelectionBar} dockBelow={dockBelow} />
+              )}
             {scene && selectionCount===1 && selectionFocus?.floor && !scene.gesture_token && !editingId && view.actionButton && tool==="select" && (
               <div role="toolbar" aria-label={t(selectionFocus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit")} className="absolute inset-x-1 top-7 z-10 mx-auto flex w-fit rounded-md border bg-background p-1">
                 <Button size="sm" variant="ghost" onClick={()=>setMapOpen("floor")}>{t(selectionFocus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit")}</Button>
@@ -2095,7 +2105,8 @@ export function EditorView({
               </div>
             )}
             {selectionCount===1 && selectionFocus && !scene?.selection?.smart?.rule && !scene?.gesture_token && !scene?.selection?.timeline && !selectionFocus.table_cell && !editingId && workspace && tool==="select" && (
-              <DiagramTools key={selectionFocus.id} dockBelow={dockBelow} chart={spec=>setChart({spec})} item={selectionFocus} select={ids=>void session.select(ids,zoom)}
+              <DiagramTools key={selectionFocus.id} dockBelow={dockBelow}
+                toolbar={view.actionButton && !selectionFocus.floor ? {bar:selectionBar, updateBar:setSelectionBar, dockBelow} : undefined} chart={spec=>setChart({spec})} item={selectionFocus} select={ids=>void session.select(ids,zoom)}
                 arrange={action=>session.arrange(action,zoom)} branch={action=>void addBranch(selectionFocus.id,action)}
                 add={shape=>void session.quickAdd(selectionFocus.id,1,shape,zoom)}
                 edit={()=>setEditingId(selectionFocus.id)}/>

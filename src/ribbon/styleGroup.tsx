@@ -552,8 +552,7 @@ function QuickStyleGallery({ presets, kind, current, disabled, onPick }: Gallery
 }
 
 /** 「开始」选项卡的样式组。 */
-export function StyleGroup() {
-  const { t } = useTranslation();
+function useQuickStyleGallery(): GalleryProps {
   const actions = useEditorActions();
   const sel = selectionCaps(actions.scene);
   const caps = styleCaps(sel);
@@ -584,6 +583,18 @@ export function StyleGroup() {
     );
     actions.rememberLastUsed({ fill: preset.fill, stroke });
   };
+  return { presets, kind, current, disabled: !caps.quickStyle, onPick: apply };
+}
+
+export function QuickStylePicker() {
+  const gallery = useQuickStyleGallery();
+  return <ExpandedStyles key={gallery.kind} {...gallery} />;
+}
+
+export function StyleGroup() {
+  const { t } = useTranslation();
+  const actions = useEditorActions();
+  const gallery = useQuickStyleGallery();
   return (
     <RibbonGroup
       label={t("ribbon.groups.styles")}
@@ -592,13 +603,7 @@ export function StyleGroup() {
         onClick: () => actions.openPanel("style"),
       }}
     >
-      <QuickStyleGallery
-        presets={presets}
-        kind={kind}
-        current={current}
-        disabled={!caps.quickStyle}
-        onPick={apply}
-      />
+      <QuickStyleGallery {...gallery} />
       <div className="style-tools flex flex-col pt-0.5">
         <FillMenu />
         <LineMenu />

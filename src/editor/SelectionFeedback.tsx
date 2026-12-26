@@ -15,7 +15,8 @@ import { BackgroundImageButton, WatermarkButton } from "@/ribbon/designGroup";
 import { PageFieldMenu } from "@/ribbon/PageFieldMenu";
 import { PageSetupDialog } from "@/ribbon/PageSetupDialog";
 import { ACTUAL_SIZE } from "./layout";
-import { SelectionToolbar, type ToolbarPlacement } from "./SelectionToolbar";
+import type { ToolbarPlacement } from "./ToolbarFrame";
+import { SelectionToolbar } from "./SelectionToolbar";
 
 /** 删除清空选区时保持暂停，直到主动点空白、重新选择或切换动效。
  * 在渲染子树前同步判断，避免先为全页创建一帧动画。缩放和悬停不解除暂停。 */

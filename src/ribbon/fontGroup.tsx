@@ -425,12 +425,14 @@ function MoreAlignment({ onMore }: { onMore: () => void }) {
 
 /** 「文本对齐」下拉：3×4 宫格（左上 → 底部右），当前格高亮。 */
 export function TextAlignMenu({
+  quickLabel,
   onMore,
   align,
   vAlign,
   disabled,
   onPick,
 }: {
+  quickLabel?: string;
   align: TextAlign | undefined;
   vAlign: VAlign | undefined;
   disabled: boolean;
@@ -438,9 +440,9 @@ export function TextAlignMenu({
   onPick: (align: TextAlign, vAlign: VAlign) => void;
 }) {
   const { t } = useTranslation();
-  const label = t("ribbon.textAlign");
+  const label = quickLabel ?? t("ribbon.textAlign");
   return (
-    <RibbonMenu searchCommand="home.textAlign" label={label} disabled={disabled} trigger={AlignTrigger} triggerProps={{ align }}>
+    <RibbonMenu searchCommand={quickLabel ? undefined : "home.textAlign"} label={label} disabled={disabled} trigger={AlignTrigger} triggerProps={{ align }}>
       <AlignGrid align={align} vAlign={vAlign} onPick={onPick} />
       <MoreAlignment onMore={onMore} />
     </RibbonMenu>
@@ -458,13 +460,14 @@ type SizeProps = { size: number | null; pick: (size: number) => void };
 
 /** 输入框和展开箭头分开，直接输入时无需打开列表。 */
 function SizeTrigger({
+  inputLabel,
   size,
   pick,
   open,
   toggle,
   label,
   disabled,
-}: RibbonMenuTriggerProps & SizeProps) {
+}: RibbonMenuTriggerProps & SizeProps & { inputLabel?: string }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   const discard = useRef(false);
@@ -487,7 +490,7 @@ function SizeTrigger({
       )}
     >
       <input
-        aria-label={t("ribbon.menu.customSize")}
+        aria-label={inputLabel ?? t("ribbon.menu.customSize")}
         disabled={disabled}
         type="text"
         inputMode="decimal"
@@ -564,11 +567,13 @@ function SizeList({ size, pick, options = FONT_SIZES }: SizeProps & {options?:nu
   );
 }
 export function FontSizeCombo({
+  quickLabel,
   options,
   value,
   onPick,
   disabled,
 }: {
+  quickLabel?: string;
   options?:number[];
   value: number | null;
   onPick: (size: number) => void;
@@ -577,11 +582,11 @@ export function FontSizeCombo({
   const { t } = useTranslation();
   return (
     <RibbonMenu
-      searchCommand="home.fontSize"
-      label={t("ribbon.fontSize")}
+      searchCommand={quickLabel ? undefined : "home.fontSize"}
+      label={quickLabel ?? t("ribbon.fontSize")}
       disabled={disabled}
       trigger={SizeTrigger}
-      triggerProps={{ size: value, pick: onPick }}
+      triggerProps={{ size: value, pick: onPick, inputLabel: quickLabel }}
       popupClassName="!w-16 !min-w-0 h-font-sizes overflow-hidden px-1 py-0.5"
     >
       <SizeList options={options} size={value} pick={onPick} />
@@ -722,12 +727,14 @@ function FontSearchList({
 
 /** 字体下拉：带放大镜的组合框 + 搜索 + 两段列表。 */
 export function FontFamilyCombo({
+  quickLabel,
   value,
   fonts,
   disabled,
   onOpen,
   onPick,
 }: {
+  quickLabel?: string;
   value: string;
   fonts: string[];
   disabled: boolean;
@@ -736,11 +743,11 @@ export function FontFamilyCombo({
   onPick: (fontFamily: string) => void;
 }) {
   const { t } = useTranslation();
-  const label = t("ribbon.fontName");
+  const label = quickLabel ?? t("ribbon.fontName");
   const current = fontDisplayName(fonts, value);
   return (
     <RibbonMenu
-      searchCommand="home.fontName"
+      searchCommand={quickLabel ? undefined : "home.fontName"}
       label={label}
       disabled={disabled}
       onOpen={onOpen}

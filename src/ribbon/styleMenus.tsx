@@ -29,7 +29,7 @@ import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
 import { cn } from "@/lib/utils";
 
-import { RibbonMenu, useCloseRibbonMenu, type RibbonMenuEntry, SplitTrigger } from "./RibbonMenu";
+import { ColorBar, RibbonMenu, useCloseRibbonMenu, type RibbonMenuEntry, SplitTrigger } from "./RibbonMenu";
 
 /**
  * 样式三件套（填充 / 线条 / 阴影）的下拉弹层，与排列菜单里用到的小图标。
@@ -444,7 +444,7 @@ export function LineMenu() {
   return <PaletteTool kind="line" />;
 }
 
-function PaletteTool({ kind }: { kind: "fill" | "line" }) {
+export function PaletteTool({ kind, quickLabel }: { kind: "fill" | "line"; quickLabel?: string }) {
   const { t } = useTranslation();
   const actions = useEditorActions();
   const selection = useStyleSelection();
@@ -470,25 +470,41 @@ function PaletteTool({ kind }: { kind: "fill" | "line" }) {
       );
     }
   };
+  const disabled = line ? !caps.line : !caps.fill;
+  const palette = (
+    <StylePalette kind={kind} selection={selection} onColor={onColor} onMore={() => setMore(true)} />
+  );
   return (
     <>
-      <SplitMenu
-        searchCommand={"home." + kind}
-        icon={kind}
-        label={t(line ? "ribbon.line" : "ribbon.fill")}
-        pinTitle={t(line ? "color.lineTitle" : "color.fillTitle")}
-        description={t(line ? "ribbon.hint.line" : "ribbon.hint.fill")}
-        disabled={line ? !caps.line : !caps.fill}
-        indicator={current}
-        onMain={() => (line ? setStroke(defaults.stroke) : setFill(defaults.fill))}
-      >
-        <StylePalette
-          kind={kind}
-          selection={selection}
-          onColor={onColor}
-          onMore={() => setMore(true)}
-        />
-      </SplitMenu>
+      {quickLabel ? (
+        <div className="relative">
+          <RibbonMenu
+            label={quickLabel}
+            icon={kind}
+            iconOnly
+            disabled={disabled}
+            popupClassName="!w-gallery py-1 text-menu"
+          >
+            {palette}
+          </RibbonMenu>
+          <span aria-hidden className="pointer-events-none absolute bottom-0 left-0">
+            <ColorBar color={current ?? undefined} />
+          </span>
+        </div>
+      ) : (
+        <SplitMenu
+          searchCommand={"home." + kind}
+          icon={kind}
+          label={t(line ? "ribbon.line" : "ribbon.fill")}
+          pinTitle={t(line ? "color.lineTitle" : "color.fillTitle")}
+          description={t(line ? "ribbon.hint.line" : "ribbon.hint.fill")}
+          disabled={disabled}
+          indicator={current}
+          onMain={() => (line ? setStroke(defaults.stroke) : setFill(defaults.fill))}
+        >
+          {palette}
+        </SplitMenu>
+      )}
       {more && (
         <ColorPickerDialog
           title={t("color.pickerTitle")}

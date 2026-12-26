@@ -1108,7 +1108,7 @@ const SPLIT_SIZES: Record<
 };
 
 /** 分离按钮图标下方的色条：有颜色是一根实色条，「无颜色」是一根带斜线的空条。 */
-function ColorBar({ color }: { color?: string }) {
+export function ColorBar({ color }: { color?: string }) {
   if (!color) {
     return (
       <svg viewBox="0 0 16 3" width={16} height={3} aria-hidden="true">

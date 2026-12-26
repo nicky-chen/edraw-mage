@@ -6,13 +6,9 @@ import { useTranslation } from "react-i18next";
 import {
   AlignStartVertical,
   ChevronDown,
-  ChevronsDownUp,
-  ChevronsUpDown,
   Group,
   MousePointer2,
   PencilLine,
-  Pin,
-  PinOff,
   Settings2,
   Sparkles,
   Ungroup,
@@ -26,8 +22,7 @@ import { useEditorActions, strokePatch, styleChange, type ElementKind } from "@/
 import { allowsStyle, arrangeCaps, selectionCaps } from "@/lib/selectionCaps";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { useSelectionFlow } from "./StructureTools";
-
-export type ToolbarPlacement = { compact: boolean; pinnedBelow?: boolean };
+import { ToolbarFrame, type ToolbarPlacement } from "./ToolbarFrame";
 
 type ToolProps = {
   compact: boolean;
@@ -79,7 +74,6 @@ function Tool({ compact, icon: Icon, label, run, menu, disabled, active }: ToolP
     </>
   );
 }
-
 
 export function SelectionToolbar({
   scene,
@@ -150,28 +144,11 @@ export function SelectionToolbar({
   const splitOnly = actions.grouped && !actions.group;
   const protectedGroup = !caps.groupActions && caps.items.some((item) => item.protection?.ungroup);
   const editable = caps.items.filter(
-    (item) =>
-      ["shape", "connector"].includes(item.kind) &&
-      allowsStyle(item, caps.count),
+    (item) => ["shape", "connector"].includes(item.kind) && allowsStyle(item, caps.count),
   );
   const sketch = editable.length > 0 && editable.every((item) => item.sketch);
-  const pinned = bar.pinnedBelow !== undefined;
-  const pinLabel = t(pinned ? "interaction.unpinTools" : "interaction.pinTools");
-  const sizeLabel = t(bar.compact ? "interaction.expandTools" : "interaction.minimizeTools");
-  const PinIcon = pinned ? PinOff : Pin;
-  const SizeIcon = bar.compact ? ChevronsUpDown : ChevronsDownUp;
   return (
-    <div
-      role="toolbar"
-      data-selection-tools=""
-      data-compact={bar.compact}
-      data-pinned={pinned}
-      aria-label={selected}
-      className={
-        "absolute inset-x-1 z-10 mx-auto flex w-fit flex-wrap justify-center rounded-lg border bg-background p-1 text-xs " +
-        ((bar.pinnedBelow ?? dockBelow) ? "bottom-10" : "top-6")
-      }
-    >
+    <ToolbarFrame bar={bar} updateBar={updateBar} dockBelow={dockBelow} label={selected}>
       <Tool
         compact={bar.compact}
         icon={Sparkles}
@@ -238,30 +215,6 @@ export function SelectionToolbar({
         active={sketch}
         run={() => a.setStyle(styleChange({ stroke: strokePatch({ sketch: !sketch }) }))}
       />
-      <div data-selection-controls="" className="flex flex-col border-l">
-        <Button
-          title={pinLabel}
-          aria-label={pinLabel}
-          aria-pressed={pinned}
-          variant="ghost"
-          size="sm"
-          className="px-2 aria-pressed:text-primary"
-          onClick={() => updateBar({ ...bar, pinnedBelow: pinned ? undefined : dockBelow })}
-        >
-          <PinIcon size={14} />
-        </Button>
-        <Button
-          title={sizeLabel}
-          aria-label={sizeLabel}
-          aria-expanded={!bar.compact}
-          variant="ghost"
-          size="sm"
-          className="px-2"
-          onClick={() => updateBar({ ...bar, compact: !bar.compact })}
-        >
-          <SizeIcon size={14} />
-        </Button>
-      </div>
-    </div>
+    </ToolbarFrame>
   );
 }
