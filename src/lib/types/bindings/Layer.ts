@@ -12,4 +12,8 @@ visible: boolean,
 /**
  * 锁定的层里的元素与「锁定的元素」同等待遇，并且不能单独解锁——只能解锁图层。
  */
-locked: boolean, };
+locked: boolean, 
+/**
+ * 未设置时参与打印。与画布上的可见性独立。
+ */
+printable?: boolean, };

@@ -11,4 +11,8 @@ id?: string, visible: boolean | null, locked: boolean | null,
 /**
  * 给 `true` 是设为当前层；给 `false` 或 `None` 都不改当前层。
  */
-active: boolean | null, zoom: number, };
+active: boolean | null, zoom: number, 
+/**
+ * 不给时保留原有打印设置。
+ */
+printable?: boolean, };

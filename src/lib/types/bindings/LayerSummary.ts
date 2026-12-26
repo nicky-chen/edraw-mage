@@ -24,4 +24,12 @@ locked: boolean,
 /**
  * 是不是当前层（新插入的元素进这一层）。
  */
-active: boolean, };
+active: boolean, 
+/**
+ * 未设置时参与打印。与画布上的可见性独立。
+ */
+printable?: boolean, 
+/**
+ * 本层图元总数，隐藏或锁定不影响计数。
+ */
+count?: number, };

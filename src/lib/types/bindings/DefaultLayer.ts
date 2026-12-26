@@ -3,4 +3,8 @@
 /**
  * 默认层的状态。默认层每个页面都有、始终在最下面，元素的 `layer_id` 为空就属于它。
  */
-export type DefaultLayer = { visible: boolean, locked: boolean, };
+export type DefaultLayer = { visible: boolean, locked: boolean, 
+/**
+ * 未设置时参与打印。与画布上的可见性独立。
+ */
+printable?: boolean, };
