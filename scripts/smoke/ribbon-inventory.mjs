@@ -28,6 +28,7 @@ function inventory(nodes) {
 }
 const browser = await launchSmokeBrowser();
 const reports = [];
+const extended = process.env.EM_EXTENDED === "1";
 const widths = process.env.EM_WIDTH ? [Number(process.env.EM_WIDTH)] : [1100, 1454];
 try {
   for (const lang of process.env.EM_LANG ? [process.env.EM_LANG] : ["zh", "zh-TW", "en"]) {
@@ -40,6 +41,36 @@ try {
         const initial = await run("doc_new_from_template", { template: "order" });
         const item = initial.items.find((x) => x.kind === "shape" && !x.locked);
         const line = initial.items.find((x) => x.kind === "connector" && !x.locked);
+        // 逐类取真实引擎选区。图片和独立文本仅在扩展批次插入，不改变基准模板。
+        const extra = [];
+        if (extended) {
+          const text = await run("text_insert", {
+            x: 54,
+            y: 42,
+            width: 100,
+            height: 24,
+            content: "Test",
+          });
+          const image = await run("image_insert", {
+            x: 190,
+            y: 72,
+            name: "fixture.png",
+            data_url:
+              "data:image/png;base64," +
+              readFileSync("src-tauri/icons/32x32.png").toString("base64"),
+          });
+          const other = initial.items.find(
+            (x) => x.kind === "shape" && !x.locked && x.id !== item.id,
+          );
+          extra.push(
+            ["line", [line.id]],
+            ["text", text.selection.ids],
+            ["image", image.selection.ids],
+            ["shapes", [item.id, other.id]],
+            ["all", image.items.map((x) => x.id)],
+            ["protected", [line.id]],
+          );
+        }
         const p = await browser.newPage({
           locale: lang === "zh" ? "zh-CN" : lang,
           viewport: { width: 1454, height: 902 },
@@ -60,14 +91,18 @@ try {
           )
             blockedCommands.push(request.url());
         });
-        for (const [state, ids] of [
-          ["empty", []],
-          ["single", [item.id]],
-          ["mixed", [item.id, line.id]],
-          ["locked", [item.id]],
-        ]) {
+        for (const [state, ids] of extended
+          ? extra
+          : [
+              ["empty", []],
+              ["single", [item.id]],
+              ["mixed", [item.id, line.id]],
+              ["locked", [item.id]],
+            ]) {
           if (process.env.EM_STATE && process.env.EM_STATE !== state) continue;
           await run("selection_set", { ids });
+          if (state === "protected")
+            await run("arrange", { action: { kind: "set_protection", aspect: "style", on: true } });
           if (state === "locked") await run("arrange", { action: { kind: "lock" } });
           await p.goto(url);
           await p.locator('[data-doc-id="' + initial.doc.id + '"]').click();
@@ -101,7 +136,13 @@ try {
                 for (const action of ["copy", "cut", "bold", "fill", "line", "shadow"]) {
                   const control = rows.find((row) => row.label === t.ribbon[action]);
                   // 空选时粗体用于预设下一段文字。锁定选区既不能改内容也不能覆盖预设。
-                  const disabled = state === "locked" || (state === "empty" && action !== "bold");
+                  const disabled =
+                    state === "locked" ||
+                    (state === "empty" && action !== "bold") ||
+                    (state === "protected" && !["copy", "cut"].includes(action)) ||
+                    (state === "line" && ["fill", "shadow"].includes(action)) ||
+                    (state === "image" && ["bold", "fill"].includes(action)) ||
+                    (state === "text" && action === "shadow");
                   assert.equal(control.disabled, disabled, [lang, width, state, action].join("/"));
                 }
                 const colors = p.getByRole("group", { name: t.library.colorStrip, exact: true });
@@ -109,7 +150,7 @@ try {
                 assert.equal(await swatches.count(), 91);
                 assert.equal(
                   await swatches.first().isDisabled(),
-                  state === "empty" || state === "locked",
+                  state === "empty" || state === "locked" || state === "protected",
                 );
                 if (state === "empty" || state === "locked") {
                   const mod = process.platform === "darwin" ? "Meta" : "Control";
@@ -255,7 +296,7 @@ try {
         await p.close();
       },
       undefined,
-      300000,
+      extended ? 600000 : 300000,
     );
   }
 } finally {

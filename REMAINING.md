@@ -11,6 +11,17 @@
 - [ ] D2.3 显卡与屏幕。已有 [M4 内外屏采样](RENDERING.md#display-density)。在 Windows 和其他显卡上复测发布版，记录驱动、像素比、缩放、实际呈现路径、帧间隔 P95 和慢帧。覆盖五千与十万图元、平移折返、拖拽、快速缩放、连线播放、跨屏、GPU 初始化失败和恢复。检查纸面与图元同步、文字无闪动、纸外灰底和标尺不透底。模拟合成不抵实机。
 - [ ] F1.3 安装、升级与终验。macOS 已隔离升级并重开旧库，Windows x64 仅核过安装包内容。按[构建与检查](RENDERING.md#win-check)在 Windows 首装、从旧版本升级、重开既有库并校验内容，检查 WebView2 合成、输入法、剪贴板和原生文件框。另跑[托管安装测试](.github/workflows/windows.yml)，同版本重装不替代跨版本升级。完成下方全量回归并记录差异。
 
+## 逐项核对与专注模式
+
+- [功能区控件采集](scripts/smoke/ribbon-inventory.mjs)分基准与 `EM_EXTENDED=1` 两批。Chrome、WebKit 各跑简中、繁中、英文，1100 和 1454 两档宽度，空选、单图、图线、锁定、单线、文本、图片、多图、全选和样式保护共 120 组。6,072 次展开、548,976 次命中检测、1,248 次固定、1,200 次斜移检查。控件检查不代表逐个执行命令。
+- [离线核对表](scripts/ref/detail_report.py)用 `--chrome`、`--webkit` 分别接收以上两批 JSON，`--templates` 依次接收对象、Chrome、WebKit 浮栏结果，`--shortcuts` 接收两内核快捷键结果，`--symbols` 读取[符号操作](scripts/smoke/symbol-operations.mjs)生成的结果，`--out` 指定仓库外 HTML。覆盖 175 项功能、227 条搜索路径、276 个结构节点、471 组 7,837 条文案及 97 组原生标识和方法。保留重复文案、同名方法与不同语言控件。未匹配的文案不等同于缺失的功能，仍需结合实际场景核对。
+- [模板对象](scripts/smoke/template-objects.mjs)逐一验证 57 个模板内 1,388 个对象的选择、拖动取消、移动及撤销。[模板浮栏](scripts/smoke/catalog-workspaces.mjs)以每个模板的代表对象核对 1454、960、595 三档宽度。双内核合计 342 组，1,972 个可用控件均能命中，6 个禁用项是进度已达 100% 的甘特任务。设置 `EM_TEMPLATE_TOOLS` 可输出记录。
+- [快捷键](src/ribbon/HelpMenu.tsx)参照 ShortcutWidget 和本地 grapheditor/Actions.js。可搜索、录制 139 项，沿用已有键位。恢复默认和离开改动草稿前确认，失败保留草稿。写入上限 256 项，超限保留旧设置。[双内核录制](scripts/smoke/insert.mjs)逐行分配独立按键、保存、重开核对并清空，实际触发地图和 PDF 文件下载，`EM_SHORTCUT_RESULTS` 可导出命令与名称。[三语取消](scripts/smoke/advanced-cancel.mjs)验证冲突、返回、取消和放弃。[分发测试](src/ribbon/RibbonTop.test.tsx)用空选、单图、多图、锁定四类场景验证 138 个命令触发或拦截，另核对表格对话框。动作替身不代表 139 个操作均已在参考端执行。
+- 对照 FloatEChartWidget、FloatMapWidget 和本地 grapheditor/Format.js 方位选项。[图表图例](src/library/renderChart.test.ts)补齐左上、左中、左下、右下，21 类非仪表图分别验证八个位置与隐藏，检查 SVG 图例命中区与源数据回读。[图表回编](scripts/smoke/chart-gallery.mjs)逐个走 22 类图表的编辑、插入、双击、取消与撤销，仪表图不显示图例。[地图](scripts/smoke/data-map.mjs)逐个落图验证四角、横竖与三档大小共 24 个组合，检查尺寸、间距、数值及撤销。
+- 参考端实机以临时空白图核对专注模式空选、左侧顺序、右下缩放和 Esc 退出。结合 FullScreenToolBar 索引、本地 grapheditor/InlineToolbar.js 和 EditorUi.js，补[专注编辑及缩放](scripts/smoke/focus-tools.mjs)。浮栏可拖动，快速形状支持点选、拖放及取消。浏览器隐藏标签，桌面保留窗口控制。两内核和两种画布模式分别验证三语、四档窗口、九个菜单、段落、颜色、尺寸、对齐、层级、撤销、聚焦和退出。
+- [层级历史](src-tauri/src/engine/ops.rs)修复置顶、置底、上移、下移撤销时误选让位对象。五个图形的 31 种非空选区、三种分组、四个方向共 372 组往返。历史数量改为实际参与层级操作的对象数。
+- 对照 FloatImageWidget、FloatSwimLaneWidget 及本地 grapheditor/Dialogs.js、Format.js。[图片下载](scripts/smoke/image-click.mjs)按原资源输出，浏览器比对 PNG 字节，五种格式的桌面参数与取消路径由[导出单测](src/lib/export.test.ts)验证。[泳道](scripts/smoke/workspaces.mjs)补测横向整组宽度、竖向单列宽度和整组高度、撤销与分割线样式。参考端未在原图执行修改。
+
 ## 流向、连接线与浮栏操作复查
 
 - [流向设置](src/ribbon/FlowSettings.tsx)对应参考索引 AnimationWidget 和 ShapeFloatMenu。视图、选线浮栏、搜索和 Mac 菜单共享设置。保留默认细引线，加入箭头、圆点、蚂蚁线、三档密度与速度、反向、颜色、显示时机和启动偏好。颜色、速度和密度属于本地视图，导出维持原规则。见[设置与取消](scripts/smoke/flow-settings.mjs)、[移动和追踪](scripts/smoke/flow-follow.mjs)、[删除和撤销](scripts/smoke/flow-delete.mjs)。

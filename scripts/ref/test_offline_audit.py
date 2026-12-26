@@ -12,6 +12,87 @@ audit = runpy.run_path(str(Path(__file__).with_name("offline-audit.py")))
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class DetailReport(unittest.TestCase):
+    def test_duplicate_labels_method_overloads_and_untyped_nodes_keep_positions(self):
+        from detail_report import reference_rows, tree_rows
+        d = {"contexts": {"panel": ["字号", "字号", ""]}, "native_ui": {
+            "widget": {"identifiers": ["x", "x"], "methods": [
+                {"name": "press", "parameters": [], "kind": "slot"},
+                {"name": "press", "parameters": ["id"], "kind": "slot"},
+            ]}}}
+        rows = list(reference_rows(d, {"字号": ["ribbon.fontSize"]}, {}))
+        self.assertEqual([row[2] for row in rows],
+                         ["字号", "字号", "", "x", "x", "press()", "press(id)"])
+        self.assertEqual(len({tuple(row[:2]) for row in rows}), 7)
+        self.assertEqual(rows[0][3], "仅同名文案")
+        tree = [{"name": "父", "children": [{"name": "行"}, {"name": "行"}]}]
+        self.assertEqual([row[1] for row in tree_rows(tree)], ["1", "1.1", "1.2"])
+
+    def test_all_reference_rows_present_if_index_installed(self):
+        from detail_report import SOURCE, read, reference_rows, tree_rows
+        if not (SOURCE / "offline-audit.json").is_file():
+            self.skipTest("没有本机提取的参考索引")
+        data = read(SOURCE / "offline-audit.json")
+        rows = list(reference_rows(data, {}, {}))
+        self.assertEqual([sum(r[0] == k for r in rows) for k in
+                          ["界面文案", "原生标识", "原生方法", "内嵌工具"]],
+                         [7837, 1942, 1630, 35])
+        self.assertEqual(len(list(tree_rows(read(SOURCE / "ui-tree.json")))), 276)
+
+    def test_template_requires_both_browsers_every_width_and_reversible_moves(self):
+        from detail_report import template_rows
+        row = dict(template="a", category="flow", items=2, moved=1, pinned=0,
+                   selected=1, protected=1, canceled=1, undone=1)
+        tool = dict(disabled=False, hit=True, name="工具", label="样式")
+        inventory = [dict(template="a", width=w, tools=[tool]) for w in (1454, 960, 595)]
+        browser = dict(inventory=inventory, issues=[])
+        def render(item=row, **clients):
+            return list(template_rows([item], clients, {"template": {"a": "图"}}))
+        both = dict(chrome=browser, webkit=browser)
+        self.assertEqual(len(render(**both)), 7)
+        with self.assertRaises(ValueError):
+            render(chrome=browser)
+        with self.assertRaises(ValueError):
+            render(chrome=browser, webkit=dict(browser, inventory=inventory[1:]))
+        for change in [dict(undone=0), dict(selected=0), dict(items=3)]:
+            with self.assertRaises(ValueError):
+                render(dict(row, **change), **both)
+        tool["hit"] = False
+        with self.assertRaises(ValueError):
+            render(**both)
+        tool["disabled"] = True
+        self.assertEqual(render(**both)[-1][3], "控件禁用")
+
+    def test_shortcut_reload_logs_require_consistent_order_and_unique_ids(self):
+        from detail_report import shortcut_rows
+        a, b = dict(id="a", label="同名"), dict(id="b", label="同名")
+        self.assertEqual(len(list(shortcut_rows([a, b], [a, b]))), 2)
+        for left, right in [([], []), ([a], []), ([a, b], [b, a]), ([a, a], [a, a])]:
+            with self.assertRaises(ValueError):
+                list(shortcut_rows(left, right))
+
+    def test_each_port_must_reconnect_before_reporting_success(self):
+        from detail_report import symbol_rows
+        sample = dict(key="shape", category="group", passed=True, handles=8,
+                      ports=4, reconnected=4, hits=3)
+        self.assertEqual(len(list(symbol_rows([sample]))), 1)
+        for batch in [[sample, sample], [dict(sample, reconnected=3)], [dict(sample, passed=False)]]:
+            with self.assertRaises(ValueError):
+                list(symbol_rows(batch))
+
+    def test_reject_duplicate_failed_or_incomplete_cases(self):
+        from detail_report import TABS, matrix
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "capture.json"
+            entry = dict(lang="zh", width=1100, state="empty", tabs=TABS, issues=[])
+            for cases, reason in [([entry], "组合不齐"), ([entry, entry], "重复"),
+                                  ([dict(entry, issues=["overflow"])], "交互问题")]:
+                path.write_text(json.dumps(cases), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, reason):
+                    matrix({"chrome": [path]})
+
+
 class RibbonPaths(unittest.TestCase):
     def test_images_use_split_arrow_not_unrelated_icon_entry(self):
         ribbon = runpy.run_path(str(Path(__file__).with_name("ribbon_comparison.py")))
@@ -33,7 +114,7 @@ PANELS = {
     "顶栏、文件、主页": "quick-access advanced-cancel home-keyboard home-categories doc-tabs recovery",
     "左右栏": "rail-settings left-materials page-inspector",
     "符号库": "gallery libraries library-files arrange-entries",
-    "画布、浮动条": "selection-tools link-click workspaces style-permissions",
+    "画布、浮动条": "selection-tools link-click workspaces style-permissions focus-tools image-click",
     "状态栏": "style-permissions pageSetup page-transfer",
     "主题与设计": "themes personal-themes",
     "表格": "table group-selection",

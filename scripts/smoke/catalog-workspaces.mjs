@@ -1,9 +1,45 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
 
 const zh = JSON.parse(readFileSync("src/i18n/locales/zh.json", "utf8"));
+const inventory = [];
+const issues = [];
+// 在同一选区连续改变窗口，逐个命中可见的工具。保留禁用项，不执行修改命令。
+async function inspectTools(p, stage, template) {
+  for (const width of [1454, 960, 595]) {
+    await p.setViewportSize({ width, height: 902 });
+    await p.mouse.move(1, 1);
+    await p.evaluate(() => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+    const tools = await stage.getByRole("toolbar").evaluateAll((bars) =>
+      bars.flatMap((bar) => {
+        const name = bar.getAttribute("aria-label");
+        const rows = [];
+        for (const el of bar.querySelectorAll("button,input,select,textarea")) {
+          const rect = el.getBoundingClientRect();
+          if (!rect.width || !rect.height || getComputedStyle(el).visibility === "hidden") continue;
+          const label = el.getAttribute("aria-label") || el.title || el.innerText?.trim() ||
+            el.labels?.[0]?.innerText || el.type;
+          const disabled = el.matches(':disabled,[aria-disabled=true]');
+          const visible = () => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+          };
+          if (!disabled && !visible()) el.scrollIntoView({block:"nearest", inline:"nearest"});
+          rows.push({name, label, disabled, hit: visible()});
+        }
+        return rows;
+      }),
+    );
+    inventory.push({template,width,tools});
+    for(const row of tools)
+      if(!row.disabled && !row.hit) issues.push([template,width,row.name,row.label]);
+  }
+  await p.setViewportSize({width:1454,height:902});
+}
+
 // 每张模板实际选一个代表对象，检查上下文工具和只读预演。
 async function checkSample(p, scene, call) {
   const { category, subcategory, template } = scene.doc.workspace;
@@ -140,6 +176,7 @@ async function checkSample(p, scene, call) {
     const current = await call("scene_get", { zoom: 1 });
     assert(current.selection?.ids.includes(node.id), template);
   }
+  if (process.env.EM_TEMPLATE_TOOLS) await inspectTools(p, stage, template);
   const after = await call("scene_get", { zoom: 1 });
   assert.deepEqual(after.history, scene.history);
   assert.deepEqual(after.items, scene.items);
@@ -230,6 +267,11 @@ try {
           }
         }
         console.log(category.id, total);
+      }
+      if (process.env.EM_TEMPLATE_TOOLS) {
+        writeFileSync(process.env.EM_TEMPLATE_TOOLS, JSON.stringify({inventory,issues}));
+        assert.equal(inventory.length, total * 3);
+        assert.deepEqual(issues, []);
       }
       assert.deepEqual(errors, []);
       assert.equal(tips.size, 36);

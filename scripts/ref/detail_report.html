@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>交互逐项核对表</title>
+<style>
+*{box-sizing:border-box}body{font:14px/1.6 system-ui,sans-serif;color:#1b2b44;background:#f6f8fa;margin:0}main{max-width:1460px;margin:auto;padding:20px 3%}h1{font-size:24px;margin:0}p{margin:.4em 0;color:#455b72}nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#f6f8fa;position:sticky;top:0;padding:12px 0}input,button,select{min-height:36px;border-radius:6px;background:white;color:inherit;border:1px solid #b2c0d0;padding:6px 10px;font:inherit}input{flex:1}button:enabled{cursor:pointer;color:#095c86}button:enabled:hover{background:#e4f1ff}button:disabled{opacity:.5}table{table-layout:fixed;width:100%;border-collapse:collapse;background:white}td,th{border-bottom:1px solid #d6e0ea;padding:10px;text-align:left;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}th{background:#e5ecf4}td:nth-child(4){color:#106959}td:last-child{font:13px/1.6 ui-monospace,monospace;color:#445970}th:nth-child(1){width:12%}th:nth-child(2){width:19%}th:nth-child(3){width:22%}th:nth-child(4){width:13%}@media(max-width:740px){nav{position:static}thead{display:none}td{display:block;border:none;padding:3px 8px}tr{display:block;border-bottom:1px solid #c7d4df;padding:6px 0}input{min-width:100%}}
+</style>
+<main>
+<h1>交互逐项核对表</h1>
+<p>参考索引与客户端采集分别列出。同名、代码位置、控件可见均不能证明操作结果一致。菜单展开和点击区域检查不执行每个命令。</p>
+<p>状态顺序为空选、单图、图线混选、锁定、单线、文本、图片、多图形、全选、样式保护。✓ 可用　× 禁用　· 该位置未见此项。</p>
+<nav>
+<input type="search" aria-label="搜索" placeholder="搜索操作、界面、控件或测试文件">
+<select aria-label="范围"></select><select aria-label="依据"></select>
+<button>上一页</button><output aria-live="polite"></output><button>下一页</button>
+</nav>
+<table><thead><tr><th>范围</th><th>位置 / 编号</th><th>名称 / 路径</th><th>依据</th><th>观察、状态与核对位置</th></tr></thead><tbody></tbody></table>
+</main>
+<script>
+const rows=/*DATA*/[];
+const [area,evidence]=document.querySelectorAll("select"),[prev,next]=document.querySelectorAll("button");
+const query=document.querySelector("input"),body=document.querySelector("tbody"),count=document.querySelector("output");
+function choices(el,field,title){
+  const totals=new Map();
+  for(const r of rows)totals.set(r[field],(totals.get(r[field])||0)+1);
+  el.add(new Option(title,""));
+  for(const [k,v] of totals)el.add(new Option(k+" ("+v+")",k));
+}
+choices(area,0,"全部范围");choices(evidence,3,"全部依据");
+let start=0,list=rows;
+function show(){
+  body.replaceChildren();
+  const end=Math.min(list.length,start+80);
+  count.value=(list.length?start+1:0)+"–"+end+" / "+list.length;
+  prev.disabled=!start;next.disabled=end>=list.length;
+  for(const row of list.slice(start,end)){
+    const tr=body.insertRow();
+    for(const text of row)tr.insertCell().textContent=text;
+  }
+}
+function filter(){
+  const words=query.value.trim().toLowerCase().split(/\s+/);
+  list=rows.filter(r=>(!area.value||r[0]===area.value)&&(!evidence.value||r[3]===evidence.value)&&words.every(w=>r.join(" ").toLowerCase().includes(w)));
+  start=0;show();
+}
+area.onchange=evidence.onchange=query.oninput=filter;
+prev.onclick=()=>{start-=80;show();window.scrollTo(0,0)};
+next.onclick=()=>{start+=80;show();window.scrollTo(0,0)};
+show();
+</script>
+</html>
