@@ -77,6 +77,16 @@ pub fn resize_element(
     pointer: Point,
     keep_aspect: bool,
 ) -> ElementBase {
+    resize_element_with_floor(base, handle, pointer, keep_aspect, [0.; 2])
+}
+
+pub(crate) fn resize_element_with_floor(
+    base: &ElementBase,
+    handle: Handle,
+    pointer: Point,
+    keep_aspect: bool,
+    floor: [f64; 2],
+) -> ElementBase {
     let center = element_center(base);
     let (dir_x, dir_y) = handle.drag_direction();
     let fixed = handle.opposite().anchor();
@@ -102,10 +112,10 @@ pub fn resize_element(
     }
     let (mut new_w, mut new_h) = (w, h);
     if let (Some(dx), false) = (dir_x, lock_w) {
-        new_w = (dx * p.x).max(MIN_SIZE);
+        new_w = (dx * p.x).max(MIN_SIZE).max(w * floor[0]);
     }
     if let (Some(dy), false) = (dir_y, lock_h) {
-        new_h = (dy * p.y).max(MIN_SIZE);
+        new_h = (dy * p.y).max(MIN_SIZE).max(h * floor[1]);
     }
     if keep_aspect {
         let scale = match (dir_x, dir_y) {
@@ -114,7 +124,9 @@ pub fn resize_element(
             (None, Some(_)) => new_h / h,
             (None, None) => 1.0,
         }
-        .max(MIN_SIZE / w.min(h));
+        .max(MIN_SIZE / w.min(h))
+        .max(floor[0])
+        .max(floor[1]);
         new_w = w * scale;
         new_h = h * scale;
     }
@@ -195,6 +207,17 @@ pub fn group_scale(
     pointer: Point,
     keep_aspect: bool,
 ) -> Option<GroupScale> {
+    group_scale_with_floor(members, frame, handle, pointer, keep_aspect, [0.; 2])
+}
+
+pub(crate) fn group_scale_with_floor(
+    members: &[ElementBase],
+    frame: &[ElementBase],
+    handle: Handle,
+    pointer: Point,
+    keep_aspect: bool,
+    floor: [f64; 2],
+) -> Option<GroupScale> {
     let bounds = union_bounds(frame)?;
     let (dir_x, dir_y) = handle.drag_direction();
     if dir_x.is_none() && dir_y.is_none() {
@@ -255,6 +278,8 @@ pub fn group_scale(
         }
     }
     // 先按组中最小成员限制倍率。若各成员事后单独截断，缩小时相对位置和比例会走样。
+    sx = sx.max(floor[0]);
+    sy = sy.max(floor[1]);
     for base in members {
         sx = sx.max(MIN_SIZE / base.width.max(MIN_SIZE));
         sy = sy.max(MIN_SIZE / base.height.max(MIN_SIZE));

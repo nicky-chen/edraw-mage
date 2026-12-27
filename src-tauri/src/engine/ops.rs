@@ -1806,9 +1806,16 @@ pub fn resize_elements(
         }
     }
     let single = width.is_none() || height.is_none();
-    let updated = super::table::transform_boxes(page, ids, None, |base| {
+    let updated = super::table::transform_boxes(page, ids, None, |base, [mut sx, mut sy]| {
         let (w, h) = (base.width, base.height);
-        if !set_element_size(base, width, height, keep_ratio.unwrap_or(single)) {
+        let linked = keep_ratio.unwrap_or(single) || base.protects(ProtectionAspect::Aspect);
+        if linked {
+            sx = sx.max(sy);
+            sy = sx;
+        }
+        let width = width.map(|v| v.max(w * sx));
+        let height = height.map(|v| v.max(h * sy));
+        if !set_element_size(base, width, height, linked) {
             return false;
         }
         // 旧请求和双轴指定尺寸保留原锚点。旋转图形已由 apply_size 保持中心。
@@ -2063,7 +2070,7 @@ pub fn rotate_elements_to(page: &Page, ids: &[&str], degrees: f64) -> AppResult<
     if !degrees.is_finite() {
         return Err(AppError::InvalidInput("角度必须是有限数字".to_string()));
     }
-    let updated = super::table::transform_boxes(page, ids, None, |base| {
+    let updated = super::table::transform_boxes(page, ids, None, |base, _| {
         if base.protects(ProtectionAspect::Rotation) {
             return false;
         }
@@ -2086,7 +2093,7 @@ pub fn match_geometry(
     let Some(target) = super::table::reference(page, reference) else {
         return Ok(ChangeSet::default());
     };
-    let updated = super::table::transform_boxes(page, ids, Some(reference), |base| match what {
+    let updated = super::table::transform_boxes(page, ids, Some(reference), |base, _| match what {
         SameWhat::Size => set_element_size(base, Some(target.width), Some(target.height), false),
         SameWhat::Width => set_element_size(base, Some(target.width), None, false),
         SameWhat::Height => set_element_size(base, None, Some(target.height), false),

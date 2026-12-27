@@ -211,6 +211,18 @@ try {
         await field(name).fill(value);
         return act("arrange", () => field(name).press("Enter"));
       };
+      // 过小的整表宽度应停在最窄列为 1pt 的位置，不能整次丢掉修改。
+      const narrow = await change("宽度", "1");
+      assert.deepEqual(narrow.selection.table_metrics.slice(1), [2, 112]);
+      assert.equal(await field("宽度").inputValue(), "2");
+      assert(narrow.items.slice(4).every((i) => i.width === 1 && i.height === 56));
+      assert.equal(Number(await field("X").inputValue()), grid.items[4].x + 80);
+      await p.keyboard.press("Escape");
+      assert.deepEqual((await key("undo", mod + "+z")).items, grid.items);
+      assert.deepEqual((await key("redo", mod + "+Shift+z")).items, narrow.items);
+      assert.deepEqual((await key("undo", mod + "+z")).items, grid.items);
+      await button("大小").click();
+      await p.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
       const wider = await change("宽度", "200");
       assert.deepEqual(wider.selection.table_metrics.slice(1), [200, 112]);
       assert.equal(Number(await field("X").inputValue()), grid.items[4].x + 80);

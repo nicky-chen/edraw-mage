@@ -634,6 +634,112 @@ mod tests {
     }
 
     #[test]
+    fn minimum_table_size_keeps_merged_columns_splittable_and_the_anchor_stable() {
+        use crate::commands::edit::{handle_gesture_begin, handle_gesture_end};
+        use crate::engine::dto::{ArrangeAction, GestureBeginRequest, GestureKind, GesturePoint};
+        use crate::engine::geom::handles::Handle;
+        use table::TableAction::{Merge, Size, Split};
+        let mut state = state();
+        let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let group = grid.items[0].group_id.as_deref().unwrap();
+        edit_grid(
+            &mut state,
+            group,
+            Size {
+                column: true,
+                index: 1,
+                end: None,
+                value: 60.,
+            },
+        )
+        .unwrap();
+        let merged = edit_grid(
+            &mut state,
+            group,
+            Merge {
+                row: 0,
+                col: 0,
+                bottom: 1,
+                right: 1,
+            },
+        )
+        .unwrap();
+        let before = &merged.items[0];
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-7, "{a} != {b}");
+        near(before.width, 150.);
+        for linked in [false, true] {
+            // 不锁比例时 60pt 一列先到下限。锁比例时 36pt 的行先到下限。
+            let k = if linked { 1. / 36. } else { 1. / 60. };
+            let sized = arrange(
+                &mut state,
+                ArrangeAction::SetSize {
+                    width: Some(1.),
+                    height: None,
+                    keep_ratio: Some(linked),
+                },
+            );
+            let cell = &sized.items[0];
+            near(cell.width, 150. * k);
+            near(cell.height, if linked { 2. } else { 72. });
+            near(cell.x + cell.width / 2., before.x + 75.);
+            near(cell.y + cell.height / 2., before.y + 36.);
+            let split = edit_grid(&mut state, group, Split { row: 0, col: 0 }).unwrap();
+            assert_eq!(split.items.len(), 4);
+            for item in &split.items {
+                let column = item.table_cell.as_ref().unwrap().col;
+                near(item.width, [90., 60.][column] * k);
+                near(item.height, if linked { 1. } else { 36. });
+            }
+            for expected in [&sized, &merged] {
+                assert_eq!(
+                    handle_undo(&mut state, SceneRequest { zoom: 1. })
+                        .unwrap()
+                        .items,
+                    expected.items
+                );
+            }
+        }
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Resize { handle: Handle::E },
+                x: before.x + 150.,
+                y: before.y + 36.,
+                zoom: 1.,
+                copy: None,
+            },
+        )
+        .unwrap();
+        let drag = handle_gesture_end(
+            &mut state,
+            GesturePoint {
+                x: before.x - 100.,
+                y: before.y + 36.,
+                shift: false,
+                zoom: 1.,
+                alt: None,
+                snap: Some(false),
+                hide_ruler_guides: None,
+            },
+        )
+        .unwrap();
+        near(drag.items[0].x, before.x);
+        near(drag.items[0].width, 2.5);
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            merged.items
+        );
+        assert_eq!(
+            handle_redo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            drag.items
+        );
+    }
+
+    #[test]
     fn mixed_grouping_skips_grid_and_excludes_protected_units() {
         use crate::engine::dto::ArrangeAction::*;
         let mut state = state();

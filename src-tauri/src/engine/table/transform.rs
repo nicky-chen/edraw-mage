@@ -81,12 +81,35 @@ pub(crate) fn metrics(page: &Page, selected: &[&Element]) -> Option<(Point, f64,
     ))
 }
 
+/// 整表缩放时按最窄列、最矮行限制倍率。合并格也要保留拆分后每一列、行的最小尺寸。
+/// 旧图里若已有小于下限的格子，允许放大，但不在按下手柄时强制跳位。
+pub(crate) fn minimum_scale<'a>(members: impl Iterator<Item = &'a Element>) -> [f64; 2] {
+    let mut floor = [0.0_f64; 2];
+    for e in members {
+        let Element::Shape(shape) = e else { continue };
+        let Some(span) = shape.table_cell.as_ref() else {
+            continue;
+        };
+        let (mut width, mut height) = (shape.base.width, shape.base.height);
+        if span.widths.len() > 1 || span.heights.len() > 1 {
+            if let Some(actual) = super::CellSpan::of(shape) {
+                width = actual.widths.into_iter().fold(width, f64::min);
+                height = actual.heights.into_iter().fold(height, f64::min);
+            }
+        }
+        for (limit, size) in floor.iter_mut().zip([width, height]) {
+            *limit = limit.max(ops::MIN_ELEMENT_SIZE / size.max(ops::MIN_ELEMENT_SIZE));
+        }
+    }
+    floor
+}
+
 /// 非表格对象沿用原有的逐元素变换。一个表格只计算一次整表变换，所有格子同步映射。
 pub(crate) fn transform_boxes(
     page: &Page,
     ids: &[&str],
     reference: Option<&Element>,
-    edit: impl Fn(&mut ElementBase) -> bool,
+    edit: impl Fn(&mut ElementBase, [f64; 2]) -> bool,
 ) -> Vec<Element> {
     let ids: HashSet<_> = ids.iter().copied().collect();
     let mut tables: HashMap<&str, Vec<&Element>> = HashMap::new();
@@ -99,7 +122,7 @@ pub(crate) fn transform_boxes(
             && !reference.is_some_and(|r| r.base().id == e.base().id)
         {
             let mut next = e.clone();
-            if edit(base_mut(&mut next)) {
+            if edit(base_mut(&mut next), [0.; 2]) {
                 updated.push(next);
             }
         }
@@ -118,10 +141,15 @@ pub(crate) fn transform_boxes(
             continue;
         };
         let mut after = before.clone();
-        if !edit(&mut after) || before == after {
+        let floor = minimum_scale(cells.iter().copied());
+        if !edit(&mut after, floor) || before == after {
             continue;
         }
         let (sx, sy) = (after.width / before.width, after.height / before.height);
+        // 等宽等操作要求精确匹配，过小的目标不能破坏整表的行列比例。
+        if sx + 1e-12 < floor[0] || sy + 1e-12 < floor[1] {
+            continue;
+        }
         let start = updated.len();
         for cell in cells {
             let b = cell.base();
@@ -134,9 +162,7 @@ pub(crate) fn transform_boxes(
             n.x = center.x - n.width / 2.;
             n.y = center.y - n.height / 2.;
             n.rotation = after.rotation;
-            if (sx != 1. && n.width < ops::MIN_ELEMENT_SIZE)
-                || (sy != 1. && n.height < ops::MIN_ELEMENT_SIZE)
-                || (b.protection.x && (n.x - b.x).abs() > 1e-6)
+            if (b.protection.x && (n.x - b.x).abs() > 1e-6)
                 || (b.protection.y && (n.y - b.y).abs() > 1e-6)
             {
                 updated.truncate(start);

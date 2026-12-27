@@ -24,7 +24,7 @@ use crate::engine::geom::hit::{
     closest_point_on_polyline, edge_band, hit_polyline, hit_rect, hit_rect_interior, hit_shape,
     hit_shape_interior, pick_tolerance, selection_contains, selection_touches,
 };
-use crate::engine::geom::resize::{group_scale, resize_element};
+use crate::engine::geom::resize::{group_scale_with_floor, resize_element_with_floor};
 use crate::engine::geom::{
     element_bounds, element_center, rad_to_deg, rotate_point, union_bounds, Bounds, Point,
 };
@@ -667,6 +667,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     begin_history_gesture(editor)?;
                     Some(Gesture::Resize {
                         handle,
+                        table_floor: crate::engine::table::minimum_scale(originals.iter()),
                         originals,
                         frame,
                         grab_offset,
@@ -2045,6 +2046,7 @@ fn apply_gesture_geometry(
         }
         Gesture::Resize {
             handle,
+            table_floor: floor,
             ref originals,
             ref frame,
             grab_offset,
@@ -2095,7 +2097,8 @@ fn apply_gesture_geometry(
                     } else {
                         corner
                     };
-                    let mut updated = resize_element(&before, handle, corner, modifiers.shift);
+                    let mut updated =
+                        resize_element_with_floor(&before, handle, corner, modifiers.shift, floor);
                     if modifiers.alt {
                         // 中心缩放：不动的点从对角换成中心
                         let back = element_center(&before).sub(element_center(&updated));
@@ -2128,9 +2131,14 @@ fn apply_gesture_geometry(
                         }
                         _ => corner,
                     };
-                    let Some(mut scale) =
-                        group_scale(&members, frame, handle, corner, modifiers.shift)
-                    else {
+                    let Some(mut scale) = group_scale_with_floor(
+                        &members,
+                        frame,
+                        handle,
+                        corner,
+                        modifiers.shift,
+                        floor,
+                    ) else {
                         return;
                     };
                     if modifiers.alt {
