@@ -53,6 +53,8 @@ export interface TextFormat {
   fontFamily: string;
   fontSize: number;
   mixedSize: boolean;
+  canGrow: boolean;
+  canShrink: boolean;
   /** 全部选中元素都满足才为真（多选的混合态不亮）；切换样式的目标值取它的反面。 */
   every: (predicate: (style: TextStyle) => boolean) => boolean;
   /** 全部选中元素一致的对齐方式；不一致为 undefined——对齐宫格里就不标当前格。 */
@@ -77,7 +79,7 @@ export function textFormatFor({ scene, setTextStyle, textDefaults, setTextDefaul
   const family = style?.font_family ?? scene?.text_defaults.font_family ?? "";
   const size = style?.font_size ?? scene?.text_defaults.font_size ?? 10;
   const mixedFamily = styles.some(s => (s?.font_family ?? scene?.text_defaults.font_family ?? "").toLowerCase() !== family.toLowerCase());
-  const mixedSize = styles.some(s => (s?.font_size ?? scene?.text_defaults.font_size ?? 10) !== size);
+  const sizes = styles.map(s => s?.font_size ?? scene?.text_defaults.font_size ?? 10);
   // 第一个选中元素有这个值，且其余的都跟它一样，才算「当前值」
   const sameForAll = (key: "align" | "v_align") =>
     style !== undefined && everyTextStyle(styles, (item) => item[key] === style[key]);
@@ -90,7 +92,9 @@ export function textFormatFor({ scene, setTextStyle, textDefaults, setTextDefaul
         : undefined,
     fontFamily: mixedFamily ? "" : family,
     fontSize: size,
-    mixedSize,
+    mixedSize: sizes.some(value => value !== size),
+    canGrow: sizes.some(value => value < MAX_FONT_SIZE),
+    canShrink: sizes.some(value => value > 1),
     every: (predicate) => everyTextStyle(styles, predicate),
     align: style && sameForAll("align") ? style.align : undefined,
     vAlign: style && sameForAll("v_align") ? style.v_align : undefined,
@@ -112,8 +116,17 @@ export const fontActions = [
 export function fontAction(format: TextFormat, key: typeof fontActions[number]) {
   const { fontSize, text, every } = format;
   if (key === "fontIncrease" || key === "fontDecrease") {
-    const size = Math.max(1, Math.min(MAX_FONT_SIZE, fontSize + (key === "fontIncrease" ? 2 : -2)));
-    return { atLimit: size === fontSize, onClick: () => text({ font_size: size }) };
+    const grow = key === "fontIncrease";
+    const delta = grow ? 2 : -2;
+    const atLimit = grow ? !format.canGrow : !format.canShrink;
+    return {
+      atLimit,
+      onClick: () => {
+        if (atLimit) return;
+        if (format.mixedSize) text({ font_size_delta: delta });
+        else text({ font_size: Math.max(1, Math.min(MAX_FONT_SIZE, fontSize + delta)) });
+      },
+    };
   }
   if (key === "superscript" || key === "subscript") {
     const active = every(item => item.script === key);

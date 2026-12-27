@@ -37,6 +37,17 @@ try {
     assert.equal(await menu.getByRole("option", { selected: true }).count(), 0);
     if (process.env.EM_SHOTS) await p.screenshot({ path: join(process.env.EM_SHOTS, "mixed.png") });
     await p.keyboard.press("Escape");
+    for (const [label, sizes] of [["增大字号", [14, 20]], ["减小字号", [10, 16]]]) {
+      const step = await after("text_style_set", () => button(label).click());
+      assert.deepEqual(step.items.map(i => i.text_style.font_size), sizes);
+      assert.equal(step.history.undo.length, first.history.undo.length + 1);
+      assert.equal(step.history.undo[0].count, 2);
+      const undo = await after("undo", () => button("撤销").click());
+      assert.deepEqual(undo.items, first.items);
+      const redo = await after("redo", () => button("重做").click());
+      assert.deepEqual(redo.items, step.items);
+      await after("undo", () => button("撤销").click());
+    }
     await input.fill("12");
     const result = await after("text_style_set", () => input.press("Enter"));
     assert.equal(result.history.undo.length, first.history.undo.length + 1);
@@ -44,7 +55,7 @@ try {
     assert.deepEqual(formats(result), [["Arial",12],["Georgia",12]]);
     const undo = await after("undo", () => button("撤销").click());
     assert.deepEqual(formats(undo), formats(first));
-    console.log("小窗多选字体、字号、下拉无勾选、统一字号和撤销通过");
+    console.log("小窗多选字体、字号、下拉无勾选、相对增减、统一字号和撤销重做通过");
   });
 } finally {
   await browser.close();

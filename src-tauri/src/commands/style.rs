@@ -45,6 +45,7 @@ fn refits_text(req: &TextStyleRequest) -> bool {
         || req.wrap.is_some()
         || req.auto_fit.is_some()
         || style.font_size.is_some()
+        || style.font_size_delta.is_some()
         || style.font_family.is_some()
         || style.western_font.is_some()
         || style.indent_left.is_some()
@@ -678,60 +679,29 @@ fn apply_text_style(
     auto_fit: Option<AutoFit>,
 ) -> Option<Element> {
     let mut element = element.clone();
-    match &mut element {
-        // 图片没有文字：文字样式与它无关
+    let blank = || TextProps::new(String::new(), text_defaults.clone());
+    let props = match &mut element {
         Element::Image(_) => return None,
-        Element::Shape(shape) => {
-            let mut style = shape
-                .text
-                .as_ref()
-                .map(|text| text.style.clone())
-                .unwrap_or_else(|| text_defaults.clone());
-            let mut props = shape
-                .text
-                .clone()
-                .unwrap_or_else(|| TextProps::new(String::new(), text_defaults.clone()));
-            patch_text_style(&mut style, patch);
-            props.style = style;
-            if let Some(value) = wrap {
-                props.wrap = value;
-            }
-            if let Some(value) = auto_fit {
-                props.auto_fit = value;
-            }
-            shape.text = Some(props);
-        }
-        Element::Connector(connector) => {
-            // 与图形同一套做法：没有标注也挂一段空文字。空内容不排版、不画（`render_connector`），
-            // 但样式随渲染项带出去，功能区回显得到
-            let mut style = connector
-                .text
-                .as_ref()
-                .map(|text| text.style.clone())
-                .unwrap_or_else(|| text_defaults.clone());
-            let mut props = connector
-                .text
-                .clone()
-                .unwrap_or_else(|| TextProps::new(String::new(), text_defaults.clone()));
-            patch_text_style(&mut style, patch);
-            props.style = style;
-            if let Some(value) = wrap {
-                props.wrap = value;
-            }
-            if let Some(value) = auto_fit {
-                props.auto_fit = value;
-            }
-            connector.text = Some(props);
-        }
-        Element::Text(text) => {
-            patch_text_style(&mut text.text.style, patch);
-            if let Some(value) = wrap {
-                text.text.wrap = value;
-            }
-            if let Some(value) = auto_fit {
-                text.text.auto_fit = value;
-            }
-        }
+        Element::Shape(shape) => shape.text.get_or_insert_with(blank),
+        Element::Connector(connector) => connector.text.get_or_insert_with(blank),
+        Element::Text(text) => &mut text.text,
+    };
+    let mut style = props.style.clone();
+    patch_text_style(&mut style, patch);
+    // 已达边界的成员不重新排版，也不为原本没有文字的图形或连接线写入空样式。
+    if patch.font_size_delta.is_some()
+        && style == props.style
+        && wrap.is_none()
+        && auto_fit.is_none()
+    {
+        return None;
+    }
+    props.style = style;
+    if let Some(value) = wrap {
+        props.wrap = value;
+    }
+    if let Some(value) = auto_fit {
+        props.auto_fit = value;
     }
     Some(element)
 }
@@ -858,6 +828,14 @@ pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
     }
     if let Some(font_size) = patch.font_size {
         style.font_size = font_size.max(1.0);
+    } else if let Some(delta) = patch.font_size_delta.filter(|d| d.is_finite()) {
+        let size = style.font_size;
+        // 导入文档可能超过输入框范围，增大不能反而缩小已有文字。
+        if delta > 0. && size < 400. {
+            style.font_size = (size + delta).min(400.);
+        } else if delta < 0. && size > 1. {
+            style.font_size = (size + delta).max(1.);
+        }
     }
     if let Some(color) = &patch.color {
         style.color = color.clone();
@@ -2355,6 +2333,70 @@ mod tests {
         let style = item.text_style.as_ref().expect("渲染项带文字样式");
         assert_eq!(style.font_size, 20.0);
         assert!(style.bold);
+    }
+
+    #[test]
+    fn mixed_font_size_steps_use_each_original_and_refit_in_one_edit() {
+        let mut state = state_with_shape();
+        let shape = set_text_style(
+            &mut state,
+            TextStylePatch {
+                font_size: Some(399.),
+                ..Default::default()
+            },
+        )
+        .items[0]
+            .id
+            .clone();
+        let text = insert_text_box(&mut state);
+        commit_id(&mut state, &text, "a\nb");
+        let before = set_text_style(
+            &mut state,
+            TextStylePatch {
+                font_size: Some(10.5),
+                ..Default::default()
+            },
+        );
+        state.editor.as_mut().unwrap().selection = vec![shape, text];
+        let step = TextStylePatch {
+            font_size_delta: Some(2.),
+            ..Default::default()
+        };
+        let sizes = |scene: &SceneDto| {
+            scene
+                .items
+                .iter()
+                .map(|item| item.text_style.as_ref().unwrap().font_size)
+                .collect::<Vec<_>>()
+        };
+        let after = set_text_style(&mut state, step.clone());
+        assert_eq!(sizes(&after), [400., 12.5]);
+        assert!(after.items[1].height > before.items[1].height);
+        assert_eq!(after.history.as_ref().unwrap().undo[0].count, 2);
+        let more = set_text_style(&mut state, step);
+        assert_eq!(sizes(&more), [400., 14.5]);
+        assert_eq!(more.history.as_ref().unwrap().undo[0].count, 1);
+        let undo = |s: &mut EngineState| {
+            crate::commands::edit::handle_undo(s, SceneRequest { zoom: 1. }).unwrap()
+        };
+        assert_eq!(undo(&mut state).items, after.items);
+        assert_eq!(undo(&mut state).items, before.items);
+    }
+
+    #[test]
+    fn font_size_step_at_limit_leaves_an_unlabelled_shape_unchanged() {
+        let mut state = state_with_shape();
+        state.settings.text.font_size = 1.;
+        let before = scene_snapshot(&state, 1.).unwrap();
+        let after = set_text_style(
+            &mut state,
+            TextStylePatch {
+                font_size_delta: Some(-2.),
+                ..Default::default()
+            },
+        );
+        assert_eq!(after.items, before.items);
+        assert_eq!(after.history, before.history);
     }
 
     #[test]

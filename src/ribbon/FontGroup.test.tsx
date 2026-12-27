@@ -703,6 +703,27 @@ describe("功能区「字体和段落」分组", () => {
     expect(textPresetPreview(TEXT_DEFAULTS, first).highlight).toBe("#abcdff");
   });
 
+  it("首个字号到达上下限时，混选仍可对其他可写对象相对增减", () => {
+    const { lastPatch } = renderHome(sceneOf([
+      itemOf({ text_style: { ...TEXT_DEFAULTS, font_size: 400 } }),
+      itemOf({ id: "e2", text_style: { ...TEXT_DEFAULTS, font_size: 1 } }),
+    ], ["e1", "e2"]));
+    for (const [label, delta] of [["增大字号", 2], ["减小字号", -2]] as const) {
+      expect(button(label)).toBeEnabled();
+      fireEvent.click(button(label));
+      expect(lastPatch()).toMatchObject({ font_size: null, font_size_delta: delta });
+    }
+  });
+
+  it("到达上限后，受保护的较小字号不会启用增大按钮", () => {
+    renderHome(sceneOf([
+      itemOf({ text_style: { ...TEXT_DEFAULTS, font_size: 400 } }),
+      itemOf({ id: "e2", protection: { text: true }, text_style: TEXT_DEFAULTS }),
+    ], ["e1", "e2"]));
+    expect(button("增大字号")).toBeDisabled();
+    expect(button("减小字号")).toBeEnabled();
+  });
+
   it.each([[399, "增大字号", 400], [2, "减小字号", 1]] as const)(
     "字号 %s 从按钮调整时与输入框范围一致", (font_size, name, expected) => {
       const { lastPatch } = renderHome(sceneOf([itemOf({ text_style: { ...TEXT_DEFAULTS, font_size } })]));

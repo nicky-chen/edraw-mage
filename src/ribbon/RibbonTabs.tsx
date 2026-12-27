@@ -105,8 +105,8 @@ function HomeTab() {
   const format = useTextFormat();
   const larger = fontAction(format, "fontIncrease");
   const smaller = fontAction(format, "fontDecrease");
-  // 文字的当前值：字体 / 字号各自混合时留空，增减按第一项（它自己的文字样式，设了样式还没输入文字也给，
-  // 都没有就显示新文字的默认值）；开关类按钮要对全部选中元素都成立才亮（混合态不亮），
+  // 文字的当前值：字体 / 字号各自混合时留空，增减时保留各自的字号差异；
+  // 开关类按钮要对全部选中元素都成立才亮（混合态不亮），
   // 对齐方式要全部一致才标当前格
   const { style: textStyle, fontFamily, fontSize, mixedSize, align, vAlign, lineHeight, text } = format;
   return (

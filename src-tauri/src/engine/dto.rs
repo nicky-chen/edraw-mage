@@ -1210,6 +1210,10 @@ pub struct TextStylePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub letter_spacing: Option<f64>,
+    // 混合字号逐个增减（pt），显式指定字号时忽略。
+    #[serde(default)]
+    #[ts(optional)]
+    pub font_size_delta: Option<f64>,
 }
 
 /// 高光的改动（包一层才能区分「不改」与 `highlight: null` 的取消高光）。
