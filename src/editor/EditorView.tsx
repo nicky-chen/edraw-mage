@@ -760,17 +760,18 @@ export function EditorView({
     if (id) setEditingId(id);
   },[session,zoom]);
   const [view, setViewState] = useState<ViewSettings>(readViewSettings);
+  const { arrange: applyArrangement } = session;
   // 所有入口共享当前视图的毫米值。页面尺寸和实际可用范围由引擎解析。
   const arrange = useCallback<EditorActions["arrange"]>((action) => {
     if (view.margins && (action.kind === "align" || action.kind === "distribute") && action.target === "page") {
       const { left, right, top, bottom } = view.gridNumbers;
       action = { ...action, target: { page_margins_mm: { left, right, top, bottom } } };
     }
-    void session.arrange(
+    void applyArrangement(
       action.kind === "boolean" && keepOriginals ? { keep_originals: true, ...action } : action,
       zoom,
     );
-  }, [view.margins, view.gridNumbers, session.arrange, keepOriginals, zoom]);
+  }, [view.margins, view.gridNumbers, applyArrangement, keepOriginals, zoom]);
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
   // 回车 / F2 进入文字编辑（输入框里不拦截）；排列类快捷键（层级、锁定、旋转、对齐 / 等间距、翻转）
   // 要选中了元素才响应
