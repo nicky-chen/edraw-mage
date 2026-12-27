@@ -178,16 +178,23 @@ export function useEditorSession() {
     mods: GestureModifiers;
   } | null>(null);
 
-  // 缩放和完整场景回显在有后续操作时放弃旧响应。
+  // 缩放、格式刷、历史操作与完整场景刷新只接收最后一次请求的结果。
+  // 历史恢复只标记命令返回的选区，之后主动重选相同的 id 仍是新操作。
+  const [restoredIds, setRestoredIds] = useState<string[]>();
   const requestSeq = useRef(0);
   /** 执行命令并替换场景；失败进 `error` 并返回 null。 */
-  const apply = useCallback(async (action: () => Promise<SceneDto>, epoch?: number, latestOnly = false) => {
+  const apply = useCallback(async (
+    action: () => Promise<SceneDto>,
+    epoch?: number,
+    mode?: "latest" | "history",
+  ) => {
     const seq = ++requestSeq.current;
-    const stale = () => (latestOnly && seq !== requestSeq.current)
+    const stale = () => (mode !== undefined && seq !== requestSeq.current)
       || (epoch !== undefined && epoch !== gestureEpoch.current);
     try {
       const next = await action();
       if (stale()) return null;
+      setRestoredIds(mode === "history" ? next.selection?.ids : undefined);
       setScene(next);
       setError(null);
       return next;
@@ -250,7 +257,7 @@ export function useEditorSession() {
         ? apply(
             () => interact({ kind: "zoom", request: { zoom } }, () => getScene(zoom)),
             gestureEpoch.current,
-            true,
+            "latest",
           )
         : apply(() => getScene(zoom)),
     [apply, interact],
@@ -269,7 +276,7 @@ export function useEditorSession() {
           failed = true;
           return getScene(zoom);
         }
-      }, epoch, true);
+      }, epoch, "latest");
       return failed && result ? "failed" : result ? "applied" : "discarded";
     },
     [apply],
@@ -317,23 +324,27 @@ export function useEditorSession() {
     [apply],
   );
   const remove = useCallback((zoom: number) => apply(() => deleteSelection({ zoom })), [apply]);
+  const applyHistory = useCallback(
+    (action: () => Promise<SceneDto>) => apply(action, gestureEpoch.current, "history"),
+    [apply],
+  );
   const undo = useCallback(
-    (zoom: number) => apply(() => interact({ kind: "undo", request: { zoom } }, () => undoScene(zoom))),
-    [apply, interact],
+    (zoom: number) => applyHistory(() => interact({ kind: "undo", request: { zoom } }, () => undoScene(zoom))),
+    [applyHistory, interact],
   );
   const redo = useCallback(
-    (zoom: number) => apply(() => interact({ kind: "redo", request: { zoom } }, () => redoScene(zoom))),
-    [apply, interact],
+    (zoom: number) => applyHistory(() => interact({ kind: "redo", request: { zoom } }, () => redoScene(zoom))),
+    [applyHistory, interact],
   );
   /** 一次撤销 `steps` 步（撤销下拉里点某一行）：与 `undo` 走同一条场景状态与错误提示。 */
   const undoTo = useCallback(
-    (steps: number, zoom: number) => apply(() => undoToScene({ steps, zoom })),
-    [apply],
+    (steps: number, zoom: number) => applyHistory(() => undoToScene({ steps, zoom })),
+    [applyHistory],
   );
   /** 一次重做 `steps` 步（重做下拉里点某一行）。 */
   const redoTo = useCallback(
-    (steps: number, zoom: number) => apply(() => redoToScene({ steps, zoom })),
-    [apply],
+    (steps: number, zoom: number) => applyHistory(() => redoToScene({ steps, zoom })),
+    [applyHistory],
   );
   const selectAll = useCallback((zoom: number) => apply(() => selectAllElements(zoom)), [apply]);
   // 清选请求返回到 React 提交新画面之间，旧多选框仍可能收到一次右键。
@@ -447,7 +458,7 @@ export function useEditorSession() {
 
   const copyStyle = useCallback(
     (source: string, targets: string[], zoom: number) =>
-      apply(() => copyStyleRequest({ source, targets, zoom })),
+      apply(() => copyStyleRequest({ source, targets, zoom }), gestureEpoch.current, "latest"),
     [apply],
   );
   const applyTheme = useCallback(
@@ -698,6 +709,7 @@ export function useEditorSession() {
 
   return {
     scene,
+    restoredSelection: !!restoredIds && restoredIds === scene?.selection?.ids,
     error,
     createDoc,
     createFromTemplate: createFromTemplateWithDocs,

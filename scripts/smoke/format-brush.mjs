@@ -58,19 +58,86 @@ try {
       await p.waitForTimeout(180);
       console.log("style_copy", calls.length);
     };
+    const historyKey = async (redo = false) => {
+      const command = redo ? "redo" : "undo";
+      const response = p.waitForResponse((r) =>
+        r.url().endsWith("/ipc/" + command) ||
+        (r.url().endsWith("/ipc/scene_interaction") && r.request().postDataJSON().req.action.kind === command),
+      );
+      await p.keyboard.press(mod + (redo ? "+Shift+z" : "+z"));
+      assert((await response).ok());
+      await p.waitForTimeout(180);
+    };
     const fill = async (id) => (await scene()).items.find((i) => i.id === id).fill;
     await quick.waitFor();
     await ribbon.dblclick();
-    await apply(a);
+    // 引擎已刷到 a，但先不让界面收到结果，模拟快速连续点选时的迟到响应。
+    let release;
+    const delay = new Promise((resolve) => { release = resolve; });
+    let applied;
+    const ready = new Promise((resolve) => { applied = resolve; });
+    await p.route("**/ipc/style_copy", async (route) => {
+      const response = await route.fetch();
+      applied();
+      await delay;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    const late = p.waitForResponse((r) =>
+      r.url().endsWith("/ipc/style_copy") && r.request().postDataJSON().req.targets.includes(a),
+    );
+    await click(a);
+    await ready;
     assert.deepEqual(calls, [[a]]);
     assert.equal(await fill(a), color);
+    await p.keyboard.down("Shift");
     await apply(b);
+    assert.deepEqual((await scene()).selection.ids, [a, b]);
+    assert.deepEqual(calls, [[a], [b]]);
+    // 从选区移除 a 后不能再刷剩下的 b。
+    await click(a);
+    await p.keyboard.up("Shift");
+    await p.waitForTimeout(180);
+    assert.deepEqual((await scene()).selection.ids, [b]);
     assert.deepEqual(calls, [[a], [b]]);
     assert.equal(await fill(b), color);
-    await p.keyboard.press(mod + "+z");
-    await p.waitForTimeout(250);
+    await historyKey();
+    release();
+    assert((await late).ok());
+    await p.waitForTimeout(180);
     assert.notEqual(await fill(b), color);
+    assert.equal((await scene()).history.redo.length, 1);
     assert.equal(calls.length, 2);
+    // 连续撤销跨过两个不同的目标。历史恢复的选区不能反过来触发格式刷、清空重做。
+    await historyKey();
+    assert.deepEqual((await scene()).selection.ids, [a]);
+    assert.notEqual(await fill(a), color);
+    assert.deepEqual(calls, [[a], [b]]);
+    assert.equal((await scene()).history.redo.length, 2);
+    await historyKey(true);
+    assert.equal(await fill(a), color);
+    assert.equal((await scene()).history.redo.length, 1);
+    await historyKey(true);
+    assert.deepEqual((await scene()).selection.ids, [b]);
+    assert.equal(await fill(b), color);
+    assert.deepEqual(calls, [[a], [b]]);
+    const jump = async (dir, name) => {
+      await p.getByRole("button", { name, exact: true }).press("ArrowDown");
+      const response = p.waitForResponse((r) => r.url().endsWith("/ipc/" + dir + "_to"));
+      await p.locator(".ribbon-popup:visible").getByRole("menuitem").nth(1).click();
+      assert((await response).ok());
+      await p.waitForTimeout(180);
+      assert.deepEqual(calls, [[a], [b]]);
+    };
+    await jump("undo", "撤销历史");
+    assert.notEqual(await fill(a), color);
+    assert.notEqual(await fill(b), color);
+    assert.equal((await scene()).history.redo.length, 2);
+    await jump("redo", "重做历史");
+    assert.equal(await fill(a), color);
+    assert.equal(await fill(b), color);
+    assert.equal(await ribbon.getAttribute("aria-pressed"), "true");
+    await p.locator("[data-canvas-viewport]").focus();
+    await historyKey();
     await p.keyboard.press("Escape");
     await p.waitForTimeout(100);
     assert.deepEqual((await scene()).selection.ids, [b]);

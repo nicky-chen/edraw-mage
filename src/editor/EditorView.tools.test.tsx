@@ -316,6 +316,36 @@ describe("编辑器视图 · 按类型选择、剪贴板互通与文本开关的
     expect(result.current.error).toBeNull();
   });
 
+  it("格式刷与撤销的迟到回包不会覆盖后来的选择或重做", async () => {
+    const { result } = renderHook(useEditorSession);
+    const page = (id: string) => sceneWithRect({ selection: { ...selectionOfRect, ids: [id] } });
+    const old = page("old");
+    const current = page("current");
+    const scene = (value: ReturnType<typeof page>) => value as unknown as SceneDto;
+    act(() => result.current.adoptScene(scene(old)));
+    for (const cmd of ["copyStyle", "undoScene"] as const) {
+      let finish!: () => void;
+      mocks[cmd].mockImplementationOnce(() => new Promise((resolve) => {
+        finish = () => resolve(old);
+      }));
+      const pending = cmd === "copyStyle"
+        ? result.current.copyStyle("source", ["old"], 1)
+        : result.current.undo(1);
+      mocks.redoScene.mockResolvedValueOnce(current);
+      await act(async () => {
+        await result.current.redo(1);
+        finish();
+        await pending;
+      });
+      expect(result.current.scene).toBe(current);
+      expect(result.current.restoredSelection).toBe(true);
+      // 即使重新选了同一图形，主动点选也不带历史标记。
+      mocks.pickAt.mockResolvedValueOnce(page("current"));
+      await act(async () => { await result.current.pick(10, 10, 1, false); });
+      expect(result.current.restoredSelection).toBe(false);
+    }
+  });
+
   it("按类型选择：默认未选，可组合图片与连接线",async()=>{
     await openEditor();
     await pick("选择","更多选择");
