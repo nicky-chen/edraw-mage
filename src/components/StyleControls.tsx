@@ -294,12 +294,14 @@ export function ComingSoon({ label, kind }: { label: string; kind: ComingSoonKin
 }
 
 export function FillKindChoices({
+  picture,
   value,
   onPick,
   disabled = false,
   panel = false,
 }: {
   value: FillKind | "mono" | null;
+  picture?: boolean;
   onPick: (kind: FillKind | "mono") => void;
   disabled?: boolean;
   panel?: boolean;
@@ -311,7 +313,7 @@ export function FillKindChoices({
     ["gradient", t("ribbon.style.fillGradient")],
     ["mono", t("ribbon.style.fillMonoGradient")],
     ["pattern", t("ribbon.style.fillPattern")],
-    ["texture", t("ribbon.style.fillTexture")],
+    ["texture", picture ? t("ribbon.style.pictureTexture") : t("ribbon.style.fillTexture")],
   ] as const;
   return (
     <PaintChoices label={t("ribbon.style.fillType")} options={options} value={value}
@@ -646,6 +648,7 @@ type FillEnd = "from" | "to" | "foreground" | "background";
  * `value` 为 null（没选中）时整块置灰、不高亮。
  */
 export function FillEditor({
+  onPickImage,
   value,
   fallbackColor,
   fallbackForeground,
@@ -672,11 +675,16 @@ export function FillEditor({
   mixedOpacity?: boolean;
   hasFill?: boolean;
   onOpacity?: (opacity: number) => void;
+  onPickImage?: (value: Fill) => void;
   kindControl?: "radio" | "segments";
   onChange: (fill: Fill) => void;
 }) {
   const { t } = useTranslation();
   const tiles = useTileCatalog();
+  // 打开图片/纹理选择区时保留原填充。只有选定图片或纹理才提交。
+  const [choosing, setChoosing] = useState<FillKind | null>(null);
+  const picture = value?.kind === "image" ? value.image : undefined;
+  const pictureSection = !!onPickImage && (choosing === value?.kind || (!mixed && (!!picture || value?.kind === "texture")));
   // 色板改的是哪一端（渐变的起始 / 终止，图案 / 纹理的前景 / 背景）
   const [end, setEnd] = useState<FillEnd>("from");
   const off = disabled || value === null;
@@ -735,6 +743,12 @@ export function FillEditor({
   };
   const pickKind = (kind: FillKind | "mono") => {
     if (!value || off) return;
+    if (kind === "image") return;
+    if (kind === "texture" && onPickImage) {
+      setChoosing(value.kind);
+      return;
+    }
+    setChoosing(null);
     const currentKind = mono ? "mono" : value.kind;
     if (kind === currentKind) {
       // 混选允许用回显对象统一外观，单选重按则保留正在编辑的色端。
@@ -771,6 +785,12 @@ export function FillEditor({
     }
   };
   const pickTileStyle = (style: TileStyle) => {
+    if (pictureSection) {
+      setChoosing(null);
+      const texture = tiled?.kind === "texture" ? tiled : tiledFill("texture", style, foregroundFallback, fallbackColor);
+      onChange({...texture, opacity: value?.opacity ?? 1, tile: {style, background: texture.tile?.background ?? fallbackColor}});
+      return;
+    }
     if (!tiled) return;
     onChange({ ...tiled, tile: { style, background: tiled.tile?.background ?? fallbackColor } });
   };
@@ -800,11 +820,41 @@ export function FillEditor({
     <div className={cn("flex flex-col gap-2", off && "opacity-60")}>
       <FillKindChoices
         panel={kindControl === "segments"}
-        value={mixed ? null : mono ? "mono" : (value?.kind ?? (kindControl === "segments" ? "none" : null))}
+        picture={!!onPickImage}
+        value={pictureSection ? "texture" : mixed ? null : mono ? "mono" : (value?.kind ?? (kindControl === "segments" ? "none" : null))}
         onPick={pickKind}
         disabled={off}
       />
-      {mixed && (
+      {pictureSection && value && !off && (
+        <>
+          <button type="button" className="h-7 rounded-sm border border-border text-xs hover:border-primary"
+            onClick={() => onPickImage?.(value)}>
+            {picture ? t("image.replace") : t("ribbon.backgroundImage.pick")}
+          </button>
+          {picture && !mixed && (
+            <>
+              <ChoiceGroup
+                label={t("ribbon.style.pictureTexture")}
+                choices={ (["stretch","tile","center"] as const).map(fit => ({
+                  value: fit, label: t(`ribbon.backgroundImage.${fit}`),
+                }))}
+                value={picture.fit}
+                onPick={fit => onChange({...value, image:{...picture,fit}})}
+              />
+              <PropertyPercent label={t("ribbon.style.transparency")} value={toTransparency(value.opacity)}
+                onCommit={percent => onOpacity ? onOpacity(toOpacity(percent)) : onChange(fillWithOpacity(value, toOpacity(percent)))} />
+            </>
+          )}
+          {(mixed || value.kind !== "texture") && (
+            <>
+              <Caption>{t("ribbon.style.effects.textureStyle")}</Caption>
+              <TileStyleGrid tiles={tilesOfKind(tiles, "texture")} value={null} foreground={foregroundFallback}
+                background={fallbackColor} label={t("ribbon.style.effects.textureStyle")} onPick={pickTileStyle} disabled={off}/>
+            </>
+          )}
+        </>
+      )}
+      {mixed && !pictureSection && (
         <div className="px-1 text-xs text-tertiary">
           {t("ribbon.style.mixedValues")}
           {hasFill && onOpacity && <PropertyPercent
@@ -815,7 +865,7 @@ export function FillEditor({
           />}
         </div>
       )}
-      {!mixed && (kindControl !== "segments" || (!off && value?.kind !== "none")) && (
+      {!mixed && (!pictureSection || value?.kind === "texture") && (kindControl !== "segments" || (!off && value?.kind !== "none")) && (
         <>
           {tiled && (
             <>
@@ -1001,6 +1051,7 @@ export function ArrowSizePicker({ value, scales, onPick, disabled }: {
  * 只有连接线能设置箭头与倍率。
  */
 export function LineEditor({
+  corners,
   value,
   fallbackColor,
   fallbackWidth,
@@ -1025,6 +1076,7 @@ export function LineEditor({
   disabled?: boolean;
   compact?: boolean;
   panel?: boolean;
+  corners?: boolean;
   /** 只有选择集中有连接线才显示起点和终点箭头。 */
   arrows?: ArrowValues | null;
   arrowsDisabled?: boolean;
@@ -1187,6 +1239,30 @@ export function LineEditor({
         disabled={off}
         onCommit={(next) => stroke({ width: next })}
       />
+      <Caption>{t("ribbon.style.compound")}</Caption>
+      <ChoiceGroup
+        label={t("ribbon.style.compound")}
+        disabled={off || !on}
+        value={on && !mixed?.compound ? (value.compound ?? "single") : null}
+        choices={COMPOUND_LINES.map((kind, index) => ({
+          value: kind,
+          label: [
+            t("ribbon.style.singleLine"),
+            t("ribbon.style.doubleLine"),
+            t("ribbon.style.tripleLine"),
+          ][index],
+          icon: (
+            <svg aria-hidden="true" width="36" height="16" viewBox="0 0 36 16">
+              <path
+                d={["M1 8H35", "M1 5H35 M1 11H35", "M1 4H35 M1 8H35 M1 12H35"][index]}
+                stroke="currentColor"
+                strokeWidth={[8, 3, 2][index]}
+              />
+            </svg>
+          ),
+        }))}
+        onPick={(compound) => stroke({ compound })}
+      />
       <Caption>{t("ribbon.style.dash")}</Caption>
       <ChoiceGroup
         label={t("ribbon.style.dash")}
@@ -1220,6 +1296,27 @@ export function LineEditor({
         onPick={(line_cap) => stroke({ line_cap })}
         disabled={off}
       />
+      {corners && (
+        <>
+          <Caption>{t("ribbon.style.cornerPresets")}</Caption>
+          <ChoiceGroup
+            label={t("ribbon.style.cornerPresets")}
+            className="grid grid-cols-2"
+            choices={[0,4,8,12,16,32].map((radius,i) => ({
+              value: radius, label: radius + " pt",
+              icon: <svg aria-hidden="true" width="24" height="20" viewBox="0 0 24 20">
+                <path d={["M3 18V3H21","M3 18V6Q3 3 6 3H21","M3 18V9Q3 3 9 3H21","M3 18V12Q3 3 12 3H21","M3 18V15Q3 3 15 3H21","M3 18Q3 3 18 3H21"][i]}
+                  fill="none" stroke="currentColor" strokeWidth="2" />
+              </svg>
+            }))}
+            value={mixed?.radius ? null : value?.corner_radius ?? 0}
+            onPick={corner_radius => stroke({corner_radius})}
+            disabled={off}
+          />
+          <PropertyPercent label={t("ribbon.style.cornerRadius")} value={value?.corner_radius ?? 0}
+            mixed={mixed?.radius} max={100} suffix="pt" onCommit={corner_radius => stroke({corner_radius})} />
+        </>
+      )}
       {arrows !== undefined && (
         <>
           <Caption>{t("ribbon.style.beginArrow")}</Caption>
@@ -1242,30 +1339,6 @@ export function LineEditor({
           <ArrowSizePicker scales={arrows?.scales} value={arrows ? value : null} onPick={stroke} disabled={off || arrowsDisabled} />
         </>
       )}
-      <Caption>{t("ribbon.style.compound")}</Caption>
-      <ChoiceGroup
-        label={t("ribbon.style.compound")}
-        disabled={off || !on}
-        value={on && !mixed?.compound ? (value.compound ?? "single") : null}
-        choices={COMPOUND_LINES.map((kind, index) => ({
-          value: kind,
-          label: [
-            t("ribbon.style.singleLine"),
-            t("ribbon.style.doubleLine"),
-            t("ribbon.style.tripleLine"),
-          ][index],
-          icon: (
-            <svg aria-hidden="true" width="36" height="16" viewBox="0 0 36 16">
-              <path
-                d={["M1 8H35", "M1 5H35 M1 11H35", "M1 4H35 M1 8H35 M1 12H35"][index]}
-                stroke="currentColor"
-                strokeWidth={[8, 3, 2][index]}
-              />
-            </svg>
-          ),
-        }))}
-        onPick={(compound) => stroke({ compound })}
-      />
       {!panel && <ChoiceGroup
         label={t("ribbon.style.gradientLine")}
         disabled={off || !on}

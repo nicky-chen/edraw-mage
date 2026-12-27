@@ -44,6 +44,7 @@ function summarize(sel: SelectionCaps) {
     color: common(lines, (i) => i.stroke.toLowerCase()) === null,
     opacity: common(lines, (i) => i.stroke_opacity) === null,
     dash: common(lines, (i) => i.dash ?? "solid") === null,
+    radius: common(lines.filter(i => i.kind === "shape" || i.kind === "connector"), i => i.corner_radius ?? 0) === null,
     cap: common(lines, (i) => i.line_cap ?? "round") === null,
     compound: common(lines, (i) => i.compound ?? "single") === null,
     gradient: common(lines, (i) => {

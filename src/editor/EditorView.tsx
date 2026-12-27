@@ -1307,7 +1307,7 @@ export function EditorView({
   }, [viewport.width, viewport.height, zoom, pageSize, placement.origin]);
 
   // 图片：插入（功能区「图片」、拖文件进画布）与替换（图片工具条、样式面板）
-  const { insertImage, replaceImage, chooseBackgroundImage } = useImageActions({
+  const { insertImage, replaceImage, chooseBackgroundImage, chooseFillImage } = useImageActions({
     session,
     zoom,
     placeAtVisibleCenter,
@@ -1540,6 +1540,7 @@ export function EditorView({
     keepOriginals,
     setKeepOriginals,
     chooseBackgroundImage,
+    chooseFillImage,
     arrange: (action) => void session.arrange(
       action.kind === "boolean" && keepOriginals ? { keep_originals: true, ...action } : action,
       zoom,

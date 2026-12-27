@@ -168,6 +168,9 @@ export function fillOf(item: RenderItem | null): Fill | null {
     ...(item.fill_tone ? { tone: item.fill_tone } : {}),
     ...(item.fill_end_tone ? { end_tone: item.fill_end_tone } : {}),
   };
+  if (item.image_fill) {
+    return { kind: "image", color: null, gradient: null, image: item.image_fill, ...common };
+  }
   if (item.pattern) {
     return {
       kind: item.pattern.kind,
@@ -194,6 +197,7 @@ export const LINE_CAPS = ["butt", "round", "square"] as const;
 export const COMPOUND_LINES = ["single", "double", "triple"] as const;
 
 function lineEnds({
+  corner_radius,
   sketch,
   line_cap,
   arrow_scale,
@@ -201,8 +205,9 @@ function lineEnds({
   end_arrow_scale,
   compound,
   line_gradient,
-}: Pick<StrokePatch, "sketch" | "line_cap" | "arrow_scale" | "begin_arrow_scale" | "end_arrow_scale" | "compound" | "line_gradient">) {
+}: Pick<StrokePatch, "corner_radius" | "sketch" | "line_cap" | "arrow_scale" | "begin_arrow_scale" | "end_arrow_scale" | "compound" | "line_gradient">) {
   return {
+    ...(corner_radius !== undefined ? { corner_radius } : {}),
     ...(sketch !== undefined ? { sketch } : {}),
     ...(compound ? { compound } : {}),
     ...(line_gradient
@@ -249,6 +254,7 @@ export function sameFill(a: Fill | null, b: Fill | null): boolean {
   if (!sameColor(a.color, b.color) || toOpacityPercent(a.opacity) !== toOpacityPercent(b.opacity)) {
     return false;
   }
+  if (a.kind === "image") return a.image?.asset_id === b.image?.asset_id && a.image?.fit === b.image?.fit;
   if ((a.gradient === null) !== (b.gradient === null)) return false;
   if (a.gradient && b.gradient) {
     if (
@@ -276,6 +282,7 @@ export function sameStroke(a: StrokePatch | null, b: StrokePatch | null): boolea
     a.line_gradient?.angle === b.line_gradient?.angle &&
     (a.line_cap ?? "round") === (b.line_cap ?? "round") &&
     (a.begin_arrow_scale ?? a.arrow_scale ?? 1) === (b.begin_arrow_scale ?? b.arrow_scale ?? 1) &&
+    (a.corner_radius ?? 0) === (b.corner_radius ?? 0) &&
     !!a.sketch === !!b.sketch &&
     (a.end_arrow_scale ?? a.arrow_scale ?? 1) === (b.end_arrow_scale ?? b.arrow_scale ?? 1) &&
     (a.dash ?? "solid") === (b.dash ?? "solid") &&
@@ -494,6 +501,7 @@ function readStroke(value: unknown): StrokePatch | null {
       arrow_scale: readArrowScale(value.arrow_scale),
       begin_arrow_scale: readArrowScale(value.begin_arrow_scale),
       end_arrow_scale: readArrowScale(value.end_arrow_scale),
+      corner_radius: typeof value.corner_radius === "number" ? value.corner_radius : undefined,
       sketch: value.sketch === true ? true : undefined,
       compound: COMPOUND_LINES.find((v) => v === value.compound),
       line_gradient:
@@ -523,6 +531,7 @@ function readShadow(value: unknown): ShadowPatch | null {
     color: value.color,
     opacity: finite(value.opacity, 1),
     blur: finite(value.blur, 0),
+    ...(typeof value.size === "number" ? {size:finite(value.size,100)} : {}),
     offset_x: finite(value.offset_x, 0),
     offset_y: finite(value.offset_y, 0),
     // 种类是向后加的字段：存的值里没有（或不认）就不带——后端按向外投影补默认，

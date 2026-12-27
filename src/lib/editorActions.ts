@@ -464,6 +464,7 @@ export interface EditorActions {
   keepOriginals: boolean;
   setKeepOriginals: (keep: boolean) => void;
   chooseBackgroundImage: () => void;
+  chooseFillImage: (fill: Fill) => void;
 }
 
 const noop = () => undefined;
@@ -625,6 +626,7 @@ const EMPTY_ACTIONS: EditorActions = {
   keepOriginals: false,
   setKeepOriginals: noop,
   chooseBackgroundImage: noop,
+  chooseFillImage: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
@@ -661,6 +663,7 @@ export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
     ...(patch.line_cap !== undefined ? { line_cap: patch.line_cap } : {}),
     ...(patch.arrow_scale !== undefined ? { arrow_scale: patch.arrow_scale } : {}),
     ...(patch.begin_arrow_scale !== undefined ? { begin_arrow_scale: patch.begin_arrow_scale } : {}),
+    ...(patch.corner_radius !== undefined ? { corner_radius: patch.corner_radius } : {}),
     ...(patch.sketch !== undefined ? { sketch: patch.sketch } : {}),
     ...(patch.end_arrow_scale !== undefined ? { end_arrow_scale: patch.end_arrow_scale } : {}),
     ...(patch.opacity !== undefined ? { opacity: patch.opacity } : {}),

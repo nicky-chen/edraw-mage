@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { useImageAsset } from "@/lib/imageSources";
 import { CardImage, ImageNode } from "./ImageNode";
 import { ExpandedNotes, MetaBadges } from "./MetaBadges";
 import type { PaintFrame } from "./paintFrame";
@@ -43,6 +44,22 @@ function ShadowFilter({ item }: { item: RenderItem }) {
   const shadow = item.shadow;
   if (!shadow) return null;
   const kind = shadow.shadow_kind ?? "outer";
+  if (kind === "inner" && item.shadow_transform) {
+    return (
+      <>
+        <filter id={shadowFilterId(item.id)} x="-100%" y="-100%" width="300%" height="300%">
+          <feOffset dx={shadow.offset_x} dy={shadow.offset_y} />
+          <feGaussianBlur stdDeviation={shadow.blur / 2} />
+        </filter>
+        <mask id={`rim-${item.id}`} maskUnits="userSpaceOnUse" x="-100%" y="-100%" width="300%" height="300%">
+          <rect x="-100%" y="-100%" width="300%" height="300%" fill="white" />
+          <g filter={`url(#${shadowFilterId(item.id)})`}>
+            <path d={item.path ?? undefined} transform={item.shadow_transform + itemLocalTransform(item, true)} fill="black" />
+          </g>
+        </mask>
+      </>
+    );
+  }
   if (kind === "inner") {
     return (
       <filter
@@ -130,6 +147,19 @@ function GradientDef({ item, line = false }: { item: RenderItem; line?: boolean 
 
 /** 图案 / 纹理填充的 SVG 定义（与引擎导出 `pattern_def` 同一份结构）：背景色铺一块矩形，
  *  前景的描边按线宽归并成几条路径、填充并成一条。单元是 `userSpaceOnUse`，跟着图形走。 */
+function ImagePattern({ item }: { item: RenderItem }) {
+  const pic = item.image_fill;
+  const asset = useImageAsset(pic ? "asset:" + pic.asset_id : null);
+  if (!pic || !asset || !item.image_fill_rect) return null;
+  const [x,y,width,height] = item.image_fill_rect;
+  return (
+    <pattern id={patternIdOf(item.id)} patternUnits="userSpaceOnUse"
+      width={pic.fit === "tile" ? width : item.width} height={pic.fit === "tile" ? height : item.height}>
+      <image href={asset.data_url} x={x} y={y} width={width} height={height} preserveAspectRatio="none" />
+    </pattern>
+  );
+}
+
 function PatternDef({ item }: { item: RenderItem }) {
   const paint = item.pattern;
   if (!paint) return null;
@@ -197,7 +227,7 @@ export function ItemDefs({ item }: { item: RenderItem }) {
       <GradientDef item={item} />
       {item.stroke_gradient && <GradientDef item={item} line />}
       <FadeDef item={item} />
-      <PatternDef item={item} />
+      {item.image_fill ? <ImagePattern item={item} /> : <PatternDef item={item} />}
     </>
   );
 }
@@ -227,7 +257,7 @@ export function ItemNode({
   const textTransform = itemTransform(item, false);
   // 填充：单色是色值，渐变 / 图案指向 <defs> 里的定义（图案时 `fill` 是背景色，整块引用单元）；
   // 填充 / 线条的透明度不是 1 时才写属性
-  const fillPaint = item.pattern
+  const fillPaint = item.pattern || item.image_fill
     ? `url(#${patternIdOf(item.id)})`
     : item.gradient && item.fill !== null
       ? `url(#${gradientIdOf(item.id)})`
@@ -251,8 +281,13 @@ export function ItemNode({
     strokeLinecap: item.line_cap ?? ("round" as const),
   };
   // 只对投影副本做模糊。图片本身保持清晰，剪影不参与拾取。
-  const inner = item.shadow?.shadow_kind === "inner";
-  const projection = item.path && item.shadow && !inner && (item.perspective ? (
+  const inner = item.shadow?.shadow_kind === "inner" && !item.shadow_transform;
+  const rim = item.path && item.shadow?.shadow_kind === "inner" && item.shadow_transform && (
+    <g pointerEvents="none" transform={`translate(${item.x} ${item.y})`} mask={`url(#rim-${item.id})`}>
+      <path d={item.path} transform={itemLocalTransform(item,true)} fill={item.shadow.color} fillOpacity={item.shadow.opacity} />
+    </g>
+  );
+  const projection = item.path && item.shadow && !inner && !rim && (item.perspective ? (
     <g
       pointerEvents="none"
       transform={`translate(${item.x} ${item.y})`}
@@ -277,7 +312,7 @@ export function ItemNode({
       filter={`url(#${shadowFilterId(item.id)})`}
     >
       <path d={item.path} fill={item.shadow.color} fillOpacity={item.shadow.opacity}
-        stroke="none" transform={itemLocalTransform(item, true)} />
+        stroke="none" transform={(item.shadow_transform ?? "") + itemLocalTransform(item, true)} />
     </g>
   ));
   if (item.kind === "image") {
@@ -292,6 +327,7 @@ export function ItemNode({
           localTransform={itemLocalTransform(item, true)}
           shadowFilter={inner ? shadowFilterId(item.id) : null}
         />
+        {rim}
         {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
       </g>
     );
@@ -349,6 +385,7 @@ export function ItemNode({
         // 没有阴影，或阴影已经画在投影副本上：图形自己照常画（位移写在路径上）
         <path {...pathProps} transform={shapeTransform} />
       )}
+      {rim}
       {(!inner || !item.path) && outline(item.kind === "text" ? textTransform : shapeTransform)}
       {/* 形状的细节线（分隔线、折角）：只描边，跟随图形的位移、旋转与镜像 */}
       {item.photo_rect && <CardImage item={item} transform={shapeTransform} />}
@@ -443,7 +480,7 @@ export const SvgScene = memo(function SvgScene({ frame, metadataOnly, contentOnl
     <>
       {!metadataOnly && <defs>
         {visible.map((item) =>
-          item.shadow || item.gradient || item.stroke_gradient || item.pattern || item.perspective ? (
+          item.shadow || item.gradient || item.stroke_gradient || item.image_fill || item.pattern || item.perspective ? (
             <CanvasDefs key={item.id} item={item} />
           ) : null,
         )}

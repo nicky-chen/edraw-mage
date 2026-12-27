@@ -18,7 +18,7 @@ export function shadowKindOf(shadow: Shadow | null | undefined): ShadowKind {
 
 /** 阴影的种类是否一致（多选回显用）。 */
 export function sameShadowKind(a: Shadow | null, b: Shadow | null): boolean {
-  return shadowKindOf(a) === shadowKindOf(b);
+  return a === null || b === null ? a === b : shadowKindOf(a) === shadowKindOf(b);
 }
 
 /** 没有阴影时换种类从第一个预置起步（保留「点一下就有个合理的阴影」的惯例）。 */
@@ -66,6 +66,7 @@ export const sameShadow = (a: Shadow | null, b: Shadow | null) =>
     : (a.shadow_kind ?? "outer") === (b.shadow_kind ?? "outer") &&
       a.color.toLowerCase() === b.color.toLowerCase() &&
       Math.abs(a.opacity - b.opacity) < 1e-6 &&
+      (a.size ?? 100) === (b.size ?? 100) &&
       Math.abs(a.blur - b.blur) < 1e-6 &&
       Math.abs(a.offset_x - b.offset_x) < 1e-6 &&
       Math.abs(a.offset_y - b.offset_y) < 1e-6;
@@ -78,6 +79,7 @@ export function selectedShadow(sel: SelectionCaps) {
     shadow,
     focus,
     mixed: targets.some((item) => !sameShadow(item.shadow ?? null, shadow)),
+    sizeMixed: targets.some(item => (item.shadow?.size ?? 100) !== (shadow?.size ?? 100)),
     kindMixed: targets.some((item) => !sameShadowKind(item.shadow ?? null, shadow)),
   };
 }

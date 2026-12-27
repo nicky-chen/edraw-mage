@@ -416,6 +416,9 @@
       "fillGradient": "渐变填充",
       "fillMonoGradient": "单色渐变填充",
       "fillPattern": "图案填充",
+      "pictureTexture": "图片或纹理填充",
+      "cornerPresets": "预设圆角类型",
+      "cornerRadius": "圆角大小",
       "fillTexture": "纹理填充",
       "color": "颜色",
       "themeColors": "主题颜色",
@@ -1151,6 +1154,8 @@
     "offsetY": "Y 偏移",
     "shadowKind": "阴影种类",
     "shadowDistance": "距离",
+    "shadowPresets": "预定义阴影",
+    "shadowSize": "大小",
     "shadowAngle": "角度",
     "slides": "幻灯片",
     "properties": "属性"

@@ -331,7 +331,7 @@ function usePanelStyle() {
     themeColors: theme === null ? [] : themeColors,
     setFill: (next: Fill) => {
       setStyle(styleChange({ fill: next }));
-      rememberLastUsed({ fill: next });
+      if (next.kind !== "image") rememberLastUsed({ fill: next });
     },
     setShadow: (next: ShadowPatch) => {
       setStyle(styleChange({ shadow: next }));
@@ -359,7 +359,7 @@ function usePanelStyle() {
 function FillTab() {
   const { t } = useTranslation();
   const { sel, caps, setFill, themeColors, fallbackColor, fallbackForeground } = usePanelStyle();
-  const { replaceImage, setStyle } = useEditorActions();
+  const { replaceImage, chooseFillImage, setStyle } = useEditorActions();
   const summary = styleSelection(sel);
   const focus = summary.fillItem ?? sel.focus;
   // 图片的像素尺寸（显示用）：取画布已经在用的那份资源
@@ -396,6 +396,7 @@ function FillTab() {
       standardColors={STANDARD_COLORS}
       disabled={!caps.fill}
       kindControl="segments"
+      onPickImage={chooseFillImage}
       onChange={setFill}
     />
   );
@@ -443,6 +444,7 @@ function LineTab() {
     <>
       <LineEditor
         panel key={focus?.id}
+        corners={sel.items.some(i => i.kind === "shape" || i.kind === "connector")}
         value={sel.count ? stroke : null}
         mixed={mixed}
       fallbackColor={fallbackLineColor}
@@ -486,13 +488,14 @@ const FIRST_PRESET: Shadow = (() => {
 })();
 
 /**
- * 阴影页签：预置（外阴影）+ 自定义（颜色、透明度、模糊，偏移按种类给——向外投影是
- * X / Y 偏移，内阴影 / 透视阴影是距离 + 角度）+ 种类（向外投影 / 内阴影 / 透视阴影）。
+ * 阴影页签：种类、预置和自定义（颜色、透明度、大小、模糊，偏移按种类给——向外投影是
+ * X / Y 偏移，内阴影 / 透视阴影是距离 + 角度）。
  */
 function ShadowTab() {
   const { t } = useTranslation();
   const { sel, caps, setShadow,themeColors } = usePanelStyle();
-  const {focus,shadow,mixed,kindMixed} = selectedShadow(sel);
+  const {focus,shadow,mixed,kindMixed,sizeMixed} = selectedShadow(sel);
+  const { setStyle } = useEditorActions();
   const off = !caps.shadow;
   const kind = shadowKindOf(shadow);
   // 没有阴影时在「右下阴影」的基础上改：动任何一个自定义项都会得到一个阴影
@@ -508,14 +511,29 @@ function ShadowTab() {
     );
   return (
     <>
-      <Section title={t("panel.shadow")}>
-        <ShadowChoices value={shadow} mixed={mixed} disabled={off} onPick={setShadow} className="px-0" />
+      <Section title={t("panel.shadowKind")}>
+        <ShadowKindChoices
+          value={kindMixed || !shadow ? null : kind}
+          disabled={off}
+          onPick={(next) => setShadow(withShadowKind(shadow, next))}
+        />
+      </Section>
+      <Section title={t("panel.shadowPresets")}>
+        <ShadowChoices value={shadow} mixed={mixed} disabled={off} onPick={setShadow} compact className="justify-between px-0" />
       </Section>
       <Section title={t("panel.customShadow")}>
         <div className={cn("flex flex-col gap-3", off && "pointer-events-none opacity-60")}>
           <fieldset disabled={off} key={focus?.id} className="min-w-0 px-1">
             <PropertyColor color={base.color} themeColors={themeColors} onPick={color=>edit({color})}/>
             <PropertyPercent label={t("ribbon.style.transparency")} value={toTransparency(base.opacity)} onCommit={percent=>edit({opacity:toOpacity(percent)})}/>
+            <PropertyPercent
+              label={t("panel.shadowSize")}
+              value={round2(base.size ?? 100)}
+              min={1}
+              max={200}
+              mixed={sizeMixed}
+              onCommit={size => sel.count > 1 ? setStyle(styleChange({shadow_size:size})) : edit({size})}
+            />
             <PropertyPercent
               label={t("panel.blur")}
               value={round2(base.blur)}
@@ -563,13 +581,6 @@ function ShadowTab() {
             )}
           </fieldset>
         </div>
-      </Section>
-      <Section title={t("panel.shadowKind")}>
-        <ShadowKindChoices
-          value={kindMixed ? null : kind}
-          disabled={off}
-          onPick={(next) => setShadow(withShadowKind(shadow, next))}
-        />
       </Section>
     </>
   );

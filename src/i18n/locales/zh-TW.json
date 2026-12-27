@@ -416,6 +416,9 @@
       "fillGradient": "漸層填滿",
       "fillMonoGradient": "單色漸層填滿",
       "fillPattern": "圖案填滿",
+      "pictureTexture": "圖片或紋理填滿",
+      "cornerPresets": "預設圓角類型",
+      "cornerRadius": "圓角大小",
       "fillTexture": "紋理填滿",
       "color": "顏色",
       "themeColors": "主題顏色",
@@ -1150,6 +1153,8 @@
     "offsetY": "Y 位移",
     "shadowKind": "陰影種類",
     "shadowDistance": "距離",
+    "shadowPresets": "預先定義的陰影",
+    "shadowSize": "大小",
     "shadowAngle": "角度",
     "slides": "投影片",
     "properties": "屬性"

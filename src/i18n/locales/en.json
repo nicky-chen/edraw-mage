@@ -416,6 +416,9 @@
       "fillGradient": "Gradient fill",
       "fillMonoGradient": "Monochromatic gradient",
       "fillPattern": "Pattern fill",
+      "pictureTexture": "Picture or texture fill",
+      "cornerPresets": "Corner presets",
+      "cornerRadius": "Corner radius",
       "fillTexture": "Texture fill",
       "color": "Color",
       "themeColors": "Theme colors",
@@ -1150,6 +1153,8 @@
     "offsetY": "Y offset",
     "shadowKind": "Shadow kind",
     "shadowDistance": "Distance",
+    "shadowPresets": "Shadow presets",
+    "shadowSize": "Size",
     "shadowAngle": "Angle",
     "slides": "Slides",
     "properties": "Property"

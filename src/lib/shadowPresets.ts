@@ -34,6 +34,7 @@ export function shadowPresetPatch(presetId: string): ShadowPatch {
  *  null。预置都是向外投影，内阴影 / 透视阴影对不上任何预置。 */
 export function shadowPresetIdOf(shadow: Shadow | null | undefined): string | null {
   if (!shadow) return NO_SHADOW;
+  if ((shadow.size ?? 100) !== 100) return null;
   if ((shadow.shadow_kind ?? "outer") !== "outer") return null;
   const preset = SHADOW_PRESETS.find(
     (candidate) =>

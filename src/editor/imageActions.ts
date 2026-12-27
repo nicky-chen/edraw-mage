@@ -1,3 +1,5 @@
+import { styleChange } from "@/lib/editorActions";
+import type { Fill } from "@/lib/types/bindings/Fill";
 import { dropFrameUrl } from "@/lib/dropFrame";
 import { loadImageAsset } from "@/lib/imageSources";
 import { useCallback, useRef,useLayoutEffect } from "react";
@@ -147,7 +149,28 @@ export function useImageActions({
     });
   }, [session, zoom, run, isCurrent]);
 
-  return { insertImage, replaceImage, chooseBackgroundImage };
+  const chooseFillImage = useCallback((fill: Fill) => {
+    const ids = session.scene?.selection?.ids;
+    if (!ids?.length) return;
+    const unchanged = () => {
+      const selection = latest.current?.selection?.ids;
+      return isCurrent() && ids.length === selection?.length && ids.every((id, i) => id === selection[i]);
+    };
+    run(async () => {
+      const pick = await chooseImage();
+      if (!pick || !unchanged()) return;
+      const image = await readImagePick(pick);
+      if (!unchanged()) return;
+      const asset = await assetUpload({ data_url: image.data_url, name: image.name });
+      if (!unchanged()) return;
+      await session.setStyle(styleChange({fill: {
+        kind: "image", color: null, gradient: null, opacity: fill.opacity,
+        image: { asset_id: asset.id, fit: fill.image?.fit ?? "stretch", width: asset.width_pt, height: asset.height_pt },
+      }}), zoom);
+    });
+  }, [session, zoom, run, isCurrent]);
+
+  return { insertImage, replaceImage, chooseBackgroundImage, chooseFillImage };
 }
 
 /** 选文件（没给现成的图片时）：取消按「一张都没有」处理。 */

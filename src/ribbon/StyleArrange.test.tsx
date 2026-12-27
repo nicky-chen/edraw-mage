@@ -813,8 +813,16 @@ describe("阴影弹层", () => {
     }
   });
 
-  it("多选时图形的阴影不一致：预置都不高亮（种类都是向外投影，种类项高亮）", () => {
+  it("无阴影和外阴影混选时，预置和种类都不高亮", () => {
     setup(duo({ shadow: LARGE ?? undefined }));
+    fireEvent.click(button("阴影：更多选项"));
+    expect(within(menu("阴影")).queryAllByRole("button", { pressed: true })).toHaveLength(0);
+  });
+
+  it("两种尺寸的外阴影混选时，只高亮共同种类", () => {
+    const items = duo({shadow:LARGE});
+    items[0] = shape({shadow: LARGE && {...LARGE,size:120}});
+    setup(items);
     fireEvent.click(button("阴影：更多选项"));
     const pressed = within(menu("阴影"))
       .getAllByRole("button")

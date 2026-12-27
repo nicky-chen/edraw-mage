@@ -58,6 +58,7 @@ export function ShadowChoices({
   disabled = false,
   mixed = false,
   className,
+  compact = false,
 }: {
   /** 当前元素的阴影（没有阴影给 null）。 */
   value: Shadow | null | undefined;
@@ -66,6 +67,7 @@ export function ShadowChoices({
   /** 多选且阴影不一致：不高亮任何预置。 */
   mixed?: boolean;
   className?: string;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const after = useAfterPick();
@@ -101,7 +103,8 @@ export function ShadowChoices({
               after();
             }}
             className={cn(
-              "flex h-7 w-9 items-center justify-center rounded-sm border",
+              "flex h-7 items-center justify-center rounded-sm border",
+              compact ? "w-7" : "w-9",
               active
                 ? "border-primary bg-accent text-primary"
                 : "border-border text-foreground hover:border-primary",

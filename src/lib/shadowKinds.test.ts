@@ -29,6 +29,7 @@ describe("shadowKinds · 阴影的种类", () => {
         shadow_kind: "perspective",
       }),
     ).toBe("perspective");
+    expect(sameShadowKind(null, presetShadow())).toBe(false);
     expect(sameShadowKind(null, { ...presetShadow(), shadow_kind: "inner" })).toBe(false);
     expect(sameShadowKind(presetShadow(), { ...presetShadow(), shadow_kind: "outer" })).toBe(true);
   });
