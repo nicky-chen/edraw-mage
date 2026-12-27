@@ -1725,10 +1725,11 @@ export function CanvasStage({
     }
     setGestureAlt(current.alt);
     setMeasuring(pending.gesture.kind);
+    const target = moving ? movementTarget(view, scene?.page.auto_expand) : undefined;
+    // 起手请求还在路上时，首帧也不能越过内框。收到指针范围后再追上最新采样。
+    if (target !== undefined) previewable.current = false;
     const begun = await session.begin(
-      pending.gesture.kind === "move"
-        ? { ...pending.gesture, target: movementTarget(view, scene?.page.auto_expand) }
-        : pending.gesture,
+      pending.gesture.kind === "move" ? { ...pending.gesture, target } : pending.gesture,
       pending.press.x,
       pending.press.y,
       zoom,
@@ -2490,7 +2491,7 @@ export function CanvasStage({
       pointerDoc.current = point;
       previewable.current = unconstrained(mods);
       void startGesture(pending, sample);
-      // 开拖的场景还没回来：这一帧不受约束的话，先按「指针领先按下点多少」给元素组打位移
+      // 没有页边界和吸附约束时，起手帧可以直接画出领先位移。
       paintPreview();
       return;
     }

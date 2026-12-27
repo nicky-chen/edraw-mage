@@ -2447,10 +2447,38 @@ describe("编辑会话接线", () => {
     return group.ownerSVGElement?.querySelector<SVGGElement>("[data-move-preview]")?.style.transform ?? "";
   }
 
+  it("启用边距时首帧不抢跑，越界后回拉只预览边界以内的位移", async () => {
+    window.localStorage.setItem("editor.view", JSON.stringify({ snap: false }));
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    const group = canvasNodes(container).item as SVGGElement;
+    const viewport = viewportOf(container);
+    const selection = {
+      ...selectionOfRect,
+      move_pointer: { min_x: 100, max_x: 160, min_y: 100, max_y: 140 },
+    };
+    mocks.beginGesture.mockResolvedValue(sceneWithRect({ selection }));
+    const pending: Array<(scene: MockScene) => void> = [];
+    mocks.updateGesture.mockImplementation(
+      () => new Promise<MockScene>((resolve) => pending.push(resolve)),
+    );
+    pointer(viewport, "down", group, 150, 125);
+    pointer(viewport, "move", undefined, 200, 125);
+    expect(previewTransform(group)).not.toContain("translate");
+    await waitFor(() => expect(pending).toHaveLength(1));
+    expect(previewTransform(group)).toBe("translate(10px)");
+    await act(async () => pending.shift()?.(sceneWithRect({ selection })));
+    pointer(viewport, "move", undefined, 175, 125);
+    expect(previewTransform(group)).toBe("none");
+    pointer(viewport, "move", undefined, 152, 125);
+    expect(previewTransform(group)).toBe("translate(-8px)");
+    pointer(viewport, "up", undefined, 152, 125);
+    await waitFor(() => expect(previewTransform(group)).toBe(""));
+  });
+
   it("拖动即时预览：场景回来前落点先按指针领先量位移，回来后校正，收尾后清掉", async () => {
     // 吸附开着时引擎会把元素吸到别的位置，预览不敢抢先（见后面「只跟引擎帧」的用例）；
     // 这里关掉吸附，看不受约束的拖动怎样打预览
-    disableSnap();
+    enableFreeMove();
     const { container } = await openEditorWith({ selection: selectionOfRect });
     const group = canvasNodes(container).item as SVGGElement;
     const viewport = container.querySelector("[data-canvas-viewport]");
@@ -2655,7 +2683,7 @@ describe("编辑会话接线", () => {
   });
 
   it("拖动中按 Esc：取消手势（文档回到拖动前），选择集保留，迟到的抬起不再收尾", async () => {
-    disableSnap();
+    enableFreeMove();
     const { container } = await openEditorWith({ selection: selectionOfRect });
     const group = canvasNodes(container).item as SVGGElement;
     const viewport = viewportOf(container);
@@ -2699,7 +2727,7 @@ describe("编辑会话接线", () => {
   });
 
   it("手势结束后才回来的手势帧作废：不会把「拖动中」的状态和预览位移带回来", async () => {
-    disableSnap();
+    enableFreeMove();
     const { container } = await openEditorWith({ selection: selectionOfRect });
     // 手势帧的往返一直挂着，直到用例自己放它回来
     let finishFrame!: (scene: MockScene) => void;
@@ -3210,9 +3238,9 @@ describe("编辑会话接线", () => {
     (mocks.updateGesture.mock.lastCall as Parameters<typeof UpdateGesture> | undefined)?.[0];
   const lastBegin = () =>
     (mocks.beginGesture.mock.lastCall as Parameters<typeof BeginGesture> | undefined)?.[0];
-  /** 关掉「粘附」开关（画布右键菜单里；显示开关记在本地，打开编辑器时读回）。 */
-  const disableSnap = () => {
-    window.localStorage.setItem("editor.view", JSON.stringify({ snap: false }));
+  /** 自动扩展页隐藏边距并关掉粘附，测试无需等待边界的自由移动。 */
+  const enableFreeMove = () => {
+    window.localStorage.setItem("editor.view", JSON.stringify({ snap: false, margins: false }));
   };
   /** 选区上的八个缩放手柄（位置都放在原点：用例只看画不画、光标是什么）。 */
   const eightHandles = (["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const).map((handle) => ({
@@ -3474,7 +3502,7 @@ describe("编辑会话接线", () => {
   });
 
   it("拖出副本时：预览打在引擎复制出来的副本上，原元素不动", async () => {
-    disableSnap();
+    enableFreeMove();
     const base = sceneWithRect();
     // 开拖之后的场景：副本 c1 被选中（被拖的是它），原元素 e1 留在原地
     const copied = () =>
@@ -3532,7 +3560,7 @@ describe("编辑会话接线", () => {
     locked.unmount();
 
     // 关掉吸附、不按 Shift：没有约束了，预览照常按指针领先量位移
-    disableSnap();
+    enableFreeMove();
     const free = await openEditorWith({ selection: selectionOfRect });
     group = canvasNodes(free.container).item as SVGGElement;
     viewport = viewportOf(free.container);
@@ -3542,7 +3570,7 @@ describe("编辑会话接线", () => {
   });
 
   it("拖动中途按住 Shift：立即撤掉预览；松开后要等不受约束的引擎帧回来才恢复预览", async () => {
-    disableSnap();
+    enableFreeMove();
     const { container } = await openEditorWith({ selection: selectionOfRect });
     // 手势帧逐帧挂起，用例决定它们什么时候回来
     const pending: Array<(scene: MockScene) => void> = [];
