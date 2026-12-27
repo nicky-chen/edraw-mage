@@ -72,6 +72,49 @@ describe("NumberField", () => {
     expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("120.46");
   });
 
+  it("步进后跟随引擎回显，撤销和切换对象后不能把旧角度写给新对象", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const field = (value: number, onCommit: (value: number) => void) => (
+      <NumberField label="角度" value={value} step={15} suffix="°" onCommit={onCommit} />
+    );
+    const { rerender, unmount } = render(field(345, first));
+    fireEvent.click(screen.getByRole("button", { name: "增加 角度" }));
+    expect(first.mock.calls).toEqual([[360]]);
+    const input = screen.getByRole("textbox");
+    rerender(field(0, first));
+    expect(input).toHaveValue("0");
+    rerender(field(345, first));
+    expect(input).toHaveValue("345");
+    rerender(field(28, second));
+    expect(input).toHaveValue("28");
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    unmount();
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("完整校验数字和当前单位，改写显示格式不抹掉原值的精度", () => {
+    const onCommit = vi.fn();
+    const { unmount } = render(
+      <NumberField label="宽度" value={120.45678} suffix="pt" inlineUnit onCommit={onCommit} />,
+    );
+    const input = screen.getByRole("textbox");
+    for (const value of ["78oops", "76.44.55", "72 mm", "1e", "1,5", "120.460 pt"]) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(input).toHaveValue("120.46");
+    }
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "  ７．５ PT " } });
+    fireEvent.blur(input);
+    fireEvent.change(input, { target: { value: "1e2pt" } });
+    fireEvent.blur(input);
+    fireEvent.change(input, { target: { value: "12pt3" } });
+    unmount();
+    expect(onCommit.mock.calls).toEqual([[7.5], [100]]);
+  });
+
   it("上下按钮与方向键按步进增减，到范围边界就停", () => {
     const onCommit = vi.fn();
     const { rerender } = render(

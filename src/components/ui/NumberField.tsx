@@ -9,6 +9,17 @@ function round(value: number, precision: number) {
   return Math.round(value * base) / base;
 }
 
+/** 粘贴时只接受完整数字和本框的单位，避免把 12mm 当成 12pt 或把 1e 当成 1。 */
+function readNumber(text: string, unit?: string) {
+  let raw = text.normalize("NFKC").trim();
+  if (unit && raw.toLowerCase().endsWith(unit.toLowerCase())) {
+    raw = raw.slice(0, -unit.length).trimEnd();
+  }
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
  * 带前缀标签的数字输入：回车或失焦时提交，超出范围的值收到范围内，不是数字就退回原值。
  * 右侧的上下按钮与键盘的方向键按 `step` 增减（按住 Shift 一次走十步）。
@@ -66,56 +77,41 @@ export function NumberField({
   const { t } = useTranslation();
   // 正在输入的草稿；null 表示没在输入，显示外部值
   const [draft, setDraft] = useState<string | null>(null);
-  // 步进按钮提交过的那个草稿：它已经下发过了，卸载时不再提交一次
-  const [sent, setSent] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const format = (n: number) => (fixed ? n.toFixed(precision) : String(round(n, precision)));
   const display = mixed ? "" : format(value);
   const suppressBlur = useRef(false);
   const clamp = (next: number) => Math.min(max, Math.max(min, round(next, precision)));
-  /** 草稿里的数：不是数字返回 null。 */
-  const parse = (text: string) => {
-    const parsed = Number.parseFloat(text);
-    return Number.isFinite(parsed) ? clamp(parsed) : null;
+  const parsed = draft === null ? null : readNumber(draft, percent ? "%" : suffix);
+  const submit = () => {
+    if (disabled || parsed === null) return;
+    const next = clamp(parsed);
+    // 显示值可能经过单位换算和舍入。只改末尾的零时保留文档中更精确的数值。
+    if (mixed || (next !== value && next !== Number(display))) onCommit(next);
   };
   // 把草稿提交掉（回车、失焦都走这里）；没在输入就什么都不做
   const commit = () => {
-    if (draft !== null && draft !== sent && draft !== display) {
-      const next = parse(draft);
-      if (next !== null && (mixed || next !== value)) onCommit(next);
-    }
+    submit();
     setDraft(null);
-    setSent(null);
   };
   // 卸载时提交草稿：焦点元素被移出文档时浏览器不派发失焦事件，靠失焦提交的值会丢。
   // 卸载发生在渲染之外，取不到这次的入参，所以把最近一次渲染的入参记在 ref 里
-  const latest = useRef({ draft, sent, value, onCommit, min, max, precision, mixed, display });
+  const latest = useRef(submit);
   useEffect(() => {
-    latest.current = { draft, sent, value, onCommit, min, max, precision, mixed, display };
+    latest.current = submit;
   });
-  useEffect(
-    () => () => {
-      const { draft, sent, value, onCommit, min, max, precision, mixed, display } = latest.current;
-      if (draft === null || draft === sent || draft === display) return;
-      const parsed = Number.parseFloat(draft);
-      if (!Number.isFinite(parsed)) return;
-      const next = Math.min(max, Math.max(min, round(parsed, precision)));
-      if (mixed || next !== value) onCommit(next);
-    },
-    [],
-  );
+  useEffect(() => () => latest.current(), []);
 
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
   }, [autoFocus]);
 
   // 在键入中的值上步进，按下自己的按钮时保留输入焦点，避免先失焦提交一次。
-  const stepBase = draft !== null && draft !== sent ? (parse(draft) ?? value) : value;
+  const stepBase = parsed === null ? value : clamp(parsed);
   const nudge = (direction: 1 | -1, big: boolean) => {
     const next = clamp(stepBase + direction * step * (big ? 10 : 1));
-    const text = format(next);
-    setDraft(percent || inlineUnit ? null : text);
-    setSent(percent || inlineUnit ? null : text);
+    // 步进立即提交。实际角度、撤销和切换选区均跟随外部值，不把已提交的数当成新草稿。
+    setDraft(null);
     if (mixed || next !== value) onCommit(next);
   };
 
@@ -145,12 +141,7 @@ export function NumberField({
           disabled={disabled}
           value={draft ?? display}
           placeholder={mixed ? "—" : undefined}
-          // 仅在实际输入后保存草稿，避免聚焦时锁住旧单位的显示值。
-          onFocus={() => setSent(null)}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setSent(null);
-          }}
+          onChange={(event) => setDraft(event.target.value)}
           onBlur={() => {
             if (!suppressBlur.current) commit();
           }}

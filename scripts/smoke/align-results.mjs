@@ -205,11 +205,32 @@ try {
     await pinned.locator("fieldset").waitFor({state: "attached"});
     assert.equal(await pinned.getByRole("combobox", { name: "单位", exact: true }).inputValue(), "pt");
     assert.equal(await precision.inputValue(), "4");
+    // 步进后撤销，再切换对象并聚焦失焦，不能把旧角度带到新图形或清掉重做栈。
+    const angle = input(pinned, "角度");
+    const changed = await act("arrange", () =>
+      pinned.getByRole("button", { name: "增加 角度", exact: true }).click(),
+    );
+    near(changed.items[2].rotation, 15);
+    const reverted = await key("undo", "z");
+    near(Number(await angle.inputValue()), 0);
+    await pickBox(1);
+    await angle.focus();
+    await input(pinned, "宽度").focus();
+    const afterFocus = await run("scene_get");
+    assert.deepEqual(afterFocus.items, reverted.items);
+    assert.deepEqual(afterFocus.history, reverted.history);
+    await pickBox(2);
     const steps = [];
     const recordStep = (request) => {
       if (request.url().endsWith("/ipc/arrange")) steps.push(request.postDataJSON().req.action);
     };
     p.on("request", recordStep);
+    for (const invalid of ["72 mm", "1e", "76.44.55"]) {
+      const field = input(pinned, "宽度");
+      await field.fill(invalid);
+      await field.press("Enter");
+      near(Number(await field.inputValue()), original.items[2].width);
+    }
     await input(pinned, "宽度").fill("80");
     await act("arrange", () => pinned.getByRole("button", {name:"增加 宽度", exact:true}).click());
     p.off("request", recordStep);
