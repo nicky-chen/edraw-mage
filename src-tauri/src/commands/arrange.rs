@@ -698,6 +698,36 @@ pub(super) fn can_match_symbol(page: &Page, element: &Element) -> bool {
         && s.auto_members.is_none()
 }
 
+/// 选区对齐返回 None，不受页面边距影响。
+fn arrangement_page_bounds(page: &Page, target: ArrangeTarget) -> AppResult<Option<Bounds>> {
+    let (left, right, top, bottom) = match target {
+        ArrangeTarget::Selection => return Ok(None),
+        ArrangeTarget::Page => (0., 0., 0., 0.),
+        ArrangeTarget::PageMarginsMm {
+            left,
+            right,
+            top,
+            bottom,
+        } => {
+            if [left, right, top, bottom]
+                .iter()
+                .any(|v| !(0.0..=1000.0).contains(v))
+            {
+                return Err(AppError::InvalidInput("页边距超出范围".into()));
+            }
+            (left, right, top, bottom)
+        }
+    };
+    const PT_PER_MM: f64 = 72.0 / 25.4;
+    // 与画布的 marginGuide 同一口径。页边距之和超出纸面时该轴不可排列。
+    Ok(Some(Bounds::from_rect(
+        left * PT_PER_MM,
+        top * PT_PER_MM,
+        (page.size.width - (left + right) * PT_PER_MM).max(0.0),
+        (page.size.height - (top + bottom) * PT_PER_MM).max(0.0),
+    )))
+}
+
 /// 算出排列操作的变更；第二个返回值是撤销合并键（连续微调并成一步）。
 fn plan_arrange(
     editor: &Editor,
@@ -1057,8 +1087,8 @@ fn plan_arrange(
             } else {
                 // 相对选区：对齐到整份选择集的包围盒（锁定的元素参与「对齐到哪」，但不移动）；
                 // 组合按整组算一个单元，成员一起平移。相对页面：对齐到页面的边与中线。
-                let bounds = match target {
-                    ArrangeTarget::Selection => {
+                let bounds = match arrangement_page_bounds(page, target)? {
+                    None => {
                         let targets: Vec<ElementBase> = page
                             .elements
                             .iter()
@@ -1069,12 +1099,7 @@ fn plan_arrange(
                             AppError::InvalidInput("对齐需要至少选中一个元素".to_string())
                         })?
                     }
-                    ArrangeTarget::Page => crate::engine::geom::Bounds::from_rect(
-                        0.0,
-                        0.0,
-                        page.size.width,
-                        page.size.height,
-                    ),
+                    Some(bounds) => bounds,
                 };
                 ops::align_to_bounds(page, &moving, alignment, bounds)?
             }
@@ -1106,11 +1131,13 @@ fn plan_arrange(
             if ops::arrange_units(page, &moving)?.len() < 3 {
                 ops::ChangeSet::default()
             } else {
-                // 相对页面分布：沿轴在页面范围里铺开（两端贴页面两边）
-                let span = (target == ArrangeTarget::Page).then_some(match axis {
-                    crate::engine::ops::DistributeAxis::Horizontal => (0.0, page.size.width),
-                    crate::engine::ops::DistributeAxis::Vertical => (0.0, page.size.height),
+                let span = arrangement_page_bounds(page, target)?.map(|bounds| match axis {
+                    ops::DistributeAxis::Horizontal => (bounds.min_x, bounds.max_x),
+                    ops::DistributeAxis::Vertical => (bounds.min_y, bounds.max_y),
                 });
+                if span.is_some_and(|(start, end)| start >= end) {
+                    return Ok((ops::ChangeSet::default(), None));
+                }
                 ops::distribute_with(page, &moving, axis, basis, span)?
             }
         }
@@ -4875,6 +4902,83 @@ mod tests {
             panic!("应是图形");
         };
         assert_eq!(shape.shape, ShapeKind::Ellipse);
+    }
+
+    #[test]
+    fn page_margins_limit_each_axis_and_do_not_move_oversize_units() {
+        let mut state = state_with_rects(3);
+        select_all(&mut state);
+        let page = active_page(state.editor.as_ref().unwrap()).unwrap();
+        let size = page.size;
+        let target = ArrangeTarget::PageMarginsMm {
+            left: (size.width - 30.) * 25.4 / 72.,
+            right: 0.,
+            top: 12.,
+            bottom: 8.,
+        };
+        let depth = history_depth(&state);
+        for action in [
+            ArrangeAction::Align {
+                alignment: ops::Alignment::Left,
+                target,
+            },
+            ArrangeAction::Distribute {
+                axis: ops::DistributeAxis::Horizontal,
+                basis: None,
+                target,
+            },
+        ] {
+            arrange(&mut state, action);
+            assert_eq!(xs(&state), [10., 60., 110.]);
+            assert_eq!(history_depth(&state), depth);
+        }
+        arrange(
+            &mut state,
+            ArrangeAction::Align {
+                alignment: ops::Alignment::Top,
+                target,
+            },
+        );
+        assert!(ys(&state)
+            .iter()
+            .all(|y| (y - 12. * 72. / 25.4).abs() < 1e-8));
+        assert_eq!(
+            active_page(state.editor.as_ref().unwrap()).unwrap().size,
+            size
+        );
+        assert_eq!(history_depth(&state), depth + 1);
+    }
+
+    #[test]
+    fn page_distribution_keeps_a_wide_middle_shape_inside_the_frame() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        add_rect(&mut state, 10., 10., 40., 40.);
+        add_rect(&mut state, 70., 70., 170., 40.);
+        add_rect(&mut state, 270., 130., 40., 40.);
+        select_all(&mut state);
+        let width = active_page(state.editor.as_ref().unwrap())
+            .unwrap()
+            .size
+            .width;
+        let target = ArrangeTarget::PageMarginsMm {
+            left: 20. * 25.4 / 72.,
+            right: (width - 220.) * 25.4 / 72.,
+            top: 0.,
+            bottom: 0.,
+        };
+        arrange(
+            &mut state,
+            ArrangeAction::Distribute {
+                axis: ops::DistributeAxis::Horizontal,
+                basis: Some(DistributeBasis::Start),
+                target,
+            },
+        );
+        let x = xs(&state);
+        assert!((x[0] - 20.).abs() < 1e-8);
+        assert!(x[1] + 170. <= 220. + 1e-8);
+        assert!((2. * x[1] - x[0] - x[2]).abs() < 1e-8);
     }
 
     #[test]

@@ -11,6 +11,12 @@ try {
   await withBridge(":memory:", async (call, url) => {
     if (!native) await useSvgFixture(call);
     const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+    const padding = { left: 17.3, right: 11, top: 9, bottom: 13.25 };
+    const prefs = new Map(await call("view_preferences", { edits: [] }));
+    const view = JSON.parse(prefs.get("editor.view") ?? "{}");
+    await call("view_preferences", {
+      edits: [["editor.view", JSON.stringify({ ...view, gridNumbers: padding })]],
+    });
     const doc = await run("doc_new", { title: "对齐" });
     const cx = doc.page.width / 2,
       cy = doc.page.height / 2;
@@ -84,7 +90,8 @@ try {
     await p.mouse.click(...(await point(cx - 30, cy - 25)), { button: "right" });
     await p.locator('[data-menu-id="align"]').hover();
     const fromMenu = await act("arrange", () => p.locator('[data-menu-id="align-right"]').click());
-    near(fromMenu.items[1].x + fromMenu.items[1].width, doc.page.width);
+    const mm = 72 / 25.4;
+    near(fromMenu.items[1].x + fromMenu.items[1].width, doc.page.width - padding.right * mm);
     await undo(single);
     const axes = [
       ["x", "width", ["左对齐", "水平居中", "右对齐"], "水平等间距", ["左边线", "中线", "右边线"]],
@@ -99,8 +106,12 @@ try {
     for (const multiple of [false, true]) {
       const before = multiple ? await key("selection_all", "a") : single;
       for (const [axis, size, labels] of axes) {
-        const lo = multiple ? original.items[0][axis] : 0;
-        const hi = multiple ? original.items[2][axis] + original.items[2][size] : doc.page[size];
+        const lo = multiple
+          ? original.items[0][axis]
+          : (axis === "x" ? padding.left : padding.top) * mm;
+        const hi = multiple
+          ? original.items[2][axis] + original.items[2][size]
+          : doc.page[size] - (axis === "x" ? padding.right : padding.bottom) * mm;
         for (const [i, label] of labels.entries()) {
           const k = i / 2;
           const after = await choose(label, multiple);
@@ -149,6 +160,31 @@ try {
         console.log(label, "通过");
       }
     }
+    for (const [axis, size, , title, by] of axes) {
+      const lo = (axis === "x" ? padding.left : padding.top) * mm;
+      const hi = doc.page[size] - (axis === "x" ? padding.right : padding.bottom) * mm;
+      for (const [i, basis] of [...by, null].entries()) {
+        const name = basis ? title + "（以" + basis + "为基准）" : title;
+        await p
+          .locator('[data-ribbon-tab="home"]')
+          .getByRole("button", { name: "对齐", exact: true })
+          .click();
+        const menu = p.getByRole("menu", { name: "对齐", exact: true });
+        await menu.getByRole("checkbox", { name: "相对页面" }).check();
+        const after = await act("arrange", () =>
+          menu.getByRole("menuitem", { name, exact: true }).click(),
+        );
+        const [first, mid, last] = after.items;
+        near(first[axis], lo);
+        near(last[axis] + last[size], hi);
+        near(after.page[size], doc.page[size]);
+        if (basis) {
+          const at = (item) => item[axis] + (item[size] * i) / 2;
+          near(2 * at(mid), at(first) + at(last));
+        } else near(mid[axis] - first[axis] - first[size], last[axis] - mid[axis] - mid[size]);
+        await undo(all);
+      }
+    }
     const result = await choose("右对齐", false);
     await undo(all);
     assert.deepEqual((await key("redo", "Shift+z")).items, result.items);
@@ -172,6 +208,81 @@ try {
     near(wire.ends[0].y, a.y + a.height);
     assert.deepEqual(wire.ends[1], attached.items.at(-1).ends[1]);
     assert.deepEqual((await run("undo")).items, attached.items);
+    // 订单处理流程：对照实际绘制的灰框，不能把支付节点移动到纸张边缘。
+    await call("view_preferences", {
+      edits: [["editor.view", JSON.stringify({ ...view, margins: true })]],
+    });
+    const order = await run("doc_new_from_template", { template: "order" });
+    const pay = order.items.find((item) => item.raw_text === "在线支付");
+    assert(pay);
+    const orderPage = await browser.newPage({
+      locale: "zh-CN",
+      viewport: { width: 1454, height: 902 },
+    });
+    orderPage.setDefaultTimeout(6000);
+    orderPage.on("pageerror", (e) => errors.push(e.message));
+    await orderPage.goto(url);
+    await orderPage.locator('[data-doc-id="' + order.doc.id + '"]').click();
+    const guide = orderPage.locator('[data-canvas="margins"]');
+    await guide.waitFor();
+    const frameLeft = Number(await guide.getAttribute("x"));
+    near(frameLeft, 10 * mm);
+    const payment = (scene) => scene.items.find((item) => item.id === pay.id);
+    const orderAct = async (cmd, fn) => {
+      const [response] = await Promise.all([
+        orderPage.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        fn(),
+      ]);
+      assert(response.ok());
+      return response.json();
+    };
+    const xy = await orderPage.locator('[data-canvas="page"]').evaluate((el, rect) => {
+      const pt = new DOMPoint(rect.x + rect.width / 2, rect.y + rect.height / 2).matrixTransform(
+        el.getScreenCTM(),
+      );
+      return [pt.x, pt.y];
+    }, pay);
+    const picked = await orderAct("selection_pick", () => orderPage.mouse.click(...xy));
+    assert.deepEqual(picked.selection.ids, [pay.id]);
+    const leftAlign = async () => {
+      await orderPage
+        .locator('[data-ribbon-tab="home"]')
+        .getByRole("button", { name: "对齐", exact: true })
+        .click();
+      return orderAct("arrange", () =>
+        orderPage.getByRole("menuitem", { name: "左对齐", exact: true }).click(),
+      );
+    };
+    const aligned = await leftAlign();
+    near(payment(aligned).x, frameLeft);
+    near(payment(aligned).y, pay.y);
+    const linked = aligned.items
+      .flatMap((item) => item.ends)
+      .filter(
+        (pt) =>
+          Math.abs(pt.x - frameLeft - pay.width / 2) < 1e-6 &&
+          [pay.y, pay.y + pay.height].some((y) => Math.abs(y - pt.y) < 1e-6),
+      );
+    assert.equal(linked.length, 2);
+    const undoOrder = async () => {
+      await orderPage.locator("[data-canvas-viewport]").focus();
+      assert.deepEqual(
+        (await orderAct("undo", () => orderPage.keyboard.press(mod + "+z"))).items,
+        order.items,
+      );
+    };
+    await undoOrder();
+    await orderPage.getByRole("tab", { name: "视图", exact: true }).click();
+    await orderPage
+      .locator('[data-ribbon-tab="view"]')
+      .getByRole("checkbox", { name: "页边距", exact: true })
+      .click();
+    await guide.waitFor({ state: "hidden" });
+    await orderPage.getByRole("tab", { name: "开始", exact: true }).click();
+    near(payment(await leftAlign()).x, 0);
+    await undoOrder();
+    await orderPage.close();
+    console.log("订单模板支付节点、上下连接线及切换页边距通过");
     assert.deepEqual(errors, []);
     console.log(native ? "GPU" : "SVG", "六向对齐、八种分布、撤销、重做和重开通过");
   });

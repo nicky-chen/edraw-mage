@@ -1852,7 +1852,11 @@ describe("编辑会话接线", () => {
     expect(within(alignMenu).getByRole("menuitem", { name: "左对齐" })).toBeEnabled();
     fireEvent.click(within(alignMenu).getByRole("menuitem",{name:"左对齐"}));
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-      action: { kind: "align", alignment: "left", target: "page" },
+      action: {
+        kind: "align",
+        alignment: "left",
+        target: { page_margins_mm: { left: 10, right: 10, top: 10, bottom: 10 } },
+      },
       zoom: 1,
     });
 

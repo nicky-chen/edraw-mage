@@ -888,16 +888,23 @@ pub enum ArrangeAction {
     },
 }
 
-/// 排列的参照物：选择集的包围盒，或整页。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// 排列的参照物：选择集、整张纸，或当前视图的页边距框。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/ArrangeTarget.ts")]
 pub enum ArrangeTarget {
     /// 选择集的包围盒。
     #[default]
     Selection,
-    /// 页面。
+    /// 未启用页边距的页面。
     Page,
+    /// 视图中的页边距，以毫米为单位。
+    PageMarginsMm {
+        left: f64,
+        right: f64,
+        top: f64,
+        bottom: f64,
+    },
 }
 
 /// `arrange` 入参。

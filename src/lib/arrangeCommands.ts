@@ -102,7 +102,7 @@ export function canArrange(scene: SceneDto | null, action: ArrangeAction) {
     case "rotate":
       return caps.rotate;
     case "align":
-      return action.target === "page" ? caps.align : caps.alignToSelection;
+      return action.target === "selection" ? caps.alignToSelection : caps.align;
     case "distribute":
       return caps.distribute;
     case "replace_shape":

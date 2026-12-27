@@ -143,8 +143,10 @@ try {
         assert.deepEqual((await run("scene_get")).history, grouped.history);
         for (const fn of [keys("Shift+ArrowLeft"), () => search("alignLeft")]) {
           const aligned = await act("arrange", fn);
-          assert.equal(requests.at(-1).target, "page");
-          assert.deepEqual(aligned.items.map(i => i.x), [0, 100, 200]);
+          assert.deepEqual(requests.at(-1).target.page_margins_mm, { left: 10, right: 10, top: 10, bottom: 10 });
+          aligned.items.forEach((item, index) =>
+            assert(Math.abs(item.x - (720 / 25.4 + 100 * index)) < 1e-6),
+          );
           assert.deepEqual(aligned.items.map(i => i.y), grouped.items.map(i => i.y));
           assert.deepEqual((await act("undo", keys("z"))).items, grouped.items);
         }

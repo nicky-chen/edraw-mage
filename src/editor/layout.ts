@@ -81,7 +81,7 @@ export function gridSpacing(view: ViewSettings, unit: RulerUnit, zoom: number, s
   };
 }
 
-/** 仅用于显示的四边参考线。纸面很小时不生成负尺寸矩形。 */
+/** 四边参考线，与引擎的 arrangement_page_bounds 共用视图中的毫米值。纸面很小时不生成负尺寸矩形。 */
 export function marginGuide(page: PageSize, values: ViewSettings["gridNumbers"]) {
   return {
     x: values.left * UNIT_PT.mm,

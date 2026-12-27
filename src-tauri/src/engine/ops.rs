@@ -1334,10 +1334,24 @@ pub fn align_to_bounds(
             "对齐需要至少选中一个元素".to_string(),
         ));
     }
+    // 单元比目标框还大时没有完整落在框内的解，避免只移动一部分或触发扩页。
+    let horizontal = matches!(
+        alignment,
+        Alignment::Left | Alignment::Center | Alignment::Right
+    );
+    if units.iter().any(|unit| {
+        if horizontal {
+            unit.bounds.width() > bounds.width() + 1e-8
+        } else {
+            unit.bounds.height() > bounds.height() + 1e-8
+        }
+    }) {
+        return Ok(ChangeSet::default());
+    }
     let mut updated = Vec::new();
     for unit in &units {
         let (dx, dy) = alignment_delta(alignment, unit.bounds, bounds);
-        if dx == 0.0 && dy == 0.0 {
+        if dx.abs() < 1e-8 && dy.abs() < 1e-8 {
             continue;
         }
         for id in &unit.ids {
@@ -1470,6 +1484,9 @@ pub fn distribute_with(
     let count = sorted.len();
     let entry = |index: usize| sorted[index];
     let total: f64 = sorted.iter().map(|entry| entry.2).sum();
+    if span.is_some_and(|(from, to)| sorted.iter().any(|item| item.2 > to - from + 1e-8)) {
+        return Ok(ChangeSet::default());
+    }
     // 每个单元沿轴的位移
     let deltas: Vec<(usize, f64)> = match (basis, span) {
         // 等间隙、两端不动：间隙为负（本来就在重叠）时退化成中心点等距
@@ -1511,8 +1528,13 @@ pub fn distribute_with(
         // 按基准线等距：两端的基准线（或范围的起止）之间均匀排开
         (Some(_), span) => {
             let (first, last) = (entry(0), entry(count - 1));
-            let from = span.map_or(line(first.1, first.2, first.3), |(from, _)| from);
-            let to = span.map_or(line(last.1, last.2, last.3), |(_, to)| to);
+            // 对齐首尾的外缘，不能把末项的左边或中心直接放到框的右边。
+            let from = span.map_or(line(first.1, first.2, first.3), |(from, _)| {
+                line(from, first.2, from + first.2 / 2.0)
+            });
+            let to = span.map_or(line(last.1, last.2, last.3), |(_, to)| {
+                line(to - last.2, last.2, to - last.2 / 2.0)
+            });
             sorted
                 .iter()
                 .enumerate()
@@ -1526,6 +1548,36 @@ pub fn distribute_with(
                 .collect()
         }
     };
+    if let Some((from, to)) = span {
+        // 中间有特宽图形或负间隙时，首尾能放下不代表中间也能放下。
+        // 在能容纳最宽单元的范围内等距展开各基准线。
+        if sorted
+            .iter()
+            .zip(&deltas)
+            .any(|((_, start, extent, _), (_, delta))| {
+                start + delta < from - 1e-8 || start + delta + extent > to + 1e-8
+            })
+        {
+            let max = sorted.iter().map(|item| item.2).fold(0.0, f64::max);
+            let offset = |extent: f64| match basis {
+                Some(DistributeBasis::Start) => 0.0,
+                Some(DistributeBasis::End) => extent,
+                _ => extent / 2.0,
+            };
+            let step = (to - from - max) / (count - 1) as f64;
+            let safe: Vec<_> = sorted
+                .iter()
+                .enumerate()
+                .map(|(i, &(unit, start, extent, _))| {
+                    (
+                        unit,
+                        from + offset(max) + step * i as f64 - offset(extent) - start,
+                    )
+                })
+                .collect();
+            return move_along(page, &units, axis, &safe);
+        }
+    }
     move_along(page, &units, axis, &deltas)
 }
 
