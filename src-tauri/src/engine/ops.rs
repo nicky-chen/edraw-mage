@@ -1179,6 +1179,10 @@ pub fn move_page(doc: &Document, page_id: &str, to: usize) -> AppResult<ChangeSe
 /// 剪贴板里的元素不在 `page` 上：钉着的端点按它在 `page` 上解析出来的位置算。
 /// 「粘贴到此处」用它把剪贴板内容的中心对到指针位置。空集合返回 `None`。
 pub fn elements_center(page: &Page, elements: &[Element]) -> Option<Point> {
+    placement_bounds(&page.elements, elements).map(Bounds::center)
+}
+
+fn placement_bounds(context: &[Element], elements: &[Element]) -> Option<Bounds> {
     let point_box = |point: Point| Bounds::from_rect(point.x, point.y, 0.0, 0.0);
     elements
         .iter()
@@ -1189,10 +1193,16 @@ pub fn elements_center(page: &Page, elements: &[Element]) -> Option<Point> {
                 }
                 Element::Connector(connector) => {
                     let (start, end, _, _) =
-                        crate::engine::render::connector_ends(&page.elements, connector);
+                        crate::engine::render::connector_ends(context, connector);
                     [start, end]
                         .into_iter()
-                        .chain(connector.waypoints.iter().copied())
+                        .chain(
+                            connector
+                                .waypoints
+                                .iter()
+                                .chain(&connector.samples)
+                                .copied(),
+                        )
                         .map(point_box)
                         .reduce(Bounds::union)
                         .expect("两个端点总能构成包围盒")
@@ -1200,7 +1210,79 @@ pub fn elements_center(page: &Page, elements: &[Element]) -> Option<Point> {
             };
             Some(bounds.map_or(next, |current| current.union(next)))
         })
-        .map(Bounds::center)
+}
+
+/// 先重连到副本，再按副本本身的外接框整体落位。不能逐个夹回纸内，否则会挤散组合。
+pub(crate) fn clone_for_paste(
+    page: &Page,
+    elements: &[Element],
+    step: f64,
+    at: Option<Point>,
+) -> Vec<Element> {
+    if page.auto_expand && at.is_none() {
+        return clone_elements(page, elements, step, step);
+    }
+    let copies = clone_elements(page, elements, 0., 0.);
+    let Some(bounds) = placement_bounds(&copies, &copies) else {
+        return copies;
+    };
+    let requested = at.map_or(Point::new(step, step), |p| p.sub(bounds.center()));
+    let axis = |lo: f64, hi: f64, limit: f64, value: f64| {
+        let (min, max) = (-lo, limit - hi);
+        if page.auto_expand {
+            return value;
+        }
+        // 超过纸张的旧内容保持尺寸，优先让纸面落在选区范围内。
+        if min > max {
+            return value.clamp(max, min);
+        }
+        if at.is_none() && value > max && -value >= min {
+            return -value;
+        }
+        value.clamp(min, max)
+    };
+    let mut offset = Point::new(
+        axis(bounds.min_x, bounds.max_x, page.size.width, requested.x),
+        axis(bounds.min_y, bounds.max_y, page.size.height, requested.y),
+    );
+    // 在右下角连续再制时，下一次正向错开可能恰好回到原件。优先换一个空方向。
+    if !page.auto_expand && at.is_none() {
+        if let Some(anchor) = copies.iter().find(|e| !matches!(e, Element::Connector(_))) {
+            let occupied = |delta: Point| {
+                page.elements.iter().any(|e| {
+                    let a = anchor.base();
+                    let b = e.base();
+                    !matches!(e, Element::Connector(_))
+                        && a.width == b.width
+                        && a.height == b.height
+                        && (a.x + delta.x - b.x).abs() < 1e-6
+                        && (a.y + delta.y - b.y).abs() < 1e-6
+                })
+            };
+            let paper = Bounds::from_rect(0., 0., page.size.width, page.size.height);
+            if occupied(offset) {
+                if let Some(next) = [
+                    (-step, -step),
+                    (step, -step),
+                    (-step, step),
+                    (step, 0.),
+                    (-step, 0.),
+                    (0., step),
+                    (0., -step),
+                ]
+                .into_iter()
+                .map(|(x, y)| Point::new(x, y))
+                .find(|&d| paper.contains(bounds.translate(d)) && !occupied(d))
+                {
+                    offset = next;
+                }
+            }
+        }
+    }
+    copies
+        .iter()
+        .map(|e| translate_element(e, offset.x, offset.y))
+        .collect()
 }
 
 /// 修改页面尺寸。

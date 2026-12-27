@@ -1429,7 +1429,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                     false
                 } else {
                     crate::engine::table::normalize_clipboard(&mut originals);
-                    let copies = ops::clone_elements(&page, &originals, PASTE_OFFSET, PASTE_OFFSET);
+                    let copies = ops::clone_for_paste(&page, &originals, PASTE_OFFSET, None);
                     let ids: Vec<String> = copies
                         .iter()
                         .map(|element| element.base().id.clone())
@@ -1463,17 +1463,11 @@ fn paste_clipboard(editor: &mut Editor, at: Option<Point>) -> AppResult<bool> {
     if editor.clipboard.is_empty() {
         return Ok(false);
     }
-    let (dx, dy) = match at {
-        Some(at) => ops::elements_center(&page, &editor.clipboard)
-            .map(|center| (at.x - center.x, at.y - center.y))
-            .unwrap_or((0.0, 0.0)),
-        None => {
-            editor.paste_count += 1;
-            let offset = PASTE_OFFSET * editor.paste_count as f64;
-            (offset, offset)
-        }
-    };
-    let mut copies = ops::clone_elements(&page, &editor.clipboard, dx, dy);
+    if at.is_none() {
+        editor.paste_count += 1;
+    }
+    let step = PASTE_OFFSET * editor.paste_count as f64;
+    let mut copies = ops::clone_for_paste(&page, &editor.clipboard, step, at);
     // 粘贴保留图层归属；目标页没有对应的图层（跨页粘贴、或那一层已经删了）就进当前层
     for copy in &mut copies {
         layers::settle(&page, copy);
@@ -3998,6 +3992,55 @@ mod tests {
         let selection = snapshot_scene(&state).selection.expect("有选中");
         assert!(selection.grouped);
         assert!(!selection.all_locked);
+    }
+
+    #[test]
+    fn fixed_page_paste_offsets_all_copies_inward_without_losing_internal_wires() {
+        let mut state = state_with_rects(0);
+        page(&mut state, PageAction::SetAutoExpand { enabled: false });
+        add_rect(&mut state, 746., 571., 36., 24.);
+        add_rect(&mut state, 806., 571., 36., 24.);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(782., 583.),
+                end: Point::new(806., 583.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        select_all(&mut state);
+        for (i, action) in [
+            ClipboardAction::Duplicate,
+            ClipboardAction::Paste,
+            ClipboardAction::Paste,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let result = clipboard(&mut state, action);
+            let idx = (i + 1) * 3;
+            let delta = 20. * (i + 1) as f64;
+            let boxes = snapshot(&state);
+            assert_xy(&boxes[idx], 746. - delta, 571. - delta);
+            assert_xy(&boxes[idx + 1], 806. - delta, 571. - delta);
+            assert_eq!(result.selection.unwrap().ids.len(), 3);
+            let line = connector_at(&state, idx + 2);
+            assert!(
+                matches!(line.start,Endpoint::Port{element_id,..} if element_id==boxes[idx].id)
+            );
+            assert!(
+                matches!(line.end,Endpoint::Port{element_id,..} if element_id==boxes[idx+1].id)
+            );
+        }
+        clipboard_at(&mut state, ClipboardAction::Paste, Some(Point::new(1., 2.)));
+        assert_xy(&snapshot(&state)[12], 0., 0.);
+        let saved = snapshot(&state);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page_len(&state), 12);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), saved);
     }
 
     #[test]

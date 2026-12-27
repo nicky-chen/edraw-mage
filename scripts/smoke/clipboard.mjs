@@ -120,6 +120,45 @@ try {
     console.log("选择性粘贴取消、快照、图片、系统拒绝及超时、跨文档剪切、撤销与重做通过");
     assert.deepEqual(errors, []);
     console.log("切换文档、切页后忽略迟到粘贴");
+
+    // 再制后连续粘贴同一组贴在右下角的图形，副本必须向内错开，不能逐个吸到纸角。
+    const doc = await call("doc_new", { title: "固定页", zoom: 1 });
+    const { width, height } = doc.page;
+    await call("page", { action: { kind: "set_auto_expand", enabled: false }, zoom: 1 });
+    for (const offset of [96, 36]) {
+      await call("element_insert", {
+        shape: "rectangle", x: width - offset, y: height - 24, width: 36, height: 24,
+        exact: true, zoom: 1,
+      });
+    }
+    const selected = await call("selection_all", { zoom: 1 });
+    await p.reload();
+    await tab("固定页").click();
+    const viewport = p.locator("[data-canvas-viewport]");
+    await viewport.focus();
+    await p.evaluate(() => { navigator.clipboard.readText = async () => ""; });
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    let previous = selected;
+    for (const [index, key] of ["d", "v", "v"].entries()) {
+      const next = await fire("clipboard", () => p.keyboard.press(mod + "+" + key));
+      const copies = next.items.filter(item => next.selection.ids.includes(item.id));
+      const delta = 20 * (index + 1);
+      assert.deepEqual(copies.map(item => [item.x, item.y]), [
+        [width - 96 - delta, height - 24 - delta],
+        [width - 36 - delta, height - 24 - delta],
+      ]);
+      assert.deepEqual(next.items.slice(0, -2), previous.items);
+      assert.equal(next.history.undo.length, previous.history.undo.length + 1);
+      assert.deepEqual((await fire("undo", () => p.keyboard.press(mod + "+z"))).items, previous.items);
+      assert.deepEqual((await fire("redo", () => p.keyboard.press(mod + "+Shift+z"))).items, next.items);
+      previous = next;
+    }
+    await fire("doc_open", () => tab("目标图").click());
+    await fire("doc_open", () => tab("固定页").click());
+    assert.deepEqual((await scene()).items, previous.items);
+    assert.deepEqual(errors, []);
+    await p.close();
+    console.log("固定页再制、连续粘贴、撤销重做和重开通过");
   });
 } finally {
   await browser.close();
