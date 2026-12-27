@@ -20,7 +20,7 @@ const layer = (overrides: Partial<LayerSummary> = {}): LayerSummary => ({
 
 /** 画布上有选中的场景替身（对话框只看 `selection.ids`）；null 是没选中。 */
 const sceneOf = (ids: string[] | null) =>
-  ({ selection: ids ? { ids } : null }) as unknown as EditorActions["scene"];
+  ({ page: { id: "page-1" }, selection: ids ? { ids } : null }) as unknown as EditorActions["scene"];
 
 /** 给对话框一份动作：没给的用空实现。 */
 function Harness({ actions, children }: { actions?: Partial<EditorActions>; children: ReactNode }) {
@@ -253,6 +253,36 @@ describe("图层对话框", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "图层名称" }), { key: "Enter" });
     expect(screen.queryByRole("textbox", { name: "图层名称" })).not.toBeInTheDocument();
     expect(layerAction).toHaveBeenLastCalledWith({ kind: "rename", id: "a", name: "注解" });
+  });
+
+  it("双击改名不切层，未确认的输入法候选失焦不落库，下一次单击在画布按下前生效", () => {
+    vi.useFakeTimers();
+    try {
+      const { layerAction, unmount } = renderDialog({
+        layers: [layer({ active: true }), layer({ id: "a", name: "标注" })],
+      });
+      const name = () => within(rowOf("标注")).getByRole("button", { name: "标注" });
+      fireEvent.click(name(), { detail: 1 });
+      fireEvent.pointerDown(name());
+      fireEvent.click(name(), { detail: 2 });
+      fireEvent.doubleClick(name());
+      const input = screen.getByRole("textbox", { name: "图层名称" });
+      fireEvent.compositionStart(input);
+      fireEvent.change(input, { target: { value: "zhu" } });
+      fireEvent.blur(input);
+      vi.advanceTimersByTime(1000);
+      expect(layerAction).not.toHaveBeenCalled();
+
+      fireEvent.click(name(), { detail: 1 });
+      fireEvent.pointerDown(document.body);
+      expect(layerAction).toHaveBeenCalledWith({ kind: "set", id: "a", active: true });
+      fireEvent.click(name(), { detail: 1 });
+      unmount();
+      vi.advanceTimersByTime(1000);
+      expect(layerAction).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("没选中元素时「移到这一层」禁用，提示挂在外层", () => {

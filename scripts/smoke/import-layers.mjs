@@ -140,6 +140,42 @@ try {
     assert.equal(shown.history.undo[0].kind, "layer.visibility");
     assert.equal(shown.items[4].raw_text, "稍后检查");
     assert.equal(shown.items[5].kind, "connector");
+    // 原生双击包含两次 click。改名或取消都不能顺带切换当前层。
+    const noteName = dialog.getByRole("button", { name: "注释", exact: true });
+    const rename = dialog.getByRole("textbox", { name: "图层名称" });
+    await noteName.dblclick();
+    await rename.fill("暂不更名");
+    await rename.press("Escape");
+    assert(await noteName.evaluate(el => document.activeElement === el));
+    const skippedRename = await call("scene_get", { zoom: 1 });
+    assert.deepEqual(skippedRename.page.layers, shown.page.layers);
+    assert.deepEqual(skippedRename.history, shown.history);
+    await p.keyboard.press("F2");
+    await rename.fill("复核");
+    const renamedResponse = p.waitForResponse(r => r.url().endsWith("/ipc/layer_rename"));
+    await rename.press("Enter");
+    const renamed = await (await renamedResponse).json();
+    assert.equal(renamed.page.layers[3].name, "复核");
+    assert.equal(renamed.page.active_layer, shown.page.active_layer);
+    assert.equal(renamed.history.undo.length, shown.history.undo.length + 1);
+    assert.equal(renamed.history.undo[0].kind, "layer.rename");
+    assert.deepEqual((await action("撤销", "undo")).page.layers, shown.page.layers);
+    await btn("图层").click();
+    // 临时面板在捕获阶段关闭，外部点击仍应提交编辑完成的名字。
+    await noteName.dblclick();
+    await rename.fill("已复核");
+    const blurResponse = p.waitForResponse(r => r.url().endsWith("/ipc/layer_rename"));
+    await p.locator("footer").getByTitle("选择页面").click();
+    assert.equal((await (await blurResponse).json()).page.layers[3].name, "已复核");
+    await dialog.waitFor({ state: "hidden" });
+    await p.keyboard.press("Escape");
+    assert.deepEqual((await action("撤销", "undo")).page.layers, shown.page.layers);
+    await btn("图层").click();
+    const activated = await action("注释", "layer_set");
+    assert.equal(activated.page.active_layer, shown.page.layers[3].id);
+    assert.equal(activated.history.undo[0].kind, "layer.activate");
+    assert.deepEqual((await action("撤销", "undo")).page.layers, shown.page.layers);
+    await btn("图层").click();
     const unlocked = await action("解锁图层「框架」", "layer_set");
     assert.equal(unlocked.page.layers[1].locked, false);
     assert.equal(unlocked.history.undo[0].kind, "layer.lock");
@@ -170,7 +206,7 @@ try {
     await menuItem("发送至图层").click();
     for (const name of ["注释", "框架", "流程"])
       assert.equal(await menuItem(name).getAttribute("aria-disabled"), "true");
-    // 菜单打开后目标层被另一条命令锁定或隐藏，旧菜单不能把任务送进去，也不能挤掉重做。
+    // 菜单打开后目标层被另一条命令锁定或隐藏，旧菜单不能把任务送进去或写入历史。
     for (const change of [{ locked: true }, { visible: false }]) {
       const blocked = await call("layer_set", { ...change, zoom: 1 });
       const stale = p.waitForResponse(r => r.url().endsWith("/ipc/layer_move_elements"));

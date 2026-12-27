@@ -19,6 +19,8 @@ import { cn } from "@/lib/utils";
 
 /** 图层名字最长这么多字符。 */
 const NAME_MAX = 60;
+/** 名字的第一次鼠标点击留出双击改名时间。独立的当前层按钮与键盘激活仍即时响应。 */
+const NAME_CLICK_MS = 320;
 
 /** 场景里一个图层都没有时的默认层行（引擎总会先下发默认层，这里只是兜底）。 */
 const DEFAULT_LAYER: LayerSummary = {
@@ -61,12 +63,18 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
   const [pinned, setPinned] = useState(false);
   const [removing, setRemoving] = useState<LayerSummary | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
   useEffect(() => {
     if (!popup || removing) return;
     const host = toolbar.current?.closest("[data-layer-popup]");
     const trigger = host?.querySelector<HTMLButtonElement>("button[aria-haspopup]");
     const outside = (event: PointerEvent) => {
-      if (!pinned && event.target instanceof Node && !host?.contains(event.target)) onClose();
+      if (!pinned && event.target instanceof Node && !host?.contains(event.target)) {
+        // 捕获阶段直接卸载浮窗会跳过失焦提交。先让输入框按正常路径收尾。
+        renameInput.current?.blur();
+        onClose();
+      }
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
@@ -132,9 +140,50 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
     }
     void act({ kind: "set", id: layer.id, active: true });
   };
+  const pageId = scene?.page?.id;
+  const focusName = useRef<string | null>(null);
+  const pendingName = useRef<{
+    button: HTMLButtonElement;
+    finish: (apply: boolean) => void;
+  } | null>(null);
+  useEffect(() => {
+    if (!pageId) return;
+    // 单击后直接去画布落图，必须先切层。第二次按在同一名字上则等待双击事件。
+    const flush = (event: PointerEvent) => {
+      const pending = pendingName.current;
+      if (pending) pending.finish(event.target !== pending.button);
+    };
+    const beforeKey = (event: KeyboardEvent) => {
+      if (event.key !== "F2" && event.key !== "Escape") pendingName.current?.finish(true);
+    };
+    window.addEventListener("keydown", beforeKey, true);
+    window.addEventListener("pointerdown", flush, true);
+    return () => {
+      window.removeEventListener("keydown", beforeKey, true);
+      window.removeEventListener("pointerdown", flush, true);
+      pendingName.current?.finish(false);
+    };
+  }, [pageId]);
+  const clickName = (layer: LayerSummary, button: HTMLButtonElement, detail: number) => {
+    pendingName.current?.finish(false);
+    if (!pageId || detail === 0 || layer.id === null || layer.active) {
+      activate(layer);
+      return;
+    }
+    if (detail > 1) return;
+    const finish = (apply: boolean) => {
+      window.clearTimeout(timer);
+      pendingName.current = null;
+      if (apply) activate(layer);
+    };
+    const timer = window.setTimeout(() => finish(true), NAME_CLICK_MS);
+    pendingName.current = { button, finish };
+  };
   const startRename = (layer: LayerSummary) => {
+    pendingName.current?.finish(false);
     if (layer.id === null) return;
     renameDone.current = false;
+    composing.current = false;
     setDraft(layer.name);
     setEditing(layer.id);
     setMessage(null);
@@ -158,6 +207,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
     if (event.key !== "Enter" && event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
+    focusName.current = editing;
     if (event.key === "Enter") void commitRename();
     else cancelRename();
   };
@@ -232,12 +282,22 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                 {layer.id !== null && editing === layer.id ? (
                   <input
                     autoFocus
+                    ref={renameInput}
                     aria-label={t("layer.renameLabel")}
                     value={draft}
                     maxLength={NAME_MAX}
                     onChange={(event) => setDraft(event.target.value)}
                     onFocus={(event) => event.currentTarget.select()}
-                    onBlur={() => void commitRename()}
+                    onCompositionStart={() => {
+                      composing.current = true;
+                    }}
+                    onCompositionEnd={() => {
+                      composing.current = false;
+                    }}
+                    onBlur={() => {
+                      if (composing.current) cancelRename();
+                      else void commitRename();
+                    }}
                     onKeyDown={onRenameKeyDown}
                     className="h-6 min-w-0 flex-1 rounded-sm border border-primary bg-background px-1 text-xs text-foreground outline-none"
                   />
@@ -246,7 +306,13 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                     type="button"
                     title={t("layer.nameHint")}
                     aria-current={layer.active ? "true" : undefined}
-                    onClick={() => activate(layer)}
+                    ref={(button) => {
+                      if (button && layer.id !== null && focusName.current === layer.id) {
+                        focusName.current = null;
+                        button.focus({ preventScroll: true });
+                      }
+                    }}
+                    onClick={(event) => clickName(layer, event.currentTarget, event.detail)}
                     onDoubleClick={() => startRename(layer)}
                     onKeyDown={(event) => {
                       // 键盘也能改名：焦点在名字上按 F2
