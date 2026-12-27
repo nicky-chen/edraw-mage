@@ -69,6 +69,7 @@ fn direct(parent: &Element, item: &Element) -> bool {
 pub(crate) fn options(page: &Page, selected: &[&Element]) -> (Option<u32>, Option<bool>) {
     let [e] = selected else { return (None, None) };
     let detach = (e.base().container_id.is_some()
+        && page.elements.iter().any(|owner| direct(owner, e))
         && e.base().group_id.is_none()
         && !layers::is_locked(page, e)
         && !layers::is_hidden(page, e))
@@ -659,6 +660,18 @@ mod tests {
             Some("inner")
         );
         assert_eq!(page.elements[2], original);
+    }
+
+    #[test]
+    fn obsolete_membership_does_not_block_a_drop_into_a_visible_frame() {
+        let mut page = auto_page();
+        base_mut(&mut page.elements[4]).container_id = Some("removed".into());
+        assert_eq!(options(&page, &[&page.elements[4]]).1, None);
+        assert_eq!(drag(&mut page, "outside", 155., 176.), Some(false));
+        assert_eq!(
+            page.elements[4].base().container_id.as_deref(),
+            Some("inner")
+        );
     }
 
     #[test]

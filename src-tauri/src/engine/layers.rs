@@ -600,6 +600,62 @@ pub fn move_elements(
     edit_page(doc, page_id, |page| reflow_moved(page, &moving, to))
 }
 
+/// 容器与成员被分到两层时，同步解除跨层关系。只处理此次转移涉及的边，
+/// 同层随迁的父子和嵌套子树保留原关系，不重排原地留下的成员。
+fn release_split_members(page: &mut Page, moving: &HashSet<String>) {
+    if !page
+        .elements
+        .iter()
+        .any(|e| e.base().container_id.is_some())
+    {
+        return;
+    }
+    let layers: std::collections::HashMap<_, _> = page
+        .elements
+        .iter()
+        .map(|e| (&e.base().id, &e.base().layer_id))
+        .collect();
+    let split: Vec<_> = page
+        .elements
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            let b = e.base();
+            let parent = b.container_id.as_ref()?;
+            ((moving.contains(&b.id) || moving.contains(parent))
+                && layers.get(parent).copied() != Some(&b.layer_id))
+            .then_some(i)
+        })
+        .collect();
+    for i in split {
+        super::protection::base_mut(&mut page.elements[i]).container_id = None;
+    }
+}
+
+/// 脱离跨层容器的留守成员不计入转移数量。
+pub(crate) fn moved_count(change: &ChangeSet) -> u32 {
+    change
+        .pages
+        .iter()
+        .filter_map(|c| Some((c.before.as_ref()?, c.after.as_ref()?)))
+        .map(|(before, after)| {
+            let old: std::collections::HashMap<_, _> = before
+                .elements
+                .iter()
+                .map(|e| (&e.base().id, &e.base().layer_id))
+                .collect();
+            after
+                .elements
+                .iter()
+                .filter(|e| {
+                    old.get(&e.base().id)
+                        .is_some_and(|layer| **layer != e.base().layer_id)
+                })
+                .count() as u32
+        })
+        .sum()
+}
+
 /// 把 `moving` 里的元素归到 `to` 这一层，页面重新按层分段：每一层先留原来的元素，再放挪进来的
 /// （都保持彼此的先后）——所以挪进来的落在新层的最上面。
 fn reflow_moved(page: &mut Page, moving: &HashSet<String>, to: Option<&str>) {
@@ -621,6 +677,7 @@ fn reflow_moved(page: &mut Page, moving: &HashSet<String>, to: Option<&str>) {
         elements.append(stayed);
         elements.extend(moved);
     }
+    release_split_members(page, moving);
 }
 
 #[cfg(test)]
@@ -1148,6 +1205,39 @@ mod tests {
                 .code(),
             "not_found"
         );
+    }
+
+    #[test]
+    fn moving_a_container_or_member_only_releases_the_split_relationships() {
+        let mut doc = doc_with(
+            &[("target", true, false)],
+            &[("outer", None), ("inner", None), ("leaf", None)],
+        );
+        let page = &mut doc.pages[0];
+        for e in &mut page.elements[..2] {
+            if let Element::Shape(s) = e {
+                s.shape = ShapeKind::Container;
+            }
+        }
+        base_mut(page, "inner").container_id = Some("outer".into());
+        base_mut(page, "leaf").container_id = Some("inner".into());
+        for (ids, inner, leaf) in [
+            (vec!["leaf"], Some("outer"), None),
+            (vec!["outer"], None, Some("inner")),
+            (vec!["inner"], None, None),
+            (vec!["inner", "leaf"], None, Some("inner")),
+            (vec!["outer", "inner", "leaf"], Some("outer"), Some("inner")),
+        ] {
+            let ids: Vec<_> = ids.into_iter().map(String::from).collect();
+            let change = move_elements(&doc, "p1", &ids, Some("target"), true).unwrap();
+            assert_eq!(moved_count(&change) as usize, ids.len());
+            undo_roundtrip(&doc, &change);
+            let mut moved = doc.clone();
+            change.apply(&mut moved).unwrap();
+            let page = &moved.pages[0];
+            assert_eq!(at(page, "inner").base().container_id.as_deref(), inner);
+            assert_eq!(at(page, "leaf").base().container_id.as_deref(), leaf);
+        }
     }
 
     #[test]

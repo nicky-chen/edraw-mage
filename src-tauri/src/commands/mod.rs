@@ -294,6 +294,8 @@ fn commit_change_record(
             .iter()
             .filter(|c| matches!(c.after, Some(Element::Shape(_))) && c.before != c.after)
             .count() as u32
+    } else if kind == HistoryKind::LayerMove {
+        crate::engine::layers::moved_count(&change)
     } else {
         history_count(&change)
     };

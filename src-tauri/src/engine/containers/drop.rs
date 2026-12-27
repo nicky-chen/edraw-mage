@@ -100,19 +100,19 @@ impl DropPlan {
             .filter(|e| eligible(page, e))
             .filter_map(|e| {
                 let b = e.base();
-                let parent = match b.container_id.as_deref() {
-                    Some(id) => {
-                        let i = *indices.get(id)?;
-                        if moving.contains(id)
-                            || !automatic(page, &page.elements[i])
-                            || page.elements[i].base().layer_id != b.layer_id
-                        {
-                            return None;
-                        }
-                        Some(i)
+                // 旧文件可能残留已经跨层或不存在的父框，不能因此阻止重新拖入同层容器。
+                let parent = b
+                    .container_id
+                    .as_deref()
+                    .and_then(|id| indices.get(id))
+                    .copied()
+                    .filter(|&i| page.elements[i].base().layer_id == b.layer_id);
+                if let Some(i) = parent {
+                    let owner = &page.elements[i];
+                    if moving.contains(owner.base().id.as_str()) || !automatic(page, owner) {
+                        return None;
                     }
-                    None => None,
-                };
+                }
                 Some(Root {
                     index: *indices.get(b.id.as_str())?,
                     start: (!copy).then(|| element_bounds(b)),
