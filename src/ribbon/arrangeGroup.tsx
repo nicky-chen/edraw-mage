@@ -121,12 +121,14 @@ const SAME = [
   ["size", "sameSize", Scaling],
 ] as const;
 
-export function AlignPopup({ caps, floating = false }: { caps: ArrangeCaps; floating?: boolean }) {
+export function AlignPopup({ caps, floating, page, setPage }: { caps: ArrangeCaps } & (
+  | { floating: true; page?: never; setPage?: never }
+  | { floating?: false; page: boolean; setPage: (value: boolean) => void }
+)) {
   const { t } = useTranslation();
   const m = (id: string) => t("ribbon.menu." + id);
   const a = (id: string) => t("ribbon.arrange." + id);
   const { scene, arrange } = useEditorActions();
-  const [page, setPage] = useState(false);
   const target = page ? "page" : alignmentTarget(caps);
   const selection = selectionCaps(scene);
   const counts = { horizontal: movableUnits(selection, "x"), vertical: movableUnits(selection, "y") };
@@ -231,6 +233,8 @@ function readDisplay(): DisplayOptions {
 }
 
 function SizePopup({
+  options,
+  setOptions,
   caps,
   sel,
   onSize,
@@ -238,6 +242,8 @@ function SizePopup({
   onRotation,
   onMakeSame,
 }: {
+  options: DisplayOptions;
+  setOptions: (options: DisplayOptions) => void;
   caps: ArrangeCaps;
   sel: SelectionCaps;
   onSize: (size: { width?: number; height?: number; keep_ratio?: boolean }) => void;
@@ -256,7 +262,6 @@ function SizePopup({
   const protectedRatio = ratioProtected(sel);
   const { keepRatio, setKeepRatio } = actions;
   const linked = keepRatio || protectedRatio;
-  const [options, setOptions] = useState(readDisplay);
   const { unit, precision, remember } = options;
   const update = (patch: Partial<DisplayOptions>) => {
     const next = { ...options, ...patch };
@@ -537,6 +542,9 @@ function useArrangementMenus(compact: boolean) {
   const h = (id: string) => t(`ribbon.hint.${id}`);
   const key = (id: ShortcutId) => shortcutLabel(id, isMac());
   const arrange = actions.arrange;
+  // 固定时内容从下拉菜单移入独立浮层。本次选项属于菜单，重新打开时才读取偏好。
+  const [page, setPage] = useState(false);
+  const [options, setOptions] = useState(DEFAULT_DISPLAY);
   return {
     position: (
         <RibbonMenu
@@ -587,11 +595,12 @@ function useArrangementMenus(compact: boolean) {
           icon="align"
           label={b("align")}
           pinTitle={t("ribbon.arrange.alignTitle")}
+          onOpen={() => setPage(false)}
           popupClassName="!w-align-popup py-1 text-menu"
           description={h("align")}
           disabled={!caps.align}
         >
-          <AlignPopup caps={caps} />
+          <AlignPopup caps={caps} page={page} setPage={setPage} />
         </RibbonMenu>
     ),
     size: (
@@ -601,11 +610,14 @@ function useArrangementMenus(compact: boolean) {
           icon="size"
           label={b("size")}
           pinTitle={t("ribbon.arrange.sizeTitle")}
+          onOpen={() => setOptions(readDisplay())}
           popupClassName="!w-size-popup py-1 text-menu"
           description={h("size")}
           disabled={!caps.size}
         >
           <SizePopup
+            options={options}
+            setOptions={setOptions}
             caps={caps}
             sel={sel}
             onSize={(size) => arrange({ kind: "set_size", ...size })}

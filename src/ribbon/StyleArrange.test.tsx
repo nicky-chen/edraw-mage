@@ -1153,6 +1153,31 @@ describe("排列 · 对齐与分布", () => {
     asGroup.unmount();
   });
 
+  it("固定菜单保留本次的单位、精确度和相对页面选项，重新打开才恢复默认", () => {
+    setup(duo());
+    const relative = () => screen.getByRole("checkbox", { name: "相对页面" });
+    const unit = () => screen.getByRole("combobox", { name: "单位" });
+    const precision = () => screen.getByRole("combobox", { name: "精确度" });
+    fireEvent.click(button("对齐"));
+    fireEvent.click(relative());
+    fireEvent.click(button("固定菜单"));
+    expect(relative()).toBeChecked();
+    fireEvent.click(button("取消固定"));
+    fireEvent.click(button("对齐"));
+    expect(relative()).not.toBeChecked();
+    fireEvent.click(button("对齐"));
+    fireEvent.click(button("大小"));
+    fireEvent.change(unit(), { target: { value: "pt" } });
+    fireEvent.change(precision(), { target: { value: "4" } });
+    fireEvent.click(button("固定菜单"));
+    expect(unit()).toHaveValue("pt");
+    expect(precision()).toHaveValue("4");
+    fireEvent.click(button("取消固定"));
+    fireEvent.click(button("大小"));
+    expect(unit()).toHaveValue("mm");
+    expect(precision()).toHaveValue("2");
+  });
+
   it("按保护轴分别判断对齐、指定间距和分布，容器成员不占独立位置", () => {
     const items = [shape({protection: {x: true} as RenderItem["protection"]}), shape({id:"second"}), shape({id:"third"})];
     const first = setup(items);

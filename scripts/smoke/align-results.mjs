@@ -160,12 +160,21 @@ try {
       await undo(pair);
       assert.equal((await run("scene_get")).selection.arrange_reference, ref.id);
     }
+    const alignment = await popup("对齐");
+    const relative = alignment.getByRole("checkbox", {name:"相对页面"});
+    await relative.check();
+    await alignment.locator("[data-pin-control]").click();
+    assert(await relative.isChecked());
+    await alignment.locator("[data-pin-control]").click();
     await clear();
     await pickBox(2);
     const pinned = await sizePanel();
+    const precision = pinned.getByRole("combobox", {name:"精确度"});
+    await precision.selectOption("4");
     await pinned.locator("[data-pin-control]").click();
     await pinned.locator("fieldset").waitFor({state: "attached"});
-    await pinned.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
+    assert.equal(await pinned.getByRole("combobox", { name: "单位", exact: true }).inputValue(), "pt");
+    assert.equal(await precision.inputValue(), "4");
     const steps = [];
     const recordStep = (request) => {
       if (request.url().endsWith("/ipc/arrange")) steps.push(request.postDataJSON().req.action);
