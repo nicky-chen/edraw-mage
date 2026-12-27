@@ -7,6 +7,44 @@ const browser = await launchSmokeBrowser();
 const native = process.env.EM_NATIVE === "1";
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 try {
+  for (const mode of [{ locked: true }, { visible: false }]) {
+    await withBridge(":memory:", async (call, url) => {
+      if (!native) await useSvgFixture(call);
+      const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+      const { doc } = await run("doc_new", { title: "图层不可写" });
+      const before = await run("layer_set", { id: null, ...mode });
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1536, height: 940 } });
+      p.setDefaultTimeout(6000);
+      await p.goto(url);
+      await p.locator('[data-doc-id="' + doc.id + '"]').click();
+      await p.locator("[data-canvas-viewport]").waitFor();
+      await p.locator('aside input[type="search"]').first().fill("判定");
+      const tile = p.getByRole("button", { name: "判断", exact: true }).first();
+      const act = async (cmd, fn) => {
+        const [response] = await Promise.all([
+          p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+          fn(),
+        ]);
+        return response;
+      };
+      const rejected = await act("element_insert", () => tile.click());
+      assert.equal((await rejected.json()).code, "invalid_input");
+      await p.getByText(/没有可编辑的图层/).first().waitFor();
+      const after = await run("scene_get");
+      assert.deepEqual(after.page.layers, before.page.layers);
+      assert.deepEqual(after.history, before.history);
+      assert.equal(after.selection, null);
+      const undo = () => act("undo", () => p.getByRole("button", { name: "撤销", exact: true }).first().click());
+      const restored = await (await undo()).json();
+      assert.equal(restored.page.layers[0].visible, true);
+      assert.equal(restored.page.layers[0].locked, false);
+      const inserted = await (await act("element_insert", () => tile.click())).json();
+      assert.equal(inserted.items.length, 1);
+      assert.equal(inserted.history.undo.length, 1);
+      assert.deepEqual((await (await undo()).json()).items, before.items);
+      await p.close();
+    });
+  }
   await withBridge(":memory:", async (call, url) => {
     if (!native) await useSvgFixture(call);
     const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });

@@ -719,6 +719,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 freehand,
             } => {
                 let page = active_page(editor)?;
+                super::ensure_insert_layer(page)?;
                 if let Endpoint::Port { element_id, .. } = &start {
                     match ports::find_element(page, element_id) {
                         None => {

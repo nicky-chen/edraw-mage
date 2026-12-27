@@ -1352,6 +1352,52 @@ mod tests {
     }
 
     #[test]
+    fn no_writable_layer_blocks_insert_and_wire_gestures_without_creating_history() {
+        for (visible, locked) in [(true, true), (false, false)] {
+            let mut state = state();
+            let other = layer(&mut state, "备用");
+            set(&mut state, Some(&other), None, Some(true), None);
+            set(&mut state, None, Some(visible), Some(locked), None);
+            let before = depth(&state);
+            let result = handle_connector_insert(
+                &mut state,
+                ConnectorInsertRequest {
+                    start: spot(0),
+                    end: spot(1),
+                    connector: ConnectorKind::Straight,
+                    zoom: ZOOM,
+                },
+            );
+            assert!(matches!(result, Err(AppError::InvalidInput(_))));
+            let result = handle_gesture_begin(
+                &mut state,
+                GestureBeginRequest {
+                    kind: GestureKind::Connect {
+                        start: crate::engine::model::Endpoint::Free { point: spot(0) },
+                        connector: None,
+                        plain: Some(true),
+                        avoid: None,
+                        freehand: None,
+                    },
+                    x: spot(0).x,
+                    y: spot(0).y,
+                    zoom: ZOOM,
+                    copy: None,
+                },
+            );
+            assert!(matches!(result, Err(AppError::InvalidInput(_))));
+            assert!(state.editor.as_ref().unwrap().gesture.is_none());
+            assert_eq!(depth(&state), before);
+            assert!(page(&state).elements.is_empty());
+            set(&mut state, Some(&other), None, Some(false), None);
+            let id = rect(&mut state, 0);
+            assert_eq!(layer_of(&state, &id), Some(other));
+            handle_undo(&mut state, scene_req()).unwrap();
+            assert!(page(&state).elements.is_empty());
+        }
+    }
+
+    #[test]
     fn layers_survive_the_database_and_reopening() {
         let mut state = state();
         let d1 = rect(&mut state, 0);

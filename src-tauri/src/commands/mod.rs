@@ -249,6 +249,17 @@ pub(crate) fn commit_change_with(
     commit_change_record(editor, change, merge_key, kind, false)
 }
 
+/// 全部图层都隐藏或锁定时，默认层只是当前层的占位，不能向它写入新图元。
+fn ensure_insert_layer(page: &Page) -> AppResult<()> {
+    if crate::engine::layers::is_usable(page, page.active_layer.as_deref()) {
+        Ok(())
+    } else {
+        Err(AppError::InvalidInput(
+            "没有可编辑的图层，请先显示并解锁图层或新建图层".into(),
+        ))
+    }
+}
+
 fn commit_change_record(
     editor: &mut Editor,
     mut change: ChangeSet,
@@ -259,6 +270,18 @@ fn commit_change_record(
     edit::abandon_gesture(editor);
     if change.is_empty() {
         return Ok(());
+    }
+    // 统一拦住插入、粘贴、绘制等逐元素新增。图层操作本身仍须能解锁或显示图层。
+    if change
+        .elements
+        .iter()
+        .any(|c| c.before.is_none() && c.after.is_some())
+    {
+        if let Some(id) = &change.page_id {
+            if let Some(page) = editor.doc.pages.iter().find(|p| &p.id == id) {
+                ensure_insert_layer(page)?;
+            }
+        }
     }
     crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」

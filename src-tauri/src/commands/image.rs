@@ -247,6 +247,7 @@ pub fn handle_image_insert(
         let EngineState { editor, db, .. } = state;
         let editor = editor.as_mut().ok_or_else(no_document)?;
         let page = active_page(editor)?.clone();
+        super::ensure_insert_layer(&page)?;
         let (width, height) = display_size(pixels, size_limit(req.within.as_ref()));
         let base = ElementBase::new(req.x - width / 2.0, req.y - height / 2.0, width, height);
         let mut element = Element::Image(ImageElement::new(

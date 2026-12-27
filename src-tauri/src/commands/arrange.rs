@@ -293,6 +293,9 @@ pub fn handle_structure_preview(
         StructureProbe::Action(action) => return Ok(structure::preview(page, &ids, &action)),
         StructureProbe::Hint(hint) => match hint {
             StructureHint::Library { request } => {
+                if !layers::is_usable(page, page.active_layer.as_deref()) {
+                    return Ok(None);
+                }
                 let (shape, target) = super::edit::shape_at_insert_position(page, &request)?;
                 let mut element = Element::Shape(shape);
                 layers::assign_target(page, &mut element);
