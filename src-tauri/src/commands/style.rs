@@ -668,6 +668,17 @@ pub fn handle_text_style_set(
     scene_snapshot(state, zoom)
 }
 
+/// 工具栏和格式刷都可以给尚无文字的图形、连接线预设文字样式。
+fn editable_text<'a>(element: &'a mut Element, defaults: &TextStyle) -> Option<&'a mut TextProps> {
+    let blank = || TextProps::new(String::new(), defaults.clone());
+    match element {
+        Element::Shape(shape) => Some(shape.text.get_or_insert_with(blank)),
+        Element::Connector(connector) => Some(connector.text.get_or_insert_with(blank)),
+        Element::Text(text) => Some(&mut text.text),
+        Element::Image(_) => None,
+    }
+}
+
 /// 给元素改文字样式与文字块属性。图形 / 连接线还没有文字时也记下这次改动：挂一段空文字
 /// 带上改过的样式，之后输入的文字就用它（字体、字号不必等输了字再调）。三种元素都参与更新；
 /// `wrap` / `auto_fit` 为 `None` 的那一项不改。
@@ -679,13 +690,7 @@ fn apply_text_style(
     auto_fit: Option<AutoFit>,
 ) -> Option<Element> {
     let mut element = element.clone();
-    let blank = || TextProps::new(String::new(), text_defaults.clone());
-    let props = match &mut element {
-        Element::Image(_) => return None,
-        Element::Shape(shape) => shape.text.get_or_insert_with(blank),
-        Element::Connector(connector) => connector.text.get_or_insert_with(blank),
-        Element::Text(text) => &mut text.text,
-    };
+    let props = editable_text(&mut element, text_defaults)?;
     let mut style = props.style.clone();
     patch_text_style(&mut style, patch);
     // 已达边界的成员不重新排版，也不为原本没有文字的图形或连接线写入空样式。
@@ -887,41 +892,54 @@ pub(crate) fn patch_text_style(style: &mut TextStyle, patch: &TextStylePatch) {
 /// 的目标只把填充还原回去（见模块头）。
 pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
-    let mut updated: Vec<Element> = {
-        let editor = editor_of_mut(state)?;
+    {
+        let (editor, fonts) = super::editor_with_fonts(state)?;
         let page = active_page(editor)?;
         let source = page
             .elements
             .iter()
             .find(|element| element.base().id == req.source)
-            .cloned()
             .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.source)))?;
-        let many = applies_to_many(
-            page.elements
-                .iter()
-                .filter(|element| req.targets.contains(&element.base().id))
-                .count(),
-        );
-        page.elements
+        let ids: std::collections::HashSet<_> = req.targets.iter().collect();
+        let targets: Vec<_> = page
+            .elements
             .iter()
-            .filter(|element| req.targets.contains(&element.base().id))
-            .filter(|element| {
-                layers::allows_edit(page, element) && !style_blocked(element.base(), many)
-            })
-            .filter_map(|element| {
-                let mut styled = copy_style(page, element, &source);
-                if fill_blocked(element.base(), many) {
-                    restore_fill(&mut styled, element);
+            .filter(|e| ids.contains(&e.base().id))
+            .collect();
+        let many = applies_to_many(targets.len());
+        let mut refit_cells = std::collections::HashSet::new();
+        let mut updated = Vec::new();
+        for element in targets {
+            if !layers::allows_edit(page, element) || style_blocked(element.base(), many) {
+                continue;
+            }
+            let mut styled = copy_style(page, element, source);
+            if fill_blocked(element.base(), many) {
+                restore_fill(&mut styled, element);
+            }
+            if styled == *element {
+                continue;
+            }
+            // 只刷到边框、颜色或装饰时，保留手工调整过的文字框和表格行高。
+            if brush_changes_layout(element, &styled) {
+                if matches!(element, Element::Shape(s) if s.table_cell.is_some()) {
+                    refit_cells.insert(element.base().id.as_str());
+                } else {
+                    fit_to_text(fonts, page, std::slice::from_mut(&mut styled));
                 }
-                (styled != *element).then_some(styled)
-            })
-            .collect()
-    };
-    {
-        let (editor, fonts) = super::editor_with_fonts(state)?;
-        let page = active_page(editor)?;
-        fit_to_text(fonts, page, &mut updated);
-        let change = fit_table_rows(fonts, page, ops::update_elements(page, &updated)?);
+            }
+            updated.push(styled);
+        }
+        let mut change = ops::update_elements(page, &updated)?;
+        if !refit_cells.is_empty() {
+            change = crate::engine::table::fit_rows(page, change, |cell| {
+                if refit_cells.contains(cell.base.id.as_str()) {
+                    shape_height_for_text(fonts, cell)
+                } else {
+                    None
+                }
+            });
+        }
         // 格式刷与改样式同形（填充、线条、文字格式一起换）：种类由命令给
         commit_change_as(editor, change, None, HistoryKind::StyleCopy)?;
     }
@@ -971,6 +989,7 @@ fn copy_style(page: &Page, element: &Element, source: &Element) -> Element {
         (Element::Connector(connector), Element::Connector(src)) => {
             crate::engine::freehand::change_kind(page, connector, src.connector);
             connector.style = src.style.clone();
+            connector.flow_animation = src.flow_animation;
         }
         (Element::Text(text), Element::Text(src)) => text.style = src.style.clone(),
         (Element::Image(image), Element::Image(src)) => image.style = src.style.clone(),
@@ -992,24 +1011,44 @@ fn copy_style(page: &Page, element: &Element, source: &Element) -> Element {
         Element::Image(_) => None,
     };
     if let Some(text) = source_text {
-        match &mut styled {
-            // 图形可以预设后续输入的文字样式，连接线只修改已有标注。
-            Element::Shape(s) if !matches!(source, Element::Connector(_)) => match &mut s.text {
-                Some(label) => label.style = text.style.clone(),
-                None => s.text = Some(TextProps::new(String::new(), text.style.clone())),
-            },
-            Element::Connector(c) => {
-                if let Some(label) = &mut c.text {
-                    label.style = text.style.clone();
-                }
+        let line = matches!(element, Element::Connector(_));
+        if let Some(target) = editable_text(&mut styled, &text.style) {
+            let mut style = text.style.clone();
+            // 路径排版只在线与线之间复制。普通横排文字不取消目标原有的沿线排版。
+            if !line {
+                style.text_path = None;
+            } else if !matches!(source, Element::Connector(_)) && !style.vertical() {
+                style.text_path = target.style.text_path;
             }
-            Element::Text(t) if matches!(source, Element::Text(_)) => {
-                t.text.style = text.style.clone()
-            }
-            _ => {}
+            target.style = style;
         }
     }
     styled
+}
+
+fn brush_changes_layout(before: &Element, after: &Element) -> bool {
+    fn label(element: &Element) -> Option<&TextProps> {
+        match element {
+            Element::Shape(shape) => shape.text.as_ref(),
+            Element::Text(text) => Some(&text.text),
+            _ => None,
+        }
+    }
+    let (Some(old), Some(new)) = (label(before), label(after)) else {
+        return false;
+    };
+    if new.auto_fit != AutoFit::ResizeShape || old.style == new.style {
+        return false;
+    }
+    let mut style = old.style.clone();
+    style.color.clone_from(&new.style.color);
+    style.highlight.clone_from(&new.style.highlight);
+    style.underline = new.style.underline;
+    style.overline = new.style.overline;
+    style.strike = new.style.strike;
+    style.align = new.style.align;
+    style.v_align = new.style.v_align;
+    style != new.style
 }
 
 /// 提交文字内容（双击编辑后）。内容原样保存：编辑框里看到的空格、空行都算内容，

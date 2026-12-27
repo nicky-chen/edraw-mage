@@ -182,6 +182,106 @@ try {
     assert.deepEqual(errors, []);
     await p.close();
   });
+  for (const sourceKind of ["shape", "connector"]) {
+    await withBridge(":memory:", async (call, url) => {
+      if (process.env.EM_NATIVE !== "1") await useSvgFixture(call);
+      const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+      const { doc } = await run("doc_new", { title: "格式刷跨类型" });
+      const wire = (y) => run("connector_insert", {
+        start: { x: 230, y }, end: { x: 510, y }, connector: "straight",
+      });
+      const target = await run("text_insert", {
+        x: 240, y: 225, width: 170, height: 45, content: "保留这段正文",
+      });
+      const box = target.selection.ids[0];
+      await run("element_style_set", {
+        fill: { kind: "solid", color: "#ffe477", opacity: 1 },
+        stroke: { width: 2, color: "#236911" },
+      });
+      const other = (await wire(365)).selection.ids[0];
+      const source = (sourceKind === "shape"
+        ? await run("element_insert", {
+            shape: "rectangle", x: 240, y: 88, width: 145, height: 50, exact: true,
+          })
+        : await wire(120)).selection.ids[0];
+      await run("text_commit", { id: source, content: "源" });
+      const label = { font_size: 22, bold: true, color: "#6434ad" };
+      if (sourceKind === "connector") {
+        label.text_path = "above";
+        await run("element_style_set", { flow_animation: true });
+      }
+      const before = await run("text_style_set", { style: label });
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1550, height: 1050 } });
+      p.setDefaultTimeout(7500);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.goto(url);
+      await p.locator('[data-doc-id="' + doc.id + '"]').click();
+      const paper = p.locator("[data-canvas=page]");
+      await paper.waitFor();
+      if (process.env.EM_NATIVE === "1")
+        await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+      const item = (scene, id) => scene.items.find((e) => e.id === id);
+      const act = async (cmd, fn) => {
+        const [r] = await Promise.all([p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)), fn()]);
+        assert(r.ok(), await r.text());
+        await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        return r.json();
+      };
+      const key = async (cmd, k) => {
+        await p.locator("[data-canvas-viewport]").focus();
+        return act(cmd, () => p.keyboard.press(mod + "+" + k));
+      };
+      const brush = p.getByRole("button", { name: "格式刷", exact: true });
+      await brush.dblclick();
+      const paint = async (id) => {
+        const pt = await paper.evaluate((el, e) => {
+          const point = new DOMPoint(e.x + e.width * 0.36, e.y + e.height / 2)
+            .matrixTransform(el.getScreenCTM());
+          return [point.x, point.y];
+        }, item(before, id));
+        return act("style_copy", () => p.mouse.click(...pt));
+      };
+      const copied = await paint(box);
+      const text = item(copied, box);
+      assert.equal(text.text_style.font_size, label.font_size, sourceKind);
+      assert.equal(text.text_style.color, label.color);
+      assert.equal(text.text_style.bold, true);
+      assert(!text.text_style.text_path);
+      assert.equal(text.raw_text, "保留这段正文");
+      assert.equal(text.fill, "#ffe477");
+      assert.equal(text.stroke, "#236911");
+      assert(text.height > item(before, box).height);
+      assert.equal(copied.history.undo.length, before.history.undo.length + 1);
+      assert.deepEqual((await key("undo", "z")).items, before.items);
+      assert.deepEqual((await key("redo", "Shift+z")).items, copied.items);
+      const painted = await paint(other);
+      const line = item(painted, other);
+      assert.deepEqual(line.ends, item(before, other).ends);
+      assert.equal(line.path, item(before, other).path);
+      assert.equal(line.text_style.font_size, label.font_size);
+      assert(!line.raw_text);
+      const pulse = p.locator('[data-flow-line="' + other + '"]');
+      if (sourceKind === "connector") {
+        assert.equal(line.flow_animation, true);
+        assert.equal(line.text_style.text_path, "above");
+        await pulse.waitFor({ state: "attached" });
+        assert.equal(await pulse.count(), 1);
+        assert.equal(await pulse.locator("animateMotion").getAttribute("path"), line.path.slice(0, line.flow_path_end));
+      } else {
+        assert(!line.flow_animation);
+      }
+      assert.deepEqual((await key("undo", "z")).items, copied.items);
+      await pulse.waitFor({ state: "detached" });
+      assert.deepEqual((await key("redo", "Shift+z")).items, painted.items);
+      assert.deepEqual(errors, []);
+      await p.close();
+      await run("doc_close", { id: doc.id });
+      const { scene } = await run("doc_open", { id: doc.id });
+      assert.deepEqual(scene.items, painted.items);
+      console.log(sourceKind, "跨类型文字、空标注预设、流向与撤销重开通过");
+    });
+  }
 } finally {
   await browser.close();
 }

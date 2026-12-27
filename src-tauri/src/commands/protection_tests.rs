@@ -2093,6 +2093,134 @@ fn format_brush_preserves_protected_labels_but_applies_unprotected_channels() {
 }
 
 #[test]
+fn format_brush_transfers_label_styles_without_copying_content_or_route() {
+    use crate::engine::model::TextPath;
+    let mut state = doc();
+    let source = line(&mut state, Point::new(20., 60.), Point::new(300., 60.));
+    commit_text(&mut state, &source, "来源");
+    let mut patch = text_style(Some(true), Some(23.));
+    patch.style.text_path = Some(TextPath::Above);
+    handle_text_style_set(&mut state, patch).unwrap();
+    set_style(
+        &mut state,
+        StyleRequest {
+            flow_animation: Some(true),
+            ..style(None, Some(RED), Some(BLUE))
+        },
+    );
+
+    let a = rect(&mut state, 70., 200., 80., 40.);
+    let b = rect(&mut state, 350., 200., 80., 40.);
+    commit_text(&mut state, &a, "原节点");
+    let wire = line(&mut state, Point::new(150., 220.), Point::new(350., 220.));
+    let protected = line(&mut state, Point::new(80., 350.), Point::new(320., 350.));
+    protect(&mut state, ProtectionAspect::Style, true);
+    let text = text_box(&mut state, 30., 440., 200., 24., "原文");
+    let before = scene(&state);
+    let endpoints = ends_of(&state, &wire);
+    let request = || StyleCopyRequest {
+        source: source.clone(),
+        targets: vec![a.clone(), text.clone(), wire.clone(), protected.clone()],
+        zoom: 1.,
+    };
+    let after = handle_style_copy(&mut state, request()).unwrap();
+    assert_eq!(
+        after.history.as_ref().unwrap().undo.len(),
+        before.history.as_ref().unwrap().undo.len() + 1
+    );
+    assert_eq!(ends_of(&state, &wire), endpoints);
+    let Element::Connector(target) = element(&state, &wire) else {
+        panic!()
+    };
+    assert!(matches!(target.start, Endpoint::Port { ref element_id, .. } if element_id == &a));
+    assert!(matches!(target.end, Endpoint::Port { ref element_id, .. } if element_id == &b));
+    assert_eq!(target.flow_animation, Some(true));
+    let preset = target.text.unwrap();
+    assert!(preset.content.is_empty());
+    assert_eq!(preset.style.text_path, Some(TextPath::Above));
+    for (id, content) in [(&a, "原节点"), (&text, "原文")] {
+        let item = after.items.iter().find(|i| i.id == *id).unwrap();
+        let style = item.text_style.as_ref().unwrap();
+        assert_eq!(item.raw_text.as_deref(), Some(content));
+        assert_eq!(style.text_path, None);
+        assert_eq!(style.font_size, 23.);
+        assert_eq!(style.color, BLUE);
+    }
+    assert_eq!(after.items[4], before.items[4]);
+    assert_eq!(
+        handle_style_copy(&mut state, request()).unwrap().history,
+        after.history
+    );
+    assert_eq!(
+        handle_undo(&mut state, SceneRequest { zoom: 1. })
+            .unwrap()
+            .items,
+        before.items
+    );
+    assert_eq!(
+        handle_redo(&mut state, SceneRequest { zoom: 1. })
+            .unwrap()
+            .items,
+        after.items
+    );
+    commit_text(&mut state, &wire, "新标注");
+    assert_eq!(text_color(&state, &wire).as_deref(), Some(BLUE));
+    select(&mut state, &[&a]);
+    handle_text_style_set(&mut state, text_style(None, Some(14.))).unwrap();
+    handle_style_copy(
+        &mut state,
+        StyleCopyRequest {
+            source: a,
+            targets: vec![wire.clone()],
+            zoom: 1.,
+        },
+    )
+    .unwrap();
+    let Element::Connector(target) = element(&state, &wire) else {
+        panic!()
+    };
+    let label = target.text.unwrap();
+    assert_eq!(label.content, "新标注");
+    assert_eq!(label.style.text_path, Some(TextPath::Above));
+    assert_eq!(label.style.font_size, 14.);
+    assert_eq!(target.flow_animation, Some(true));
+}
+
+#[test]
+fn format_brush_does_not_refit_manually_sized_text_when_only_paint_changes() {
+    let mut state = doc();
+    let source = text_box(&mut state, 60., 120., 160., 30., "源");
+    set_style(&mut state, style(Some(RED), Some(BLUE), Some(GREEN)));
+    let target = text_box(&mut state, 320., 200., 160., 30., "目标");
+    arrange(
+        &mut state,
+        ArrangeAction::SetSize {
+            width: Some(160.),
+            height: Some(90.),
+            keep_ratio: Some(false),
+        },
+    );
+    let before = base(&state, &target);
+    assert_eq!(before.height, 90.);
+    let brush = || StyleCopyRequest {
+        source: source.clone(),
+        targets: vec![target.clone()],
+        zoom: 1.,
+    };
+    handle_style_copy(&mut state, brush()).unwrap();
+    assert_eq!(base(&state, &target), before);
+    assert_eq!(text_color(&state, &target).as_deref(), Some(GREEN));
+    handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+    select(&mut state, &[&target]);
+    protect(&mut state, ProtectionAspect::Text, true);
+    let protected = base(&state, &target);
+    handle_style_copy(&mut state, brush()).unwrap();
+    assert_eq!(base(&state, &target), protected);
+    assert_ne!(text_color(&state, &target).as_deref(), Some(GREEN));
+    assert_eq!(fill_of(&state, &target).as_deref(), Some(RED));
+}
+
+#[test]
 fn format_brush_changes_connector_kind_using_the_target_route() {
     let mut state = doc();
     let a = line(&mut state, Point::new(20., 20.), Point::new(230., 160.));
