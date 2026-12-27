@@ -256,6 +256,28 @@ describe("arrangeCaps · 排列按钮的可用条件（矩阵逐格）", () => {
     expect(canMatch(pair, "angle")).toBe(false);
   });
 
+  it("多选时宽、高和旋转各自回显可写对象，等比缩放还要检查另一轴", () => {
+    const a = shape({ id: "a", protection: { width: true, rotation: true, x: true } as RenderItem["protection"] });
+    const b = shape({ id: "b" });
+    const scene = sceneOf([a, b]);
+    scene.selection!.arrange_reference = a.id;
+    const caps = selectionCaps(scene);
+    expect(sizeFocus(caps, "width")).toBe(b);
+    expect(sizeFocus(caps, "height")).toBe(a);
+    expect(sizeFocus(caps, "height", true)).toBe(b);
+    expect(sizeFocus(caps, "rotation")).toBe(b);
+    const mixed = selectionCaps(sceneOf([a, connector()]));
+    expect(canMeasure(mixed, "x", false)).toBe(false);
+    expect(canMeasure(mixed, "y", false)).toBe(true);
+    expect(sizeFocus(mixed, "width")).toBe(a);
+    const grouped = selectionCaps(sceneOf([
+      shape({ group_id: "g" }),
+      connector({ group_id: "g", protection: { x: true } as RenderItem["protection"] }),
+    ]));
+    expect(canMeasure(grouped, "x", false)).toBe(false);
+    expect(canMeasure(grouped, "y", false)).toBe(true);
+  });
+
   it("主图形决定等宽基准，普通换形只开放给可编辑的单选图形", () => {
     const first = shape({ id: "first", protection: { width: true } as RenderItem["protection"] });
     const other = shape({ id: "other" });

@@ -755,25 +755,23 @@ fn scene_frame(
                 [e] => Some(arrange::can_replace_shape(page, e)),
                 _ => None,
             },
-            arrange_center: if let Some(e) = reference {
-                Some(crate::engine::geom::element_center(&presented_base(
-                    page, e,
-                )))
-            } else if editor.gesture.is_none()
-                && (movable.len() != selected.len()
-                    || selected.iter().any(|e| e.base().group_id.is_some()))
+            arrange_center: if editor.gesture.is_none()
+                && selected.iter().any(|e| e.base().group_id.is_some())
             {
                 let ids: HashSet<_> = arrange::expanded_selection(page, editor)
                     .into_iter()
                     .collect();
-                page.elements
+                let expanded: Vec<_> = page
+                    .elements
                     .iter()
                     .filter(|e| {
                         ids.contains(&e.base().id) && !crate::engine::layers::is_locked(page, e)
                     })
-                    .map(|e| crate::engine::geom::element_bounds(&presented_base(page, e)))
-                    .reduce(Bounds::union)
-                    .map(|bounds| bounds.center())
+                    .cloned()
+                    .collect();
+                ops::position_center(&expanded, None)
+            } else if reference.is_some() || (editor.gesture.is_none() && selected.len() > 1) {
+                ops::position_center(&movable, reference)
             } else {
                 None
             },

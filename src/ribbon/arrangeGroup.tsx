@@ -254,7 +254,7 @@ function SizePopup({
   const { t } = useTranslation();
   const actions = useEditorActions();
   const a = (id: string) => t(`ribbon.arrange.${id}`);
-  const focus = sizeFocus(sel);
+  const angleSource = sizeFocus(sel, "rotation");
   // 只选了部分单元格时也回显引擎实际调整的整表尺寸。
   const table = actions.scene?.selection?.table_metrics;
   const selection = actions.scene?.selection;
@@ -310,7 +310,7 @@ function SizePopup({
     <PopupBody className="flex flex-col gap-2.5 px-2.5 py-3.5 text-menu">
       <FieldSet title={a("size") + " (" + unit + ")"}>
         <div className="flex items-center gap-1">
-          {measure("width", table?.[1] ?? focus?.width ?? 0)}
+          {measure("width", table?.[1] ?? sizeFocus(sel, "width", keepRatio)?.width ?? 0)}
           <button
             type="button"
             role="menuitem"
@@ -326,7 +326,7 @@ function SizePopup({
           >
             <Glyph name="linkRatio" />
           </button>
-          {measure("height", table?.[2] ?? focus?.height ?? 0)}
+          {measure("height", table?.[2] ?? sizeFocus(sel, "height", keepRatio)?.height ?? 0)}
         </div>
       </FieldSet>
       <FieldSet title={a("position")}>
@@ -340,7 +340,7 @@ function SizePopup({
         <NumberField
           label={a("angle")}
           hideLabel
-          value={round2(focus?.rotation ?? 0)}
+          value={round2(angleSource?.rotation ?? 0)}
           min={-360}
           max={360}
           step={ROTATION_STEP}
@@ -643,6 +643,7 @@ export function ArrangeGroup() {
   const sel = selectionCaps(actions.scene);
   const caps = arrangeCaps(sel);
   const focus = sizeFocus(sel);
+  const angleSource = sizeFocus(sel, "rotation");
   const b = (id: string) => t(`ribbon.${id}`);
   const m = (id: string) => t(`ribbon.menu.${id}`);
   const h = (id: string) => t(`ribbon.hint.${id}`);
@@ -737,7 +738,7 @@ export function ArrangeGroup() {
             <AngleControl
               key={actions.scene?.selection?.ids.join(",")}
               disabled={!caps.rotation}
-              angle={focus?.rotation ?? 0}
+              angle={angleSource?.rotation ?? 0}
               commit={(degrees) => arrange({ kind: "set_rotation", degrees })}
             />
           </div>

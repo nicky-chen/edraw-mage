@@ -1732,20 +1732,25 @@ pub fn resize_elements(
     update_elements(page, &updated)
 }
 
-/// 各轴只考虑在该轴上会动的图形。纯线平移不受限制；混选时线的绕路不挤占图形的移动范围。
-/// 老图中已经越界的对象允许向内退，不能再向外推，也不会因为按下鼠标突然跳位。
-pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
+/// 只计入在该轴上能移动的图形，绕路的连接线不参与位置和边界计算。
+struct MovableBounds {
+    all: Bounds,
+    x: Option<Bounds>,
+    y: Option<Bounds>,
+}
+
+fn movable_bounds(elements: &[Element]) -> Option<MovableBounds> {
     let allow_x = unit_permissions(elements, ProtectionAspect::X);
     let allow_y = unit_permissions(elements, ProtectionAspect::Y);
     let mut x: Option<Bounds> = None;
     let mut y: Option<Bounds> = None;
-    let mut has_box = false;
+    let mut all: Option<Bounds> = None;
     for (index, element) in elements.iter().enumerate() {
         if matches!(element, Element::Connector(_)) {
             continue;
         }
-        has_box = true;
         let b = element_bounds(element.base());
+        all = Some(all.map_or(b, |value| value.union(b)));
         if allow_x(index) {
             x = Some(x.map_or(b, |value| value.union(b)));
         }
@@ -1753,7 +1758,37 @@ pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
             y = Some(y.map_or(b, |value| value.union(b)));
         }
     }
-    has_box.then(|| Bounds {
+    Some(MovableBounds { all: all?, x, y })
+}
+
+/// 位置输入和回显必须使用同一坐标原点。主图形只锁住一轴时，
+/// 那一轴取其余可移动图形的中心，另一轴仍跟随主图形。
+pub(crate) fn position_center(elements: &[Element], reference: Option<&Element>) -> Option<Point> {
+    let primary = reference.map(Element::base);
+    if let Some(base) = primary {
+        if !base.protection.x && !base.protection.y {
+            return Some(element_center(base));
+        }
+    }
+    let MovableBounds { all, x, y } = movable_bounds(elements)?;
+    let mut center = primary.map(element_center).unwrap_or_else(|| all.center());
+    if primary.is_none_or(|b| b.protection.x) {
+        if let Some(bounds) = x {
+            center.x = bounds.center().x;
+        }
+    }
+    if primary.is_none_or(|b| b.protection.y) {
+        if let Some(bounds) = y {
+            center.y = bounds.center().y;
+        }
+    }
+    Some(center)
+}
+
+/// 老图中已经越界的对象允许向内退，不能再向外推，也不会因为按下鼠标突然跳位。
+pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
+    let MovableBounds { x, y, .. } = movable_bounds(elements)?;
+    Some(Bounds {
         min_x: x.map_or(0., |b| (area.min_x - b.min_x).min(0.)),
         max_x: x.map_or(0., |b| (area.max_x - b.max_x).max(0.)),
         min_y: y.map_or(0., |b| (area.min_y - b.min_y).min(0.)),

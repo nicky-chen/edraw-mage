@@ -218,13 +218,26 @@ function editableBox(item: RenderItem) {
   return item.kind !== "connector" && !item.locked && !item.layer_locked;
 }
 
-/** 尺寸输入只回显可修改的对象，末尾的连接线不能提供宽高和角度。 */
-export function sizeFocus(caps: SelectionCaps) {
-  if (caps.arrangeReference && editableBox(caps.arrangeReference)) return caps.arrangeReference;
+/** 各字段优先回显主图形。单项受保护时，改用该字段实际能修改的图形。 */
+export function sizeFocus(
+  caps: SelectionCaps,
+  field?: "width" | "height" | "rotation",
+  ratio = false,
+) {
+  const writable = (item: RenderItem) => {
+    if (!editableBox(item)) return false;
+    if (!field) return true;
+    return field === "rotation" ? !item.protection?.rotation : allowsDimension(item, field, ratio);
+  };
+  if (caps.arrangeReference && writable(caps.arrangeReference)) return caps.arrangeReference;
+  // 全部受保护时仍显示只读值。
+  let fallback = caps.arrangeReference && editableBox(caps.arrangeReference) ? caps.arrangeReference : null;
   for (let i = caps.items.length - 1; i >= 0; i--) {
-    if (editableBox(caps.items[i])) return caps.items[i];
+    const item = caps.items[i];
+    if (writable(item)) return item;
+    if (!fallback && editableBox(item)) fallback = item;
   }
-  return null;
+  return fallback;
 }
 
 function allowsDimension(item: RenderItem, field: "width" | "height", ratio: boolean) {
@@ -233,17 +246,21 @@ function allowsDimension(item: RenderItem, field: "width" | "height", ratio: boo
 }
 
 /** 移动和相对旋转按组判断，任一成员锁住该轴就不能只移动其余部分。 */
-export function movableUnits(caps: SelectionCaps, field: "x" | "y" | "rotation") {
+export function movableUnits(caps: SelectionCaps, field: "x" | "y" | "rotation", boxesOnly = false) {
   const groups = new Map<string, boolean>();
+  const boxGroups = new Set<string>();
   let count = 0;
   for (const item of caps.items) {
     if (item.locked || item.layer_locked) continue;
     const group = item.group_id;
     const allowed = !item.protection?.[field];
-    if (group) groups.set(group, groups.get(group) !== false && allowed);
-    else if (allowed) count++;
+    const included = !boxesOnly || item.kind !== "connector";
+    if (group) {
+      groups.set(group, groups.get(group) !== false && allowed);
+      if (included) boxGroups.add(group);
+    } else if (included && allowed) count++;
   }
-  for (const enabled of groups.values()) if (enabled) count++;
+  for (const group of boxGroups) if (groups.get(group)) count++;
   return Math.min(count, caps.arrangeCount ?? caps.unitCount);
 }
 
@@ -254,7 +271,7 @@ export function ratioProtected(caps: SelectionCaps) {
 
 export function canMeasure(caps: SelectionCaps, field: "width" | "height" | "x" | "y", ratio: boolean) {
   if (field === "x" || field === "y")
-    return movableUnits(caps, field) > 0;
+    return movableUnits(caps, field, true) > 0;
   return caps.items.some(item => editableBox(item) && allowsDimension(item, field, ratio));
 }
 

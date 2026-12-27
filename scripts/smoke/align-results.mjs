@@ -142,6 +142,36 @@ try {
     await p.keyboard.press("Escape");
     await undo(single);
     assert(await replace.isEnabled());
+    // 主图形锁定单项时，另一对象才是该输入框的实际修改目标。
+    for (const [label, name, axis, value] of [
+      ["锁定水平位置", "X", "x", 365],
+      ["锁定垂直位置", "Y", "y", 328],
+      ["锁定宽度", "宽度", "width", 79],
+      ["锁定旋转", "角度", "rotation", 35],
+    ]) {
+      await clear();
+      await pickBox(1);
+      await home.getByRole("button", { name: "锁定：更多选项", exact: true }).click();
+      const toggle = p.getByRole("menuitemcheckbox", { name: label, exact: true });
+      const locked = await act("arrange", () => toggle.click());
+      await p.keyboard.press("Escape");
+      const pair = await pickBox(2, true);
+      assert.equal(pair.selection.arrange_reference, initial.id);
+      const menu = await sizePanel();
+      const other = original.items[2];
+      const offset = axis === "x" ? other.width / 2 : axis === "y" ? other.height / 2 : 0;
+      near(Number(await input(menu, name).inputValue()), other[axis] + offset);
+      const result = await set(menu, name, value);
+      assert.deepEqual(result.items[1], locked.items[1]);
+      near(result.items[2][axis] + offset, value);
+      near(Number(await input(menu, name).inputValue()), value);
+      await p.keyboard.press("Escape");
+      const restored = await key("undo", "z");
+      assert.deepEqual(restored.items, locked.items);
+      assert.deepEqual(restored.selection.ids, pair.selection.ids);
+      await undo(single);
+    }
+    console.log("分项保护下中心坐标、宽度和角度的回显、落点及撤销通过");
     for (const [first, second] of [[1, 2], [2, 1]]) {
       await clear();
       await pickBox(first);

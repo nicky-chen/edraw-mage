@@ -1266,8 +1266,7 @@ fn plan_arrange(
                     } => arrangement_page_bounds(page, target)?,
                     _ => None,
                 },
-                arrange_reference(editor, &movable)
-                    .map(|e| element_center(&crate::engine::render::presented_base(page, e))),
+                ops::position_center(&movable, arrange_reference(editor, &movable)),
             )
         }
         ArrangeAction::SetRotation { degrees } => {
@@ -5313,6 +5312,64 @@ mod tests {
         );
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(snapshot(&state)[1].x, 60.0, "撤销回到原处");
+    }
+
+    #[test]
+    fn position_fields_use_each_writable_axis_without_repeated_drift() {
+        let mut state = state_with_rects(2);
+        let elements = &mut state.editor.as_mut().unwrap().doc.pages[0].elements;
+        base_mut(&mut elements[0]).protection.x = true;
+        base_mut(&mut elements[1]).protection.y = true;
+        base_mut(&mut elements[1]).y = 150.;
+        select(&mut state, &[1, 0]);
+        let original = snapshot(&state);
+        let set = ArrangeAction::SetCenter {
+            x: Some(230.),
+            y: Some(180.),
+            target: None,
+        };
+        let moved = arrange(&mut state, set.clone());
+        assert_xy(&snapshot(&state)[0], 10., 160.);
+        assert_xy(&snapshot(&state)[1], 210., 150.);
+        let selection = moved.selection.unwrap();
+        assert_eq!(selection.arrange_reference, Some(original[0].id.clone()));
+        assert_eq!(selection.arrange_center, Some(Point::new(230., 180.)));
+        let repeated = arrange(&mut state, set);
+        assert_eq!(repeated.items, moved.items);
+        assert_eq!(repeated.history, moved.history);
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(
+            undo.selection.unwrap().arrange_center,
+            Some(Point::new(80., 30.))
+        );
+        assert_eq!(snapshot(&state), original);
+        let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(redo.items, moved.items);
+    }
+
+    #[test]
+    fn position_fields_exclude_a_protected_group_only_on_its_locked_axis() {
+        let mut state = state_with_rects(3);
+        select(&mut state, &[0, 1]);
+        arrange(&mut state, ArrangeAction::Group);
+        base_mut(&mut state.editor.as_mut().unwrap().doc.pages[0].elements[0])
+            .protection
+            .x = true;
+        select(&mut state, &[0, 1, 2]);
+        let moved = arrange(
+            &mut state,
+            ArrangeAction::SetCenter {
+                x: Some(230.),
+                y: Some(180.),
+                target: None,
+            },
+        );
+        assert_eq!(xs(&state), [10., 60., 210.]);
+        assert!(moved.items.iter().all(|item| item.y == 160.));
+        assert_eq!(
+            moved.selection.unwrap().arrange_center,
+            Some(Point::new(230., 180.))
+        );
     }
 
     #[test]
