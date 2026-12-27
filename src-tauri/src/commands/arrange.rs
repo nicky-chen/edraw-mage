@@ -22,7 +22,7 @@ use crate::commands::edit::{
     movable_selected, translate_wire,
 };
 use crate::commands::{
-    active_page, commit_autosave, commit_change, commit_change_as, commit_change_with,
+    active_page, commit_autosave, commit_change, commit_change_as, commit_change_record,
     editor_of_mut, expand_bulk_selection, scene_snapshot,
 };
 use crate::engine::dto::{
@@ -515,6 +515,13 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         };
         let fit_cells =
             matches!(&req.action, ArrangeAction::Table { action, .. } if action.refits_text());
+        let preserve_selection = matches!(
+            req.action,
+            ArrangeAction::MakeSame { .. }
+                | ArrangeAction::SetSize { .. }
+                | ArrangeAction::SetCenter { .. }
+                | ArrangeAction::SetRotation { .. }
+        );
         let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
         if fit_cells {
             change = super::style::fit_table_rows(fonts, page, change);
@@ -546,7 +553,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         } else {
             Vec::new()
         };
-        commit_change_with(editor, change, merge_key, kind)?;
+        commit_change_record(editor, change, merge_key, kind, preserve_selection)?;
         if let Some(group) = table_group {
             editor.selection = active_page(editor)?
                 .elements
@@ -1128,7 +1135,7 @@ fn plan_arrange(
                     crate::engine::ops::DistributeAxis::Vertical => ProtectionAspect::Y,
                 },
             );
-            if ops::arrange_units(page, &moving)?.len() < 3 {
+            if ops::translation_units(page, &moving)?.len() < 3 {
                 ops::ChangeSet::default()
             } else {
                 let span = arrangement_page_bounds(page, target)?.map(|bounds| match axis {
@@ -1194,21 +1201,20 @@ fn plan_arrange(
             width,
             height,
             keep_ratio,
-        } => ops::resize_elements(
-            page,
-            &movable_ids,
-            width,
-            height,
-            keep_ratio.unwrap_or(false),
-        )?,
-        // 选区包围盒的左上角落到 (x, y)：锁定的元素不动，位置按可动元素的包围盒算
-        ArrangeAction::SetPosition { x, y } => {
+        } => ops::resize_elements(page, &movable_ids, width, height, keep_ratio)?,
+        ArrangeAction::SetPosition { x, y } | ArrangeAction::SetCenter { x, y } => {
             for value in [x, y].into_iter().flatten() {
                 if !value.is_finite() {
                     return Err(AppError::InvalidInput("位置必须是有限数字".to_string()));
                 }
             }
-            ops::position_elements(page, &movable_ids, x, y)
+            ops::position_elements(
+                page,
+                &movable_ids,
+                x,
+                y,
+                matches!(action, ArrangeAction::SetCenter { .. }),
+            )
         }
         ArrangeAction::SetRotation { degrees } => {
             ops::rotate_elements_to(page, &movable_ids, degrees)?
@@ -1285,7 +1291,7 @@ fn plan_arrange(
 }
 
 /// 整组排列用的当前页元素 id（页面顺序）。
-fn expanded_selection(page: &Page, editor: &Editor) -> Vec<String> {
+pub(super) fn expanded_selection(page: &Page, editor: &Editor) -> Vec<String> {
     super::expand_groups_where(page, &editor.selection, |element| {
         !layers::is_hidden(page, element)
     })
@@ -5129,6 +5135,79 @@ mod tests {
         );
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(snapshot(&state)[1].x, 60.0, "撤销回到原处");
+    }
+
+    #[test]
+    fn toolbar_size_respects_center_ratio_and_the_actual_movable_selection() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        add_rect(&mut state, 120., 80., 80., 40.);
+        add_rect(&mut state, 380., 120., 80., 20.);
+        select(&mut state, &[0]);
+        arrange(&mut state, ArrangeAction::Lock);
+        select(&mut state, &[0, 1]);
+        let moved = arrange(
+            &mut state,
+            ArrangeAction::SetCenter {
+                x: Some(350.),
+                y: None,
+            },
+        );
+        assert_eq!(
+            moved.selection.unwrap().arrange_center,
+            Some(Point::new(350., 130.))
+        );
+        assert_xy(&snapshot(&state)[0], 120., 80.);
+        assert_xy(&snapshot(&state)[1], 310., 120.);
+        for (width, height, linked, expected) in [
+            (Some(120.), None, false, (120., 20.)),
+            (None, Some(60.), false, (120., 60.)),
+            (Some(80.), None, true, (80., 40.)),
+            (None, Some(30.), true, (60., 30.)),
+        ] {
+            arrange(
+                &mut state,
+                ArrangeAction::SetSize {
+                    width,
+                    height,
+                    keep_ratio: Some(linked),
+                },
+            );
+            let b = &snapshot(&state)[1];
+            assert_eq!((b.width, b.height), expected);
+            assert_eq!(element_center(b), Point::new(350., 130.));
+        }
+        let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(restored.selection.unwrap().ids.len(), 2);
+    }
+
+    #[test]
+    fn match_height_honors_proportions_and_keeps_the_reference_on_undo() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        add_rect(&mut state, 120., 80., 80., 40.);
+        add_rect(&mut state, 380., 120., 80., 20.);
+        base_mut(&mut state.editor.as_mut().unwrap().doc.pages[0].elements[0])
+            .protection
+            .aspect = true;
+        select(&mut state, &[0, 1]);
+        let matched = arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Height,
+            },
+        );
+        assert_eq!(
+            (matched.items[0].width, matched.items[0].height),
+            (40., 20.)
+        );
+        assert_eq!(matched.items[1].width, 80.);
+        let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(
+            restored.selection.unwrap().ids,
+            matched.selection.unwrap().ids
+        );
+        assert_eq!(restored.items[0].height, 40.);
     }
 
     #[test]

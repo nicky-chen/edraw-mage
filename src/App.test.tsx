@@ -3132,7 +3132,7 @@ describe("编辑会话接线", () => {
     fireEvent.keyDown(width, { key: "Enter" });
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
       // 只改了宽：只下发宽度（不锁定纵横比时高度不动）
-      action: { kind: "set_size", width: 200 },
+      action: { kind: "set_size", keep_ratio: false, width: 200 },
       zoom: 1,
     });
 
@@ -3141,7 +3141,7 @@ describe("编辑会话接线", () => {
     fireEvent.blur(height);
     // 收到下限 1
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-      action: { kind: "set_size", height: 1 },
+      action: { kind: "set_size", keep_ratio: false, height: 1 },
       zoom: 1,
     });
   });

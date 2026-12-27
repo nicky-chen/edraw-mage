@@ -228,6 +228,112 @@ pub(crate) fn with_contents(page: &Page, selected: Vec<Element>) -> Vec<Element>
         .collect()
 }
 
+/// 让框内已绑定内容随框平移。只有选中容器才展开，子项单独选中仍可独立排列。
+/// 复用拖动的成员规则，内部线跟随同一个根，跨容器的线仍由端口重新解析。
+pub(super) fn translation_units(
+    page: &Page,
+    mut units: Vec<ops::ArrangeUnit>,
+) -> Vec<ops::ArrangeUnit> {
+    if units.is_empty()
+        || !page
+            .elements
+            .iter()
+            .any(|e| e.base().container_id.is_some())
+    {
+        return units;
+    }
+    let slots: HashMap<_, _> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.ids.len() == 1)
+        .map(|(i, u)| (u.ids[0].clone(), i))
+        .collect();
+    let roots: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| slots.contains_key(&e.base().id) && frame(e) && eligible(page, e))
+        .cloned()
+        .collect();
+    if roots.is_empty() {
+        return units;
+    }
+    let following = with_contents(page, roots);
+    let mut children: HashMap<&str, Vec<&Element>> = HashMap::new();
+    let mut owners = HashMap::new();
+    for e in &following {
+        let b = e.base();
+        if let Some(parent) = b.container_id.as_deref() {
+            children.entry(parent).or_default().push(e);
+        }
+        if let Some(i) = slots.get(&b.id).filter(|_| frame(e)) {
+            owners.insert(b.id.as_str(), *i);
+        }
+    }
+    let included: HashSet<_> = following
+        .iter()
+        .filter(|e| frame(e))
+        .map(|e| e.base().id.as_str())
+        .collect();
+    let mut queue: Vec<_> = following
+        .iter()
+        .filter(|e| {
+            frame(e)
+                && !e
+                    .base()
+                    .container_id
+                    .as_deref()
+                    .is_some_and(|p| included.contains(p))
+        })
+        .collect();
+    // 先从最外层出发，防止同时选中的内框被移动两次。
+    while let Some(parent) = queue.pop() {
+        let id = parent.base().id.as_str();
+        let Some(&owner) = owners.get(id) else {
+            continue;
+        };
+        for child in children.remove(id).unwrap_or_default() {
+            if !direct(parent, child) {
+                continue;
+            }
+            let key = child.base().id.as_str();
+            owners.insert(key, owner);
+            if frame(child) {
+                queue.push(child);
+            }
+        }
+    }
+    let mut absorbed = HashSet::new();
+    for e in &following {
+        let owner = match e {
+            Element::Connector(c) => {
+                let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
+                    (&c.start, &c.end)
+                else {
+                    continue;
+                };
+                owners
+                    .get(a.as_str())
+                    .filter(|i| Some(*i) == owners.get(b.as_str()))
+            }
+            _ => owners.get(e.base().id.as_str()),
+        };
+        let Some(&owner) = owner else { continue };
+        let id = &e.base().id;
+        if let Some(&own) = slots.get(id) {
+            if own == owner {
+                continue;
+            }
+            absorbed.insert(own);
+        }
+        units[owner].ids.push(id.clone());
+    }
+    units
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, u)| (!absorbed.contains(&i)).then_some(u))
+        .collect()
+}
+
 /// 只合并同层显式绑定，不按空间重叠推断。先按原有组合归并，再沿父子关系
 /// 收拢排列单元。用迭代遍历避免深层嵌套或异常循环造成递归溢出。
 pub(super) fn layout_units<'a>(
@@ -458,6 +564,52 @@ mod tests {
         )
         .unwrap();
         change.apply(doc).unwrap();
+    }
+
+    #[test]
+    fn arranging_a_container_moves_the_whole_tree_once() {
+        use super::super::geom::Bounds;
+        let mut doc = sample();
+        bind(&mut doc);
+        for ids in [&["outer"][..], &["node", "outer", "inner", "peer"][..]] {
+            let page = &doc.pages[0];
+            let units = ops::translation_units(page, ids).unwrap();
+            assert_eq!(units.len(), 1);
+            assert_eq!(units[0].ids.len(), 4);
+            let change = ops::align_to_bounds(
+                page,
+                ids,
+                ops::Alignment::Left,
+                Bounds::from_rect(50., 0., 500., 500.),
+            )
+            .unwrap();
+            let mut next = doc.clone();
+            change.apply(&mut next).unwrap();
+            for (i, e) in next.pages[0].elements.iter().enumerate() {
+                assert_eq!(
+                    e.base().x,
+                    page.elements[i].base().x + if i < 4 { 50. } else { 0. }
+                );
+                assert_eq!(e.base().y, page.elements[i].base().y);
+            }
+        }
+        let mut moved = doc.clone();
+        ops::position_elements(&doc.pages[0], &["outer"], None, Some(250.), true)
+            .apply(&mut moved)
+            .unwrap();
+        assert_eq!(moved.pages[0].elements[2].base().y, 210.);
+        let mut spaced = doc.clone();
+        ops::set_gap(
+            &doc.pages[0],
+            &["outside", "inner", "outer"],
+            ops::DistributeAxis::Horizontal,
+            40.,
+        )
+        .unwrap()
+        .apply(&mut spaced)
+        .unwrap();
+        assert_eq!(spaced.pages[0].elements[4].base().x, 440.);
+        assert_eq!(spaced.pages[0].elements[1], doc.pages[0].elements[1]);
     }
 
     #[test]

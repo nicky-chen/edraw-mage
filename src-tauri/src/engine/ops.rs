@@ -1262,11 +1262,27 @@ fn axis_range(bounds: Bounds, axis: DistributeAxis) -> (f64, f64) {
     }
 }
 
-pub fn selection_gaps(bases: &[ElementBase]) -> (Option<f64>, Option<f64>) {
+pub fn translation_units(page: &Page, ids: &[&str]) -> AppResult<Vec<ArrangeUnit>> {
+    Ok(super::containers::translation_units(
+        page,
+        arrange_units(page, ids)?,
+    ))
+}
+
+pub fn selection_gaps(
+    page: &Page,
+    bases: &[ElementBase],
+) -> (Option<f64>, Option<f64>, Option<u32>) {
     if bases.len() < 2 {
-        return (None, None);
+        return (None, None, None);
     }
-    let units = presented_units(bases);
+    let raw = presented_units(bases);
+    let count = raw.len();
+    let units = if bases.iter().any(|b| b.container_id.is_some()) {
+        super::containers::translation_units(page, raw)
+    } else {
+        raw
+    };
     let gap = |axis| {
         let mut ranges: Vec<_> = units.iter().map(|u| axis_range(u.bounds, axis)).collect();
         ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1278,6 +1294,7 @@ pub fn selection_gaps(bases: &[ElementBase]) -> (Option<f64>, Option<f64>) {
     (
         gap(DistributeAxis::Horizontal),
         gap(DistributeAxis::Vertical),
+        (count != units.len()).then_some(units.len() as u32),
     )
 }
 
@@ -1286,7 +1303,7 @@ pub fn set_gap(page: &Page, ids: &[&str], axis: DistributeAxis, gap: f64) -> App
     if !gap.is_finite() || gap.abs() > MAX_ELEMENT_SIZE {
         return Err(AppError::InvalidInput("间距超出范围".into()));
     }
-    let mut units = arrange_units(page, ids)?;
+    let mut units = translation_units(page, ids)?;
     units.sort_by(|a, b| {
         axis_range(a.bounds, axis)
             .0
@@ -1310,7 +1327,7 @@ pub fn set_gap(page: &Page, ids: &[&str], axis: DistributeAxis, gap: f64) -> App
 /// 把一组元素对齐到它们共同包围盒的目标线。组合按整组算一个单元（见 [`arrange_units`]），
 /// 成员一起平移；按呈现几何（旋转后的包围盒、连接线的路线）算位移。
 pub fn align_elements(page: &Page, ids: &[&str], alignment: Alignment) -> AppResult<ChangeSet> {
-    let bounds = arrange_units(page, ids)?
+    let bounds = translation_units(page, ids)?
         .into_iter()
         .map(|unit| unit.bounds)
         .reduce(Bounds::union)
@@ -1328,7 +1345,7 @@ pub fn align_to_bounds(
     alignment: Alignment,
     bounds: super::geom::Bounds,
 ) -> AppResult<ChangeSet> {
-    let units = arrange_units(page, ids)?;
+    let units = translation_units(page, ids)?;
     if units.is_empty() {
         return Err(AppError::InvalidInput(
             "对齐需要至少选中一个元素".to_string(),
@@ -1437,7 +1454,7 @@ pub fn distribute_with(
     basis: Option<DistributeBasis>,
     span: Option<(f64, f64)>,
 ) -> AppResult<ChangeSet> {
-    let units = arrange_units(page, ids)?;
+    let units = translation_units(page, ids)?;
     if units.len() < 3 {
         return Err(AppError::InvalidInput(
             "等距分布需要至少选中三个元素（组合算一个）".to_string(),
@@ -1635,7 +1652,7 @@ fn apply_size(base: &mut ElementBase, new_w: f64, new_h: f64) -> bool {
 
 /// 改一个元素的宽高（就地改 `base`）：
 /// - 两个维度都给：各用各的；`keep_ratio` 为真时以宽度为基准，高度按这个元素原来的比例算；
-/// - 只给一个维度：另一个按这个元素原来的比例算；
+/// - 只给一个维度：锁定比例时推算另一维，否则另一维不变；
 /// - 都没给：不动。
 ///
 /// 锚点见 [`apply_size`]。返回有没有改。
@@ -1671,8 +1688,8 @@ pub fn set_element_size(
     let (new_w, new_h) = match (width, height) {
         (Some(w), Some(_)) if keep_ratio => (w, w / ratio),
         (Some(w), Some(h)) => (w, h),
-        (Some(w), None) => (w, w / ratio),
-        (None, Some(h)) => (h * ratio, h),
+        (Some(w), None) => (w, if keep_ratio { w / ratio } else { base.height }),
+        (None, Some(h)) => (if keep_ratio { h * ratio } else { base.width }, h),
         (None, None) => return false,
     };
     let (new_w, new_h) = (
@@ -1689,7 +1706,7 @@ pub fn resize_elements(
     ids: &[&str],
     width: Option<f64>,
     height: Option<f64>,
-    keep_ratio: bool,
+    keep_ratio: Option<bool>,
 ) -> AppResult<ChangeSet> {
     if width.is_none() && height.is_none() {
         return Ok(ChangeSet::default());
@@ -1699,18 +1716,34 @@ pub fn resize_elements(
             return Err(AppError::InvalidInput("宽高必须是有限数字".to_string()));
         }
     }
+    let single = width.is_none() || height.is_none();
     let updated = super::table::transform_boxes(page, ids, None, |base| {
-        set_element_size(base, width, height, keep_ratio)
+        let (w, h) = (base.width, base.height);
+        if !set_element_size(base, width, height, keep_ratio.unwrap_or(single)) {
+            return false;
+        }
+        // 旧请求和双轴指定尺寸保留原锚点。旋转图形已由 apply_size 保持中心。
+        if single && keep_ratio.is_some() && base.rotation % 360.0 == 0.0 {
+            base.x += (w - base.width) / 2.;
+            base.y += (h - base.height) / 2.;
+        }
+        true
     });
     update_elements(page, &updated)
 }
 
-/// 设置位置：把 `ids` 里元素的呈现包围盒的左上角挪到页面坐标 `(x, y)`；没给的维度不动
+/// 设置位置：将参与元素呈现包围盒的中心或左上角移到页面坐标 `(x, y)`；没给的维度不动
 /// （整体平移，成员的相对位置不变）。`ids` 在页面上没有元素时空变更。
 ///
 /// 遵守保护清单（整组操作的口径）：水平 / 垂直位置被锁的单元在那一维不动（位移按全部 `ids`
 /// 的包围盒算，见上）。
-pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f64>) -> ChangeSet {
+pub fn position_elements(
+    page: &Page,
+    ids: &[&str],
+    x: Option<f64>,
+    y: Option<f64>,
+    centered: bool,
+) -> ChangeSet {
     if x.is_none() && y.is_none() {
         return ChangeSet::default();
     }
@@ -1724,8 +1757,13 @@ pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f6
     let Some(bounds) = union_bounds(&selected) else {
         return ChangeSet::default();
     };
-    let dx = x.map_or(0.0, |x| x - bounds.min_x);
-    let dy = y.map_or(0.0, |y| y - bounds.min_y);
+    let anchor = if centered {
+        bounds.center()
+    } else {
+        Point::new(bounds.min_x, bounds.min_y)
+    };
+    let dx = x.map_or(0.0, |x| x - anchor.x);
+    let dy = y.map_or(0.0, |y| y - anchor.y);
     if dx == 0.0 && dy == 0.0 {
         return ChangeSet::default();
     }
@@ -1735,6 +1773,7 @@ pub fn position_elements(page: &Page, ids: &[&str], x: Option<f64>, y: Option<f6
         .filter(|element| ids.contains(&element.base().id.as_str()))
         .cloned()
         .collect();
+    let selected = super::containers::with_contents(page, selected);
     let allow_x = unit_permissions(&selected, ProtectionAspect::X);
     let allow_y = unit_permissions(&selected, ProtectionAspect::Y);
     let moved: Vec<Element> = selected
@@ -1782,8 +1821,8 @@ pub fn match_geometry(
     };
     let updated = super::table::transform_boxes(page, ids, Some(reference), |base| match what {
         SameWhat::Size => set_element_size(base, Some(target.width), Some(target.height), false),
-        SameWhat::Width => set_element_size(base, Some(target.width), Some(base.height), false),
-        SameWhat::Height => set_element_size(base, Some(base.width), Some(target.height), false),
+        SameWhat::Width => set_element_size(base, Some(target.width), None, false),
+        SameWhat::Height => set_element_size(base, None, Some(target.height), false),
         SameWhat::Angle => {
             if base.protects(ProtectionAspect::Rotation) {
                 return false;
@@ -3119,6 +3158,43 @@ mod tests {
             (50.0, 10.0),
             "锁定的成员不动"
         );
+    }
+
+    #[test]
+    fn align_bound_frame_moves_internal_bends_without_changing_glue() {
+        let (mut doc, _) = doc_at(&[("box", 0., 0.), ("a", 20., 20.), ("b", 70., 60.)]);
+        let page = &mut doc.pages[0];
+        let Element::Shape(frame) = &mut page.elements[0] else {
+            unreachable!()
+        };
+        frame.shape = ShapeKind::Container;
+        frame.base.width = 120.;
+        frame.base.height = 100.;
+        for e in &mut page.elements[1..] {
+            crate::engine::protection::base_mut(e).container_id = Some("box".into());
+        }
+        let mut edge = connector("ab", "a", Point::new(70., 65.), Point::new(45., 25.));
+        let Element::Connector(c) = &mut edge else {
+            unreachable!()
+        };
+        c.end = Endpoint::Port {
+            element_id: "b".into(),
+            port: PortRef::Index { index: 3 },
+        };
+        let end = c.end.clone();
+        page.elements.push(edge);
+        let step = align_to_bounds(
+            page,
+            &["box", "a", "ab"],
+            Alignment::Top,
+            Bounds::from_rect(0., 50., 300., 200.),
+        )
+        .unwrap();
+        step.apply(&mut doc).unwrap();
+        let line = as_connector(&doc.pages[0].elements[3]);
+        assert_eq!(line.end, end);
+        assert_eq!(line.waypoints, [Point::new(45., 75.)]);
+        assert_eq!((y_of(&doc, "a"), y_of(&doc, "b")), (70., 110.));
     }
 
     #[test]

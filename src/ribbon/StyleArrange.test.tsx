@@ -1153,6 +1153,21 @@ describe("排列 · 对齐与分布", () => {
     asGroup.unmount();
   });
 
+  it("按保护轴分别判断对齐、指定间距和分布，容器成员不占独立位置", () => {
+    const items = [shape({protection: {x: true} as RenderItem["protection"]}), shape({id:"second"}), shape({id:"third"})];
+    const first = setup(items);
+    fireEvent.click(button("对齐"));
+    expect(menuItem("水平等间距")).toBeDisabled();
+    expect(menuItem("垂直等间距")).toBeEnabled();
+    expect(screen.getByRole("textbox",{name:"横向间距"})).toBeEnabled();
+    first.unmount();
+    setup(items,{selection: {arrange_count:1}});
+    fireEvent.click(button("对齐"));
+    expect(screen.getByRole("checkbox",{name:"相对页面"})).toBeChecked();
+    expect(menuItem("垂直等间距")).toBeDisabled();
+    expect(screen.getByRole("textbox",{name:"横向间距"})).toBeDisabled();
+  });
+
   it("三个单元按基准线或间隙等距，可切换为相对页面", () => {
     const actions = setup([shape(), shape({ id: "s2", x: 300 }), shape({ id: "s3", x: 500 })]);
     fireEvent.click(button("对齐"));
@@ -1160,16 +1175,16 @@ describe("排列 · 对齐与分布", () => {
     expect(
       distribute.getAllByRole("menuitem").map((node) => node.getAttribute("aria-label")),
     ).toEqual([
-      "水平等间距（以左边线为基准）",
-      "水平等间距（以中线为基准）",
-      "水平等间距（以右边线为基准）",
-      "水平等间距",
+      "垂直等间距",
       "垂直等间距（以上边线为基准）",
       "垂直等间距（以中线为基准）",
       "垂直等间距（以下边线为基准）",
-      "垂直等间距",
+      "水平等间距",
+      "水平等间距（以左边线为基准）",
+      "水平等间距（以中线为基准）",
+      "水平等间距（以右边线为基准）",
     ]);
-    fireEvent.click(distribute.getAllByRole("menuitem")[0] as HTMLElement);
+    fireEvent.click(distribute.getByRole("menuitem", { name: "水平等间距（以左边线为基准）" }));
     expect(actions.arrange).toHaveBeenLastCalledWith({
       kind: "distribute",
       axis: "horizontal",
@@ -1178,7 +1193,7 @@ describe("排列 · 对齐与分布", () => {
     });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     fireEvent.click(button("对齐"));
-    fireEvent.click(sections()[1].getAllByRole("menuitem")[6] as HTMLElement);
+    fireEvent.click(sections()[1].getByRole("menuitem", { name: "垂直等间距（以下边线为基准）" }));
     expect(actions.arrange).toHaveBeenLastCalledWith({
       kind: "distribute",
       axis: "vertical",
@@ -1190,7 +1205,7 @@ describe("排列 · 对齐与分布", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "相对页面" }));
     const pageDistribute = sections()[1];
     expect(pageDistribute.getAllByRole("menuitem")).toHaveLength(8);
-    fireEvent.click(pageDistribute.getAllByRole("menuitem")[0] as HTMLElement);
+    fireEvent.click(pageDistribute.getByRole("menuitem", { name: "水平等间距（以左边线为基准）" }));
     expect(actions.arrange).toHaveBeenLastCalledWith({
       kind: "distribute",
       axis: "horizontal",
@@ -1215,20 +1230,27 @@ describe("排列 · 大小弹层", () => {
     fireEvent.keyDown(input, { key: "Enter" });
   };
 
+  it("纵横比受保护时显示锁定，不能用面板解锁", () => {
+    setup([shape({protection: {aspect: true} as RenderItem["protection"]})]);
+    fireEvent.click(button("大小"));
+    expect(menuItem("锁定纵横比")).toHaveAttribute("aria-pressed", "true");
+    expect(menuItem("锁定纵横比")).toBeDisabled();
+  });
+
   it("局部选格回显整表尺寸和位置，不能通过工具栏拆散表格", () => {
     setup([shape({group_id: "table", table_cell:{row:1,col:1,widths:[90],heights:[36]}})], {
-      selection: { group_actions: [false, false], table_metrics: [{ x: 80, y: 92 }, 180, 72] },
+      selection: { group_actions: [false, false], table_metrics: [{ x: 80, y: 92 }, 180, 72], arrange_center: { x: 170, y: 128 } },
     });
     expect(button("组合")).toBeDisabled();
     fireEvent.click(button("大小"));
     fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
     expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("180");
     expect(screen.getByRole("textbox", { name: "高度" })).toHaveValue("72");
-    expect(screen.getByRole("textbox", { name: "X" })).toHaveValue("80");
-    expect(screen.getByRole("textbox", { name: "Y" })).toHaveValue("92");
+    expect(screen.getByRole("textbox", { name: "X" })).toHaveValue("170");
+    expect(screen.getByRole("textbox", { name: "Y" })).toHaveValue("128");
   });
 
-  it("回显：宽高与角度取回显对象（选择集末尾），位置取选区外接框的左上角", () => {
+  it("回显：宽高与角度取回显对象（选择集末尾），位置取选区外接框的中心", () => {
     const actions = setup(duo({ x: 300, y: 240, rotation: 30 }));
     fireEvent.click(button("大小"));
     expect(screen.getByRole("textbox", { name: "宽度" })).toHaveValue("42.33");
@@ -1238,10 +1260,10 @@ describe("排列 · 大小弹层", () => {
     expect(actions.arrange).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "高度" })).toHaveValue("80");
     expect(screen.getByRole("textbox", { name: "角度" })).toHaveValue("30");
-    expect(screen.getByRole("textbox", { name: "X" })).toHaveValue("100");
-    expect(screen.getByRole("textbox", { name: "Y" })).toHaveValue("100");
+    expect(screen.getByRole("textbox", { name: "X" })).toHaveValue("260");
+    expect(screen.getByRole("textbox", { name: "Y" })).toHaveValue("140");
     expect(within(menu("大小")).getByRole("group", { name: "大小 (pt)" })).toBeInTheDocument();
-    expect(within(menu("大小")).getByRole("group", { name: "位置" })).toBeInTheDocument();
+    expect(within(menu("大小")).getByRole("group", { name: "中心位置" })).toBeInTheDocument();
     expect(within(menu("大小")).getByRole("group", { name: "旋转" })).toBeInTheDocument();
   });
 
@@ -1250,14 +1272,14 @@ describe("排列 · 大小弹层", () => {
     fireEvent.click(button("大小"));
     fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
     commit("宽度", "200.5");
-    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_size", width: 200.5 });
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_size", keep_ratio: false, width: 200.5 });
     commit("高度", "0");
     // 收到下限 1
-    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_size", height: 1 });
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_size", keep_ratio: false, height: 1 });
     commit("X", "250");
-    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_position", x: 250 });
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_center", x: 250 });
     commit("Y", "120");
-    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_position", y: 120 });
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_center", y: 120 });
     commit("角度", "45");
     expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "set_rotation", degrees: 45 });
     // 弹层不收（可以连续改）

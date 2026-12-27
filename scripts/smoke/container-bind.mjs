@@ -97,6 +97,23 @@ try {
     const bound = await fire("arrange", () => item("绑定内部对象").click());
     assert.equal(bound.selection.bound_members, 2);
     assert.equal(bound.history.undo.length, before.history.undo.length + 1);
+    // 实际执行页面对齐，框内两层成员和手动分开的内部线保持局部形状，跨框线只移动一端。
+    await p.locator('[data-ribbon-tab="home"]').getByRole("button", {name:"对齐", exact:true}).click();
+    const aligned = await fire("arrange", () => item("左对齐").click());
+    const dxAlign = get(aligned, outer).x - get(bound, outer).x;
+    assert(dxAlign < -1);
+    for (const id of [inner, leaf, peer, ...wires]) {
+      close(get(aligned, id).x - get(bound, id).x, dxAlign);
+      close(get(aligned, id).y, get(bound, id).y);
+    }
+    for (const id of wires) assert.equal(get(aligned, id).path, get(bound, id).path);
+    assert.deepEqual(get(aligned, external), get(bound, external));
+    close(get(aligned, crossing).ends[0].x - get(bound, crossing).ends[0].x, dxAlign);
+    assert.deepEqual(get(aligned, crossing).ends[1], get(bound, crossing).ends[1]);
+    await p.locator("[data-canvas-viewport]").focus();
+    const undoAlign = await undo();
+    assert.deepEqual(undoAlign.items, bound.items);
+    assert.deepEqual(undoAlign.selection.ids, [outer]);
     const step = await key("ArrowRight", "arrange");
     const delta = get(step, outer).x - get(before, outer).x;
     assert(delta > 0);

@@ -2,7 +2,7 @@ import { commandKeys } from "@/lib/shortcuts";
 import {pasteCaps, allowsStyle, canEditText, clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
-import { alignmentTarget, ALIGNMENTS, REORDERS } from "@/lib/arrangeCommands";
+import { alignmentTarget, ALIGNMENTS, REORDERS, canArrange } from "@/lib/arrangeCommands";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import { ARROWHEADS, shortcutLabel as arrangeKeys, type ShortcutId } from "@/lib/styleOptions";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
@@ -379,7 +379,7 @@ export function buildElementMenu({
           kind: "align",
           alignment,
           target: alignmentTarget(grouping),
-        }, !grouping.align, key),
+        }, !canArrange(scene, { kind: "align", alignment, target: alignmentTarget(grouping) }), key),
       ),
     },
     {

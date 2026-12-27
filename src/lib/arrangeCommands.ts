@@ -1,4 +1,4 @@
-import { arrangeCaps, canReorder, selectionCaps, type ArrangeCaps } from "./selectionCaps";
+import { arrangeCaps, canReorder, movableUnits, selectionCaps, type ArrangeCaps } from "./selectionCaps";
 import { matchesShortcut, type ShortcutEvent, type ShortcutId } from "./styleOptions";
 import type { ArrangeAction } from "./types/bindings/ArrangeAction";
 import type { SceneDto } from "./types/bindings/SceneDto";
@@ -22,6 +22,10 @@ export const ALIGNMENTS = [
   ["middle", "alignMiddle"],
   ["bottom", "alignBottom"],
 ] as const;
+
+export function alignmentAxis(alignment: (typeof ALIGNMENTS)[number][0]) {
+  return alignment === "left" || alignment === "center" || alignment === "right" ? "x" : "y";
+}
 
 export const REORDERS = [
   ["to_front", "toFront", "bringToFront"],
@@ -100,11 +104,12 @@ export function canArrange(scene: SceneDto | null, action: ArrangeAction) {
     case "flip":
       return caps.flip;
     case "rotate":
-      return caps.rotate;
+      return caps.rotate && movableUnits(selection, "rotation") > 0;
     case "align":
-      return action.target === "selection" ? caps.alignToSelection : caps.align;
+      return (action.target === "selection" ? caps.alignToSelection : caps.align)
+        && movableUnits(selection, alignmentAxis(action.alignment)) > 0;
     case "distribute":
-      return caps.distribute;
+      return caps.distribute && movableUnits(selection, action.axis === "horizontal" ? "x" : "y") >= 3;
     case "replace_shape":
       return caps.replaceShape;
     default:

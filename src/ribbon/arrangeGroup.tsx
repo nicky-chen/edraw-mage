@@ -1,5 +1,5 @@
 import { isMacPlatform as isMac, commandKeys } from "@/lib/shortcuts";
-import { alignmentTarget, ALIGNMENTS } from "@/lib/arrangeCommands";
+import { alignmentAxis, alignmentTarget, ALIGNMENTS } from "@/lib/arrangeCommands";
 import { preferences } from "@/preferences";
 import { useState, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -20,6 +20,8 @@ import {
   canReorder,
   canMatch,
   canMeasure,
+  movableUnits,
+  ratioProtected,
   sizeFocus,
   protectionTargets,
   arrangeCaps,
@@ -101,16 +103,16 @@ function FieldSet({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** 等距分布：每个轴向依次为开头、中线、末端、等间隙。 */
+/** 与下方间距输入同序。每行先放等间隙，再放三种基准线。 */
 const DISTRIBUTE: readonly [DistributeAxis, DistributeBasis | undefined, string, string][] = [
-  ["horizontal", "start", "distributeH", "distributeByLeft"],
-  ["horizontal", "center", "distributeH", "distributeByCenter"],
-  ["horizontal", "end", "distributeH", "distributeByRight"],
-  ["horizontal", undefined, "distributeH", ""],
+  ["vertical", undefined, "distributeV", ""],
   ["vertical", "start", "distributeV", "distributeByTop"],
   ["vertical", "center", "distributeV", "distributeByCenter"],
   ["vertical", "end", "distributeV", "distributeByBottom"],
-  ["vertical", undefined, "distributeV", ""],
+  ["horizontal", undefined, "distributeH", ""],
+  ["horizontal", "start", "distributeH", "distributeByLeft"],
+  ["horizontal", "center", "distributeH", "distributeByCenter"],
+  ["horizontal", "end", "distributeH", "distributeByRight"],
 ];
 
 const SAME = [
@@ -127,6 +129,8 @@ export function AlignPopup({ caps, floating = false }: { caps: ArrangeCaps; floa
   const { scene, arrange } = useEditorActions();
   const [page, setPage] = useState(false);
   const target = page ? "page" : alignmentTarget(caps);
+  const selection = selectionCaps(scene);
+  const counts = { horizontal: movableUnits(selection, "x"), vertical: movableUnits(selection, "y") };
   return (
     <PopupBody className="flex flex-col gap-3 px-2 py-1.5 text-menu">
       <FieldSet title={m("alignSection")}>
@@ -135,7 +139,7 @@ export function AlignPopup({ caps, floating = false }: { caps: ArrangeCaps; floa
             <GridButton
               key={id}
               label={m(id)}
-              disabled={!caps.align}
+              disabled={!caps.align || (alignmentAxis(alignment) === "x" ? counts.horizontal : counts.vertical) === 0}
               onPick={() => arrange({ kind: "align", alignment, target })}
             >
               <Glyph name={id} />
@@ -160,7 +164,7 @@ export function AlignPopup({ caps, floating = false }: { caps: ArrangeCaps; floa
             <GridButton
               key={axis + by}
               label={by ? m(id) + "（" + m(by) + "）" : m(id)}
-              disabled={!caps.distribute}
+              disabled={!caps.distribute || counts[axis] < 3}
               onPick={() => arrange({ kind: "distribute", axis, basis, target })}
             >
               {basis ? (
@@ -191,8 +195,9 @@ export function AlignPopup({ caps, floating = false }: { caps: ArrangeCaps; floa
                   hideLabel
                   suffix="mm"
                   value={toRulerUnit(gap ?? 0, "mm")}
-                  mixed={gap == null}
-                  disabled={!caps.alignToSelection}
+                  inlineUnit
+                  mixed={caps.alignToSelection && gap == null}
+                  disabled={!caps.alignToSelection || counts[axis] < 2}
                   min={toRulerUnit(-ELEMENT_SIZE_MAX, "mm")}
                   max={toRulerUnit(ELEMENT_SIZE_MAX, "mm")}
                   onCommit={(value) =>
@@ -251,8 +256,11 @@ function SizePopup({
   const focus = sizeFocus(sel);
   // 只选了部分单元格时也回显引擎实际调整的整表尺寸。
   const table = actions.scene?.selection?.table_metrics;
-  const origin = sel.items.length > 0 ? actions.scene?.selection?.geometry.bounds : null;
+  const selection = actions.scene?.selection;
+  const center = selection?.arrange_center ?? selection?.geometry.center;
+  const protectedRatio = ratioProtected(sel);
   const { keepRatio, setKeepRatio } = actions;
+  const linked = keepRatio || protectedRatio;
   const [options, setOptions] = useState(readDisplay);
   const { unit, precision, remember } = options;
   const update = (patch: Partial<DisplayOptions>) => {
@@ -275,6 +283,8 @@ function SizePopup({
           label={label}
           hideLabel
           value={toRulerUnit(raw, unit)}
+          inlineUnit
+          suffix={unit}
           precision={precision}
           min={size ? toRulerUnit(ELEMENT_SIZE_MIN, unit) : undefined}
           max={size ? toRulerUnit(ELEMENT_SIZE_MAX, unit) : undefined}
@@ -284,7 +294,7 @@ function SizePopup({
             if (size)
               onSize({
                 [field]: Math.max(ELEMENT_SIZE_MIN, Math.min(ELEMENT_SIZE_MAX, pt)),
-                ...(keepRatio ? { keep_ratio: true } : {}),
+                keep_ratio: keepRatio,
               });
             else onPosition({ [field]: pt });
           }}
@@ -304,12 +314,12 @@ function SizePopup({
             role="menuitem"
             title={a("lockRatio")}
             aria-label={a("lockRatio")}
-            aria-pressed={keepRatio}
-            disabled={!canMeasure(sel, "width", false) && !canMeasure(sel, "height", false)}
+            aria-pressed={linked}
+            disabled={protectedRatio || (!canMeasure(sel, "width", false) && !canMeasure(sel, "height", false))}
             onClick={() => setKeepRatio(!keepRatio)}
             className={cn(
               "flex h-6 w-6 items-center justify-center rounded-sm hover:bg-menu-hover",
-              keepRatio && "bg-accent text-primary",
+              linked && "bg-accent text-primary",
             )}
           >
             <Glyph name="linkRatio" />
@@ -319,8 +329,8 @@ function SizePopup({
       </FieldSet>
       <FieldSet title={a("position")}>
         <div className="flex justify-between">
-          {measure("x", table?.[0].x ?? origin?.min_x ?? 0)}
-          {measure("y", table?.[0].y ?? origin?.min_y ?? 0)}
+          {measure("x", center?.x ?? 0)}
+          {measure("y", center?.y ?? 0)}
         </div>
       </FieldSet>
       <div role="group" aria-label={a("rotation")} className="flex items-center justify-between">
@@ -602,7 +612,7 @@ function useArrangementMenus(compact: boolean) {
             caps={caps}
             sel={sel}
             onSize={(size) => arrange({ kind: "set_size", ...size })}
-            onPosition={(position) => arrange({ kind: "set_position", ...position })}
+            onPosition={(position) => arrange({ kind: "set_center", ...position })}
             onRotation={(degrees) => arrange({ kind: "set_rotation", degrees })}
             onMakeSame={(what) => arrange({ kind: "make_same", what })}
           />
@@ -706,7 +716,7 @@ export function ArrangeGroup() {
               <TransformButton
                 key={id}
                 name={id}
-                disabled={!caps.rotate}
+                disabled={movableUnits(sel, "rotation") === 0}
                 run={() =>
                   arrange({
                     kind: "rotate",

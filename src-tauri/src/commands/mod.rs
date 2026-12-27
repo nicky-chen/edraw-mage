@@ -242,9 +242,19 @@ pub(crate) fn commit_change_as(
 
 pub(crate) fn commit_change_with(
     editor: &mut Editor,
+    change: ChangeSet,
+    merge_key: Option<String>,
+    kind: Option<HistoryKind>,
+) -> AppResult<()> {
+    commit_change_record(editor, change, merge_key, kind, false)
+}
+
+fn commit_change_record(
+    editor: &mut Editor,
     mut change: ChangeSet,
     merge_key: Option<String>,
     kind: Option<HistoryKind>,
+    preserve_selection: bool,
 ) -> AppResult<()> {
     edit::abandon_gesture(editor);
     if change.is_empty() {
@@ -277,10 +287,12 @@ pub(crate) fn commit_change_with(
     change.apply(&mut editor.doc)?;
     if let Some(id) = draft {
         editor.history.commit_text_draft(change, id);
-    } else if matches!(
-        kind,
-        HistoryKind::ArrangeAlign | HistoryKind::ArrangeDistribute
-    ) {
+    } else if preserve_selection
+        || matches!(
+            kind,
+            HistoryKind::ArrangeAlign | HistoryKind::ArrangeDistribute
+        )
+    {
         editor
             .history
             .commit_arrangement(change, kind, count, &editor.selection);
@@ -651,7 +663,7 @@ fn scene_frame(
         } else {
             ops::reorder_limits(page, &selected)
         };
-        let (horizontal_gap, vertical_gap) = ops::selection_gaps(&bases);
+        let (horizontal_gap, vertical_gap, arrange_count) = ops::selection_gaps(page, &bases);
         let (bound_ends, bend_handle) = match selected.as_slice() {
             [Element::Connector(line)] => {
                 use crate::engine::model::{ConnectorKind, Endpoint};
@@ -707,6 +719,25 @@ fn scene_frame(
             _ => None,
         };
         Some(SelectionBox {
+            arrange_count,
+            arrange_center: if editor.gesture.is_none()
+                && (movable.len() != selected.len()
+                    || selected.iter().any(|e| e.base().group_id.is_some()))
+            {
+                let ids: HashSet<_> = arrange::expanded_selection(page, editor)
+                    .into_iter()
+                    .collect();
+                page.elements
+                    .iter()
+                    .filter(|e| {
+                        ids.contains(&e.base().id) && !crate::engine::layers::is_locked(page, e)
+                    })
+                    .map(|e| crate::engine::geom::element_bounds(&presented_base(page, e)))
+                    .reduce(Bounds::union)
+                    .map(|bounds| bounds.center())
+            } else {
+                None
+            },
             match_symbol: match selected.as_slice() {
                 [element]
                     if editor.gesture.is_none() && arrange::can_match_symbol(page, element) =>

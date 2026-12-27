@@ -93,6 +93,86 @@ try {
     const mm = 72 / 25.4;
     near(fromMenu.items[1].x + fromMenu.items[1].width, doc.page.width - padding.right * mm);
     await undo(single);
+    // 检查真实输入落点。内容变化、选区和撤销分别断言，避免按钮仅能点击。
+    const popup = async (name) => {
+      await p.locator('[data-ribbon-tab="home"]').getByRole("button", { name, exact: true }).click();
+      const menu = p.getByRole("menu", { name, exact: true });
+      await menu.waitFor();
+      return menu;
+    };
+    const item = (menu, name) => menu.getByRole("menuitem", { name, exact: true });
+    const input = (menu, name) => menu.getByRole("textbox", { name, exact: true });
+    const set = async (menu, name, value) => {
+      const field = input(menu, name);
+      await field.fill(String(value));
+      return act("arrange", () => field.press("Enter"));
+    };
+    const sizePanel = async () => {
+      const menu = await popup("大小");
+      await menu.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
+      return menu;
+    };
+    const initial = original.items[1];
+    const center = single.selection.geometry.center;
+    for (const [name, axis, value] of [["X", "x", 237.5], ["Y", "y", 256.25]]) {
+      const menu = await sizePanel();
+      assert(Math.abs(Number(await input(menu, name).inputValue()) - center[axis]) < 0.006);
+      const scene = await set(menu, name, value);
+      near(scene.selection.geometry.center[axis], value);
+      const other = axis === "x" ? "y" : "x";
+      near(scene.items[1][other], initial[other]);
+      near(Number(await input(menu, name).inputValue()), value);
+      await p.keyboard.press("Escape");
+      await undo(single);
+    }
+    for (const linked of [false, true]) {
+      for (const [name, axis, value] of [["宽度", "width", 145], ["高度", "height", 90]]) {
+        const menu = await sizePanel();
+        const lock = item(menu, "锁定纵横比");
+        if ((await lock.getAttribute("aria-pressed")) !== String(linked)) await lock.click();
+        const scene = await set(menu, name, value);
+        const other = axis === "width" ? "height" : "width";
+        near(scene.items[1][axis], value);
+        near(scene.items[1][other], initial[other] * (linked ? value / initial[axis] : 1));
+        near(scene.selection.geometry.center.x, center.x);
+        near(scene.selection.geometry.center.y, center.y);
+        await p.keyboard.press("Escape");
+        await undo(single);
+      }
+    }
+    for (const [title, label, field, expected] of [
+      ["翻转", "水平翻转", "flip_h", true],
+      ["翻转", "垂直翻转", "flip_v", true],
+      ["旋转", "顺时针旋转 90°", "rotation", 90],
+      ["旋转", "逆时针旋转 90°", "rotation", 270],
+    ]) {
+      const menu = await popup(title);
+      const scene = await act("arrange", () => item(menu, label).click());
+      assert.equal(scene.items[1][field], expected, label);
+      near(scene.selection.geometry.center.x, center.x);
+      near(scene.selection.geometry.center.y, center.y);
+      await undo(single);
+    }
+    for (const [name, index] of [["置于顶层", 2], ["置于底层", 0], ["上移一层", 2], ["下移一层", 0]]) {
+      const menu = await popup("位置");
+      const scene = await act("arrange", () => item(menu, name).click());
+      assert.equal(scene.items[index].id, initial.id);
+      assert.deepEqual(scene.items[index], initial);
+      await undo(single);
+    }
+    const angleMenu = await popup("旋转");
+    const rotated = await set(angleMenu, "角度", -27);
+    near(rotated.items[1].rotation, 333);
+    await p.keyboard.press("Escape");
+    const rotatedSelection = await key("selection_all", "a");
+    const same = await sizePanel();
+    const straightened = await act("arrange", () => item(same, "相同角度").click());
+    assert(straightened.items.every(shape => shape.rotation === 0));
+    const restoredAngles = await key("undo", "z");
+    assert.deepEqual(restoredAngles.items, rotatedSelection.items);
+    assert.deepEqual(restoredAngles.selection.ids, rotatedSelection.selection.ids);
+    await undo(single);
+    console.log("中心坐标、独立宽高、等比缩放、双向翻转、旋转、相同角度及四种层级通过");
     const axes = [
       ["x", "width", ["左对齐", "水平居中", "右对齐"], "水平等间距", ["左边线", "中线", "右边线"]],
       [
@@ -144,6 +224,29 @@ try {
       }
     }
     const all = await key("selection_all", "a");
+    for (const label of ["等宽", "等高", "相同大小"]) {
+      const menu = await sizePanel();
+      const scene = await act("arrange", () => item(menu, label).click());
+      const ref = original.items[2];
+      for (const [i, shape] of scene.items.entries()) {
+        near(shape.width, label === "等高" ? original.items[i].width : ref.width);
+        near(shape.height, label === "等宽" ? original.items[i].height : ref.height);
+      }
+      assert.deepEqual(scene.items[2], ref);
+      await undo(all);
+    }
+    for (const [name, axis, dimension] of [["横向间距", "x", "width"], ["纵向间距", "y", "height"]]) {
+      const menu = await popup("对齐");
+      const scene = await set(menu, name, 12.7);
+      near(scene.items[0][axis], original.items[0][axis]);
+      for (const i of [1, 2]) {
+        const prev = scene.items[i - 1];
+        near(scene.items[i][axis] - prev[axis] - prev[dimension], 36);
+      }
+      await p.keyboard.press("Escape");
+      await undo(all);
+    }
+    console.log("等宽、等高、相同大小、指定间距和撤销后保留基准通过");
     for (const [axis, size, , title, by] of axes) {
       for (const [i, basis] of [...by, null].entries()) {
         const label = basis ? title + "（以" + basis + "为基准）" : title;

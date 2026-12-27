@@ -479,7 +479,7 @@
     },
     "arrange": {
       "size": "Size",
-      "position": "Position",
+      "position": "Center position",
       "rotation": "Rotation",
       "lockRatio": "Lock aspect ratio",
       "angle": "Angle",

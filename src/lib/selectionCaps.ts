@@ -33,6 +33,7 @@ export interface SelectionCaps {
   movableCount: number;
   /** 排列单元数：没成组的元素各算一个，一整个组算一个。 */
   unitCount: number;
+  arrangeCount?: number;
   /** 选中的里有成组的元素（选择集总是扩成整组）。 */
   hasGroup: boolean;
   groupActions?: NonNullable<SceneDto["selection"]>["group_actions"];
@@ -79,6 +80,7 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
     imageCount,
     movableCount,
     unitCount: loose + groups.size,
+    arrangeCount: scene?.selection?.arrange_count,
     hasGroup: groups.size > 0,
     groupActions: scene?.selection?.group_actions,
     allLocked: items.length > 0 && movableCount === 0,
@@ -222,9 +224,29 @@ function allowsDimension(item: RenderItem, field: "width" | "height", ratio: boo
   return !p?.[field] && !((ratio || p?.aspect) && (p?.width || p?.height));
 }
 
+/** 移动和相对旋转按组判断，任一成员锁住该轴就不能只移动其余部分。 */
+export function movableUnits(caps: SelectionCaps, field: "x" | "y" | "rotation") {
+  const groups = new Map<string, boolean>();
+  let count = 0;
+  for (const item of caps.items) {
+    if (item.locked || item.layer_locked) continue;
+    const group = item.group_id;
+    const allowed = !item.protection?.[field];
+    if (group) groups.set(group, groups.get(group) !== false && allowed);
+    else if (allowed) count++;
+  }
+  for (const enabled of groups.values()) if (enabled) count++;
+  return Math.min(count, caps.arrangeCount ?? caps.unitCount);
+}
+
+export function ratioProtected(caps: SelectionCaps) {
+  const boxes = caps.items.filter(editableBox);
+  return boxes.length > 0 && boxes.every(item => item.protection?.aspect);
+}
+
 export function canMeasure(caps: SelectionCaps, field: "width" | "height" | "x" | "y", ratio: boolean) {
   if (field === "x" || field === "y")
-    return caps.items.some(item => !item.locked && !item.layer_locked && !item.protection?.[field]);
+    return movableUnits(caps, field) > 0;
   return caps.items.some(item => editableBox(item) && allowsDimension(item, field, ratio));
 }
 
@@ -250,8 +272,8 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     flip: caps.items.some((item) => (item.kind === "shape" || item.kind === "image") && !item.locked && !item.layer_locked),
     rotate: caps.items.some((item) => !item.locked && !item.layer_locked && !item.protection?.rotation),
     align: movable,
-    alignToSelection: movable && caps.unitCount >= 2,
-    distribute: movable && caps.unitCount >= 3,
+    alignToSelection: movable && (caps.arrangeCount ?? caps.unitCount) >= 2,
+    distribute: movable && (caps.arrangeCount ?? caps.unitCount) >= 3,
     size: caps.items.some(editableBox),
     rotation: caps.items.some(item => editableBox(item) && !item.protection?.rotation),
     makeSame: canMatch(caps, "size") || canMatch(caps, "angle"),

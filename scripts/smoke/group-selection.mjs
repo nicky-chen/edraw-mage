@@ -212,8 +212,10 @@ try {
         return act("arrange", () => field(name).press("Enter"));
       };
       const wider = await change("宽度", "200");
-      assert.deepEqual(wider.selection.table_metrics.slice(1), [200, 140]);
-      assert(wider.items.slice(4).every((i) => i.width === 100 && i.height === 70));
+      assert.deepEqual(wider.selection.table_metrics.slice(1), [200, 112]);
+      assert.equal(Number(await field("X").inputValue()), grid.items[4].x + 80);
+      assert.equal(Number(await field("Y").inputValue()), grid.items[4].y + 56);
+      assert(wider.items.slice(4).every((i) => i.width === 100 && i.height === 56));
       const angled = await change("角度", "37");
       assert(angled.items.slice(4).every((i) => i.rotation === 37));
       assert.equal(await field("宽度").inputValue(), "200");
@@ -226,7 +228,8 @@ try {
         const previous = await key("undo", mod + "+z");
         assert.deepEqual(previous.items, expected.items);
       }
-      await select(b2, [b2.id], "selection_set");
+      // 撤销尺寸修改应回到原选格，无须再次点击。
+      assert.deepEqual((await call("scene_get", { zoom: 1 })).selection.ids, [b2.id]);
       const cleared = await key("element_delete", "Delete");
       assert.equal(cleared.items.length, 8);
       assert.equal(cleared.items[7].raw_text, "");

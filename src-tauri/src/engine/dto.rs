@@ -425,6 +425,14 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub match_symbol: Option<String>,
+    // 位置框实际操作的中心。未扩组且全部可移动时沿用 geometry.center。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arrange_center: Option<Point>,
+    // 容器与跟随成员只占一个排列位置，不影响「组合」及其他工具。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arrange_count: Option<u32>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -735,8 +743,8 @@ pub enum ArrangeAction {
         stencil: Option<String>,
     },
     /// 设置大小：选中的形状 / 文本设为给定宽高（pt）；旋转过的元素保持中心不动。
-    /// 只给一个维度时按每个元素自己的比例算另一个；`keep_ratio` 为真时以宽度为基准
-    /// 按各元素的比例算高度（多选时每个元素各自按比例）。旧请求两个维度都给。
+    /// 单轴输入显式传 keep_ratio，保持中心，关时仅改该轴，开时按各自比例联动。
+    /// 未指定开关的单轴旧请求沿用原等比缩放。
     SetSize {
         #[serde(default)]
         #[ts(optional)]
@@ -747,6 +755,15 @@ pub enum ArrangeAction {
         #[serde(default)]
         #[ts(optional)]
         keep_ratio: Option<bool>,
+    },
+    /// 将参与排列的选区中心移到指定坐标，没给的维度不动。
+    SetCenter {
+        #[serde(default)]
+        #[ts(optional)]
+        x: Option<f64>,
+        #[serde(default)]
+        #[ts(optional)]
+        y: Option<f64>,
     },
     /// 设置位置：选区包围盒的左上角落到页面坐标 (x, y)；没给的维度不动。
     SetPosition {

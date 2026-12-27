@@ -479,7 +479,7 @@
     },
     "arrange": {
       "size": "大小",
-      "position": "位置",
+      "position": "中心位置",
       "rotation": "旋转",
       "lockRatio": "锁定纵横比",
       "angle": "角度",
