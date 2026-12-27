@@ -633,7 +633,10 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                             crate::engine::containers::DropPlan::build(page, &originals, true);
                     }
                     let bounds = ops::move_snap_bounds(&presented(page, &originals), &axes);
-                    if !copy && ops::include_manual_routes(page, &mut originals) {
+                    if !copy
+                        && !editor.graph.borrow().independent(page)
+                        && ops::include_manual_routes(page, &mut originals)
+                    {
                         axes = ops::translation_axes(&originals);
                     }
                     let limits =
@@ -2154,7 +2157,7 @@ fn apply_gesture_geometry(
             let mut fraction = Point::new(1., 1.);
             match originals.as_slice() {
                 // 单个形状 / 文本：在它自己的坐标系里伸缩（旋转过的也沿自身的边）
-                [single] if frame.len() == 1 => {
+                [single, loops @ ..] if frame.len() == 1 => {
                     let before = single.base().clone();
                     let corner = if modifiers.alt {
                         centred_corner(
@@ -2185,6 +2188,24 @@ fn apply_gesture_geometry(
                             area,
                             uniform,
                         );
+                    }
+                    // 自环不参与选框。按节点自身的轴映射原始点，旋转过的节点也一样。
+                    for route in loops {
+                        let Element::Connector(mut line) = route.clone() else {
+                            continue;
+                        };
+                        if before != updated && before.width > 0. && before.height > 0. {
+                            let sx = updated.width / before.width;
+                            let sy = updated.height / before.height;
+                            ops::map_connector_points(&mut line, true, |p| {
+                                let local = crate::engine::geom::to_local(&before, p);
+                                crate::engine::geom::to_document(
+                                    &updated,
+                                    Point::new(local.x * sx, local.y * sy),
+                                )
+                            });
+                        }
+                        store_element(editor, Element::Connector(line));
                     }
                     store_resized(editor, single, updated);
                 }
@@ -5123,6 +5144,68 @@ mod tests {
                 .unwrap()
                 .rotatable
         );
+    }
+
+    #[test]
+    fn manual_self_loop_keeps_its_local_position_on_a_rotated_node() {
+        let mut state = EngineState::in_memory();
+        let line = doc_with_a_line(&mut state);
+        let page = page_mut(&mut state);
+        let base = crate::engine::protection::base_mut(&mut page.elements[0]);
+        base.rotation = 90.;
+        base.y = 200.;
+        let id = base.id.clone();
+        let Element::Connector(c) = &mut page.elements[2] else {
+            unreachable!()
+        };
+        c.end = Endpoint::Port {
+            element_id: id.clone(),
+            port: PortRef::Index { index: 0 },
+        };
+        set_waypoints(&mut state, &line, &[(200., 305.)]);
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![id.clone()],
+                zoom: 1.,
+                nested: None,
+            },
+        )
+        .unwrap();
+        for (kind, from, to, expected) in [
+            (
+                GestureKind::Move { target: None },
+                (150., 225.),
+                (185., 250.),
+                (235., 330.),
+            ),
+            // 本地东边向下拖 50，宽度放大 1.5 倍。折点距西边 130，变成 195。
+            (
+                GestureKind::Resize {
+                    handle: Handle::E,
+                    target: None,
+                },
+                (150., 275.),
+                (150., 325.),
+                (200., 370.),
+            ),
+        ] {
+            begin(&mut state, kind, from.0, from.1);
+            let end = GesturePoint {
+                snap: Some(false),
+                ..at(to.0, to.1)
+            };
+            handle_gesture_update(&mut state, end.clone()).unwrap();
+            handle_gesture_end(&mut state, end).unwrap();
+            let (x, y) = waypoints_of(&state, &line)[0];
+            assert!(
+                (x - expected.0).abs() < 1e-6 && (y - expected.1).abs() < 1e-6,
+                "{x},{y}"
+            );
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(selection_ids(&state), std::slice::from_ref(&id));
+            assert_eq!(waypoints_of(&state, &line)[0], (200., 305.));
+        }
     }
 
     #[test]

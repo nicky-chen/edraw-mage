@@ -1930,12 +1930,8 @@ fn bound_nodes(element: &Element) -> Option<(&str, &str)> {
 /// 手工线路的中间点是绝对坐标。两端节点一起变换时，补入没有显式选中的
 /// 内部路线。只在算完选区框与锚点后调用，不把跟随的线写回选择集。
 pub(crate) fn include_manual_routes(page: &Page, elements: &mut Vec<Element>) -> bool {
-    if elements
-        .iter()
-        .filter(|e| !matches!(e, Element::Connector(_)))
-        .nth(1)
-        .is_none()
-    {
+    // 单节点也可能有手工自环，纯线选区则没有要带走的图形。
+    if elements.iter().all(|e| matches!(e, Element::Connector(_))) {
         return false;
     }
     let ids: HashSet<_> = elements.iter().map(|e| e.base().id.as_str()).collect();
