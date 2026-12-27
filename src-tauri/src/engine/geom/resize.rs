@@ -258,19 +258,30 @@ fn resize_fraction(old: Bounds, new: Bounds, area: Bounds, uniform: bool) -> Poi
     }
 }
 
-/// 旋转后两个局部轴会同时影响纸面外接框，按同一进度收回，保持固定点不动。
+/// 斜放时两个局部轴同时影响外接框，按同一进度收回。直角旋转只交换宽高对应的纸面轴。
 pub(crate) fn limit_resize(
     before: &ElementBase,
     after: &mut ElementBase,
     area: Bounds,
     uniform: bool,
 ) -> Point {
+    let swapped = axis_aligned(before.rotation - 90.);
     let fraction = resize_fraction(
         element_bounds(before),
         element_bounds(after),
         area,
-        uniform || !axis_aligned(before.rotation),
+        uniform || !(swapped || axis_aligned(before.rotation)),
     );
+    if swapped && fraction.x != fraction.y {
+        // 中心按纸面方向插值，宽高按交换后的方向插值，固定点才能留在原处。
+        let start = element_center(before);
+        let end = element_center(after);
+        after.width = before.width + fraction.y * (after.width - before.width);
+        after.height = before.height + fraction.x * (after.height - before.height);
+        after.x = start.x + fraction.x * (end.x - start.x) - after.width / 2.;
+        after.y = start.y + fraction.y * (end.y - start.y) - after.height / 2.;
+        return fraction;
+    }
     if fraction.x < 1. {
         after.x = before.x + fraction.x * (after.x - before.x);
         after.width = before.width + fraction.x * (after.width - before.width);
@@ -490,6 +501,32 @@ mod tests {
                 (actual - expected).abs() < 1e-9,
                 "{name}: {actual} ≠ {expected}（{base:?}）"
             );
+        }
+    }
+
+    #[test]
+    fn quarter_turn_corner_can_slide_along_the_edge() {
+        let area = Bounds::from_rect(0., 0., 300., 300.);
+        for (rotation, handle) in [(90., Handle::Se), (270., Handle::Nw)] {
+            // 纸面上的右上角 (85,50) 是锚点，左下角 (35,150) 向左下拉。
+            let before = base(10., 75., 100., 50., rotation);
+            for (point, width, height) in [
+                (Point::new(-65., 250.), 200., 85.),
+                (Point::new(5., 350.), 250., 80.),
+                (Point::new(-5., 350.), 250., 85.),
+            ] {
+                let mut after = resize_element(&before, handle, point, false);
+                limit_resize(&before, &mut after, area, false);
+                let bounds = element_bounds(&after);
+                assert!((bounds.max_x - 85.).abs() < 1e-9);
+                assert!((bounds.min_y - 50.).abs() < 1e-9);
+                assert!((after.width - width).abs() < 1e-9);
+                assert!((after.height - height).abs() < 1e-9);
+            }
+            let mut after = resize_element(&before, handle, Point::new(-65., 350.), true);
+            limit_resize(&before, &mut after, area, true);
+            assert!((after.width - 170.).abs() < 1e-9);
+            assert!((after.height - 85.).abs() < 1e-9);
         }
     }
 
