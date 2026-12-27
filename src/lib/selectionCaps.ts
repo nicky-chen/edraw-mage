@@ -166,6 +166,20 @@ export function fontCaps(scene: SceneDto | null) {
   };
 }
 
+/** 只有空选或纯图片选区进入绘制工具。方向混合时先统一为竖排。 */
+export function verticalTextCaps(caps: SelectionCaps) {
+  const draw = caps.count === caps.imageCount;
+  const writable = caps.items.filter(item => allowsStyle(item, caps.count, "text"));
+  const targets = writable.length ? writable : caps.items.filter(item => item.kind !== "image");
+  return {
+    draw,
+    enabled: draw || writable.length > 0,
+    vertical: targets.length > 0 && targets.every(item =>
+      (item.text_style ?? item.text[0]?.style)?.writing_mode === "vertical_rl"
+    ),
+  };
+}
+
 export function styleCaps(caps: SelectionCaps): StyleCaps {
   const any = caps.items.some((item) => allowsStyle(item, caps.count));
   return {

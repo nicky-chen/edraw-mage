@@ -304,6 +304,20 @@ describe("插入选项卡", () => {
     expect(actions.page).toHaveBeenCalledWith({kind:"set_page_fields",fields:{...fields,date:"created"}});
   });
 
+  it("选区文字全部受保护时，切换文字方向不可用，独立竖排编辑器仍可打开", () => {
+    const base = testScene();
+    const { actions } = renderTab("insert", { scene: testScene({
+      selection: { ids: ["e1"] },
+      items: [{ ...base.items[0], id: "e1", protection: { text: true } }],
+    }) });
+    fireEvent.click(screen.getByRole("button", { name: "竖排文本更多选项" }));
+    const toggle = screen.getByRole("menuitem", { name: "切换横排与竖排" });
+    expect(isDisabled(toggle)).toBe(true);
+    fireEvent.click(toggle);
+    expect(actions.toggleVerticalText).not.toHaveBeenCalled();
+    expect(isDisabled(screen.getByRole("menuitem", { name: "竖排文本" }))).toBe(false);
+  });
+
   it("竖排文本能切换工具，无选区时禁用元素操作", () => {
     const {actions}=renderTab("insert");
     fireEvent.click(screen.getByRole("button",{name:"竖排文本"}));

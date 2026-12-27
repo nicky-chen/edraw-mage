@@ -4,7 +4,7 @@ import { ARRANGE_COMMANDS, arrangeShortcut, canArrange } from "./arrangeCommands
 import { monoEnd, SHORTCUTS } from "./styleOptions";
 import { styleSelection } from "./styleSelection";
 import { selectionTextStyles } from "./editorActions";
-import { movableUnits, canMeasure, canMatch, sizeFocus, editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
+import { movableUnits, canMeasure, canMatch, sizeFocus, editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps, verticalTextCaps } from "./selectionCaps";
 import type { RenderItem } from "./types/bindings/RenderItem";
 import type { SceneDto } from "./types/bindings/SceneDto";
 
@@ -105,6 +105,23 @@ export const sceneOf = (items: RenderItem[], ids: string[] = items.map((item) =>
         }
       : null,
   }) as unknown as SceneDto;
+
+it("文字方向只按可写对象判断，图片不影响方向，混排优先统一为竖排", () => {
+  const image = shape({ id: "picture", kind: "image" });
+  const vertical = textBox({ text_style: { writing_mode: "vertical_rl" } as NonNullable<RenderItem["text_style"]> });
+  const state = (...items: RenderItem[]) => verticalTextCaps(selectionCaps(sceneOf(items)));
+  expect(state()).toEqual({ draw: true, enabled: true, vertical: false });
+  expect(state(image)).toEqual(state());
+  expect(state(shape(), image)).toEqual({ draw: false, enabled: true, vertical: false });
+  expect(state(shape(), vertical)).toEqual(state(vertical, shape()));
+  expect(state(vertical, shape())).toEqual(state(shape()));
+  expect(state(vertical, shape({ layer_locked: true }), image)).toEqual({
+    draw: false, enabled: true, vertical: true,
+  });
+  expect(state({ ...vertical, locked: true }, image)).toEqual({
+    draw: false, enabled: false, vertical: true,
+  });
+});
 
 describe("selectionCaps · 选择集里有什么", () => {
   it("绑定线不能单独带动受保护的选区旋转，仍允许可写图形输入绝对角度", () => {

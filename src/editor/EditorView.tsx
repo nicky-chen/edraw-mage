@@ -86,7 +86,7 @@ import {
 } from "@/lib/editorActions";
 import { ImageBatch } from "./ImageBatch";
 import { selectedShadow } from "@/lib/shadowKinds";
-import { allowsStyle, canEditText, clipboardCaps, editableImages, selectionCaps } from "@/lib/selectionCaps";
+import { allowsStyle, canEditText, clipboardCaps, editableImages, selectionCaps, verticalTextCaps } from "@/lib/selectionCaps";
 import { tableSize } from "@/lib/tableSizes";
 import { parseLastUsedStyle } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
@@ -729,6 +729,7 @@ export function EditorView({
   const caps = selectionCaps(scene);
   const {focus: selectionFocus, count: selectionCount,connectorCount} = caps;
   const batchImages = editableImages(caps);
+  const direction = useMemo(() => verticalTextCaps(caps), [caps]);
   const linesOnly=selectionCount>0&&selectionCount===connectorCount;
   const [shapeTab,setShapeTab] = useState<StyleTab>("fill");
   const [lineTab,setLineTab] = useState<StyleTab>("line");
@@ -1905,11 +1906,11 @@ export function EditorView({
     openPrecision: (tool, at) => setPrecision({tool, at}),
     openFloor: () => setMapOpen("floor"),
     openMap: () => setMapOpen(true),
-    verticalTextActive: tool === "text" ? drawingVertical : selectionFocus?.text_style?.writing_mode === "vertical_rl",
+    verticalTextActive: tool === "text" ? drawingVertical : direction.vertical,
     toggleVerticalText: () => {
-      if (selectionFocus && selectionFocus.kind !== "image") {
-        const vertical = selectionFocus.text_style?.writing_mode === "vertical_rl";
-        void session.setTextStyle(textStylePatch({writing_mode: vertical ? "horizontal" : "vertical_rl"}), zoom);
+      if (!direction.enabled) return;
+      if (!direction.draw) {
+        void session.setTextStyle(textStylePatch({writing_mode: direction.vertical ? "horizontal" : "vertical_rl"}), zoom);
       } else {
         chooseTool(drawingVertical ? "select" : "text");
         setDrawingVertical(!drawingVertical);

@@ -8,7 +8,7 @@ import { PageFieldMenu } from "./PageFieldMenu";
 import { PageSetupDialog } from "./PageSetupDialog";
 import { ProjectContext } from "@/components/Projects";
 import { TextSettingsDialog } from "./TextSettingsDialog";
-import { fontCaps, canSaveSymbol, canSmartShape, selectionCaps, symbolEditCaps } from "@/lib/selectionCaps";
+import { fontCaps, canSaveSymbol, canSmartShape, selectionCaps, symbolEditCaps, verticalTextCaps } from "@/lib/selectionCaps";
 import { DesignDefaults } from "./DesignDefaults";
 import {AiContext,AI_TASKS,canOpenAiTask} from "@/components/LocalAi";
 import {Bot,Workflow,ImagePlus,ScanSearch,BookOpen,Scissors,Eraser,WandSparkles,TextCursor,ScanText} from "lucide-react";
@@ -231,7 +231,9 @@ function InsertTab() {
     actions.insertTable(rows, cols, header);
   // 超链接与注释作用于选中的元素：没有选中时禁用
   const hasSelection = (actions.scene?.selection?.ids.length ?? 0) > 0;
-  const focus = selectionCaps(actions.scene).focus;
+  const selection = selectionCaps(actions.scene);
+  const focus = selection.focus;
+  const direction = verticalTextCaps(selection);
   return (
     <>
       <RibbonGroup label={g("page")}>
@@ -285,7 +287,12 @@ function InsertTab() {
         <RibbonMenu icon="insertVertical" label={b("verticalText")} trigger={BigSplitTrigger}
           triggerProps={{...split("verticalText", actions.openVertical),active:actions.verticalTextActive}}>
           <RibbonMenuIconItem icon="insertVertical" label={b("verticalText")} onPick={actions.openVertical}/>
-          <RibbonMenuIconItem icon="verticalText" label={t(actions.scene?.selection?.ids.some(id=>actions.scene?.items.some(item=>item.id===id && item.kind!=="image")) ? "vertical.direction" : "vertical.draw")} onPick={actions.toggleVerticalText}/>
+          <RibbonMenuIconItem
+            icon="verticalText"
+            label={t(direction.draw ? "vertical.draw" : "vertical.direction")}
+            disabled={!direction.enabled}
+            onPick={actions.toggleVerticalText}
+          />
         </RibbonMenu>
         <BigButton icon="formula" label={b("formula")} onClick={actions.openFormula} />
         <RibbonMenu searchCommand="insert.symbolFont"
