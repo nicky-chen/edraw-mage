@@ -3860,7 +3860,7 @@ mod tests {
         let body = &d[..stop as usize];
         assert_eq!(body.matches('M').count(), 2);
         assert_eq!(body.matches('C').count(), 2);
-        let pieces = flow_sections(Some(d), Some(stop as u32)).unwrap();
+        let pieces = flow_sections(Some(d), Some(stop)).unwrap();
         assert_eq!(pieces.len(), 2);
         assert_eq!(pieces[1].offset, pieces[0].length);
         assert!((pieces[1].offset + pieces[1].length - 100.).abs() < 1e-8);
