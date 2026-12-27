@@ -217,12 +217,10 @@ pub fn assign_target(page: &Page, element: &mut Element) {
     set_layer(element, target_layer(page));
 }
 
-/// 粘贴进页面时归一下副本的图层：它原来的图层在这个页面上还在就照旧（粘贴保留归属）；不在了
-/// （跨页粘贴、或那一层已经删了）就进当前层。本来在默认层的还在默认层。
+/// 粘贴保留仍可编辑的原图层；原层缺失、隐藏或锁定时，副本落到当前层。
 pub fn settle(page: &Page, element: &mut Element) {
-    let id = element.base().layer_id.as_deref();
-    if id.is_some() && layer_by_id(page, id).is_none() {
-        set_layer(element, target_layer(page));
+    if !is_usable(page, element.base().layer_id.as_deref()) {
+        assign_target(page, element);
     }
 }
 

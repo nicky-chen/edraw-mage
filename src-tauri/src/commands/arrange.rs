@@ -1463,12 +1463,10 @@ fn paste_clipboard(editor: &mut Editor, at: Option<Point>) -> AppResult<bool> {
     if editor.clipboard.is_empty() {
         return Ok(false);
     }
-    if at.is_none() {
-        editor.paste_count += 1;
-    }
-    let step = PASTE_OFFSET * editor.paste_count as f64;
+    let next_count = editor.paste_count + usize::from(at.is_none());
+    let step = PASTE_OFFSET * next_count as f64;
     let mut copies = ops::clone_for_paste(&page, &editor.clipboard, step, at);
-    // 粘贴保留图层归属；目标页没有对应的图层（跨页粘贴、或那一层已经删了）就进当前层
+    // 逐个判定原层是否可写，避免把副本放进隐藏或锁定的层。
     for copy in &mut copies {
         layers::settle(&page, copy);
     }
@@ -1484,6 +1482,7 @@ fn paste_clipboard(editor: &mut Editor, at: Option<Point>) -> AppResult<bool> {
         None,
         HistoryKind::Paste,
     )?;
+    editor.paste_count = next_count;
     editor.selection = ids;
     Ok(true)
 }
@@ -1565,6 +1564,14 @@ pub fn handle_clipboard_import(
     }
     let modified = {
         let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?;
+        super::ensure_insert_layer(page)?;
+        // 纯文本没有原图层，和新建文本框一样进当前层。
+        if req.json.is_none() {
+            for item in &mut imported {
+                layers::assign_target(page, item);
+            }
+        }
         crate::engine::table::normalize_clipboard(&mut imported);
         if editor.clipboard != imported {
             editor.clipboard = imported;

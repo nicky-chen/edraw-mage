@@ -44,6 +44,55 @@ try {
       assert.deepEqual((await (await undo()).json()).items, before.items);
       await p.close();
     });
+    await withBridge(":memory:", async (call, url) => {
+      if (!native) await useSvgFixture(call);
+      const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+      const { doc } = await run("doc_new", { title: "跨层粘贴" });
+      const rect = (x) => run("element_insert", {
+        shape: "rectangle", x, y: 120, width: 48, height: 32, exact: true,
+      });
+      const original = (await rect(100)).items[0];
+      await run("selection_all");
+      await run("clipboard", { action: "copy" });
+      await run("layer_set", { id: null, ...mode });
+      await assert.rejects(run("clipboard", { action: "paste" }), /没有可编辑的图层/);
+      await assert.rejects(run("clipboard_import", { text: "未写入" }), /没有可编辑的图层/);
+      const target = (await run("layer_add", { name: "可编辑" })).page.active_layer;
+      const before = await rect(300);
+      const p = await browser.newPage({ locale: "zh-CN" });
+      p.setDefaultTimeout(8000);
+      await p.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", { value: { readText: async () => "" } });
+      });
+      await p.goto(url);
+      await p.locator('[data-doc-id="' + doc.id + '"]').click();
+      await p.locator("[data-canvas-viewport]").focus();
+      const press = async (key, cmd) => {
+        const [r] = await Promise.all([
+          p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+          p.keyboard.press(mod + "+" + key),
+        ]);
+        assert(r.ok(), await r.text());
+        return r.json();
+      };
+      const after = await press("v", "clipboard");
+      assert.deepEqual(after.page.layers[0], before.page.layers[0]);
+      assert.equal(after.page.active_layer, target);
+      assert.equal(after.page.layers[1].count, 2);
+      const copy = after.items.find((item) => item.id === after.selection.ids[0]);
+      assert(!copy.locked);
+      assert.equal(copy.x, original.x + 20);
+      assert.equal(copy.y, original.y + 20);
+      assert.deepEqual((await press("z", "undo")).items, before.items);
+      assert.deepEqual((await press("Shift+z", "redo")).items, after.items);
+      await p.close();
+      await run("layer_set", { id: null, visible: true, locked: false });
+      const text = await run("clipboard_import", { text: "当前层文本" });
+      assert.equal(text.page.active_layer, target);
+      assert.deepEqual(text.page.layers.map((l) => l.count), [1, 3]);
+      assert.equal((await run("undo")).page.layers[1].count, 2);
+      console.log(mode, "原层不可写时副本进入当前层，失败不丢剪贴板和偏移，撤销重做通过");
+    });
   }
   await withBridge(":memory:", async (call, url) => {
     if (!native) await useSvgFixture(call);

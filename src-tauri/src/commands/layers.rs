@@ -1063,6 +1063,41 @@ mod tests {
     }
 
     #[test]
+    fn paste_skips_unwritable_layers_without_moving_other_copies() {
+        for named in [false, true] {
+            for (visible, locked) in [(false, false), (true, true)] {
+                let mut state = state();
+                let source = named.then(|| layer(&mut state, "原层"));
+                let first = rect(&mut state, 0);
+                let writable = layer(&mut state, "可写");
+                let second = rect(&mut state, 1);
+                select(&mut state, &[&first, &second]);
+                clipboard(&mut state, ClipboardAction::Copy);
+                let current = layer(&mut state, "当前");
+                set(
+                    &mut state,
+                    source.as_deref(),
+                    Some(visible),
+                    Some(locked),
+                    None,
+                );
+                let before = page(&state).clone();
+                clipboard(&mut state, ClipboardAction::Paste);
+                let ids = selection(&state);
+                assert_eq!(ids.len(), 2);
+                assert_eq!(layer_of(&state, &ids[0]), Some(current));
+                assert_eq!(layer_of(&state, &ids[1]), Some(writable));
+                assert_eq!(layer_of(&state, &first), source);
+                let pasted = page(&state).clone();
+                handle_undo(&mut state, scene_req()).unwrap();
+                assert_eq!(page(&state), &before);
+                handle_redo(&mut state, scene_req()).unwrap();
+                assert_eq!(page(&state), &pasted);
+            }
+        }
+    }
+
+    #[test]
     fn paste_keeps_the_layer_and_falls_back_to_the_active_layer() {
         let mut state = state();
         let d1 = rect(&mut state, 0);
