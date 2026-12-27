@@ -357,46 +357,28 @@ pub fn remove(
 /// 只删除当前层内的图元。沿用普通删除的保护、表格完整性与引用清理规则，
 /// 其他层的连接线只解开指向被删图形的那一端，坐标按删除前的页面解析。
 fn remove_contents(page: &Page, next: &mut Page, ids: &[String]) -> AppResult<()> {
-    use super::model::Endpoint;
     let protected = || AppError::InvalidInput("图层包含受保护的图形或连接，请转移图形".to_string());
     if super::table::removal_targets(page, ids).0.len() != ids.len() {
         return Err(protected());
     }
     let refs: Vec<_> = ids.iter().map(String::as_str).collect();
     let change = ops::delete_elements(page, &refs)?;
-    if change
-        .elements
-        .iter()
-        .any(|c| c.after.is_some() && c.before.as_ref().is_some_and(|e| is_locked(page, e)))
-    {
-        return Err(protected());
-    }
-    ops::apply_elements(&mut next.elements, &change.elements);
-    let removed: HashSet<_> = refs.into_iter().collect();
-    let detach = |end: &Endpoint| matches!(end,Endpoint::Port{element_id,..} if removed.contains(element_id.as_str()));
-    for e in &mut next.elements {
-        let Element::Connector(line) = e else {
+    for c in &change.elements {
+        let (Some(before), Some(after)) = (&c.before, &c.after) else {
             continue;
         };
-        let (start, end) = (detach(&line.start), detach(&line.end));
-        if !start && !end {
-            continue;
-        }
-        if line.base.locked
-            || layer_locked(page, line.base.layer_id.as_deref())
-            || (start && line.base.protection.start)
-            || (end && line.base.protection.end)
-        {
+        if is_locked(page, before) {
             return Err(protected());
         }
-        let (a, b, _, _) = super::render::connector_ends(&page.elements, line);
-        if start {
-            line.start = Endpoint::Free { point: a };
-        }
-        if end {
-            line.end = Endpoint::Free { point: b };
+        if let (Element::Connector(old), Element::Connector(new)) = (before, after) {
+            if (old.base.protection.start && old.start != new.start)
+                || (old.base.protection.end && old.end != new.end)
+            {
+                return Err(protected());
+            }
         }
     }
+    ops::apply_elements(&mut next.elements, &change.elements);
     Ok(())
 }
 

@@ -269,6 +269,95 @@ try {
     assert.deepEqual(errors, []);
     console.log(native ? "GPU" : "SVG", "删除、撤销、重做、恢复全页流向通过");
   });
+  // 删节点时，其他层上不能跟删的连接线必须保留实际位置，不得缩到原点。
+  for (const mode of ["layer", "protected", "hidden", "text"]) {
+    await withBridge(join(root, mode + ".db"), async (call, url) => {
+      if (!native) await useSvgFixture(call);
+      const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+      const { doc } = await run("doc_new", { title: "保留连线" });
+      const nodes = [];
+      for (const x of [180, 510]) {
+        const box = { x, y: 240, width: 80, height: 40 };
+        const node = mode === "text" && !nodes.length
+          ? await run("text_insert", { ...box, content: "测试" })
+          : await run("element_insert", { ...box, shape: "rectangle", exact: true });
+        nodes.push(node.selection.ids[0]);
+      }
+      const layer = (await run("layer_add", { name: "线路" })).page.active_layer;
+      const { selection } = await run("connector_insert", {
+        start: { x: 260, y: 260 }, end: { x: 510, y: 260 }, connector: "straight",
+      });
+      const wire = selection.ids[0];
+      const item = (s) => s.items.find((i) => i.id === wire);
+      const line = item(await run("element_style_set", { flow_animation: true }));
+      if (mode === "protected" || mode === "text") {
+        await run("arrange", { action: { kind: "set_protection", aspect: "delete", on: true } });
+      } else {
+        await run("layer_set", { id: layer, ...(mode === "layer" ? { locked: true } : { visible: false }) });
+      }
+      const before = await run("selection_set", { ids: [nodes[0]] });
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1540, height: 980 } });
+      p.setDefaultTimeout(8500);
+      const errors = [];
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.goto(url);
+      await p.locator('[data-doc-id="' + doc.id + '"]').click();
+      const viewport = p.locator("[data-canvas-viewport]");
+      await viewport.waitFor();
+      if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+      const key = async (code, cmd) => {
+        if (cmd !== "text_commit") await viewport.focus();
+        const [response] = await Promise.all([
+          p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+          p.keyboard.press(code),
+        ]);
+        assert(response.ok(), await response.text());
+        await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        return response.json();
+      };
+      const check = (s) => {
+        assert.deepEqual(item(s)?.ends, line.ends, mode);
+        assert.equal(item(s).path, line.path);
+        assert.equal(item(s).flow_animation, true);
+      };
+      if (mode === "text") {
+        await viewport.focus();
+        await p.keyboard.press("F2");
+        await viewport.locator("[contenteditable=true]").waitFor();
+        await p.keyboard.press(mod + "+a");
+        await p.keyboard.press("Backspace");
+      }
+      const deleted = mode === "text"
+        ? await key("Escape", "text_commit")
+        : await key("Delete", "element_delete");
+      assert.equal(deleted.history.undo[0].kind, "delete");
+      assert(!deleted.items.some((i) => i.id === nodes[0]));
+      assert.equal(deleted.history.undo.length, before.history.undo.length + 1);
+      const pulse = p.locator('[data-flow-line="' + wire + '"]');
+      if (mode === "hidden") {
+        assert.equal(deleted.page.layers.find((l) => l.id === layer).count, 1);
+        assert.equal(await pulse.count(), 0);
+      } else {
+        check(deleted);
+        assert.equal(await pulse.count(), 1);
+        assert.equal(await pulse.locator("animateMotion").getAttribute("path"), line.path.slice(0, line.flow_path_end));
+      }
+      assert.equal(deleted.history.undo[0].count, 1);
+      const undone = await key(mod + "+z", "undo");
+      assert.deepEqual(undone.items, before.items);
+      assert.deepEqual(undone.selection.ids, [nodes[0]]);
+      const redone = await key(mod + "+Shift+z", "redo");
+      assert.deepEqual(redone.items, deleted.items);
+      assert.equal(redone.selection, null);
+      assert.deepEqual(errors, []);
+      await p.close();
+      await run("doc_close", { id: doc.id });
+      const { scene } = await run("doc_open", { id: doc.id });
+      assert.deepEqual(scene.items, deleted.items);
+      check(mode === "hidden" ? await run("layer_set", { id: layer, visible: true }) : scene);
+      console.log(mode, "删除节点保留线路、流向及历史选区，重开通过");
+    });
+  }
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });

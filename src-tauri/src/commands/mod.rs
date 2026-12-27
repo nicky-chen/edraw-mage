@@ -287,7 +287,26 @@ fn commit_change_record(
     crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
-    let moved = (kind == HistoryKind::LayerMove).then(|| crate::engine::layers::moved_ids(&change));
+    // 删除时仅修复引用的连接线没有被删，不计入数量，也不在撤销、重做后被选中。
+    let targets = match kind {
+        HistoryKind::LayerMove => Some(crate::engine::layers::moved_ids(&change)),
+        HistoryKind::Delete | HistoryKind::Cut
+            if change
+                .elements
+                .iter()
+                .any(|c| matches!(c.after, Some(Element::Connector(_)))) =>
+        {
+            Some(
+                change
+                    .elements
+                    .iter()
+                    .filter(|c| !matches!(c.after, Some(Element::Connector(_))))
+                    .map(|c| c.id.clone())
+                    .collect(),
+            )
+        }
+        _ => None,
+    };
     // 重映射端口会同时改写连接线，换形数量只统计换掉的图形。
     let count = if kind == HistoryKind::ArrangeReplaceShape {
         change
@@ -295,7 +314,7 @@ fn commit_change_record(
             .iter()
             .filter(|c| matches!(c.after, Some(Element::Shape(_))) && c.before != c.after)
             .count() as u32
-    } else if let Some(ids) = &moved {
+    } else if let Some(ids) = &targets {
         ids.len() as u32
     } else {
         history_count(&change)
@@ -334,7 +353,7 @@ fn commit_change_record(
         editor
             .history
             .commit_arrangement(change, merge_key, kind, count, &editor.selection);
-    } else if let Some(ids) = moved.or(expanded_ids) {
+    } else if let Some(ids) = targets.or(expanded_ids) {
         editor
             .history
             .commit_arrangement(change, merge_key, kind, count, &ids);

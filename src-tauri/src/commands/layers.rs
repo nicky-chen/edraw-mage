@@ -1190,6 +1190,98 @@ mod tests {
     }
 
     #[test]
+    fn delete_and_cut_preserve_surviving_wires_and_only_restore_deleted_nodes() {
+        use crate::engine::model::{Endpoint, PortRef};
+        use crate::engine::render::route_of;
+
+        for cut in [false, true] {
+            for (kind, both) in [
+                (ConnectorKind::Straight, false),
+                (ConnectorKind::Curved, true),
+                (ConnectorKind::Orthogonal, true),
+            ] {
+                let mut state = state();
+                let a = rect(&mut state, 0);
+                let b = rect(&mut state, 7);
+                let wires = layer(&mut state, "连线");
+                let id = connector(&mut state, 3);
+                let Element::Connector(line) =
+                    &mut state.editor.as_mut().unwrap().doc.pages[0].elements[2]
+                else {
+                    panic!()
+                };
+                line.connector = kind;
+                line.start = Endpoint::Port {
+                    element_id: a.clone(),
+                    port: PortRef::Index { index: 1 },
+                };
+                line.end = Endpoint::Port {
+                    element_id: b.clone(),
+                    port: PortRef::Index { index: 0 },
+                };
+                match kind {
+                    ConnectorKind::Straight => line.base.locked = true,
+                    ConnectorKind::Curved => line.base.protection.delete = true,
+                    _ => set(&mut state, Some(&wires), Some(false), None, None),
+                }
+                let nodes = if both { vec![a, b.clone()] } else { vec![a] };
+                select(
+                    &mut state,
+                    &nodes.iter().map(String::as_str).collect::<Vec<_>>(),
+                );
+                let before = page(&state).clone();
+                let start = depth(&state);
+                if cut {
+                    clipboard(&mut state, ClipboardAction::Cut);
+                    let copied = &state.editor.as_ref().unwrap().clipboard;
+                    assert_eq!(
+                        copied.iter().map(|e| &e.base().id).collect::<Vec<_>>(),
+                        nodes.iter().collect::<Vec<_>>()
+                    );
+                } else {
+                    handle_element_delete(&mut state, DeleteRequest { zoom: ZOOM }).unwrap();
+                }
+                let after = page(&state).clone();
+                assert_eq!(depth(&state), start + 1);
+                assert_eq!(after.elements.len(), 3 - nodes.len());
+                let Element::Connector(line) = after.elements.last().unwrap() else {
+                    panic!()
+                };
+                assert_eq!(line.base.id, id);
+                assert_eq!(
+                    line.start,
+                    Endpoint::Free {
+                        point: spot(0).add(Point::new(SIZE, SIZE / 2.0))
+                    }
+                );
+                if both {
+                    assert_eq!(
+                        line.end,
+                        Endpoint::Free {
+                            point: spot(7).add(Point::new(SIZE / 2.0, 0.0))
+                        }
+                    );
+                } else {
+                    assert!(matches!(&line.end,Endpoint::Port{element_id,..} if element_id==&b));
+                }
+                let Element::Connector(old) = &before.elements[2] else {
+                    panic!()
+                };
+                assert_eq!(route_of(&after, line), route_of(&before, old));
+                handle_undo(&mut state, scene_req()).unwrap();
+                assert_eq!(page(&state), &before);
+                assert_eq!(selection(&state), nodes);
+                handle_redo(&mut state, scene_req()).unwrap();
+                assert_eq!(page(&state), &after);
+                assert!(selection(&state).is_empty());
+                state.editor = None;
+                handle_doc_restore(&mut state).unwrap();
+                assert_eq!(page(&state), &after);
+            }
+        }
+    }
+
+    #[test]
     fn deleting_layer_contents_is_atomic_and_detaches_other_layers_in_place() {
         use crate::engine::model::{Endpoint, PortRef};
         let mut state = state();

@@ -1151,7 +1151,13 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
         };
         // 编辑看板任务名、优先级等组合成员后，逐步撤销仍应保留整组工具栏。
         let keep_selection = editor.selection.len() > 1 && editor.selection.contains(&req.id);
-        super::commit_change_record(editor, change, None, None, keep_selection)?;
+        // 清空文本框会连带解开残留的连接端点，历史仍应记为删除文本框。
+        let kind = change
+            .elements
+            .iter()
+            .any(|c| c.after.is_none())
+            .then_some(HistoryKind::Delete);
+        super::commit_change_record(editor, change, None, kind, keep_selection)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)

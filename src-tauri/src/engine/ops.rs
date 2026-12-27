@@ -13,9 +13,12 @@ use ts_rs::TS;
 use crate::engine::geom::{
     element_bounds, element_center, normalize_degrees, rotate_point, union_bounds, Bounds, Point,
 };
-use crate::engine::layers;
-use crate::engine::model::{new_id, Document, Element, ElementBase, Endpoint, Page, PageSize};
+use crate::engine::model::{
+    new_id, ConnectorElement, ConnectorKind, Document, Element, ElementBase, Endpoint, Page,
+    PageSize,
+};
 use crate::engine::protection::{locked_ends, unit_permissions, ProtectionAspect};
+use crate::engine::{layers, render, routing};
 use crate::error::{AppError, AppResult};
 
 /// 单个元素的前后快照。`before` / `after` 为 `None` 表示删除 / 插入。
@@ -435,9 +438,57 @@ pub fn update_elements(page: &Page, updated: &[Element]) -> AppResult<ChangeSet>
     })
 }
 
-/// 删除这一组元素时要一起带走的连接线：任一端钉在它们上面的、没锁定的连接线
-/// （保护清单里「阻止删除」的连接线也不带走）。返回的列表包含原来那组 id，后面跟着这些
-/// 连接线（按页面顺序）。
+/// 整线移动、复制或删除节点后两端都自由的线都需要保留原来的端口切向及实际转角。
+pub(crate) fn retain_detached_route(
+    page: &Page,
+    line: &ConnectorElement,
+    wire: &mut ConnectorElement,
+    delta: Point,
+    [first, last]: [Option<Point>; 2],
+) {
+    if line.detached_dirs.is_none() {
+        match line.connector {
+            ConnectorKind::Curved if first.is_some() || last.is_some() => {
+                wire.detached_dirs = Some([first, last]);
+            }
+            ConnectorKind::Orthogonal => {
+                // 空的折点列表也可能是一条跨过新障碍的水平线，应原样移动。
+                if let routing::Route::Polyline(points) = render::route_of(page, line) {
+                    if points.len() >= 2 {
+                        wire.detached_dirs = Some([None, None]);
+                        wire.waypoints = points[1..points.len() - 1]
+                            .iter()
+                            .map(|point| point.add(delta))
+                            .collect();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// 在原页上一次解析两端，保持另一端的绑定。两端都脱开时保留完整路径。
+pub(crate) fn detach_wire_ends(page: &Page, wire: &mut ConnectorElement, detach: [bool; 2]) {
+    if detach == [false, false] {
+        return;
+    }
+    let (start, end, first, last) = render::connector_ends(&page.elements, wire);
+    if (detach[0] || matches!(wire.start, Endpoint::Free { .. }))
+        && (detach[1] || matches!(wire.end, Endpoint::Free { .. }))
+    {
+        retain_detached_route(page, &wire.clone(), wire, Point::ZERO, [first, last]);
+    }
+    if detach[0] {
+        wire.start = Endpoint::Free { point: start };
+    }
+    if detach[1] {
+        wire.end = Endpoint::Free { point: end };
+    }
+    wire.parallel = None;
+}
+
+/// 只有可见图层里允许删除的连接线才跟随节点一起删除。
 pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<String> {
     if ids.is_empty() {
         return vec![];
@@ -446,8 +497,8 @@ pub(crate) fn with_attached_connectors(page: &Page, ids: &[String]) -> Vec<Strin
     let attached = |element: &Element| {
         match element {
             Element::Connector(connector) => {
-                // 锁定的（自己锁了，或在锁定的层里）与被「阻止删除」的连接线不跟着走
-                !layers::is_locked(page, element)
+                !layers::layer_hidden(page, element)
+                    && !layers::is_locked(page, element)
                     && !connector.base.protects(ProtectionAspect::Delete)
                 && !removed.contains(&connector.base.id)
                 && [&connector.start, &connector.end].iter().any(|endpoint| {
@@ -490,14 +541,14 @@ pub(crate) fn delete_and_clear_cells(
             after_index: None,
         });
     }
-    // 同一笔撤销恢复已删除的任务和容器及其相关的前置、父子关系。更新元素的下标要扣除前面的删除项。
+    // 在同一笔中清理容器、任务和残留连接线引用。下标要扣除前面的删除项。
     if !cells.is_empty()
-        || changes.iter().any(|change| {
-            matches!(&change.before, Some(Element::Shape(s))
-            if s.task.is_some() || s.shape == super::model::ShapeKind::Container)
-        })
+        || changes
+            .iter()
+            .any(|c| !matches!(c.before, Some(Element::Connector(_))))
     {
         let removed: HashSet<_> = ids.iter().copied().collect();
+        let detached = |end: &Endpoint| matches!(end, Endpoint::Port { element_id, .. } if removed.contains(element_id.as_str()));
         let mut skipped = 0;
         for (index, e) in page.elements.iter().enumerate() {
             if removed.contains(e.base().id.as_str()) {
@@ -514,12 +565,19 @@ pub(crate) fn delete_and_clear_cells(
                 plan.predecessors.iter().any(|id|removed.contains(id.as_str()))));
             let clear = cells.contains(&e.base().id)
                 && matches!(e, Element::Shape(s) if s.table_cell.is_some() && s.text.as_ref().is_some_and(|t| !t.content.is_empty()));
-            if !detach && !task && !clear {
+            let ends = match e {
+                Element::Connector(line) => [detached(&line.start), detached(&line.end)],
+                _ => [false; 2],
+            };
+            if !detach && !task && !clear && ends == [false; 2] {
                 continue;
             }
             let mut updated = e.clone();
             if detach {
                 super::protection::base_mut(&mut updated).container_id = None;
+            }
+            if let Element::Connector(line) = &mut updated {
+                detach_wire_ends(page, line, ends);
             }
             if let Element::Shape(updated) = &mut updated {
                 if clear {

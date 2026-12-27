@@ -1542,39 +1542,9 @@ pub(crate) fn translate_wire(page: &Page, original: &Element, delta: Point) -> E
         };
     }
     if locked == [false, false] {
-        retain_detached_route(page, line, wire, delta, [first, last]);
+        ops::retain_detached_route(page, line, wire, delta, [first, last]);
     }
     moved
-}
-
-/// 整线移动和只复制线都需要保留原来的端口切向及实际转角。
-fn retain_detached_route(
-    page: &Page,
-    line: &ConnectorElement,
-    wire: &mut ConnectorElement,
-    delta: Point,
-    [first, last]: [Option<Point>; 2],
-) {
-    if line.detached_dirs.is_none() {
-        match line.connector {
-            ConnectorKind::Curved if first.is_some() || last.is_some() => {
-                wire.detached_dirs = Some([first, last]);
-            }
-            ConnectorKind::Orthogonal => {
-                // 空的折点列表也可能是一条跨过新障碍的水平线，应原样移动。
-                if let routing::Route::Polyline(points) = render::route_of(page, line) {
-                    if points.len() >= 2 {
-                        wire.detached_dirs = Some([None, None]);
-                        wire.waypoints = points[1..points.len() - 1]
-                            .iter()
-                            .map(|point| point.add(delta))
-                            .collect();
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 /// 剪贴板必须独立于源页。只在复制时解析外部端点，内部端点保留到粘贴时重连。
@@ -1590,22 +1560,7 @@ pub(super) fn prepare_clipboard(page: &Page, items: &mut [Element]) {
             continue;
         };
         let detach = [external(&wire.start), external(&wire.end)];
-        if detach == [false, false] {
-            continue;
-        }
-        let (start, end, first, last) = render::connector_ends(&page.elements, wire);
-        if (detach[0] || matches!(wire.start, Endpoint::Free { .. }))
-            && (detach[1] || matches!(wire.end, Endpoint::Free { .. }))
-        {
-            retain_detached_route(page, &wire.clone(), wire, Point::ZERO, [first, last]);
-        }
-        if detach[0] {
-            wire.start = Endpoint::Free { point: start };
-        }
-        if detach[1] {
-            wire.end = Endpoint::Free { point: end };
-        }
-        wire.parallel = None;
+        ops::detach_wire_ends(page, wire, detach);
     }
 }
 
