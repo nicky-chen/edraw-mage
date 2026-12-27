@@ -206,8 +206,12 @@ try {
         assert.deepEqual(batch.items.map((item) => item.id), original.items.map((item) => item.id));
         assert.deepEqual(batch.selection.ids, [original.items[1].id]);
         assert.equal(batch.history.undo.length, before.history.undo.length + 1);
-        assert.deepEqual((await act("undo", keys("z"))).items, original.items);
-        assert.deepEqual((await act("redo", keys("Shift+z"))).items, batch.items);
+        const undone = await act("undo", keys("z"));
+        assert.deepEqual(undone.items, original.items);
+        assert.deepEqual(undone.selection.ids, batch.selection.ids);
+        const redone = await act("redo", keys("Shift+z"));
+        assert.deepEqual(redone.items, batch.items);
+        assert.deepEqual(redone.selection.ids, batch.selection.ids);
         assert.deepEqual(errors, []);
         console.log(lang, gpu ? "GPU" : "SVG", "五入口对齐、单组相对页面、折叠选形、图库单选换形、同类替换与撤销重做通过");
         await p.close();

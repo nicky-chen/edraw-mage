@@ -15,7 +15,7 @@ export function hasSelectableKind(scene: SceneDto | null, kind?: RenderItem["kin
  * 选择集的「可用条件」：从场景数据算出选择集里有什么（几类元素、几个排列单元、有没有成组、
  * 有没有锁定），功能区右半与右侧面板都靠它决定按钮置不置灰。只做计数与分类，不做几何。
  *
- * 多选回显取「最后选中的那个」：场景的选择集按绘制顺序排，末尾就是最上面（最后选入）的元素。
+ * 常规样式回显沿用绘制顺序。排列工具单独使用引擎指定的主选对象。
  */
 
 export interface SelectionCaps {
@@ -34,6 +34,8 @@ export interface SelectionCaps {
   /** 排列单元数：没成组的元素各算一个，一整个组算一个。 */
   unitCount: number;
   arrangeCount?: number;
+  arrangeReference?: RenderItem;
+  canReplaceShape?: boolean;
   /** 选中的里有成组的元素（选择集总是扩成整组）。 */
   hasGroup: boolean;
   groupActions?: NonNullable<SceneDto["selection"]>["group_actions"];
@@ -81,6 +83,10 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
     movableCount,
     unitCount: loose + groups.size,
     arrangeCount: scene?.selection?.arrange_count,
+    arrangeReference: scene?.selection?.arrange_reference
+      ? sceneItem(scene.items, scene.selection.arrange_reference)
+      : undefined,
+    canReplaceShape: scene?.selection?.can_replace_shape,
     hasGroup: groups.size > 0,
     groupActions: scene?.selection?.group_actions,
     allLocked: items.length > 0 && movableCount === 0,
@@ -197,13 +203,13 @@ export interface ArrangeCaps {
   size: boolean;
   /** 旋转角度输入框：同上。 */
   rotation: boolean;
-  /** 调整为一样：多选，且基准（最后选入的）是图形 / 文本框。 */
+  /** 调整为一样：多选，且主选对象可以提供尺寸和角度。 */
   makeSame: boolean;
   /** 有不属于锁定层的选中对象时才能单独加锁或解锁。 */
   lock: boolean;
   /** 全部已锁定：主区显示「解除锁定」。 */
   locked: boolean;
-  /** 替换形状：选择集里有图形，且没有成组。 */
+  /** 普通换形只用于单个可改写图形。同类替换另有确认入口。 */
   replaceShape: boolean;
 }
 
@@ -213,6 +219,7 @@ function editableBox(item: RenderItem) {
 
 /** 尺寸输入只回显可修改的对象，末尾的连接线不能提供宽高和角度。 */
 export function sizeFocus(caps: SelectionCaps) {
+  if (caps.arrangeReference && editableBox(caps.arrangeReference)) return caps.arrangeReference;
   for (let i = caps.items.length - 1; i >= 0; i--) {
     if (editableBox(caps.items[i])) return caps.items[i];
   }
@@ -251,7 +258,7 @@ export function canMeasure(caps: SelectionCaps, field: "width" | "height" | "x" 
 }
 
 export function canMatch(caps: SelectionCaps, what: SameWhat) {
-  const ref = caps.focus;
+  const ref = caps.arrangeReference ?? caps.focus;
   if (!ref || ref.kind === "connector") return false;
   return caps.items.some(item => {
     if (item === ref || !editableBox(item)) return false;
@@ -279,7 +286,8 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     makeSame: canMatch(caps, "size") || canMatch(caps, "angle"),
     lock: caps.items.some((item) => !item.layer_locked),
     locked: any && caps.allLocked,
-    replaceShape: !caps.hasGroup && caps.items.some((item) => item.kind === "shape" && editableBox(item)),
+    replaceShape: caps.count === 1 && !caps.hasGroup && caps.canReplaceShape !== false &&
+      caps.focus?.kind === "shape" && allowsStyle(caps.focus, 1),
   };
 }
 

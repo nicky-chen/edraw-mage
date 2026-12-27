@@ -399,13 +399,13 @@ const TABLE: Record<string, string> = {
   单个连接线: "F T T F | T F F F T T F F F F F T F F",
   单个文本框: "T T T F | T F F F T T F F T T F T F F",
   "文本框 + 连接线": "T T T F | T T F F T T T F T T F T F F",
-  "图形 + 连接线": "T T T T | T T F T T T T F T T F T F T",
-  两个图形: "T T T T | T T F T T T T F T T T T F T",
-  三个图形: "T T T T | T T F T T T T T T T T T F T",
+  "图形 + 连接线": "T T T T | T T F T T T T F T T F T F F",
+  两个图形: "T T T T | T T F T T T T F T T T T F F",
+  三个图形: "T T T T | T T F T T T T T T T T T F F",
   成组的两个图形: "T T T T | T F T T T T F F T T T T F F",
   "一个组 + 一个散的图形": "T T T T | T T T T T T T F T T T T F F",
   锁定的图形: "F F F F | F F F F F F F F F F F T T F",
-  "两个图形，其中一个锁定": "T T T T | T T F T T T T F T T T T F T",
+  "两个图形，其中一个锁定": "T T T T | T T F T T T T F T T T T F F",
 };
 
 describe("可用条件矩阵 · 逐格断言界面上的 disabled", () => {

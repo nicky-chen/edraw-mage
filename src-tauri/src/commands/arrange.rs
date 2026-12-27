@@ -682,7 +682,22 @@ fn units_allowing(elements: &[Element], aspect: ProtectionAspect) -> Vec<&str> {
         .collect()
 }
 
-pub(super) fn can_match_symbol(page: &Page, element: &Element) -> bool {
+/// 点击加选把先选的对象留在末位。框选和全选按绘制顺序，沿用最上层对象。
+/// 成组的对象仍按整个组合定位，表格按整表换算尺寸。
+pub(super) fn arrange_reference<'a>(
+    editor: &Editor,
+    selected: &'a [Element],
+) -> Option<&'a Element> {
+    if selected.len() < 2 || selected.iter().any(|e| e.base().group_id.is_some()) {
+        return None;
+    }
+    let id = editor.selection.last()?;
+    selected
+        .iter()
+        .find(|e| e.base().id == *id && !matches!(e, Element::Connector(_)))
+}
+
+pub(super) fn can_replace_shape(page: &Page, element: &Element) -> bool {
     let Element::Shape(s) = element else {
         return false;
     };
@@ -701,8 +716,17 @@ pub(super) fn can_match_symbol(page: &Page, element: &Element) -> bool {
         && s.map_part.is_none()
         && s.floor.is_none()
         && s.sheet_formulas.is_none()
-        && s.photo.is_none()
         && s.auto_members.is_none()
+        && (s.shape != crate::engine::model::ShapeKind::Container
+            || !page
+                .elements
+                .iter()
+                .any(|e| e.base().container_id.as_ref() == Some(&s.base.id)))
+}
+
+pub(super) fn can_match_symbol(page: &Page, element: &Element) -> bool {
+    can_replace_shape(page, element)
+        && matches!(element, Element::Shape(s) if s.photo.is_none() && !s.base.protection.group_style)
 }
 
 /// 选区对齐返回 None，不受页面边距影响。
@@ -1174,6 +1198,12 @@ fn plan_arrange(
                     "只能替换图形，连接线和文本框不能换形状".to_string(),
                 ));
             }
+            if matches!(action, ArrangeAction::ReplaceShape { .. })
+                && (selected.len() != 1
+                    || !matches!(movable.as_slice(), [e] if can_replace_shape(page, e)))
+            {
+                return Ok((ops::ChangeSet::default(), None));
+            }
             // 换成符号包里的符号：先确认它装载着，免得换出一个画不出来的图形
             if let Some(key) = stencil {
                 if stencil::lookup(key).is_none() {
@@ -1187,9 +1217,6 @@ fn plan_arrange(
                     if let Element::Shape(target) = &mut element {
                         target.shape = *shape;
                         target.stencil = stencil.clone();
-                        target.outline = None;
-                        target.floor = None;
-                        target.map_part = None;
                     }
                     element
                 })
@@ -1214,18 +1241,17 @@ fn plan_arrange(
                 x,
                 y,
                 matches!(action, ArrangeAction::SetCenter { .. }),
+                arrange_reference(editor, &movable)
+                    .map(|e| element_center(&crate::engine::render::presented_base(page, e))),
             )
         }
         ArrangeAction::SetRotation { degrees } => {
             ops::rotate_elements_to(page, &movable_ids, degrees)?
         }
-        // 基准是选区里最后选中的那个（页面顺序最上）；它是连接线时没有宽高角度可言，什么都不做
+        // 与大小面板及主选框共用同一个参照。组合按整组展开后的绘制顺序处理。
         ArrangeAction::MakeSame { what } => {
-            let reference = selected.last().and_then(|id| {
-                page.elements
-                    .iter()
-                    .find(|element| element.base().id == *id)
-            });
+            let reference = arrange_reference(editor, &movable)
+                .or_else(|| selected.last().and_then(|id| ports::find_element(page, id)));
             match reference {
                 Some(reference) => ops::match_geometry(page, &movable_ids, reference, what)?,
                 None => ops::ChangeSet::default(),
@@ -4197,14 +4223,117 @@ mod tests {
         assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
         select(&mut state, &[0]);
         let result = arrange(&mut state, action());
-        assert_eq!(result.selection.unwrap().ids, [source]);
+        assert_eq!(result.selection.unwrap().ids, std::slice::from_ref(&source));
         let after = &state.editor.as_ref().unwrap().doc.pages[0].elements;
         assert!(after[..2]
             .iter()
             .all(|e| matches!(e,Element::Shape(s) if s.shape==ShapeKind::Ellipse)));
         assert_eq!(after[2..], before[2..]);
-        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.selection.unwrap().ids, std::slice::from_ref(&source));
         assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
+        let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(redo.selection.unwrap().ids, [source]);
+    }
+
+    #[test]
+    fn replacement_skips_multi_selection_protected_and_structured_shapes() {
+        let mut state = state_with_rects(6);
+        let elems = &mut state.editor.as_mut().unwrap().doc.pages[0].elements;
+        base_mut(&mut elems[1]).protection.style = true;
+        base_mut(&mut elems[2]).protection.group_style = true;
+        if let Element::Shape(s) = &mut elems[3] {
+            s.outline = Some("M0 0L1 1Z".into());
+        }
+        if let Element::Shape(s) = &mut elems[4] {
+            s.shape = ShapeKind::Container;
+        }
+        let parent = elems[4].base().id.clone();
+        base_mut(&mut elems[5]).container_id = Some(parent);
+        let before = elems.clone();
+        let source = elems[0].base().id.clone();
+        let history = snapshot_scene(&state).history;
+        for ids in [vec![0, 1], vec![1], vec![3], vec![4]] {
+            select(&mut state, &ids);
+            let result = arrange(
+                &mut state,
+                ArrangeAction::ReplaceShape {
+                    shape: ShapeKind::Ellipse,
+                    stencil: None,
+                },
+            );
+            assert_ne!(result.selection.unwrap().can_replace_shape, Some(true));
+            assert_eq!(result.history, history);
+            assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
+        }
+        select(&mut state, &[0]);
+        let batch = arrange(
+            &mut state,
+            ArrangeAction::ReplaceMatching {
+                source,
+                shape: ShapeKind::Ellipse,
+                stencil: None,
+            },
+        );
+        let after = &state.editor.as_ref().unwrap().doc.pages[0].elements;
+        assert_eq!(after[1..5], before[1..5]);
+        assert_eq!(batch.history.unwrap().undo[0].count, 2);
+        assert_eq!(after[5].base().container_id, before[5].base().container_id);
+    }
+
+    #[test]
+    fn additive_pick_keeps_the_first_box_as_size_and_position_reference() {
+        for (first, second) in [(0, 1), (1, 0)] {
+            let mut state = state_with_rects(2);
+            base_mut(&mut state.editor.as_mut().unwrap().doc.pages[0].elements[0]).width = 28.;
+            let before = snapshot(&state);
+            let primary = &before[first];
+            let center = element_center(primary);
+            let mut pick = |i: usize, additive| {
+                let p = element_center(&before[i]);
+                handle_selection_pick(
+                    &mut state,
+                    PickRequest {
+                        x: p.x,
+                        y: p.y,
+                        zoom: 1.,
+                        additive,
+                        nested: None,
+                        cycle_after: None,
+                    },
+                )
+                .unwrap()
+            };
+            pick(first, false);
+            let selection = pick(second, true).selection.unwrap();
+            assert_eq!(selection.arrange_reference.as_ref(), Some(&primary.id));
+            assert_eq!(selection.arrange_center, Some(center));
+            let moved = arrange(
+                &mut state,
+                ArrangeAction::SetCenter {
+                    x: Some(200.),
+                    y: None,
+                },
+            );
+            assert_eq!(moved.selection.unwrap().arrange_center.unwrap().x, 200.);
+            for (i, item) in moved.items.iter().enumerate() {
+                assert_eq!(item.x, before[i].x + 200. - center.x);
+            }
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            let sized = arrange(
+                &mut state,
+                ArrangeAction::MakeSame {
+                    what: SameWhat::Width,
+                },
+            );
+            assert!(sized.items.iter().all(|item| item.width == primary.width));
+            let undone = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(
+                undone.selection.unwrap().arrange_reference.as_ref(),
+                Some(&primary.id)
+            );
+            assert_eq!(snapshot(&state), before);
+        }
     }
 
     #[test]
@@ -5425,7 +5554,7 @@ mod tests {
     }
 
     #[test]
-    fn make_same_takes_the_topmost_selected_element_as_reference() {
+    fn make_same_uses_the_primary_selection_across_undo() {
         // e0：40×40；e1：80×20、转了 30°；e2：60×60、转了 45°
         let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
@@ -5446,7 +5575,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let center = |base: &ElementBase| (base.x + base.width / 2.0, base.y + base.height / 2.0);
-        select(&mut state, &[0, 2, 1]);
+        select(&mut state, &[0, 1, 2]);
         arrange(
             &mut state,
             ArrangeAction::MakeSame {

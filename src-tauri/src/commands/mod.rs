@@ -263,7 +263,16 @@ fn commit_change_record(
     crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
-    let count = history_count(&change);
+    // 重映射端口会同时改写连接线，换形数量只统计换掉的图形。
+    let count = if kind == HistoryKind::ArrangeReplaceShape {
+        change
+            .elements
+            .iter()
+            .filter(|c| matches!(c.after, Some(Element::Shape(_))) && c.before != c.after)
+            .count() as u32
+    } else {
+        history_count(&change)
+    };
     if change.pages.is_empty() && change.elements.iter().any(|c|[c.before.as_ref(),c.after.as_ref()].into_iter().flatten().any(|e|matches!(e,Element::Shape(s) if s.part.as_ref().is_some_and(|p|matches!(p.role,crate::engine::diagram_parts::PartRole::Column|crate::engine::diagram_parts::PartRole::Card))))) {
         let page=active_page(editor)?;
         let mut updated=page.clone();
@@ -290,7 +299,9 @@ fn commit_change_record(
     } else if preserve_selection
         || matches!(
             kind,
-            HistoryKind::ArrangeAlign | HistoryKind::ArrangeDistribute
+            HistoryKind::ArrangeAlign
+                | HistoryKind::ArrangeDistribute
+                | HistoryKind::ArrangeReplaceShape
         )
     {
         editor
@@ -718,9 +729,19 @@ fn scene_frame(
             }) => drop.hints(page),
             _ => None,
         };
+        let reference = arrange::arrange_reference(editor, &movable);
         Some(SelectionBox {
             arrange_count,
-            arrange_center: if editor.gesture.is_none()
+            arrange_reference: reference.map(|e| e.base().id.clone()),
+            can_replace_shape: match selected.as_slice() {
+                [e] => Some(arrange::can_replace_shape(page, e)),
+                _ => None,
+            },
+            arrange_center: if let Some(e) = reference {
+                Some(crate::engine::geom::element_center(&presented_base(
+                    page, e,
+                )))
+            } else if editor.gesture.is_none()
                 && (movable.len() != selected.len()
                     || selected.iter().any(|e| e.base().group_id.is_some()))
             {

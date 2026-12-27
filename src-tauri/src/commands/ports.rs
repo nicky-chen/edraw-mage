@@ -602,7 +602,7 @@ mod tests {
             ConnectorKind::Orthogonal,
         );
         state.editor.as_mut().unwrap().selection = vec![rect.clone()];
-        crate::commands::arrange::handle_arrange(
+        let changed = crate::commands::arrange::handle_arrange(
             &mut state,
             ArrangeRequest {
                 action: ArrangeAction::ReplaceShape {
@@ -613,14 +613,27 @@ mod tests {
             },
         )
         .unwrap();
+        assert_eq!(
+            changed.history.as_ref().unwrap().undo[0].kind,
+            crate::engine::history_kind::HistoryKind::ArrangeReplaceShape
+        );
+        assert_eq!(changed.history.as_ref().unwrap().undo[0].count, 1);
         let line = connector_of(&state, &id);
         assert_eq!(line.start, index_port(&rect, 2));
         assert_eq!(line.end, index_port(&rect, 3));
         undo(&mut state);
+        assert_eq!(
+            state.editor.as_ref().unwrap().selection,
+            std::slice::from_ref(&rect)
+        );
         let line = connector_of(&state, &id);
         assert_eq!(line.start, index_port(&rect, 1));
         assert_eq!(line.end, index_port(&rect, 4));
         redo(&mut state);
+        assert_eq!(
+            state.editor.as_ref().unwrap().selection,
+            std::slice::from_ref(&rect)
+        );
         assert_eq!(connector_of(&state, &id).end, index_port(&rect, 3));
     }
 

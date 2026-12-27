@@ -594,7 +594,7 @@ mod tests {
             }
         }
         let mut moved = doc.clone();
-        ops::position_elements(&doc.pages[0], &["outer"], None, Some(250.), true)
+        ops::position_elements(&doc.pages[0], &["outer"], None, Some(250.), true, None)
             .apply(&mut moved)
             .unwrap();
         assert_eq!(moved.pages[0].elements[2].base().y, 210.);

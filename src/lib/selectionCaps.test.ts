@@ -256,6 +256,22 @@ describe("arrangeCaps · 排列按钮的可用条件（矩阵逐格）", () => {
     expect(canMatch(pair, "angle")).toBe(false);
   });
 
+  it("主图形决定等宽基准，普通换形只开放给可编辑的单选图形", () => {
+    const first = shape({ id: "first", protection: { width: true } as RenderItem["protection"] });
+    const other = shape({ id: "other" });
+    const pair = sceneOf([first, other]);
+    pair.selection!.arrange_reference = first.id;
+    const caps = selectionCaps(pair);
+    expect(sizeFocus(caps)).toBe(first);
+    expect(canMatch(caps, "width")).toBe(true);
+    expect(arrangeCaps(caps).replaceShape).toBe(false);
+    const special = sceneOf([other]);
+    special.selection!.can_replace_shape = false;
+    expect(arrangeCaps(selectionCaps(special)).replaceShape).toBe(false);
+    const guarded = shape({ protection: { style: true } as RenderItem["protection"] });
+    expect(arrangeCaps(selectionCaps(sceneOf([guarded]))).replaceShape).toBe(false);
+  });
+
   /** 期望表的列序。 */
   type Keys = [
     "position",
@@ -296,13 +312,13 @@ describe("arrangeCaps · 排列按钮的可用条件（矩阵逐格）", () => {
     单个连接线: "T F F F T T F F F F F T F F",
     单个文本框: "T F F F T T F F T T F T F F",
     "文本框 + 连接线（末尾是连接线）": "T T F F T T T F T T F T F F",
-    "图形 + 连接线（末尾是连接线）": "T T F T T T T F T T F T F T",
-    两个图形: "T T F T T T T F T T T T F T",
-    三个图形: "T T F T T T T T T T T T F T",
+    "图形 + 连接线（末尾是连接线）": "T T F T T T T F T T F T F F",
+    两个图形: "T T F T T T T F T T T T F F",
+    三个图形: "T T F T T T T T T T T T F F",
     成组的两个图形: "T F T T T T F F T T T T F F",
     "一个组 + 一个散的图形": "T T T T T T T F T T T T F F",
     锁定的图形: "F F F F F F F F F F F T T F",
-    "两个图形，其中一个锁定": "T T F T T T T F T T T T F T",
+    "两个图形，其中一个锁定": "T T F T T T T F T T T T F F",
   };
 
   it.each(ROWS.map(([name, items]) => [name, items] as const))("排列矩阵 · %s", (name, items) => {

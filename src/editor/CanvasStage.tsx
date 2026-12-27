@@ -2846,7 +2846,7 @@ export function CanvasStage({
                   <>
                     {(multi || scene.marquee || scene.lasso) && (
                       <SelectionMembers zoom={zoom} items={frame.visible.filter(item => frame.selected.has(item.id))}
-                        primary={chosen.filter(item => item.kind !== "connector").at(-1)?.id} />
+                        primary={selection.arrangeReference?.id ?? chosen.filter(item => item.kind !== "connector").at(-1)?.id} />
                     )}
                     {glueOwner && hoveredItem?.kind === "shape" && !hoveredItem.locked &&
                       !hoveredItem.protection?.connect && !hoveredItem.table_cell && (

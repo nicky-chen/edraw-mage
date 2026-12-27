@@ -433,6 +433,14 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub arrange_count: Option<u32>,
+    // 加选时保留原主图形。ids 仍按绘制顺序排列。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub arrange_reference: Option<String>,
+    // 普通换形不能破坏专用图元或容器关系。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_replace_shape: Option<bool>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。

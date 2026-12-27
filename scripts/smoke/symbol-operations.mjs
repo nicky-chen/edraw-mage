@@ -171,8 +171,11 @@ await withBridge(
             near(shifted.items[1].ends[0].y, newTip.y + 17);
             assert.deepEqual(shifted.items[1].ends[1], line.items[1].ends[1]);
             assert.deepEqual((await run("undo")).items, replaced.items);
-            assert.deepEqual((await run("undo")).items, line.items);
-            await select(id);
+            const restored = await run("undo");
+            assert.deepEqual(restored.items, line.items);
+            assert.deepEqual(restored.selection.ids, [id]);
+            assert.equal(replaced.history.undo[0].kind, "arrange.replace_shape");
+            assert.equal(replaced.history.undo[0].count, 1);
             row.reconnected++;
             const attached = await drag({ kind: "move" }, center, to);
             near(attached.items[1].ends[0].x, tip.x + 35);

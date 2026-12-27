@@ -1732,17 +1732,18 @@ pub fn resize_elements(
     update_elements(page, &updated)
 }
 
-/// 设置位置：将参与元素呈现包围盒的中心或左上角移到页面坐标 `(x, y)`；没给的维度不动
+/// 设置位置：将主图形中心、选区中心或包围盒左上角移到页面坐标 `(x, y)`；没给的维度不动
 /// （整体平移，成员的相对位置不变）。`ids` 在页面上没有元素时空变更。
 ///
 /// 遵守保护清单（整组操作的口径）：水平 / 垂直位置被锁的单元在那一维不动（位移按全部 `ids`
-/// 的包围盒算，见上）。
+/// 的包围盒或主图形中心算，见上）。
 pub fn position_elements(
     page: &Page,
     ids: &[&str],
     x: Option<f64>,
     y: Option<f64>,
     centered: bool,
+    reference_center: Option<Point>,
 ) -> ChangeSet {
     if x.is_none() && y.is_none() {
         return ChangeSet::default();
@@ -1758,7 +1759,7 @@ pub fn position_elements(
         return ChangeSet::default();
     };
     let anchor = if centered {
-        bounds.center()
+        reference_center.unwrap_or_else(|| bounds.center())
     } else {
         Point::new(bounds.min_x, bounds.min_y)
     };

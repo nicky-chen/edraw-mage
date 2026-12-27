@@ -1,3 +1,4 @@
+import { arrangeCaps, selectionCaps } from "@/lib/selectionCaps";
 import { FormatToolbar } from "./FormatToolbar";
 import type { ToolbarProps } from "./ToolbarFrame";
 import { Button } from "@/components/ui/button";
@@ -309,6 +310,7 @@ export function DiagramTools({
       </div>
     );
   }
+  const canReplace = arrangeCaps(selectionCaps(a.scene)).replaceShape;
   const lane = hasLanes(ws) && item.shape === "container" && item.rotation === 0;
   const tools: { label: string; click: () => void; hint?: string; probe?: StructureProbe }[] = [];
   const secondary: typeof tools = [];
@@ -431,7 +433,7 @@ export function DiagramTools({
       break;
     case "chart":
       if (ws.subcategory === "gantt" && !a.scene?.items.some((e) => e.task)) {
-        change(item.shape === "diamond" ? "rectangle" : "diamond");
+        if (canReplace) change(item.shape === "diamond" ? "rectangle" : "diamond");
         properties();
         button("diagram.duplicate", () => a.clipboard("duplicate"));
       }
@@ -492,8 +494,7 @@ export function DiagramTools({
       {(item.shape === "decision" ||
         item.shape === "bpmn_exclusive" ||
         item.shape === "bpmn_parallel") &&
-        !item.protection?.style &&
-        !item.group_id && (
+        canReplace && (
           <DiagramMenu
             label={t("interaction.changes")}
             items={(["decision", "bpmn_exclusive", "bpmn_parallel"] as const).map((shape) => ({
@@ -569,6 +570,7 @@ export function DiagramTools({
       {ws.category === "org" && (
         <select
           aria-label={t("diagram.cardStyle")}
+          disabled={!canReplace}
           className="max-w-28 rounded-sm border bg-background px-1"
           value={item.shape ?? ""}
           onChange={(e) =>

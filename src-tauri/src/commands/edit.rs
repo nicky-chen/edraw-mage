@@ -418,7 +418,9 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
                             editor.selection.iter().collect();
                         let mut added = members;
                         added.retain(|member| !selected.contains(member));
-                        editor.selection.extend(added);
+                        // 末位是排列参照。加选保留原参照，移除它时依次回到较早选中的对象。
+                        added.append(&mut editor.selection);
+                        editor.selection = added;
                     }
                 } else {
                     editor.selection = members;
@@ -2253,11 +2255,9 @@ fn apply_gesture_geometry(
                 // 按住 Shift 框选是加选：手势开始前选中的留着，框到的添上去
                 if modifiers.shift {
                     if let Some((before, _)) = &editor.gesture_before {
-                        for id in before {
-                            if !selection.contains(id) {
-                                selection.push(id.clone());
-                            }
-                        }
+                        let existing: std::collections::HashSet<_> = before.iter().collect();
+                        selection.retain(|id| !existing.contains(id));
+                        selection.extend_from_slice(before);
                     }
                 }
                 editor.selection = selection;

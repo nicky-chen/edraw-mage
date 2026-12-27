@@ -17,7 +17,7 @@ pub struct Editor {
     pub doc: Document,
     pub(crate) numbers: crate::engine::shape_numbers::ShapeNumbers,
     pub history: History,
-    /// 选中的元素 id（按选中顺序，命令层的操作对象）。
+    /// 选中的元素 id。加选保留末位主图形，场景输出时另按绘制顺序排列。
     pub selection: Vec<String>,
     /// 有未落库的修改（自动保存后清零）。
     pub dirty: bool,
