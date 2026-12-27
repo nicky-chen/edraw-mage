@@ -1829,19 +1829,40 @@ struct MovableBounds {
 }
 
 fn movable_bounds(elements: &[Element], axes: &[[bool; 2]]) -> Option<MovableBounds> {
+    bounds_by_axis(
+        elements
+            .iter()
+            .zip(axes)
+            .filter(|(element, _)| !matches!(element, Element::Connector(_)))
+            .map(|(element, &allowed)| (element_bounds(element.base()), allowed)),
+    )
+}
+
+/// 每个方向只吸附这一方向能移动的成员。否则锁住的边会在指针经过的位置
+/// 产生一条虚假的参考线，还会把另一侧真正可移动的图形拉偏。
+pub(crate) fn move_snap_bounds(bases: &[ElementBase], axes: &[[bool; 2]]) -> Option<Bounds> {
+    let MovableBounds { all, x, y } =
+        bounds_by_axis(bases.iter().map(element_bounds).zip(axes.iter().copied()))?;
+    let x = x.unwrap_or(all);
+    let y = y.unwrap_or(all);
+    Some(Bounds {
+        min_x: x.min_x,
+        max_x: x.max_x,
+        min_y: y.min_y,
+        max_y: y.max_y,
+    })
+}
+
+fn bounds_by_axis(items: impl Iterator<Item = (Bounds, [bool; 2])>) -> Option<MovableBounds> {
     let mut x: Option<Bounds> = None;
     let mut y: Option<Bounds> = None;
     let mut all: Option<Bounds> = None;
-    for (index, element) in elements.iter().enumerate() {
-        if matches!(element, Element::Connector(_)) {
-            continue;
-        }
-        let b = element_bounds(element.base());
+    for (b, [horizontal, vertical]) in items {
         all = Some(all.map_or(b, |value| value.union(b)));
-        if axes[index][0] {
+        if horizontal {
             x = Some(x.map_or(b, |value| value.union(b)));
         }
-        if axes[index][1] {
+        if vertical {
             y = Some(y.map_or(b, |value| value.union(b)));
         }
     }
@@ -3780,6 +3801,32 @@ mod tests {
             .x = true;
         let locked = movement_limits(items, frame);
         assert_point(limit_translation(Point::new(-20., 30.), locked), 0., 5.);
+    }
+
+    #[test]
+    fn move_snap_ignores_the_projected_edges_of_axis_locked_members() {
+        let (doc, _) = doc_with(&["a", "b"]);
+        let mut bases: Vec<_> = doc.pages[0]
+            .elements
+            .iter()
+            .map(|e| e.base().clone())
+            .collect();
+        for (base, pos) in bases.iter_mut().zip([100., 400.]) {
+            base.x = pos;
+            base.y = pos;
+            base.width = 40.;
+            base.height = 40.;
+        }
+        let both = move_snap_bounds(&bases, &[[true, true]; 2]).unwrap();
+        assert_eq!(both, union_bounds(&bases).unwrap());
+        let moving = move_snap_bounds(&bases, &[[false, true], [true, false]]).unwrap();
+        assert_eq!(moving, Bounds::from_rect(400., 100., 40., 40.));
+        let moved = moving.translate(Point::new(73., 73.));
+        let phantom = Bounds::from_rect(175., 475., 60., 60.);
+        let actual = Bounds::from_rect(475., 175., 60., 60.);
+        let snap = |other| crate::engine::snap::snap_move(moved, &[other], 8.);
+        assert!(snap(phantom).guides.is_empty());
+        assert_eq!(snap(actual).delta, Point::new(2., 2.));
     }
 
     #[test]

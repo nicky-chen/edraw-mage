@@ -631,7 +631,8 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                             &originals,
                         );
                     }
-                    let bounds = union_bounds(&presented(active_page(editor)?, &originals));
+                    let bounds =
+                        ops::move_snap_bounds(&presented(active_page(editor)?, &originals), &axes);
                     let limits = frame.and_then(|area| ops::movement_limits(&originals, area));
                     let preview_pointer = ops::preview_pointer(point, limits, &axes);
                     bounds.map(|bounds| Gesture::Move {
