@@ -240,7 +240,7 @@ pub(crate) fn resize_element_with_limits(
 
 /// 拖动缩放不能挪动固定角。每一条外沿都随倍率线性移动，求它在触边前
 /// 能走完的比例。原本已在框外的部分可以退回，但不能继续向外拉。
-fn resize_fraction(old: Bounds, new: Bounds, area: Bounds, uniform: bool) -> Point {
+pub(crate) fn resize_fraction(old: Bounds, new: Bounds, area: Bounds, uniform: bool) -> Point {
     let b = area.union(old);
     let fraction = |start: f64, end: f64, limit: f64| {
         if end > limit + 1e-9 {

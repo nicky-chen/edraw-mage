@@ -540,7 +540,20 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
         if transform {
             if let Some(area) = transform_area(page, req.transform_target)? {
+                // 先计算工作表联动的尺寸，再判断能否放下。位置公式与边界修正
+                // 冲突时，不能靠隐式删除公式或重新撑出纸面来满足输入。
+                crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
+                let linked = change.elements.iter().any(
+                    |c| matches!(&c.after, Some(Element::Shape(s)) if s.sheet_formulas.is_some()),
+                );
                 ops::constrain_transform(&mut change, area, rotate_together);
+                if linked && !change.is_empty() {
+                    let mut synced = change.clone();
+                    crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut synced);
+                    if synced != change {
+                        change = ops::ChangeSet::default();
+                    }
+                }
             }
         }
         if fit_cells {

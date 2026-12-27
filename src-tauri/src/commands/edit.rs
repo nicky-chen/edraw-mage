@@ -1939,19 +1939,66 @@ fn apply_gesture_point(editor: &mut Editor, point: Point, zoom: f64, modifiers: 
         .render_plan
         .as_ref()
         .is_some_and(|p| !p.linked.is_empty());
-    if linked {
+    if !linked {
+        apply_gesture_geometry(editor, gesture, point, zoom, modifiers);
+        return;
+    }
+    // 公式可能在缩放后把未拖动的另一条边推过纸边。按联动后的外接框
+    // 缩短手柄行程，重新求值，不能直接改写公式格。普通线性联动只需校正一次。
+    let mut pointer = point;
+    let mut input = modifiers;
+    for attempt in 0..=6 {
         let page = &mut editor.doc.pages[editor.doc.active_page];
         for (i, original) in &editor.render_plan.as_ref().unwrap().linked {
             page.elements[*i].clone_from(original);
         }
-    }
-    apply_gesture_geometry(editor, gesture, point, zoom, modifiers);
-    if linked {
-        if let Some(before) = editor.history.gesture_snapshot() {
-            crate::engine::symbol_sheet::sync_frame(
-                &mut editor.doc.pages[editor.doc.active_page],
-                before,
-            );
+        apply_gesture_geometry(editor, gesture.clone(), pointer, zoom, input);
+        let Some(before) = editor.history.gesture_snapshot() else {
+            return;
+        };
+        let page = &mut editor.doc.pages[editor.doc.active_page];
+        crate::engine::symbol_sheet::sync_frame(page, before);
+        let Gesture::Resize {
+            area: Some(area),
+            handle,
+            frame,
+            grab_offset,
+            originals,
+            ..
+        } = &gesture
+        else {
+            return;
+        };
+        let linked = &editor.render_plan.as_ref().unwrap().linked;
+        let fraction = linked
+            .iter()
+            .map(|(i, old)| {
+                crate::engine::geom::resize::resize_fraction(
+                    element_bounds(old.base()),
+                    element_bounds(page.elements[*i].base()),
+                    *area,
+                    true,
+                )
+                .x
+            })
+            .fold(1., f64::min);
+        if fraction >= 1. {
+            return;
+        }
+        editor.guides.clear();
+        let start = selection_geometry(frame, zoom).map(|g| g.anchor_of(*handle).add(*grab_offset));
+        if let Some(start) = start.filter(|_| attempt < 6 && fraction > 0.) {
+            pointer = start.lerp(pointer, fraction);
+            input.snapping = false;
+        } else {
+            // 非线性公式无法在有限次校正内收回时，只撤回这一帧，仍能反向拖动。
+            for (i, original) in linked {
+                page.elements[*i].clone_from(original);
+            }
+            for original in originals {
+                store_element(editor, original.clone());
+            }
+            return;
         }
     }
 }
@@ -4201,6 +4248,81 @@ mod tests {
         };
         assert_eq!(shape.base.width, 160.);
         assert!(shape.sheet_formulas.is_some());
+    }
+
+    fn fixed_page_linked_rect() -> EngineState {
+        use crate::commands::symbol_sheet::{handle_symbol_sheet, SymbolSheetRequest};
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_rect(&mut state);
+        state.editor.as_mut().unwrap().doc.pages[0].auto_expand = false;
+        handle_symbol_sheet(
+            &mut state,
+            SymbolSheetRequest {
+                id: scene.items[0].id.clone(),
+                page_id: scene.page.id,
+                edit: Some(("Width".into(), "=Height*2".into())),
+            },
+        )
+        .unwrap();
+        state
+    }
+
+    #[test]
+    fn fixed_page_linked_resize_limits_the_driving_dimension_and_can_return() {
+        let mut state = fixed_page_linked_rect();
+        let before = only_element(&state);
+        begin(
+            &mut state,
+            GestureKind::Resize {
+                handle: Handle::S,
+                target: None,
+            },
+            150.,
+            150.,
+        );
+        let update = |y| GesturePoint {
+            snap: Some(false),
+            ..at(150., y)
+        };
+        handle_gesture_update(&mut state, update(350.)).unwrap();
+        let at_edge = only_element(&state);
+        let b = at_edge.base();
+        assert_eq!((b.x, b.y, b.width, b.height), (0., 100., 300., 150.));
+        handle_gesture_update(&mut state, update(180.)).unwrap();
+        assert_eq!(only_element(&state).base().width, 160.);
+        handle_gesture_end(&mut state, update(350.)).unwrap();
+        assert_eq!(only_element(&state), at_edge);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(only_element(&state), before);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(only_element(&state), at_edge);
+    }
+
+    #[test]
+    fn fixed_page_linked_size_uses_the_formula_result_before_shifting() {
+        use crate::commands::arrange::handle_arrange;
+        use crate::engine::dto::{ArrangeAction, ArrangeRequest};
+        let mut state = fixed_page_linked_rect();
+        let before = only_element(&state);
+        let resize = |height| ArrangeRequest {
+            action: ArrangeAction::SetSize {
+                width: None,
+                height: Some(height),
+                keep_ratio: Some(false),
+            },
+            transform_target: None,
+            zoom: 1.,
+        };
+        handle_arrange(&mut state, resize(220.)).unwrap();
+        let after = only_element(&state);
+        assert_eq!((after.base().x, after.base().width), (0., 440.));
+        assert!(matches!(&after, Element::Shape(s) if s.sheet_formulas.is_some()));
+        handle_arrange(&mut state, resize(500.)).unwrap();
+        assert_eq!(only_element(&state), after);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(only_element(&state), before);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(only_element(&state), after);
     }
 
     #[test]
