@@ -43,6 +43,7 @@ export function runLayerAction(action: LayerAction, zoom: number): Promise<Scene
     case "move_elements":
       return layerMoveElements({
         ...withId(action.layer, "layer"),
+        require_visible: true,
         // 不给 `ids` 引擎就取当前选择集
         ...(action.ids === undefined ? {} : { ids: action.ids }),
         zoom,

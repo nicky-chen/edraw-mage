@@ -574,10 +574,16 @@ pub fn move_elements(
     page_id: &str,
     ids: &[String],
     to: Option<&str>,
+    require_visible: bool,
 ) -> AppResult<ChangeSet> {
     let page = page_of(doc, page_id)?;
     if to.is_some() && layer_by_id(page, to).is_none() {
         return Err(layer_not_found(to));
+    }
+    // 弹出菜单与执行命令之间目标层可能已变化，按实际提交时的状态复核。
+    let (visible, locked) = state_of(page, to);
+    if locked || (require_visible && !visible) {
+        return Ok(ChangeSet::default());
     }
     let wanted: HashSet<_> = ids.iter().collect();
     let selected: Vec<_> = page
@@ -1107,7 +1113,7 @@ mod tests {
         );
         let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
         // d1 进 a：落在 a 层的最上面（a1 之后、b1 之前）
-        let change = move_elements(&doc, "p1", &ids(&["d1"]), Some("a")).expect("移动");
+        let change = move_elements(&doc, "p1", &ids(&["d1"]), Some("a"), true).expect("移动");
         undo_roundtrip(&doc, &change);
         let mut doc = doc;
         change.apply(&mut doc).expect("应用");
@@ -1116,24 +1122,28 @@ mod tests {
 
         // 两个一起进 b：保持彼此在页面上的先后（d2 在前），落在 b 层最上面
         let both = ids(&["d1", "d2"]);
-        run(&mut doc, |doc| move_elements(doc, "p1", &both, Some("b")));
+        run(&mut doc, |doc| {
+            move_elements(doc, "p1", &both, Some("b"), true)
+        });
         assert_eq!(order(&doc.pages[0]), ["a1", "b1", "d2", "d1"]);
 
         // 移回默认层：落在默认层的最上面（b1 在页面上排在 d2 前面，先后不变）
         let back = ids(&["d2", "b1"]);
-        run(&mut doc, |doc| move_elements(doc, "p1", &back, None));
+        run(&mut doc, |doc| move_elements(doc, "p1", &back, None, true));
         assert_eq!(order(&doc.pages[0]), ["b1", "d2", "a1", "d1"]);
         assert!(doc.pages[0].elements[..2]
             .iter()
             .all(|element| element.base().layer_id.is_none()));
 
         // 都已经在那一层了、或什么都没选：空修改
-        assert!(move_elements(&doc, "p1", &ids(&["d2"]), None)
+        assert!(move_elements(&doc, "p1", &ids(&["d2"]), None, true)
             .unwrap()
             .is_noop());
-        assert!(move_elements(&doc, "p1", &[], None).unwrap().is_noop());
+        assert!(move_elements(&doc, "p1", &[], None, true)
+            .unwrap()
+            .is_noop());
         assert_eq!(
-            move_elements(&doc, "p1", &ids(&["d2"]), Some("nope"))
+            move_elements(&doc, "p1", &ids(&["d2"]), Some("nope"), true)
                 .unwrap_err()
                 .code(),
             "not_found"
@@ -1176,9 +1186,11 @@ mod tests {
         let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
 
         // 藏着的、锁着的（自己锁了，或在锁定的层里）不动
-        assert!(move_elements(&doc, "p1", &ids(&["h1", "l1", "g3"]), None)
-            .unwrap()
-            .is_noop());
+        assert!(
+            move_elements(&doc, "p1", &ids(&["h1", "l1", "g3"]), None, true)
+                .unwrap()
+                .is_noop()
+        );
         let page = &doc.pages[0];
         let targets = |ids: &[&str]| {
             move_targets(page, &ids.iter().map(|id| at(page, id)).collect::<Vec<_>>())
@@ -1187,12 +1199,16 @@ mod tests {
         assert_eq!(targets(&["k1", "g1"]), [None]);
         assert_eq!(targets(&["e"]), [Some("a".into())]);
         assert_eq!(targets(&["e", "k1"]), [None, Some("a".into())]);
+        // 旧请求不要求目标可见，也不能绕过目标层的锁。
+        assert!(move_elements(&doc, "p1", &ids(&["e"]), Some("l"), false)
+            .unwrap()
+            .is_noop());
         // 组里有一个成员动不了（g3 锁了）：整组不动
-        assert!(move_elements(&doc, "p1", &ids(&["g1"]), Some("a"))
+        assert!(move_elements(&doc, "p1", &ids(&["g1"]), Some("a"), true)
             .unwrap()
             .is_noop());
         // k 组每个成员都动得了：只点 k1 也整组走，落在目标层（默认层）的最上面
-        let change = move_elements(&doc, "p1", &ids(&["k1"]), None).expect("移动");
+        let change = move_elements(&doc, "p1", &ids(&["k1"]), None, true).expect("移动");
         undo_roundtrip(&doc, &change);
         change.apply(&mut doc).expect("应用");
         let page = &doc.pages[0];

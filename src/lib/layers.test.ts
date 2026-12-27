@@ -62,9 +62,17 @@ describe("图层操作的转发", () => {
 
     // 把选中的元素移到某一层：不给 ids 就是当前选择集
     await runLayerAction({ kind: "move_elements", layer: "a" }, 1);
-    expect(ipc.layerMoveElements).toHaveBeenLastCalledWith({ layer: "a", zoom: 1 });
+    expect(ipc.layerMoveElements).toHaveBeenLastCalledWith({
+      require_visible: true,
+      layer: "a",
+      zoom: 1,
+    });
     await runLayerAction({ kind: "move_elements", layer: null, ids: ["e1", "e2"] }, 1);
-    expect(ipc.layerMoveElements).toHaveBeenLastCalledWith({ ids: ["e1", "e2"], zoom: 1 });
+    expect(ipc.layerMoveElements).toHaveBeenLastCalledWith({
+      require_visible: true,
+      ids: ["e1", "e2"],
+      zoom: 1,
+    });
   });
 
   it("引擎拒收时原样抛出（消息可以直接展示）", async () => {

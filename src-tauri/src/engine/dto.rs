@@ -2320,6 +2320,10 @@ pub struct LayerMoveElementsRequest {
     #[ts(optional)]
     pub ids: Option<Vec<String>>,
     pub zoom: f64,
+    /// 界面只允许移入可见层。旧请求仍可向未锁定的隐藏层归档。
+    #[serde(default)]
+    #[ts(optional)]
+    pub require_visible: Option<bool>,
 }
 
 /// `export_svg` 入参：把一页写成 SVG 文件（不给 `page` 是当前页）。

@@ -125,7 +125,17 @@ try {
     await discardStep.waitFor();
     await p.keyboard.press("Escape");
     await btn("图层").click();
+    // 宿主失焦漏发抬手时，图层快照不能把待丢弃的短线重新写回。
+    const point = { x: 320, y: 230 };
+    const unfinished = await call("gesture_begin", {
+      kind: { kind: "connect", start: { kind: "free", point }, plain: true },
+      ...point, zoom: 1,
+    });
+    assert.equal(unfinished.items.length, first.items.length + 1);
     const shown = await action("显示图层「注释」", "layer_set");
+    const late = await call("gesture_end", { ...point, shift: false, zoom: 1 });
+    assert.deepEqual(late.items, shown.items);
+    assert.deepEqual(late.history, shown.history);
     assert.equal(shown.items.length, 6);
     assert.equal(shown.history.undo[0].kind, "layer.visibility");
     assert.equal(shown.items[4].raw_text, "稍后检查");
@@ -160,6 +170,20 @@ try {
     await menuItem("发送至图层").click();
     for (const name of ["注释", "框架", "流程"])
       assert.equal(await menuItem(name).getAttribute("aria-disabled"), "true");
+    // 菜单打开后目标层被另一条命令锁定或隐藏，旧菜单不能把任务送进去，也不能挤掉重做。
+    for (const change of [{ locked: true }, { visible: false }]) {
+      const blocked = await call("layer_set", { ...change, zoom: 1 });
+      const stale = p.waitForResponse(r => r.url().endsWith("/ipc/layer_move_elements"));
+      await menuItem("默认图层").click();
+      const skipped = await (await stale).json();
+      assert.deepEqual(skipped.items, blocked.items);
+      assert.deepEqual(skipped.page.layers, blocked.page.layers);
+      assert.deepEqual(skipped.history, blocked.history);
+      assert.deepEqual(skipped.selection.ids, blocked.selection.ids);
+      check(await action("撤销", "undo"));
+      await rightClickTask();
+      await menuItem("发送至图层").click();
+    }
     const pending = p.waitForResponse(r => r.url().endsWith("/ipc/layer_move_elements"));
     await menuItem("默认图层").click();
     const moved = await (await pending).json();

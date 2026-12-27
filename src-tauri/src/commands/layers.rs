@@ -34,11 +34,24 @@ fn drop_hidden_from_selection(editor: &mut Editor) {
     editor.selection.retain(|id| visible.contains(id.as_str()));
 }
 
+/// 图层操作会保存整页快照。先结清上一手势，避免把应丢弃的短线或扩页前的尺寸写回。
+/// 有效的拖动独立保存，即使随后收到过期的图层请求也能在重开时恢复。
+fn layer_editor(state: &mut EngineState) -> AppResult<&mut Editor> {
+    let editor = editor_of_mut(state)?;
+    if editor.gesture.is_some() {
+        crate::commands::edit::abandon_gesture(editor);
+        if editor.dirty {
+            commit_autosave(state)?;
+        }
+    }
+    editor_of_mut(state)
+}
+
 /// 新建图层（放在最上面，并设为当前层）。
 pub fn handle_layer_add(state: &mut EngineState, req: LayerAddRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
-        let editor = editor_of_mut(state)?;
+        let editor = layer_editor(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::add(&editor.doc, &page_id, req.name.as_deref())?;
         commit_change_as(editor, change, None, HistoryKind::LayerAdd)?;
@@ -51,7 +64,7 @@ pub fn handle_layer_add(state: &mut EngineState, req: LayerAddRequest) -> AppRes
 pub fn handle_layer_remove(state: &mut EngineState, req: LayerIdRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
-        let editor = editor_of_mut(state)?;
+        let editor = layer_editor(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::remove(
             &editor.doc,
@@ -83,7 +96,7 @@ pub fn handle_layer_rename(
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
-        let editor = editor_of_mut(state)?;
+        let editor = layer_editor(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::rename(&editor.doc, &page_id, req.id.as_deref(), &req.name)?;
         commit_change_as(editor, change, None, HistoryKind::LayerRename)?;
@@ -99,7 +112,7 @@ pub fn handle_layer_reorder(
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
-        let editor = editor_of_mut(state)?;
+        let editor = layer_editor(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::reorder(&editor.doc, &page_id, req.id.as_deref(), req.order)?;
         commit_change_as(editor, change, None, HistoryKind::LayerReorder)?;
@@ -112,7 +125,7 @@ pub fn handle_layer_reorder(
 pub fn handle_layer_set(state: &mut EngineState, req: LayerSetRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
-        let editor = editor_of_mut(state)?;
+        let editor = layer_editor(state)?;
         let page_id = active_page(editor)?.id.clone();
         let change = layers::set(
             &editor.doc,
@@ -149,10 +162,16 @@ pub fn handle_layer_move_elements(
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     {
-        let editor = editor_of_mut(state)?;
+        let editor = layer_editor(state)?;
         let page_id = active_page(editor)?.id.clone();
         let ids = req.ids.unwrap_or_else(|| editor.selection.clone());
-        let change = layers::move_elements(&editor.doc, &page_id, &ids, req.layer.as_deref())?;
+        let change = layers::move_elements(
+            &editor.doc,
+            &page_id,
+            &ids,
+            req.layer.as_deref(),
+            req.require_visible.unwrap_or(false),
+        )?;
         commit_change_as(editor, change, None, HistoryKind::LayerMove)?;
         // 移进隐藏层的元素从选择集里出去；选择集里本来就有、但没动的照旧
         drop_hidden_from_selection(editor);
@@ -401,6 +420,7 @@ mod tests {
         handle_layer_move_elements(
             state,
             LayerMoveElementsRequest {
+                require_visible: None,
                 layer: layer.map(str::to_string),
                 ids: Some(ids.iter().map(|id| id.to_string()).collect()),
                 zoom: ZOOM,
@@ -640,6 +660,102 @@ mod tests {
         move_to(&mut state, &[&d1, &h2], Some(&h));
         assert_eq!(selection(&state), Vec::<String>::new());
         assert!(scene_snapshot(&state, ZOOM).unwrap().selection.is_none());
+    }
+
+    #[test]
+    fn layer_snapshots_do_not_revive_unfinished_lines() {
+        let mut state = state();
+        let id = layer(&mut state, "草稿");
+        let before = depth(&state);
+        let start = spot(0);
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Connect {
+                    start: crate::engine::model::Endpoint::Free { point: start },
+                    connector: None,
+                    plain: Some(true),
+                    avoid: None,
+                    freehand: None,
+                },
+                x: start.x,
+                y: start.y,
+                zoom: ZOOM,
+                copy: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(page(&state).elements.len(), 1);
+        set(&mut state, Some(&id), None, Some(true), None);
+        handle_gesture_end(&mut state, at(160.0, 160.0)).unwrap();
+        assert_eq!(depth(&state), before + 1);
+        assert!(page(&state).elements.is_empty());
+        handle_undo(&mut state, scene_req()).unwrap();
+        assert!(!page(&state).layers[0].locked);
+        assert!(page(&state).elements.is_empty());
+        handle_redo(&mut state, scene_req()).unwrap();
+        assert!(page(&state).layers[0].locked);
+        assert!(page(&state).elements.is_empty());
+        let mut reopened = EngineState::new(state.db);
+        let scene = handle_doc_restore(&mut reopened).unwrap().unwrap();
+        assert_eq!(scene.page.layers[1].count, Some(0));
+        assert!(page(&reopened).elements.is_empty());
+    }
+
+    #[test]
+    fn rejected_layer_command_still_saves_completed_drag() {
+        let mut state = state();
+        rect(&mut state, 0);
+        let before = depth(&state);
+        let start = spot(0).add(Point::new(20.0, 20.0));
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Move { target: None },
+                x: start.x,
+                y: start.y,
+                zoom: ZOOM,
+                copy: None,
+            },
+        )
+        .unwrap();
+        crate::commands::edit::handle_gesture_update(&mut state, at(start.x + 150.0, start.y))
+            .unwrap();
+        assert_eq!(
+            rename(&mut state, Some("gone"), "新名").unwrap_err().code(),
+            "not_found"
+        );
+        let scene = handle_gesture_end(&mut state, at(start.x, start.y)).unwrap();
+        assert_eq!(depth(&state), before + 1);
+        assert_eq!(scene.items[0].x, spot(1).x);
+        let mut reopened = EngineState::new(state.db);
+        let restored = handle_doc_restore(&mut reopened).unwrap().unwrap();
+        assert_eq!(restored.items[0].x, spot(1).x);
+    }
+
+    #[test]
+    fn stale_layer_move_keeps_selection_and_history() {
+        for (visible, locked) in [(true, true), (false, false)] {
+            let mut state = state();
+            let target = layer(&mut state, "目标");
+            let source = layer(&mut state, "源");
+            let id = rect(&mut state, 0);
+            set(&mut state, Some(&target), Some(visible), Some(locked), None);
+            let before = scene_snapshot(&state, ZOOM).unwrap();
+            let after = handle_layer_move_elements(
+                &mut state,
+                LayerMoveElementsRequest {
+                    layer: Some(target),
+                    ids: None,
+                    zoom: ZOOM,
+                    require_visible: Some(true),
+                },
+            )
+            .unwrap();
+            assert_eq!(after.history, before.history);
+            assert_eq!(after.selection, before.selection);
+            assert_eq!(layer_of(&state, &id), Some(source));
+        }
     }
 
     #[test]
@@ -1231,6 +1347,7 @@ mod tests {
         handle_layer_move_elements(
             &mut state,
             LayerMoveElementsRequest {
+                require_visible: None,
                 layer: None,
                 ids: None,
                 zoom: ZOOM,
@@ -1242,6 +1359,7 @@ mod tests {
         let err = handle_layer_move_elements(
             &mut state,
             LayerMoveElementsRequest {
+                require_visible: None,
                 layer: Some("nope".to_string()),
                 ids: None,
                 zoom: ZOOM,

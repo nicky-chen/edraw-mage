@@ -8494,7 +8494,7 @@ describe("图层", () => {
     expect(move).toBeEnabled();
     fireEvent.click(move);
     await waitFor(() => expect(mocks.layerMoveElements).toHaveBeenCalledTimes(1));
-    expect(mocks.layerMoveElements).toHaveBeenLastCalledWith({ zoom: 1 });
+    expect(mocks.layerMoveElements).toHaveBeenLastCalledWith({ require_visible: true, zoom: 1 });
   });
 
   it("引擎拒收的原因留在浮窗里，编辑器的错误横幅不出场", async () => {

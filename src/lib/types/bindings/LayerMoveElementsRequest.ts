@@ -11,4 +11,8 @@ layer?: string,
 /**
  * 要移的元素；不给（`None`）就是当前选择集。成组的整组一起走；藏着的、锁定的元素不动。
  */
-ids?: Array<string>, zoom: number, };
+ids?: Array<string>, zoom: number, 
+/**
+ * 界面只允许移入可见层。旧请求仍可向未锁定的隐藏层归档。
+ */
+require_visible?: boolean, };
