@@ -1,14 +1,17 @@
 import type { FlowOptions } from "@/lib/flowOptions";
+import type { FlowSection } from "@/lib/types/bindings/FlowSection";
 
 /** 只画移动的部分。头和尾共享相位和路径，避免为同一条线叠加常亮底色。 */
 export function FlowPulse({
   path,
+  sections,
   unit,
   reverse,
   width,
   options,
 }: {
   path: string;
+  sections?: FlowSection[];
   unit: number;
   reverse: boolean;
   width: number;
@@ -25,28 +28,32 @@ export function FlowPulse({
   const tail = ants ? dash / 12 : 12 / count;
   return (
     <g className="flow-pulse" data-flow-style={options.style} pointerEvents="none">
-      {(ants || options.style === "trail") && (
-        <path
-          className={color ? "flow-direction" : "flow-direction stroke-primary"}
-          stroke={color}
-          pathLength={100}
-          fill="none"
-          d={path}
-          strokeWidth={width}
-          strokeLinecap={ants ? "butt" : "round"}
-          strokeDasharray={
-            ants ? tail + " " + tail : tail + " " + (count === 1 ? 200 : dash - tail)
-          }
-        >
-          <animate
-            attributeName="stroke-dashoffset"
-            from={backward ? -100 : tail}
-            to={backward ? 0 : tail - 100}
-            dur={duration}
-            repeatCount="indefinite"
-          />
-        </path>
-      )}
+      {(ants || options.style === "trail") &&
+        (sections ?? [{ start: 0, end: path.length, offset: 0, length: 100 }]).map(
+          ({ start, end, offset, length }) => (
+            <path
+              key={start}
+              className={color ? "flow-direction" : "flow-direction stroke-primary"}
+              stroke={color}
+              pathLength={length}
+              fill="none"
+              d={path.slice(start, end)}
+              strokeWidth={width}
+              strokeLinecap={ants ? "butt" : "round"}
+              strokeDasharray={
+                ants ? tail + " " + tail : tail + " " + (count === 1 ? 200 : dash - tail)
+              }
+            >
+              <animate
+                attributeName="stroke-dashoffset"
+                from={offset + (backward ? -100 : tail)}
+                to={offset + (backward ? 0 : tail - 100)}
+                dur={duration}
+                repeatCount="indefinite"
+              />
+            </path>
+          ),
+        )}
       {!ants &&
         Array.from({ length: count }, (_, i) => {
           const arrow = options.style === "arrow";

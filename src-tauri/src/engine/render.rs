@@ -250,6 +250,17 @@ impl TextLine {
     }
 }
 
+/// 断口间的连续线身。start / end 为 SVG 路径内的 ASCII 范围，
+/// offset / length 按整条可见路线归一到 0..100，不把断口算成路程。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/FlowSection.ts")]
+pub struct FlowSection {
+    pub start: u32,
+    pub end: u32,
+    pub offset: f64,
+    pub length: f64,
+}
+
 /// 单个元素的渲染项。路径与文字行是元素局部坐标（原点在左上角），
 /// 位置与旋转通过 x / y / rotation 表达。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -484,6 +495,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub flow_path_end: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub flow_sections: Option<Vec<FlowSection>>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -1215,6 +1229,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         shadow_transform: None,
         flow_animation: None,
         flow_path_end: None,
+        flow_sections: None,
         image_fill: None,
     }
 }
@@ -1683,6 +1698,7 @@ fn render_connector(
         connector.style.begin_arrow,
         connector.style.end_arrow,
     );
+    item.flow_sections = flow_sections(item.path.as_deref(), item.flow_path_end);
     item.marker_path = marker;
     item.stroke = connector.style.color.clone();
     item.line_cap = connector.style.line_cap;
@@ -2309,6 +2325,45 @@ pub(crate) fn arrow_sizes(style: &super::model::LineStyle) -> [f64; 2] {
         a * base * relation_markers::scale(style.begin_arrow),
         b * base * relation_markers::scale(style.end_arrow),
     ]
+}
+
+/// SVG 虚线在每个 M 处重新计数，动效头却按全长前进。仅对有断口的线
+/// 下发分段相位，使用和 GIF 相同的最终路径（包含圆角和手绘曲线）。
+fn flow_sections(path: Option<&str>, end: Option<u32>) -> Option<Vec<FlowSection>> {
+    use super::shapes::path::{flatten_subpaths, parse};
+    let d = path?;
+    let body = end.map_or(d, |n| &d[..n as usize]);
+    if !body.get(1..)?.contains('M') {
+        return None;
+    }
+    let mut starts = body.match_indices('M').map(|(i, _)| i).peekable();
+    let mut sections = Vec::new();
+    let mut total = 0.;
+    while let Some(start) = starts.next() {
+        let end = starts.peek().copied().unwrap_or(body.len());
+        let length: f64 = flatten_subpaths(&parse(&body[start..end]))
+            .iter()
+            .flat_map(|sub| sub.segments())
+            .map(|(a, b)| a.dist(b))
+            .sum();
+        if length > 0. {
+            sections.push(FlowSection {
+                start: start as u32,
+                end: end as u32,
+                offset: total,
+                length,
+            });
+            total += length;
+        }
+    }
+    if sections.len() < 2 || !total.is_finite() {
+        return None;
+    }
+    for section in &mut sections {
+        section.offset *= 100. / total;
+        section.length *= 100. / total;
+    }
+    Some(sections)
 }
 
 /// 每个开口箭头由 append_arrows 在末尾另起两笔。手绘会改写指令长度，
@@ -3776,6 +3831,25 @@ mod tests {
     }
 
     #[test]
+    fn flow_sections_share_one_phase_across_unequal_gaps() {
+        let d = "M0 0 L20 0 M30 0 L40 0 L40 20 M50 20 L100 20 M94 18 L100 20 M94 22 L100 20";
+        let end = flow_path_end(Some(d), Arrowhead::None, Arrowhead::Open);
+        let slices = flow_sections(Some(d), end).unwrap();
+        assert_eq!(slices.len(), 3);
+        for (part, expected) in slices.iter().zip([(0., 20.), (20., 30.), (50., 50.)]) {
+            assert_eq!((part.offset, part.length), expected);
+            assert_eq!(
+                d[part.start as usize..part.end as usize]
+                    .matches('M')
+                    .count(),
+                1
+            );
+        }
+        assert_eq!(slices[2].end, end.unwrap());
+        assert!(flow_sections(Some("M0 0 L20 0"), None).is_none());
+    }
+
+    #[test]
     fn flow_preserves_jump_gaps_and_sketch_curves_but_skips_both_open_heads() {
         let mut path = Some(
             "M0 0 L40 0 M60 0 L100 0 M6 -2 L0 0 M6 2 L0 0 M94 -2 L100 0 M94 2 L100 0".to_string(),
@@ -3786,6 +3860,10 @@ mod tests {
         let body = &d[..stop as usize];
         assert_eq!(body.matches('M').count(), 2);
         assert_eq!(body.matches('C').count(), 2);
+        let pieces = flow_sections(Some(d), Some(stop as u32)).unwrap();
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces[1].offset, pieces[0].length);
+        assert!((pieces[1].offset + pieces[1].length - 100.).abs() < 1e-8);
         assert!(body.ends_with("100,0") || body.ends_with("100 0"), "{body}");
         assert_eq!(
             flow_path_end(Some(d), Arrowhead::None, Arrowhead::Triangle),

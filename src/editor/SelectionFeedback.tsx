@@ -100,6 +100,7 @@ export function RelatedPaths({
               <FlowPulse
                 options={options}
                 path={path}
+                sections={line.flow_sections}
                 unit={pulseScale / zoom}
                 width={Math.min(line.stroke_width, 1.25 * pulseScale / zoom)}
                 reverse={

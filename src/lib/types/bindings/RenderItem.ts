@@ -12,6 +12,7 @@ import type { DataRule } from "./DataRule";
 import type { DiagramPart } from "./DiagramPart";
 import type { FillTone } from "./FillTone";
 import type { FloorPlan } from "./FloorPlan";
+import type { FlowSection } from "./FlowSection";
 import type { LineCap } from "./LineCap";
 import type { LinearGradient } from "./LinearGradient";
 import type { LinkClick } from "./LinkClick";
@@ -192,4 +193,4 @@ shape_number?: number, attachments?: Array<Attachment>, properties?: Array<Shape
 /**
  * 开口箭头并入描边时，流向只用 path 的前缀。SVG 指令和数字均为 ASCII。
  */
-flow_path_end?: number, };
+flow_path_end?: number, flow_sections?: Array<FlowSection>, };
