@@ -279,6 +279,37 @@ try {
         await undo(single);
       }
     }
+    // 锁定比例后短边先到达 1pt 下限，长边也必须同步停止。
+    const ratioPanel = await sizePanel();
+    assert.equal(await item(ratioPanel, "锁定纵横比").getAttribute("aria-pressed"), "true");
+    await ratioPanel.getByRole("combobox", { name: "精确度" }).selectOption("4");
+    const smallest = await set(ratioPanel, "宽度", 1);
+    near(smallest.items[1].height, 1);
+    near(smallest.items[1].width, initial.width / initial.height);
+    near(smallest.selection.geometry.center.x, center.x);
+    near(smallest.selection.geometry.center.y, center.y);
+    near(Number(await input(ratioPanel, "宽度").inputValue()), 1.6111);
+    await p.keyboard.press("Escape");
+    await undo(single);
+    // Shift 拖动右侧手柄到左边之外，固定左边中点，宽高不能各自缩成 1pt。
+    const shrinkEast = async (left) => {
+      const east = await p.locator('[data-handle="e"]').boundingBox();
+      const y = east.y + east.height / 2;
+      const [leftEdge] = await point(left, center.y);
+      await p.mouse.move(east.x + east.width / 2, y);
+      await p.mouse.down();
+      await p.keyboard.down("Shift");
+      await p.mouse.move(leftEdge - 20, y, { steps: 6 });
+      const result = await act("gesture_end", () => p.mouse.up());
+      await p.keyboard.up("Shift");
+      return result;
+    };
+    const tiny = await shrinkEast(initial.x);
+    near(tiny.items[1].height, 1);
+    near(tiny.items[1].width, initial.width / initial.height);
+    near(tiny.items[1].x, initial.x);
+    near(tiny.selection.geometry.center.y, center.y);
+    await undo(single);
     for (const [title, label, field, expected] of [
       ["翻转", "水平翻转", "flip_h", true],
       ["翻转", "垂直翻转", "flip_v", true],
@@ -363,6 +394,16 @@ try {
       }
     }
     const all = await key("selection_all", "a");
+    const anchorX = original.items[0].x;
+    const tinyGroup = await shrinkEast(anchorX);
+    const scale = 1 / Math.min(...original.items.map((shape) => shape.height));
+    for (const [i, shape] of tinyGroup.items.entries()) {
+      const before = original.items[i];
+      near(shape.width, before.width * scale);
+      near(shape.height, before.height * scale);
+      near(shape.x, anchorX + (before.x - anchorX) * scale);
+    }
+    await undo(all);
     for (const label of ["等宽", "等高", "相同大小"]) {
       const menu = await sizePanel();
       const scene = await act("arrange", () => item(menu, label).click());

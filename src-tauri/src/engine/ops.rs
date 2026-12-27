@@ -1709,11 +1709,6 @@ pub fn set_element_size(
     height: Option<f64>,
     keep_ratio: bool,
 ) -> bool {
-    let ratio = if base.height.abs() > f64::EPSILON {
-        base.width / base.height
-    } else {
-        1.0
-    };
     let (lock_w, lock_h) = (
         base.protects(ProtectionAspect::Width),
         base.protects(ProtectionAspect::Height),
@@ -1728,17 +1723,36 @@ pub fn set_element_size(
     {
         return false;
     }
-    let (new_w, new_h) = match (width, height) {
-        (Some(w), Some(_)) if keep_ratio => (w, w / ratio),
-        (Some(w), Some(h)) => (w, h),
-        (Some(w), None) => (w, if keep_ratio { w / ratio } else { base.height }),
-        (None, Some(h)) => (if keep_ratio { h * ratio } else { base.width }, h),
-        (None, None) => return false,
+    if width.is_none() && height.is_none() {
+        return false;
+    }
+    if keep_ratio {
+        // 先约束共同倍率，不能分别截断宽高，否则长边或短边触限就会变形。
+        if base.width <= 0. || base.height <= 0. {
+            return false;
+        }
+        let min = MIN_ELEMENT_SIZE / base.width.min(base.height);
+        let max = MAX_ELEMENT_SIZE / base.width.max(base.height);
+        if min > max {
+            return false;
+        }
+        let scale = match width {
+            Some(w) => w / base.width,
+            None => height.unwrap_or(base.height) / base.height,
+        }
+        .clamp(min, max);
+        return apply_size(base, base.width * scale, base.height * scale);
+    }
+    let new_w = if lock_w {
+        base.width
+    } else {
+        width.unwrap_or(base.width)
     };
-    let (new_w, new_h) = (
-        if lock_w { base.width } else { new_w },
-        if lock_h { base.height } else { new_h },
-    );
+    let new_h = if lock_h {
+        base.height
+    } else {
+        height.unwrap_or(base.height)
+    };
     apply_size(base, new_w, new_h)
 }
 
@@ -3339,6 +3353,21 @@ mod tests {
         let change = align_to_bounds(page, &["l"], Alignment::Top, bounds).expect("变更");
         change.apply(&mut doc).expect("应用");
         assert_point_tuple(connector_endpoints(&doc, "l"), (0.0, 0.0), (100.0, 50.0));
+    }
+
+    #[test]
+    fn locked_ratio_uses_a_common_scale_at_both_size_limits() {
+        let mut b = ElementBase::new(0., 0., 100., 25.);
+        b.protection.aspect = true;
+        assert!(set_element_size(&mut b, Some(1.), None, false));
+        assert_eq!((b.width, b.height), (4., 1.));
+        assert!(set_element_size(&mut b, None, Some(20000.), false));
+        assert_eq!((b.width, b.height), (20000., 5000.));
+        b.protection.aspect = false;
+        assert!(set_element_size(&mut b, Some(1.), None, false));
+        assert_eq!((b.width, b.height), (1., 5000.));
+        assert!(set_element_size(&mut b, Some(20000.), Some(10.), true));
+        assert_eq!((b.width, b.height), (4., 20000.));
     }
 
     #[test]

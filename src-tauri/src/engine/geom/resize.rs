@@ -108,16 +108,15 @@ pub fn resize_element(
         new_h = (dy * p.y).max(MIN_SIZE);
     }
     if keep_aspect {
-        match (dir_x, dir_y) {
-            (Some(dx), Some(dy)) => {
-                let scale = fit_diagonal(p, w, h, dx, dy);
-                new_w = w * scale;
-                new_h = h * scale;
-            }
-            (Some(_), None) => new_h = (h * new_w / w).max(MIN_SIZE),
-            (None, Some(_)) => new_w = (w * new_h / h).max(MIN_SIZE),
-            (None, None) => {}
+        let scale = match (dir_x, dir_y) {
+            (Some(dx), Some(dy)) => fit_diagonal(p, w, h, dx, dy),
+            (Some(_), None) => new_w / w,
+            (None, Some(_)) => new_h / h,
+            (None, None) => 1.0,
         }
+        .max(MIN_SIZE / w.min(h));
+        new_w = w * scale;
+        new_h = h * scale;
     }
 
     // 新矩形在 anchor 坐标系里的中心，转回文档坐标
@@ -254,6 +253,15 @@ pub fn group_scale(
             (None, Some(_)) => sx = sy,
             (None, None) => {}
         }
+    }
+    // 先按组中最小成员限制倍率。若各成员事后单独截断，缩小时相对位置和比例会走样。
+    for base in members {
+        sx = sx.max(MIN_SIZE / base.width.max(MIN_SIZE));
+        sy = sy.max(MIN_SIZE / base.height.max(MIN_SIZE));
+    }
+    if keep_aspect {
+        sx = sx.max(sy);
+        sy = sx;
     }
     Some(GroupScale { anchor, sx, sy })
 }
@@ -634,6 +642,20 @@ mod tests {
             resize_element(&locked, Handle::Se, Point::new(300.0, 300.0), false),
             locked
         );
+    }
+
+    #[test]
+    fn edge_and_group_handles_preserve_proportions_at_the_minimum_size() {
+        let wide = base(10., 10., 100., 25., 0.);
+        let tall = base(130., 10., 10., 40., 0.);
+        let small = resize_element(&wide, Handle::E, Point::ZERO, true);
+        assert_geom(&small, 10., 22., 4., 1., 0.);
+        let small = resize_element(&tall, Handle::S, Point::ZERO, true);
+        assert_geom(&small, 134.5, 10., 1., 4., 0.);
+        let group = [wide, tall];
+        let scaled = resize_group(&group, Handle::Se, Point::ZERO, true).unwrap();
+        assert_geom(&scaled[0], 10., 10., 10., 2.5, 0.);
+        assert_geom(&scaled[1], 22., 10., 1., 4., 0.);
     }
 
     #[test]
