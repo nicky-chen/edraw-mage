@@ -4490,6 +4490,7 @@ mod tests {
         crate::commands::arrange::handle_arrange(
             &mut state,
             ArrangeRequest {
+                transform_target: None,
                 action: ArrangeAction::Rotate { degrees: 90.0 },
                 zoom: 1.0,
             },
@@ -4820,6 +4821,7 @@ mod tests {
             crate::commands::arrange::handle_arrange(
                 &mut state,
                 crate::engine::dto::ArrangeRequest {
+                    transform_target: None,
                     action: crate::engine::dto::ArrangeAction::Rotate { degrees: 90. },
                     zoom: 1.,
                 },
@@ -5403,6 +5405,7 @@ mod tests {
         crate::commands::arrange::handle_arrange(
             &mut state,
             crate::engine::dto::ArrangeRequest {
+                transform_target: None,
                 action: crate::engine::dto::ArrangeAction::Group,
                 zoom: 1.0,
             },
@@ -6033,6 +6036,7 @@ mod tests {
         crate::commands::arrange::handle_arrange(
             &mut state,
             crate::engine::dto::ArrangeRequest {
+                transform_target: None,
                 action: crate::engine::dto::ArrangeAction::Group,
                 zoom: 1.0,
             },
@@ -6095,6 +6099,7 @@ mod tests {
         crate::commands::arrange::handle_arrange(
             &mut state,
             crate::engine::dto::ArrangeRequest {
+                transform_target: None,
                 action: crate::engine::dto::ArrangeAction::Group,
                 zoom: 1.0,
             },

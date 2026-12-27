@@ -523,12 +523,30 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 | ArrangeAction::SetSize { .. }
                 | ArrangeAction::SetCenter { .. }
                 | ArrangeAction::SetRotation { .. }
+                | ArrangeAction::Rotate { .. }
                 | ArrangeAction::Lock
                 | ArrangeAction::Unlock
                 | ArrangeAction::SetProtection { .. }
                 | ArrangeAction::ClearProtection
         );
+        let rotate_together = matches!(req.action, ArrangeAction::Rotate { .. });
+        let transform = rotate_together
+            || matches!(
+                req.action,
+                ArrangeAction::SetSize { .. }
+                    | ArrangeAction::MakeSame { .. }
+                    | ArrangeAction::SetRotation { .. }
+            );
         let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
+        if transform {
+            let target = req
+                .transform_target
+                .filter(|target| *target != ArrangeTarget::Selection)
+                .or_else(|| (!page.auto_expand).then_some(ArrangeTarget::Page));
+            if let Some(area) = arrangement_page_bounds(page, target.unwrap_or_default())? {
+                ops::constrain_transform(&mut change, area, rotate_together);
+            }
+        }
         if fit_cells {
             change = super::style::fit_table_rows(fonts, page, change);
         }
@@ -2303,7 +2321,15 @@ mod tests {
     }
 
     fn arrange(state: &mut EngineState, action: ArrangeAction) -> SceneDto {
-        handle_arrange(state, ArrangeRequest { action, zoom: 1.0 }).expect("排列")
+        handle_arrange(
+            state,
+            ArrangeRequest {
+                transform_target: None,
+                action,
+                zoom: 1.0,
+            },
+        )
+        .expect("排列")
     }
 
     fn smart(source: &str, count: u8) -> ArrangeAction {
@@ -5090,7 +5116,14 @@ mod tests {
     }
 
     fn try_arrange(state: &mut EngineState, action: ArrangeAction) -> AppResult<SceneDto> {
-        handle_arrange(state, ArrangeRequest { action, zoom: 1.0 })
+        handle_arrange(
+            state,
+            ArrangeRequest {
+                transform_target: None,
+                action,
+                zoom: 1.0,
+            },
+        )
     }
 
     #[test]
@@ -5573,6 +5606,128 @@ mod tests {
             moved.selection.unwrap().arrange_center,
             Some(Point::new(230., 180.))
         );
+    }
+
+    #[test]
+    fn fixed_page_size_moves_only_overflowing_units_and_skips_impossible_changes() {
+        let mut state = state_with_rects(0);
+        page(&mut state, PageAction::SetAutoExpand { enabled: false });
+        for x in [6., 360., 756.] {
+            add_rect(&mut state, x, 200., 80., 54.);
+        }
+        select(&mut state, &[0, 1, 2]);
+        let before = snapshot(&state);
+        let size = |w| ArrangeAction::SetSize {
+            width: Some(w),
+            height: None,
+            keep_ratio: Some(false),
+        };
+        let depth = history_depth(&state);
+        arrange(&mut state, size(152.));
+        let after = snapshot(&state);
+        assert_xy(&after[0], 0., 200.);
+        assert_xy(&after[1], 324., 200.);
+        assert_xy(&after[2], 690., 200.);
+        assert!(after.iter().all(|b| b.width == 152. && b.height == 54.));
+        assert_eq!(history_depth(&state), depth + 1);
+        arrange(&mut state, size(900.));
+        assert_eq!(history_depth(&state), depth + 1);
+        assert_eq!(snapshot(&state), after);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), before);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), after);
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        base_mut(&mut page.elements[0]).protection.x = true;
+        arrange(&mut state, size(200.));
+        assert_eq!(snapshot(&state)[0].width, 152.);
+        assert_eq!(snapshot(&state)[1].width, 200.);
+        assert_xy(&snapshot(&state)[2], 642., 200.);
+    }
+
+    #[test]
+    fn fixed_page_rotation_preserves_the_group_and_manual_wire() {
+        let mut state = state_with_rects(0);
+        page(&mut state, PageAction::SetAutoExpand { enabled: false });
+        add_rect(&mut state, 100., 10., 40., 40.);
+        add_rect(&mut state, 300., 10., 40., 40.);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(140., 30.),
+                end: Point::new(300., 30.),
+                connector: ConnectorKind::Orthogonal,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        let Element::Connector(c) = &mut page.elements[2] else {
+            panic!()
+        };
+        c.waypoints.push(Point::new(220., 40.));
+        let before = page.elements.clone();
+        select(&mut state, &[0, 1, 2]);
+        let scene = arrange(&mut state, ArrangeAction::Rotate { degrees: 90. });
+        let after = snapshot(&state);
+        assert_xy(&after[0], 200., 0.);
+        assert_xy(&after[1], 200., 200.);
+        assert!(connector_at(&state, 2).waypoints[0].dist(Point::new(210., 120.)) < 1e-6);
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.selection.unwrap().ids, scene.selection.unwrap().ids);
+        assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
+    }
+
+    #[test]
+    fn toolbar_size_respects_margins_legacy_overflow_and_auto_expansion() {
+        let mut state = state_with_rects(0);
+        add_rect(&mut state, 38., 100., 44., 126.);
+        let request = ArrangeRequest {
+            action: ArrangeAction::SetRotation { degrees: 90. },
+            zoom: 1.,
+            transform_target: Some(ArrangeTarget::PageMarginsMm {
+                left: 12.7,
+                top: 10.,
+                right: 10.,
+                bottom: 10.,
+            }),
+        };
+        let scene = handle_arrange(&mut state, request.clone()).unwrap();
+        assert!((scene.selection.unwrap().geometry.bounds.min_x - 36.).abs() < 1e-6);
+        assert_eq!(scene.page.width, 842.);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        base_mut(&mut page.elements[0]).x = 18.;
+        let scene = handle_arrange(&mut state, request).unwrap();
+        assert!((scene.selection.unwrap().geometry.bounds.min_x - 18.).abs() < 1e-6);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let original = snapshot(&state);
+        let scene = arrange(&mut state, ArrangeAction::SetRotation { degrees: 90. });
+        assert!(scene.page.width > 842.);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), original);
+    }
+
+    #[test]
+    fn fixed_page_matching_width_leaves_the_reference_in_place() {
+        let mut state = state_with_rects(0);
+        page(&mut state, PageAction::SetAutoExpand { enabled: false });
+        add_rect(&mut state, 770., 95., 68., 50.);
+        add_rect(&mut state, 130., 100., 180., 50.);
+        select(&mut state, &[0, 1]);
+        let before = snapshot(&state);
+        arrange(
+            &mut state,
+            ArrangeAction::MakeSame {
+                what: SameWhat::Width,
+            },
+        );
+        let after = snapshot(&state);
+        assert_xy(&after[0], 662., 95.);
+        assert_eq!(after[0].width, 180.);
+        assert_eq!(after[1], before[1]);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), before);
     }
 
     #[test]

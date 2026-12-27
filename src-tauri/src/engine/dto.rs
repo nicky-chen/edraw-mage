@@ -978,6 +978,10 @@ impl ArrangeAction {
 pub struct ArrangeRequest {
     pub action: ArrangeAction,
     pub zoom: f64,
+    // 调整大小和角度时的边界。旧请求按页面的自动扩展开关处理。
+    #[serde(default)]
+    #[ts(optional)]
+    pub transform_target: Option<ArrangeTarget>,
 }
 
 /// 剪贴板动作（`clipboard`）。

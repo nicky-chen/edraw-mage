@@ -605,6 +605,7 @@ mod tests {
         let changed = crate::commands::arrange::handle_arrange(
             &mut state,
             ArrangeRequest {
+                transform_target: None,
                 action: ArrangeAction::ReplaceShape {
                     shape: ShapeKind::LogicAnd,
                     stencil: None,

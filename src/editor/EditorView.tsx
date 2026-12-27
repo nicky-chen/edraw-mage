@@ -770,9 +770,12 @@ export function EditorView({
     } else if (action.kind === "nudge" || action.kind === "set_center" || action.kind === "set_gap") {
       action = { ...action, target: movementTarget(view, scene?.page.auto_expand) };
     }
+    const transform = action.kind === "rotate" || action.kind === "set_rotation" ||
+      action.kind === "set_size" || action.kind === "make_same";
     void applyArrangement(
       action.kind === "boolean" && keepOriginals ? { keep_originals: true, ...action } : action,
       zoom,
+      transform && view.margins ? movementTarget(view) : undefined,
     );
   }, [view, scene?.page.auto_expand, applyArrangement, keepOriginals, zoom]);
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、

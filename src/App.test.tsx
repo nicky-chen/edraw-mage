@@ -1874,6 +1874,7 @@ describe("编辑会话接线", () => {
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
       action: { kind: "rotate", degrees: 90 },
       zoom: 1,
+      transform_target: defaultFrame,
     });
   });
 
@@ -3176,6 +3177,7 @@ describe("编辑会话接线", () => {
       // 只改了宽：只下发宽度（不锁定纵横比时高度不动）
       action: { kind: "set_size", keep_ratio: false, width: 200 },
       zoom: 1,
+      transform_target: defaultFrame,
     });
 
     fireEvent.focus(height);
@@ -3185,6 +3187,7 @@ describe("编辑会话接线", () => {
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
       action: { kind: "set_size", keep_ratio: false, height: 1 },
       zoom: 1,
+      transform_target: defaultFrame,
     });
   });
 
@@ -5340,7 +5343,7 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
       selection: { ...selectionOfRect, ids },
     }));
     const mod = { metaKey: true };
-    const table: Array<[string, KeyboardEventInit, unknown]> = [
+    const table: Array<[string, KeyboardEventInit, { kind: string; [key: string]: unknown }]> = [
       ["组合", { key: "g", ...mod }, { kind: "group" }],
       ["上移一层", { key: "]", ...mod }, { kind: "reorder", order: "forward" }],
       ["下移一层", { key: "[", ...mod }, { kind: "reorder", order: "backward" }],
@@ -5390,7 +5393,9 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     for (const [name, init, action] of table) {
       mocks.arrangeElements.mockClear();
       const notCancelled = fireEvent.keyDown(window, init);
-      expect(mocks.arrangeElements, name).toHaveBeenCalledWith({ action, zoom: 1 });
+      expect(mocks.arrangeElements, name).toHaveBeenCalledWith({
+        action, zoom: 1, ...(action.kind === "rotate" ? { transform_target: defaultFrame } : {}),
+      });
       // 浏览器自己的快捷键（Cmd+R 刷新、Cmd+[ 后退…）一并拦下
       expect(notCancelled, name).toBe(false);
     }

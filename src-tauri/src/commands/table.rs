@@ -291,6 +291,7 @@ mod tests {
         crate::commands::arrange::handle_arrange(
             state,
             ArrangeRequest {
+                transform_target: None,
                 action: ArrangeAction::Table {
                     group: group.into(),
                     action,
@@ -303,7 +304,11 @@ mod tests {
     fn arrange(state: &mut EngineState, action: crate::engine::dto::ArrangeAction) -> SceneDto {
         crate::commands::arrange::handle_arrange(
             state,
-            crate::engine::dto::ArrangeRequest { action, zoom: 1. },
+            crate::engine::dto::ArrangeRequest {
+                transform_target: None,
+                action,
+                zoom: 1.,
+            },
         )
         .unwrap()
     }
@@ -937,6 +942,7 @@ mod tests {
         let moved = crate::commands::arrange::handle_arrange(
             &mut state,
             crate::engine::dto::ArrangeRequest {
+                transform_target: None,
                 zoom: 1.,
                 action: crate::engine::dto::ArrangeAction::nudge(10., 3.),
             },
@@ -1383,6 +1389,7 @@ mod tests {
             crate::commands::arrange::handle_arrange(
                 &mut state,
                 ArrangeRequest {
+                    transform_target: None,
                     action: ArrangeAction::Rotate { degrees },
                     zoom: 1.,
                 },

@@ -866,7 +866,15 @@ mod tests {
     }
 
     fn arrange(state: &mut EngineState, action: ArrangeAction) -> SceneDto {
-        handle_arrange(state, ArrangeRequest { action, zoom: 1.0 }).expect("排列")
+        handle_arrange(
+            state,
+            ArrangeRequest {
+                transform_target: None,
+                action,
+                zoom: 1.0,
+            },
+        )
+        .expect("排列")
     }
 
     fn delete(state: &mut EngineState) {

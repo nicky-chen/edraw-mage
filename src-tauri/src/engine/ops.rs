@@ -1997,6 +1997,72 @@ pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
     axes
 }
 
+/// 调整宽高、角度时保留请求值，只有越界才平移。整组选区旋转共用一个位移，
+/// 单独输入尺寸和角度时每个组（包括整表）独立处理，不挪动其它图形。
+pub(crate) fn constrain_transform(change: &mut ChangeSet, area: Bounds, together: bool) {
+    let mut units = HashMap::new();
+    for entry in &mut change.elements {
+        let Some(after) = &entry.after else { continue };
+        let base = after.base();
+        let key = (!together).then(|| {
+            (
+                base.group_id.is_some(),
+                base.group_id.as_ref().unwrap_or(&base.id).clone(),
+            )
+        });
+        units.entry(key).or_insert_with(Vec::new).push(entry);
+    }
+    for unit in units.into_values() {
+        let bounds = |before: bool| {
+            unit.iter()
+                .filter_map(|c| {
+                    let element = if before {
+                        c.before.as_ref()?
+                    } else {
+                        c.after.as_ref()?
+                    };
+                    (!matches!(element, Element::Connector(_)))
+                        .then(|| element_bounds(element.base()))
+                })
+                .reduce(Bounds::union)
+        };
+        let (Some(old), Some(new)) = (bounds(true), bounds(false)) else {
+            continue;
+        };
+        // 旧图已在边界外时，只阻止继续向外扩张，不能因修改另一轴而跳位。
+        let allowed = area.union(old);
+        if allowed.contains(new) {
+            continue;
+        }
+        let dx = (allowed.min_x - new.min_x).max(0.) + (allowed.max_x - new.max_x).min(0.);
+        let dy = (allowed.min_y - new.min_y).max(0.) + (allowed.max_y - new.max_y).min(0.);
+        const EPS: f64 = 1e-8;
+        let blocked = new.width() > allowed.width() + EPS
+            || new.height() > allowed.height() + EPS
+            || unit.iter().any(|c| {
+                c.before.as_ref().is_some_and(|e| {
+                    (dx.abs() > EPS && e.base().protects(ProtectionAspect::X))
+                        || (dy.abs() > EPS && e.base().protects(ProtectionAspect::Y))
+                })
+            });
+        for entry in unit {
+            if blocked {
+                entry.after.clone_from(&entry.before);
+            } else if let Some(e) = &mut entry.after {
+                // 自由端点和手工路线跟随同一位移。自动线只需按绑定的节点重算。
+                if bound_nodes(e).is_some()
+                    && matches!(e, Element::Connector(c)
+                    if c.waypoints.is_empty() && c.samples.is_empty())
+                {
+                    continue;
+                }
+                *e = move_element(e, dx, dy);
+            }
+        }
+    }
+    change.elements.retain(|c| c.before != c.after);
+}
+
 /// 老图中已经越界的对象允许向内退，不能再向外推，也不会因为按下鼠标突然跳位。
 pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
     let MovableBounds { x, y, .. } = movable_bounds(elements, &movement_axes(elements))?;

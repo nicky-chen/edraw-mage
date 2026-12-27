@@ -5,6 +5,7 @@ import type { TextInsertRequest } from "@/lib/types/bindings/TextInsertRequest";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { ArrangeRequest } from "@/lib/types/bindings/ArrangeRequest";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { ClipboardAction } from "@/lib/types/bindings/ClipboardAction";
@@ -378,8 +379,11 @@ export function useEditorSession() {
     return pending?.seq === requestSeq.current ? pending.result : null;
   }, []);
   const arrange = useCallback(
-    (action: ArrangeAction, zoom: number) => {
-      const result = apply(() => arrangeElements({ action, zoom }), gestureEpoch.current);
+    (action: ArrangeAction, zoom: number, target?: ArrangeRequest["transform_target"]) => {
+      const result = apply(
+        () => arrangeElements({ action, zoom, ...(target ? { transform_target: target } : {}) }),
+        gestureEpoch.current,
+      );
       arranging.current = result;
       void result.then(() => {
         if (arranging.current === result) arranging.current = null;

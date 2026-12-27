@@ -1034,6 +1034,7 @@ mod tests {
         handle_arrange(
             &mut state,
             ArrangeRequest {
+                transform_target: None,
                 action: ArrangeAction::Group,
                 zoom: 1.0,
             },

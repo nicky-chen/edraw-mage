@@ -282,7 +282,19 @@ try {
       const scene = await set(menu, name, value);
       near(scene.selection.geometry.center[axis], expected);
       assert(Math.abs(Number(await input(menu, name).inputValue()) - expected) < 0.006);
+      // 已经贴住各侧页边距时，再加宽或转动。尺寸和角度仍应准确，中心只按溢出量校正。
+      const fitted = axis === "x" ? await set(menu, "宽度", 145) : await set(menu, "角度", 90);
+      const span = axis === "x" ? 145 : initial.width;
+      const previous = axis === "x" ? initial.width : initial.height;
+      const corrected = expected + (value === 0 ? 1 : -1) * (span - previous) / 2;
+      near(fitted.selection.geometry.center[axis], corrected);
+      near(axis === "x" ? fitted.items[1].width : fitted.items[1].rotation, axis === "x" ? 145 : 90);
+      assert(Math.abs(Number(await input(menu, name).inputValue()) - corrected) < 0.006);
+      assert.equal(fitted.history.undo.length, scene.history.undo.length + 1);
       await p.keyboard.press("Escape");
+      assert.deepEqual((await key("undo", "z")).items, scene.items);
+      assert.deepEqual((await key("redo", "Shift+z")).items, fitted.items);
+      assert.deepEqual((await key("undo", "z")).items, scene.items);
       await undo(single);
     }
     for (const linked of [false, true]) {
