@@ -109,10 +109,10 @@ export function NumberField({
     if (autoFocus) inputRef.current?.focus();
   }, [autoFocus]);
 
-  /** 步进：提交后输入框跟着显示新值（回显到之前先显示它）。 */
+  // 在键入中的值上步进，按下自己的按钮时保留输入焦点，避免先失焦提交一次。
+  const stepBase = draft !== null && draft !== sent ? (parse(draft) ?? value) : value;
   const nudge = (direction: 1 | -1, big: boolean) => {
-    const start = draft !== null && draft !== sent ? (parse(draft) ?? value) : value;
-    const next = clamp(start + direction * step * (big ? 10 : 1));
+    const next = clamp(stepBase + direction * step * (big ? 10 : 1));
     const text = format(next);
     setDraft(percent || inlineUnit ? null : text);
     setSent(percent || inlineUnit ? null : text);
@@ -194,7 +194,10 @@ export function NumberField({
             type="button"
             aria-label={t("common.increment", { field: label })}
             title={t("common.increment", { field: label })}
-            disabled={disabled || value >= max}
+            disabled={disabled || stepBase >= max}
+            onMouseDown={(event) => {
+              if (document.activeElement === inputRef.current) event.preventDefault();
+            }}
             onClick={() => nudge(1, false)}
             className="flex h-3 w-3.5 items-center justify-center text-tertiary hover:text-foreground disabled:text-disabled"
           >
@@ -204,7 +207,10 @@ export function NumberField({
             type="button"
             aria-label={t("common.decrement", { field: label })}
             title={t("common.decrement", { field: label })}
-            disabled={disabled || value <= min}
+            disabled={disabled || stepBase <= min}
+            onMouseDown={(event) => {
+              if (document.activeElement === inputRef.current) event.preventDefault();
+            }}
             onClick={() => nudge(-1, false)}
             className="flex h-3 w-3.5 items-center justify-center text-tertiary hover:text-foreground disabled:text-disabled"
           >

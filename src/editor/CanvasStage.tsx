@@ -2703,7 +2703,13 @@ export function CanvasStage({
               // 聚焦与方向键都不能把它滚走（老 WebKit 不认 clip，退回 hidden 并在按键里拦住滚动键）
               tabIndex={-1}
               className={`relative min-w-0 flex-1 touch-none select-none overflow-hidden overflow-clip bg-canvas-workspace outline-none ${canvasCursor}`}
-              onPointerDownCapture={() => { if (view.nativeCanvas) setPressedOnCanvas(true); }}
+              onPointerDownCapture={(event) => {
+                // 浏览器默认失焦晚于 pointerdown 拾取，先把数字草稿提交给原选区。
+                const input = document.activeElement;
+                if (input instanceof HTMLInputElement && input.inputMode === "decimal" &&
+                    !event.currentTarget.contains(input)) input.blur();
+                if (view.nativeCanvas) setPressedOnCanvas(true);
+              }}
               onPointerUpCapture={() => setPressedOnCanvas(false)}
               onPointerCancelCapture={() => setPressedOnCanvas(false)}
               onLostPointerCapture={() => setPressedOnCanvas(false)}

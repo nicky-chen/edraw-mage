@@ -289,21 +289,27 @@ export function useEditorSession() {
     ) => apply(() => insertShape({ x, y, width, height, shape, zoom, within, stencil })),
     [apply],
   );
+  // 数字框失焦与画布拾取可来自同一次按下。等排列落地后才切换选区，
+  // 避免引擎改写新对象或迟到的场景盖掉新选区。平时拾取不额外等待。
+  const arranging = useRef<Promise<SceneDto | null> | null>(null);
+  const afterArrangement = useCallback((action: () => Promise<SceneDto>) => {
+    const pending = arranging.current;
+    const epoch = gestureEpoch.current;
+    if (!pending) return apply(action, epoch);
+    return pending.then(() => epoch === gestureEpoch.current ? apply(action, epoch) : null);
+  }, [apply]);
   const select = useCallback(
-    (ids: string[], zoom: number, nested = false) => apply(() => setSelection({ ids, zoom, ...(nested ? {nested} : {}) })),
-    [apply],
+    (ids: string[], zoom: number, nested = false) => afterArrangement(() => setSelection({ ids, zoom, ...(nested ? {nested} : {}) })),
+    [afterArrangement],
   );
   /** 指针拾取：返回新场景（没点中任何元素时 selection 为空）。 */
   const pick = useCallback(
     (x: number, y: number, zoom: number, additive: boolean, nested = false, cycleAfter?: string) => {
       const request = { x, y, zoom, additive, ...(nested ? { nested: true } : {}),
         ...(cycleAfter ? { cycle_after: cycleAfter } : {}) };
-      return apply(
-        () => interact({ kind: "pick", request }, () => pickAt(request)),
-        gestureEpoch.current,
-      );
+      return afterArrangement(() => interact({ kind: "pick", request }, () => pickAt(request)));
     },
-    [apply, interact],
+    [afterArrangement, interact],
   );
   const marquee = useCallback(
     (x: number, y: number, width: number, height: number, contains: boolean, zoom: number) =>
@@ -348,7 +354,14 @@ export function useEditorSession() {
     return pending?.seq === requestSeq.current ? pending.result : null;
   }, []);
   const arrange = useCallback(
-    (action: ArrangeAction, zoom: number) => apply(() => arrangeElements({ action, zoom })),
+    (action: ArrangeAction, zoom: number) => {
+      const result = apply(() => arrangeElements({ action, zoom }), gestureEpoch.current);
+      arranging.current = result;
+      void result.then(() => {
+        if (arranging.current === result) arranging.current = null;
+      });
+      return result;
+    },
     [apply],
   );
   const clipboard = useCallback(

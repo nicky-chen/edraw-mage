@@ -55,7 +55,9 @@ try {
       );
     const act = async (cmd, fn) => {
       const [r] = await Promise.all([
-        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd) ||
+          (cmd === "selection_pick" && r.url().endsWith("/ipc/scene_interaction") &&
+            r.request().postDataJSON().req.action.kind === "pick")),
         fn(),
       ]);
       assert(r.ok(), await r.text());
@@ -114,6 +116,81 @@ try {
     };
     const initial = original.items[1];
     const center = single.selection.geometry.center;
+    // 主选顺序独立于图层，固定面板不能把上一次的草稿交给新选中的图形。
+    const home = p.locator('[data-ribbon-tab="home"]');
+    const replace = home.getByRole("button", { name: "替换形状", exact: true });
+    const pickBox = async (i, add = false) => {
+      const box = original.items[i];
+      const xy = await point(box.x + box.width / 2, box.y + box.height / 2);
+      if (add) await p.keyboard.down("Shift");
+      try {
+        await act("selection_pick", () => p.mouse.click(...xy));
+        return run("scene_get");
+      } finally {
+        if (add) await p.keyboard.up("Shift");
+      }
+    };
+    const clear = () => act("selection_set", async () => {
+      await viewport.focus();
+      await p.keyboard.press("Escape");
+    });
+    await home.getByRole("button", { name: "锁定：更多选项", exact: true }).click();
+    const protect = p.getByRole("menuitemcheckbox", { name: "锁定样式", exact: true });
+    const guarded = await act("arrange", () => protect.click());
+    assert.equal(guarded.selection.can_replace_shape, false);
+    assert(await replace.isDisabled());
+    await p.keyboard.press("Escape");
+    await undo(single);
+    assert(await replace.isEnabled());
+    for (const [first, second] of [[1, 2], [2, 1]]) {
+      await clear();
+      await pickBox(first);
+      const pair = await pickBox(second, true);
+      const ref = original.items[first];
+      assert.equal(pair.selection.arrange_reference, ref.id);
+      assert(await replace.isDisabled());
+      const weight = (i) => p.locator('[data-selection-member="' + original.items[i].id + '"]').getAttribute("stroke-width");
+      assert(Number(await weight(first)) > Number(await weight(second)));
+      const menu = await sizePanel();
+      near(Number(await input(menu, "宽度").inputValue()), ref.width);
+      assert(Math.abs(Number(await input(menu, "X").inputValue()) - ref.x - ref.width / 2) < 0.01);
+      const sized = await act("arrange", () => item(menu, "等宽").click());
+      near(sized.items[second].width, ref.width);
+      assert.deepEqual(sized.items[first], ref);
+      await undo(pair);
+      assert.equal((await run("scene_get")).selection.arrange_reference, ref.id);
+    }
+    await clear();
+    await pickBox(2);
+    const pinned = await sizePanel();
+    await pinned.locator("[data-pin-control]").click();
+    await pinned.locator("fieldset").waitFor({state: "attached"});
+    await pinned.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
+    const steps = [];
+    const recordStep = (request) => {
+      if (request.url().endsWith("/ipc/arrange")) steps.push(request.postDataJSON().req.action);
+    };
+    p.on("request", recordStep);
+    await input(pinned, "宽度").fill("80");
+    await act("arrange", () => pinned.getByRole("button", {name:"增加 宽度", exact:true}).click());
+    p.off("request", recordStep);
+    assert.deepEqual(steps.map(step => step.width), [81]);
+    const stepped = await run("scene_get");
+    near(stepped.items[2].width, 81);
+    await key("undo", "z");
+    await input(pinned, "宽度").fill("81");
+    await pickBox(1);
+    await viewport.focus();
+    const switched = await run("scene_get");
+    assert.deepEqual(switched.selection.ids, [initial.id]);
+    near(switched.items[2].width, 81);
+    assert.deepEqual(switched.items[1], initial);
+    near(Number(await input(pinned, "宽度").inputValue()), initial.width);
+    await pinned.locator("[data-pin-control]").click();
+    await key("undo", "z");
+    await clear();
+    await pickBox(1);
+    console.log("锁定样式、反向加选、主选框、等宽和固定面板切换目标通过");
     const display = await popup("大小");
     for (const digits of [2, 4]) {
       await display.getByRole("combobox", {name:"精确度"}).selectOption(String(digits));

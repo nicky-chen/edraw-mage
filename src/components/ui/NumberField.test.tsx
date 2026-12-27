@@ -95,6 +95,21 @@ describe("NumberField", () => {
     expect(screen.getByRole("button", { name: "减少 宽度" })).toBeEnabled();
   });
 
+  it("从边界值改写后可直接按箭头，只提交步进后的草稿", () => {
+    const onCommit = vi.fn();
+    render(<NumberField label="宽度" value={100} max={100} onCommit={onCommit} />);
+    const input = screen.getByRole("textbox");
+    const up = screen.getByRole("button", { name: "增加 宽度" });
+    expect(up).toBeDisabled();
+    input.focus();
+    fireEvent.change(input, { target: { value: "80" } });
+    expect(up).toBeEnabled();
+    expect(fireEvent.mouseDown(up)).toBe(false);
+    fireEvent.click(up);
+    fireEvent.blur(input);
+    expect(onCommit.mock.calls).toEqual([[81]]);
+  });
+
   it("自定义步长：透明度百分比一次走 5", () => {
     const onCommit = vi.fn();
     render(<NumberField label="透明度" value={30} step={5} max={100} onCommit={onCommit} />);
