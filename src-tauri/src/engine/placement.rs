@@ -3,7 +3,7 @@ use super::{
     containers,
     geom::{cascade_offset, element_bounds, Bounds, Point},
     layers,
-    model::{Element, Page, ShapeKind},
+    model::{Element, Page, ShapeElement, ShapeKind},
     render,
 };
 
@@ -29,6 +29,59 @@ pub fn place(
         None,
         None,
     )
+}
+
+/// 普通画布快速添加保留图形尺寸和出线间距，优先在与出线垂直的方向找空位。
+pub fn place_connected(page: &Page, shape: &mut ShapeElement, vertical: bool) {
+    let wanted = element_bounds(&shape.base);
+    let (w, h) = (shape.base.width, shape.base.height);
+    let paper = Bounds::from_rect(0., 0., page.size.width, page.size.height);
+    let area = if page.auto_expand {
+        paper.union(wanted)
+    } else {
+        paper
+    };
+    let rect = Bounds::from_rect(
+        wanted.min_x.min(area.max_x - w).max(area.min_x),
+        wanted.min_y.min(area.max_y - h).max(area.min_y),
+        w,
+        h,
+    );
+    let mut occupied: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| !matches!(e, Element::Connector(_)) && !layers::is_hidden(page, e))
+        .map(|e| element_bounds(e.base()))
+        .filter(|b| !(b.width() > 2. * w && b.height() > 2. * h && b.contains(rect)))
+        .collect();
+    if !occupied.iter().any(|b| b.intersects(rect.expand(3.))) {
+        shape.base.x = rect.min_x;
+        shape.base.y = rect.min_y;
+        return;
+    }
+    let strip = if vertical {
+        Bounds::from_rect(area.min_x, rect.min_y, area.width(), h)
+    } else {
+        Bounds::from_rect(rect.min_x, area.min_y, w, area.height())
+    };
+    occupied.sort_by(|a, b| a.min_x.total_cmp(&b.min_x));
+    let point = rect.center();
+    let slot = nearest_slot(strip, rect, &occupied, point)
+        .or_else(|| nearest_slot(area, rect, &occupied, point))
+        .unwrap_or_else(|| {
+            // 整页放不下时，只有允许自动扩展的页面才向外续一行或一列。
+            if !page.auto_expand {
+                return rect;
+            }
+            let extent = occupied.into_iter().fold(paper, Bounds::union);
+            if vertical {
+                Bounds::from_rect(extent.max_x + 6., rect.min_y, w, h)
+            } else {
+                Bounds::from_rect(rect.min_x, extent.max_y + 6., w, h)
+            }
+        });
+    shape.base.x = slot.min_x;
+    shape.base.y = slot.min_y;
 }
 
 fn in_container(page: &Page, wanted: Bounds) -> Option<(Bounds, Bounds, Option<String>)> {

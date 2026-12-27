@@ -40,7 +40,6 @@ use crate::engine::ops;
 use crate::engine::ports;
 use crate::engine::protection::{base_mut, Protection, ProtectionAspect};
 use crate::engine::render;
-use crate::engine::shapes::Geometry;
 use crate::engine::stencil;
 use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
@@ -2086,7 +2085,6 @@ fn connected_change(
             .ok_or_else(|| AppError::InvalidInput("缺少图种".into()))?;
         return crate::engine::branches::insert(page, ws, source, action);
     }
-    let _geometry = Geometry::of(source);
     // 来源的固定端口表（几何来源 + 自定义连接点）：端口与胶点都从它取
     let table = ports::PortTable::of(source);
     // 「+」所在的边是按图形画出来的样子数的：朝外方向就是这个方向随来源旋转
@@ -2120,10 +2118,16 @@ fn connected_change(
     );
     // 样式跟来源一致，连出来的图颜色统一
     shape.style = source.style.clone();
+    // 按钮序号属于来源的局部坐标。新图保持正向，接线与找空位都按旋转后的方向。
+    let incoming = ports::port_facing(&shape.base, ports::PortTable::of(&shape), normal.scale(-1.))
+        .map(|index| PortRef::Index { index })
+        .unwrap_or(PortRef::Auto);
+    let vertical = normal.y.abs() >= normal.x.abs();
     let (connector, style) = if let Some(ws) = workspace {
-        crate::engine::branches::find_slot(page, &mut shape, side, 1.);
+        crate::engine::branches::find_slot(page, &mut shape, if vertical { 2 } else { 1 }, 1.);
         crate::engine::branches::link_style(&ws)
     } else {
+        crate::engine::placement::place_connected(page, &mut shape, vertical);
         (ConnectorKind::Orthogonal, LineStyle::default())
     };
     let shape_id = shape.base.id.clone();
@@ -2137,9 +2141,7 @@ fn connected_change(
         // 新图形不旋转也不镜像：连回来的是它正对着来源的那条边
         end: Endpoint::Port {
             element_id: shape_id.clone(),
-            port: PortRef::Index {
-                index: (side + 2) % ports::DEFAULT_PORT_COUNT,
-            },
+            port: incoming,
         },
         waypoints: Vec::new(),
         style,
@@ -2225,6 +2227,7 @@ mod tests {
     };
     use crate::engine::model::ShapeKind;
     use crate::engine::ops::{DistributeBasis, Reorder, SameWhat};
+    use crate::engine::shapes::Geometry;
 
     /// 新建文档并横排插入 `count` 个 40×40 矩形（页面上按下标 0.. 排列，间距 50）。
     fn state_with_rects(count: usize) -> EngineState {
@@ -4120,6 +4123,89 @@ mod tests {
             .elements
             .iter()
             .any(|element| element.base().id == id)
+    }
+
+    #[test]
+    fn quick_add_rotated_source_connects_to_the_facing_port() {
+        for turns in 1..4 {
+            for side in 0..4 {
+                let mut state = state_with_rects(1);
+                let base = base_mut(&mut state.editor.as_mut().unwrap().doc.pages[0].elements[0]);
+                base.x = 300.;
+                base.y = 270.;
+                base.rotation = f64::from(turns * 90);
+                let source = base.id.clone();
+                handle_connected_shape_insert(
+                    &mut state,
+                    ConnectedInsertRequest {
+                        branch: None,
+                        source,
+                        port: side,
+                        shape: ShapeKind::Rectangle,
+                        zoom: 1.,
+                    },
+                )
+                .unwrap();
+                let line = connector_at(&state, 2);
+                assert!(
+                    matches!(line.start, Endpoint::Port { port: PortRef::Index { index }, .. } if index == side)
+                );
+                assert!(
+                    matches!(line.end, Endpoint::Port { port: PortRef::Index { index }, .. } if index == (side + turns + 2) % 4)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn quick_add_repeats_avoid_visible_shapes_and_undo_as_one_step() {
+        let mut state = state_with_rects(2);
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        page.auto_expand = false;
+        page.layers.push(crate::engine::model::Layer {
+            id: "hidden".into(),
+            name: "Hidden".into(),
+            visible: false,
+            locked: false,
+            printable: None,
+        });
+        let obstacle = base_mut(&mut page.elements[1]);
+        obstacle.x = 90.;
+        obstacle.layer_id = Some("hidden".into());
+        let source = page.elements[0].base().id.clone();
+        let add = |state: &mut EngineState, port| {
+            handle_connected_shape_insert(
+                state,
+                ConnectedInsertRequest {
+                    branch: None,
+                    source: source.clone(),
+                    port,
+                    shape: ShapeKind::Rectangle,
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+        };
+        add(&mut state, 1);
+        // 默认层的新图形与线插在隐藏层之前。
+        assert_xy(&snapshot(&state)[1], 90., 10.);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        let obstacle = base_mut(&mut state.editor.as_mut().unwrap().doc.pages[0].elements[1]);
+        obstacle.layer_id = None;
+        obstacle.locked = true;
+        add(&mut state, 1);
+        assert_xy(&snapshot(&state)[2], 90., 56.);
+        let before = snapshot(&state);
+        add(&mut state, 1);
+        let after = snapshot(&state);
+        assert_xy(&after[4], 90., 102.);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), before);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(snapshot(&state), after);
+        add(&mut state, 3);
+        let items = snapshot(&state);
+        assert!(items[6].x >= 0. && items[6].y > 50.);
     }
 
     #[test]
