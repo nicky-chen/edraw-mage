@@ -2066,6 +2066,15 @@ pub(super) fn indexed_route(
         },
         &connector.waypoints,
         &obstacles,
+        (!page.auto_expand).then(|| {
+            let paper = Bounds::from_rect(0., 0., page.size.width, page.size.height);
+            let ink = paper.expand(-connector.style.width / 2.);
+            if ink.contains_point(start) && ink.contains_point(end) {
+                ink
+            } else {
+                paper
+            }
+        }),
     )
 }
 

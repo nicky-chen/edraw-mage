@@ -138,6 +138,71 @@ try {
     await checkMotion("松手");
     await p.close();
   });
+  // 固定页靠边障碍不能把自动路线赶到纸外。删除障碍和撤销都要同步更新流向。
+  const edgeDb = join(root, "edge.db");
+  let saved;
+  await withBridge(edgeDb, async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const run = (name, req = {}) => call(name, { zoom: 1, ...req });
+    const { doc } = await run("doc_new", { title: "固定页面内避障" });
+    await run("page", { action: { kind: "set_auto_expand", enabled: false } });
+    for (const x of [100, 400]) {
+      await run("element_insert", { shape: "rectangle", x, y: 0, width: 100, height: 40, exact: true });
+    }
+    const { selection } = await run("connector_insert", {
+      start: { x: 200, y: 20 }, end: { x: 400, y: 20 }, connector: "orthogonal",
+    });
+    const id = selection.ids[0];
+    const line = (scene) => scene.items.find((i) => i.id === id);
+    const direct = line(await run("element_style_set", { flow_animation: true }));
+    const wall = await run("element_insert", {
+      shape: "rectangle", x: 270, y: 0, width: 50, height: 90, exact: true,
+    });
+    const detour = line(wall);
+    assert(detour.y >= 0 && detour.y + detour.height > 90, JSON.stringify([detour.y, detour.path]));
+    await run("selection_set", { ids: [] });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1800, height: 1350 } });
+    p.setDefaultTimeout(6000);
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.id + '"]').click();
+    const paper = p.locator('[data-canvas="page"]');
+    await paper.waitFor();
+    if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+    const verify = async (expected) => {
+      await p.waitForFunction(({ id, x, y, path }) => {
+        const groups = document.querySelectorAll("[data-flow-line]");
+        return groups.length === 1 && groups[0].dataset.flowLine === id &&
+          groups[0].getAttribute("transform") === "translate(" + x + " " + y + ")" &&
+          groups[0].querySelector("animateMotion")?.getAttribute("path") === path;
+      }, expected);
+    };
+    await verify(detour);
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    const fire = async (name, action) => {
+      const received = p.waitForResponse((r) => r.url().endsWith("/ipc/" + name));
+      await action();
+      return (await received).json();
+    };
+    const at = await paper.evaluate((el) => {
+      const point = new DOMPoint(295, 45).matrixTransform(el.getScreenCTM());
+      return [point.x, point.y];
+    });
+    await fire("selection_pick", () => p.mouse.click(...at));
+    for (const [key, cmd, expected] of [
+      ["Delete", "element_delete", direct],
+      [mod + "+z", "undo", detour],
+      [mod + "+Shift+z", "redo", direct],
+      [mod + "+z", "undo", detour],
+    ]) {
+      saved = await fire(cmd, () => p.keyboard.press(key));
+      assert.deepEqual(line(saved), expected);
+      await verify(expected);
+    }
+    await p.close();
+  });
+  await withBridge(edgeDb, async (call) => {
+    assert.deepEqual((await call("doc_restore", { zoom: 1 })).items, saved.items);
+  });
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });

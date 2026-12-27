@@ -115,6 +115,7 @@ pub fn route_around_boxes(
     end: RouteEnd,
     waypoints: &[Point],
     obstacles: &[Bounds],
+    paper: Option<Bounds>,
 ) -> Route {
     if !matches!(kind, ConnectorKind::Orthogonal) {
         return route(kind, start.point, start.dir, end.point, end.dir, waypoints);
@@ -126,14 +127,9 @@ pub fn route_around_boxes(
         .filter(|box_| !box_.contains_point(start.point) && !box_.contains_point(end.point))
         .collect();
     if waypoints.is_empty() {
-        let own = [start.obstacle, end.obstacle];
-        if own.iter().any(Option::is_some) || !others.is_empty() {
-            if let Some(points) =
-                route_around(start.point, start.dir, end.point, end.dir, &own, &others)
-            {
-                let points: Vec<Point> = once(start.point).chain(points).collect();
-                return Route::Polyline(cleanup_polyline(points));
-            }
+        if let Some(points) = route_around(start, end, &others, paper) {
+            let points: Vec<Point> = once(start.point).chain(points).collect();
+            return Route::Polyline(cleanup_polyline(points));
         }
         return route(kind, start.point, start.dir, end.point, end.dir, waypoints);
     }
@@ -155,7 +151,6 @@ pub fn route_around_boxes(
         .chain(once(end));
     for (index, target) in targets.enumerate() {
         let last = index == waypoints.len();
-        let own = [current.obstacle, target.obstacle];
         // 头一段与最后一段绕开途中的障碍；中间的段听用户的
         let avoid_others = index == 0 || last;
         // 渲染器已排除两端图形。分段后另一端的框仍然是障碍，不能从中穿过。
@@ -168,15 +163,8 @@ pub fn route_around_boxes(
                 }),
             );
         }
-        let leg = if avoid_others && (own.iter().any(Option::is_some) || !others.is_empty()) {
-            route_around(
-                current.point,
-                current.dir,
-                target.point,
-                target.dir,
-                &own,
-                &others,
-            )
+        let leg = if avoid_others {
+            route_around(current, target, &others, paper)
         } else {
             None
         }
@@ -287,14 +275,13 @@ pub(super) fn free_tip_direction(port: Point, dir: Point, free: Point, size: f64
 /// 紧贴着别的框）再放宽对进出方向的约束，只保证不穿框。两端挨得很近、标准净空下挤不下时，
 /// 逐级缩小净空再试——线贴得紧一点，也强于从图形上穿过去。
 fn route_around(
-    from: Point,
-    from_dir: Option<Point>,
-    to: Point,
-    to_dir: Option<Point>,
-    own: &[Option<Bounds>; 2],
+    start: RouteEnd,
+    end: RouteEnd,
     others: &[Bounds],
+    paper: Option<Bounds>,
 ) -> Option<Vec<Point>> {
-    if own.iter().all(Option::is_none) && others.is_empty() {
+    let (from, to) = (start.point, end.point);
+    if start.obstacle.is_none() && end.obstacle.is_none() && others.is_empty() {
         return None;
     }
     // 途中的障碍只留「两端包围盒附近」的那些，按离两端和中点的远近选择网格坐标
@@ -319,14 +306,20 @@ fn route_around(
         candidates.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
         near = candidates.into_iter().map(|(_, box_)| box_).collect();
     }
-    for clearance in [BOX_MARGIN, 2.0, 0.0] {
-        if let Some(points) =
-            route_with_clearance(from, from_dir, to, to_dir, own, &near, clearance)
-        {
-            return Some(points);
+    // 只在原路线越界时重试。用户主动放在纸外的端点 / 拐点原样保留。
+    // 纸内无路时宁可沿用原路线，也不截断连接或穿过障碍。
+    let search = |frame| {
+        [BOX_MARGIN, 2.0, 0.0]
+            .into_iter()
+            .find_map(|clearance| route_with_clearance(start, end, &near, clearance, frame))
+    };
+    let points = search(None)?;
+    if let Some(frame) = paper.filter(|f| f.contains_point(from) && f.contains_point(to)) {
+        if points.iter().any(|&p| !frame.contains_point(p)) {
+            return search(Some(frame)).or(Some(points));
         }
     }
-    None
+    Some(points)
 }
 
 /// 每条网格线上以一位代表一段相邻边。与障碍内部相交才禁止，精确贴边可走。
@@ -359,14 +352,15 @@ fn blocked_edges(along: &[f64], across: &[f64], boxes: &[Bounds], vertical: bool
 }
 
 fn route_with_clearance(
-    from: Point,
-    from_dir: Option<Point>,
-    to: Point,
-    to_dir: Option<Point>,
-    own: &[Option<Bounds>; 2],
+    start: RouteEnd,
+    end: RouteEnd,
     near: &[Bounds],
     clearance: f64,
+    frame: Option<Bounds>,
 ) -> Option<Vec<Point>> {
+    let (from, from_dir) = (start.point, start.dir);
+    let (to, to_dir) = (end.point, end.dir);
+    let own = [start.obstacle, end.obstacle];
     let inflate = |b: &Bounds| Bounds {
         min_x: b.min_x - clearance,
         min_y: b.min_y - clearance,
@@ -462,7 +456,10 @@ fn route_with_clearance(
             (current.y, current.x)
         };
         let sign = if horizontal { dir.x } else { dir.y };
-        let mut room = f64::INFINITY;
+        // 纸边也会限制引线长度，不能先出纸再折回。
+        let mut room = frame
+            .and_then(|f| within(current, &f, dir))
+            .unwrap_or(f64::INFINITY);
         let mut room_theirs = f64::INFINITY;
         for o in &obstacles {
             if mine.is_some_and(|b| same(&b, o)) {
@@ -496,6 +493,9 @@ fn route_with_clearance(
     };
     let (p0, d0) = exit(from, from_dir, own[0], own[1]);
     let (q0, d1) = exit(to, to_dir, own[1], own[0]);
+    if frame.is_some_and(|f| !f.contains_point(p0) || !f.contains_point(q0)) {
+        return None;
+    }
     if p0.dist(q0) <= 1e-6 {
         return Some(vec![to]);
     }
@@ -504,6 +504,15 @@ fn route_with_clearance(
     // 两段引线已由 exit 按框和净空截短。中段受阻仍由网格寻路。
     if let (Some(a), Some(b)) = (d0, d1) {
         let room = q0.sub(p0).dot(a);
+        // 并排的同向端口已经留足两端引线时，直接接通两引线，避免额外外绕一圈。
+        if a.dot(b) > 0.999
+            && room.abs() < EPS
+            && p0.dist(from) > EPS
+            && q0.dist(to) > EPS
+            && obstacles.iter().all(|o| !crosses(p0, q0, o))
+        {
+            return Some(vec![p0, q0, to]);
+        }
         if a.dot(b) < -0.999 && room >= 0. {
             let p = p0.add(a.scale(room * 0.5));
             let q = q0.add(b.scale(room * 0.5));
@@ -545,6 +554,15 @@ fn route_with_clearance(
         values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         values.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     };
+    // 截到纸边的只是候选网格坐标。随后仍用原障碍判定通行，不能直接裁切最终折线。
+    if let Some(f) = frame {
+        for x in &mut xs {
+            *x = x.clamp(f.min_x, f.max_x);
+        }
+        for y in &mut ys {
+            *y = y.clamp(f.min_y, f.max_y);
+        }
+    }
     sort_dedup(&mut xs);
     sort_dedup(&mut ys);
     let index_of =
@@ -1078,12 +1096,78 @@ mod tests {
             },
             &[],
             obstacles,
+            None,
         ))
     }
 
     /// 线段的每一截都离 `area` 至少 `margin`（没从边上擦过去）。
     fn assert_clear_with_margin(points: &[Point], area: Bounds, margin: f64) {
         assert_clear_of(points, area.expand(margin - 1.0));
+    }
+
+    #[test]
+    fn fixed_page_routes_around_the_inside_of_a_wall_and_preserves_manual_exits() {
+        let paper = box_(0., 0., 400., 300.);
+        let wall = box_(170., 0., 50., 90.);
+        let path = |frame, via: &[Point]| {
+            polyline(route_around_boxes(
+                ConnectorKind::Orthogonal,
+                RouteEnd {
+                    point: point(100., 20.),
+                    dir: Some(RIGHT),
+                    obstacle: Some(box_(0., 0., 100., 40.)),
+                },
+                RouteEnd {
+                    point: point(300., 20.),
+                    dir: Some(LEFT),
+                    obstacle: Some(box_(300., 0., 100., 40.)),
+                },
+                via,
+                &[wall],
+                frame,
+            ))
+        };
+        let unrestricted = path(None, &[]);
+        assert!(unrestricted.iter().any(|p| p.y < 0.));
+        let fixed = path(Some(paper), &[]);
+        assert!(fixed.iter().all(|&p| paper.contains_point(p)), "{fixed:?}");
+        assert!(fixed.iter().any(|p| p.y > wall.max_y));
+        assert_clear_of(&fixed, wall);
+        let outside = point(194., -35.);
+        let manual = path(Some(paper), &[outside]);
+        assert!(crate::engine::geom::hit::distance_to_polyline(outside, &manual) < EPS);
+    }
+
+    #[test]
+    fn fixed_page_shortens_exit_stubs_only_when_they_would_leave_the_paper() {
+        let paper = box_(0., 0., 300., 300.);
+        for x in [296., 289., 260.] {
+            let endpoint = |y| RouteEnd {
+                point: point(x, y),
+                dir: Some(RIGHT),
+                obstacle: Some(box_(x - 90., y - 20., 90., 40.)),
+            };
+            let path = |frame| {
+                polyline(route_around_boxes(
+                    ConnectorKind::Orthogonal,
+                    endpoint(60.),
+                    endpoint(200.),
+                    &[],
+                    &[],
+                    frame,
+                ))
+            };
+            let fixed = path(Some(paper));
+            assert!(fixed.iter().all(|&p| paper.contains_point(p)), "{fixed:?}");
+            assert!(fixed[1].x > x && fixed[fixed.len() - 2].x > x);
+            if x == 260. {
+                assert_points(
+                    &fixed,
+                    &[(260., 60.), (280., 60.), (280., 200.), (260., 200.)],
+                );
+                assert_eq!(fixed, path(None));
+            }
+        }
     }
 
     #[test]
@@ -1246,6 +1330,7 @@ mod tests {
             },
             &[point(210.0, 120.0)],
             &[box_(150.0, 0.0, 80.0, 80.0)],
+            None,
         ));
         // 路线照常经过用户拖的拐点（与相邻段共线时不必单列成顶点，落在线上即可）；
         // 头一段照样绕开挡在出线方向上的障碍（不再横穿它）
@@ -1405,6 +1490,7 @@ mod tests {
             },
             &[point(60.0, 20.0)],
             &[],
+            None,
         ));
         assert!(points.contains(&point(60.0, 20.0)));
     }
@@ -1653,6 +1739,7 @@ mod tests {
             },
             &[point(150.0, 30.0), point(150.0, 230.0)],
             &[],
+            None,
         ));
         assert_points(
             &points,
@@ -1681,6 +1768,7 @@ mod tests {
             },
             &[point(150.0, 30.0)],
             &[],
+            None,
         ));
         assert_clear_of(&points, a);
         assert_clear_of(&points, b);

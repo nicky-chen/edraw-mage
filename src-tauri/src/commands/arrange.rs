@@ -2107,7 +2107,21 @@ fn connected_change(
     let (half_w, half_h) = (source.base.width / 2.0, source.base.height / 2.0);
     let reach = (half_w / normal.x.abs()).min(half_h / normal.y.abs());
     let gap = QUICK_ADD_GAP.max(QUICK_ADD_CLEAR_SCREEN / zoom.max(f64::MIN_POSITIVE));
-    let center = glue.add(normal.scale(gap + reach));
+    // 固定页正前方连一个图形都放不下时，按发起侧排在旁边。两图同侧接线，
+    // 避免新图贴住纸边后，折线还要从另一侧绕过两张图。
+    let vertical = normal.y.abs() >= normal.x.abs();
+    let (at, limit, direction, extent) = if vertical {
+        (glue.y, page.size.height, normal.y, source.base.height)
+    } else {
+        (glue.x, page.size.width, normal.x, source.base.width)
+    };
+    let available = if direction > 0. { limit - at } else { at };
+    let alongside = !page.auto_expand && workspace.is_none() && available < extent + 3.;
+    let center = if alongside {
+        glue.sub(normal.scale(reach))
+    } else {
+        glue.add(normal.scale(gap + reach))
+    };
 
     let mut shape = ShapeElement::new(
         center.x - half_w,
@@ -2119,10 +2133,10 @@ fn connected_change(
     // 样式跟来源一致，连出来的图颜色统一
     shape.style = source.style.clone();
     // 按钮序号属于来源的局部坐标。新图保持正向，接线与找空位都按旋转后的方向。
-    let incoming = ports::port_facing(&shape.base, ports::PortTable::of(&shape), normal.scale(-1.))
+    let facing = if alongside { normal } else { normal.scale(-1.) };
+    let incoming = ports::port_facing(&shape.base, ports::PortTable::of(&shape), facing)
         .map(|index| PortRef::Index { index })
         .unwrap_or(PortRef::Auto);
-    let vertical = normal.y.abs() >= normal.x.abs();
     let (connector, style) = if let Some(ws) = workspace {
         crate::engine::branches::find_slot(page, &mut shape, if vertical { 2 } else { 1 }, 1.);
         crate::engine::branches::link_style(&ws)
@@ -2138,7 +2152,6 @@ fn connected_change(
             element_id: req.source.clone(),
             port: PortRef::Index { index: port },
         },
-        // 新图形不旋转也不镜像：连回来的是它正对着来源的那条边
         end: Endpoint::Port {
             element_id: shape_id.clone(),
             port: incoming,
@@ -4154,6 +4167,58 @@ mod tests {
                     matches!(line.end, Endpoint::Port { port: PortRef::Index { index }, .. } if index == (side + turns + 2) % 4)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn quick_add_at_fixed_page_edges_keeps_all_three_links_inside() {
+        for (side, x, y) in [
+            (0, 362., 48.),
+            (1, 677., 263.5),
+            (2, 362., 479.),
+            (3, 47., 263.5),
+        ] {
+            let mut state = state_with_rects(1);
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            page.auto_expand = false;
+            let paper = Bounds::from_rect(0., 0., page.size.width, page.size.height);
+            let shape = base_mut(&mut page.elements[0]);
+            shape.x = x;
+            shape.y = y;
+            shape.width = 118.;
+            shape.height = 68.;
+            let source = shape.id.clone();
+            for _ in 0..3 {
+                handle_connected_shape_insert(
+                    &mut state,
+                    ConnectedInsertRequest {
+                        branch: None,
+                        source: source.clone(),
+                        port: side,
+                        shape: ShapeKind::Rectangle,
+                        zoom: 1.,
+                    },
+                )
+                .unwrap();
+                let page = &state.editor.as_ref().unwrap().doc.pages[0];
+                for element in &page.elements {
+                    if let Element::Connector(c) = element {
+                        assert!(
+                            matches!(c.end, Endpoint::Port {port: PortRef::Index { index },..} if index == side)
+                        );
+                        let route = render::route_of(page, c);
+                        assert!(
+                            paper.contains(render::route_bounds(&route).expand(c.style.width / 2.)),
+                            "{side} {route:?}"
+                        );
+                    }
+                }
+            }
+            let after = snapshot(&state);
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(page_len(&state), 5);
+            handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(snapshot(&state), after);
         }
     }
 
