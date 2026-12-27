@@ -338,6 +338,7 @@ fn set_style(state: &mut EngineState, req: StyleRequest) {
 /// 文字样式请求：只改加粗 / 字号。
 fn text_style(bold: Option<bool>, size: Option<f64>) -> TextStyleRequest {
     TextStyleRequest {
+        editing_id: None,
         style: TextStylePatch {
             font_size: size,
             bold,
@@ -1114,6 +1115,44 @@ fn doc_with_labelled_shape() -> (EngineState, String) {
     commit_text(&mut state, &a, "开始节点");
     select(&mut state, &[&a]);
     (state, a)
+}
+
+#[test]
+fn inline_format_targets_one_selected_member_and_preserves_the_selection() {
+    let (mut state, a) = doc_with_labelled_shape();
+    let b = rect(&mut state, 330., 120., 100., 60.);
+    commit_text(&mut state, &b, "另一项");
+    let mut req = text_style(Some(true), None);
+    req.editing_id = Some(a.clone());
+    select(&mut state, &[&b]);
+    let original = depth(&state);
+    handle_text_style_set(&mut state, req.clone()).unwrap();
+    assert_eq!(depth(&state), original);
+    select(&mut state, &[&a]);
+    protect(&mut state, ProtectionAspect::GroupStyle, true);
+    select(&mut state, &[&b, &a]);
+    let selected = picked_ids(&scene(&state));
+    let before = depth(&state);
+    let styled = handle_text_style_set(&mut state, req.clone()).unwrap();
+    assert_eq!(picked_ids(&styled), selected);
+    assert_eq!(bold(&state, &a), Some(true));
+    assert_eq!(bold(&state, &b), Some(false));
+    assert_eq!(depth(&state), before + 1);
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+    assert_eq!(picked_ids(&undone), selected);
+    assert_eq!(bold(&state, &a), Some(false));
+    for aspect in [ProtectionAspect::Style, ProtectionAspect::Text] {
+        select(&mut state, &[&a]);
+        protect(&mut state, aspect, true);
+        select(&mut state, &[&a, &b]);
+        let before = depth(&state);
+        handle_text_style_set(&mut state, req.clone()).unwrap();
+        assert_eq!(depth(&state), before);
+        assert_eq!(bold(&state, &a), Some(false));
+        assert_eq!(bold(&state, &b), Some(false));
+        select(&mut state, &[&a]);
+        protect(&mut state, aspect, false);
+    }
 }
 
 #[test]

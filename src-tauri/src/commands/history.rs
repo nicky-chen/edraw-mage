@@ -334,6 +334,7 @@ mod tests {
         handle_text_style_set(
             state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     bold: Some(bold),
                     ..empty_text_patch()

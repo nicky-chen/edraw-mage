@@ -13,4 +13,8 @@ wrap?: boolean,
 /**
  * 文本框大小随不随文字走；`None` 不改。
  */
-auto_fit?: AutoFit, };
+auto_fit?: AutoFit, 
+/**
+ * 画布内编辑时只格式化选区中正在输入的对象，保留同组选区。
+ */
+editing_id?: string, };

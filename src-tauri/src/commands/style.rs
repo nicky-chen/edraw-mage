@@ -624,15 +624,16 @@ pub fn handle_text_style_set(
     let mut updated: Vec<Element> = {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
-        let many = applies_to_many(
-            page.elements
-                .iter()
-                .filter(|element| editor.selection.contains(&element.base().id))
-                .count(),
-        );
+        // 输入框只改当前文字。输入对象已离开选区时忽略迟到请求，不能回退到整组。
+        let targets: std::collections::HashSet<_> = editor
+            .selection
+            .iter()
+            .filter(|id| req.editing_id.as_ref().is_none_or(|target| target == *id))
+            .collect();
+        let many = applies_to_many(targets.len());
         page.elements
             .iter()
-            .filter(|element| editor.selection.contains(&element.base().id))
+            .filter(|element| targets.contains(&element.base().id))
             .filter(|element| {
                 layers::allows_edit(page, element)
                     && !style_blocked(element.base(), many)
@@ -654,7 +655,13 @@ pub fn handle_text_style_set(
         if refit {
             change = fit_table_rows(fonts, page, change);
         }
-        commit_change_as(editor, change, None, HistoryKind::TextStyle)?;
+        super::commit_change_record(
+            editor,
+            change,
+            None,
+            Some(HistoryKind::TextStyle),
+            req.editing_id.is_some() && editor.selection.len() > 1,
+        )?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -1125,7 +1132,9 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             fit_to_text(fonts, std::slice::from_mut(&mut updated));
             fit_table_rows(fonts, &page, ops::update_elements(&page, &[updated])?)
         };
-        commit_change(editor, change, None)?;
+        // 编辑看板任务名、优先级等组合成员后，逐步撤销仍应保留整组工具栏。
+        let keep_selection = editor.selection.len() > 1 && editor.selection.contains(&req.id);
+        super::commit_change_record(editor, change, None, None, keep_selection)?;
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -1686,6 +1695,7 @@ mod tests {
         let scene = handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     font_size: Some(14.0),
                     bold: Some(true),
@@ -1979,6 +1989,7 @@ mod tests {
         crate::commands::style::handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     v_align: Some(VAlign::Top),
                     ..empty_patch()
@@ -1998,6 +2009,7 @@ mod tests {
         crate::commands::style::handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     v_align: Some(VAlign::Bottom),
                     ..empty_patch()
@@ -2142,6 +2154,7 @@ mod tests {
         handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     bold: Some(true),
                     ..text_patch()
@@ -2255,6 +2268,7 @@ mod tests {
         let scene = handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: patch,
                 zoom: 1.0,
                 wrap: None,
@@ -2276,6 +2290,7 @@ mod tests {
         handle_text_style_set(
             state,
             TextStyleRequest {
+                editing_id: None,
                 style: patch,
                 zoom: 1.0,
                 wrap: None,
@@ -2496,6 +2511,7 @@ mod tests {
         let scene = handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: patch,
                 zoom: 1.0,
                 wrap: None,
@@ -2525,6 +2541,7 @@ mod tests {
         let scene = handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: patch,
                 zoom: 1.0,
                 wrap: None,
@@ -2545,6 +2562,7 @@ mod tests {
         let scene = handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: patch,
                 zoom: 1.0,
                 wrap: None,
@@ -3222,6 +3240,7 @@ mod tests {
         let err = handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     color: Some("not-a-color".to_string()),
                     ..text_patch()
@@ -3236,6 +3255,7 @@ mod tests {
         let err = handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     highlight: Some(crate::engine::dto::HighlightPatch {
                         color: Some("#12".to_string()),
@@ -3397,6 +3417,7 @@ mod tests {
     /// 只改文字块属性（样式补丁全空）。
     fn text_props(wrap: Option<bool>, auto_fit: Option<AutoFit>) -> TextStyleRequest {
         TextStyleRequest {
+            editing_id: None,
             style: empty_patch(),
             zoom: 1.0,
             wrap,
@@ -3834,6 +3855,7 @@ mod tests {
         handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     v_align: Some(VAlign::Top),
                     ..empty_patch()
@@ -3885,6 +3907,7 @@ mod tests {
         handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     bold: Some(true),
                     ..text_patch()
@@ -4000,6 +4023,7 @@ mod tests {
         handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     italic: Some(true),
                     color: Some("#0000ff".to_string()),

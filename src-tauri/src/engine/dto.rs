@@ -1233,6 +1233,10 @@ pub struct TextStyleRequest {
     #[serde(default)]
     #[ts(optional)]
     pub auto_fit: Option<AutoFit>,
+    /// 画布内编辑时只格式化选区中正在输入的对象，保留同组选区。
+    #[serde(default)]
+    #[ts(optional)]
+    pub editing_id: Option<String>,
 }
 
 /// `text_commit` 入参：提交某个元素的文字内容（双击编辑后）。空内容 = 清掉文字。

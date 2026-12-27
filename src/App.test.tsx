@@ -4706,6 +4706,7 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
     fireEvent.keyDown(window, { key: "b" });
     fireEvent.keyDown(window, { key: "b", altKey: true, metaKey: true });
     fireEvent.keyDown(window, { key: "b", shiftKey: true, metaKey: true });
+    fireEvent.keyDown(window, { key: "b", metaKey: true, repeat: true });
     expect(mocks.setTextStyleOf.mock.calls).toHaveLength(calls);
   });
 
@@ -4767,6 +4768,9 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
 
     fireEvent.keyDown(editor, { key: "b", metaKey: true });
     expect(lastStyle()).toEqual({ ...emptyTextPatch, bold: true });
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith(expect.objectContaining({ editing_id: "e1" }));
+    fireEvent.keyDown(editor, { key: "b", metaKey: true, repeat: true });
+    expect(mocks.setTextStyleOf).toHaveBeenCalledTimes(1);
     // 还在编辑，内容没有被提交
     expect(editor).toBeInTheDocument();
     expect(mocks.commitElementText).not.toHaveBeenCalled();

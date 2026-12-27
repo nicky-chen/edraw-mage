@@ -906,9 +906,10 @@ export function EditorView({
         // 文字格式快捷键（Cmd / Ctrl + B / I / U）：作用于选中元素的整段文字。全部选中元素都开着
         // 才关，否则开（混合态按一下全开，再按一下全关）
         event.preventDefault();
+        if (event.repeat) return;
         const current = session.scene;
         if (current && !current.selection?.ids.length) {
-          if (!event.repeat) setTextDefaults((defaults) => {
+          setTextDefaults((defaults) => {
             const on = defaults.style?.[formatField] ?? current.text_defaults[formatField];
             return { ...defaults, style: mergeTextPreset(defaults.style, formatToggle(formatField, !on)) };
           });

@@ -1645,6 +1645,7 @@ mod tests {
         handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     font_size: Some(20.0),
                     ..serde_json::from_str("{}").expect("全不改的文字样式补丁")

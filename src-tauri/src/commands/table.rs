@@ -312,6 +312,7 @@ mod tests {
         crate::commands::style::handle_text_style_set(
             state,
             crate::engine::dto::TextStyleRequest {
+                editing_id: None,
                 auto_fit: Some(crate::engine::model::AutoFit::ResizeShape),
                 style: Default::default(),
                 zoom: 1.,
@@ -458,6 +459,7 @@ mod tests {
         let styled = crate::commands::style::handle_text_style_set(
             &mut state,
             TextStyleRequest {
+                editing_id: None,
                 style: TextStylePatch {
                     font_size: Some(48.),
                     ..Default::default()

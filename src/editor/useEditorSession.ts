@@ -399,7 +399,8 @@ export function useEditorSession() {
     [apply],
   );
   const setTextStyle = useCallback(
-    (patch: TextStylePatch, zoom: number) => apply(() => setTextStyleOf({ style: patch, zoom })),
+    (patch: TextStylePatch, zoom: number, editingId?: string) =>
+      apply(() => setTextStyleOf({ style: patch, zoom, editing_id: editingId })),
     [apply],
   );
   /** 提交文字内容；返回提交后的场景（双击编辑收尾时要用它把光标状态收回去）。 */

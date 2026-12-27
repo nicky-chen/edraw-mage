@@ -66,6 +66,7 @@ import type { Handle } from "@/lib/types/bindings/Handle";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
+import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { imageFilesOf, isFileDrag, isImageFile, type ImagePick } from "@/lib/imageAssets";
 import {
@@ -575,15 +576,16 @@ function TextEditor({
   item,
   zoom,
   box,
+  onFormat,
   onCommit,
 }: {
   item: RenderItem;
   zoom: number;
   box: TextBoxPlacement;
+  onFormat: (patch: TextStylePatch) => void;
   onCommit: (content: string) => void;
 }) {
   const { t } = useTranslation();
-  const { setTextStyle } = useEditorActions();
   const ref = useRef<HTMLDivElement>(null);
   const style = item.text[0]?.style ?? item.text_style;
   const shift = item.text[0]?.baseline_shift;
@@ -641,7 +643,9 @@ function TextEditor({
         const field = formatShortcutField(event.nativeEvent);
         if (field) {
           event.preventDefault();
-          setTextStyle(formatToggle(field, !((item.text_style ?? style)?.[field] ?? false)));
+          if (!event.repeat && allowsStyle(item, 1, "text")) {
+            onFormat(formatToggle(field, !((item.text_style ?? style)?.[field] ?? false)));
+          }
           return;
         }
         if (event.key === "Escape" || (event.key === "Enter" && (event.metaKey || event.ctrlKey))) {
@@ -3004,6 +3008,7 @@ export function CanvasStage({
                   item={editedItem}
                   zoom={zoom}
                   box={textBoxPlacement(editedItem, zoom, origin)}
+                  onFormat={(patch) => void session.setTextStyle(patch, zoom, editedItem.id)}
                   onCommit={(content) => {
                     void session.commitText(editedItem.id, content, zoom);
                     onEditingChange(null);
