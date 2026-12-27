@@ -497,7 +497,8 @@ fn diff_element(before: &Element, after: &Element) -> Aspects {
             // 「自动避障」与线型是同一组控件（连接线下拉里的开关），归线条
             out.stroke |= old_line.style != new_line.style
                 || old_line.connector != new_line.connector
-                || old_line.avoid != new_line.avoid;
+                || old_line.avoid != new_line.avoid
+                || old_line.flow_animation != new_line.flow_animation;
             out.endpoint |= old_line.start != new_line.start || old_line.end != new_line.end;
             out.waypoint |= old_line.waypoints != new_line.waypoints;
             diff_text(old_line.text.as_ref(), new_line.text.as_ref(), &mut out);
@@ -584,6 +585,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         };
         element.base.id = id.to_string();

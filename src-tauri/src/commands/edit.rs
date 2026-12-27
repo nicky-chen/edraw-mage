@@ -759,6 +759,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     topic_relation: None,
                     detached_dirs: None,
                     parallel: None,
+                    flow_animation: None,
                     samples: Vec::new(),
                 });
                 // 新连接线进当前层
@@ -6401,6 +6402,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: vec![
                 Point::new(250.0, 150.0),
                 Point::new(300.0, 220.0),

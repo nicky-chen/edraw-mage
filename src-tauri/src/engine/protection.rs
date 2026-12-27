@@ -287,6 +287,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         };
         connector.base.id = id.to_string();

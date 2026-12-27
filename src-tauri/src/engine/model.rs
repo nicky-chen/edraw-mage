@@ -721,6 +721,9 @@ pub struct ConnectorElement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parallel: Option<ParallelLane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub flow_animation: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -2137,6 +2140,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         });
         let json = serde_json::to_string(&connector).expect("serialize");
@@ -2199,6 +2203,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         };
         let json = serde_json::to_value(&connector).expect("serialize");
@@ -2346,6 +2351,7 @@ mod tests {
                     topic_relation: None,
                     detached_dirs: None,
                     parallel: None,
+                    flow_animation: None,
                     samples: Vec::new(),
                 }),
             ],
@@ -2541,6 +2547,7 @@ mod tests {
                 topic_relation: None,
                 detached_dirs: None,
                 parallel: None,
+                flow_animation: None,
                 samples: Vec::new(),
             }),
         ] {

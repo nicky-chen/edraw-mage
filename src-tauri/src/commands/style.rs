@@ -18,8 +18,8 @@ use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, editor_of_mut, scene_snapshot,
 };
 use crate::engine::dto::{
-    SceneDto, ShadowPatch, StyleCopyRequest, StyleRequest, TextCommitRequest, TextStylePatch,
-    TextStyleRequest,
+    SceneDto, ShadowEdit, ShadowPatch, StyleCopyRequest, StyleRequest, TextCommitRequest,
+    TextStylePatch, TextStyleRequest,
 };
 use crate::engine::geom::{rotate_vector, Point};
 use crate::engine::history_kind::HistoryKind;
@@ -119,6 +119,9 @@ fn validate_style_request(req: &StyleRequest) -> AppResult<()> {
     }
     if let Some(ShadowPatch::Set(shadow)) = &req.shadow {
         validate_color(&shadow.color, "阴影颜色")?;
+    }
+    if let Some(ShadowEdit::Color(color)) = &req.shadow_edit {
+        validate_color(color, "阴影颜色")?;
     }
     if let Some(color) = &req.text_color {
         validate_color(color, "文字颜色")?;
@@ -400,6 +403,54 @@ fn patch_fill(fill: &mut Fill, req: &StyleRequest) {
     }
 }
 
+fn patch_shadow(slot: &mut Option<Shadow>, req: &StyleRequest) {
+    match &req.shadow {
+        Some(ShadowPatch::None) => *slot = None,
+        Some(ShadowPatch::Set(shadow)) => {
+            *slot = Some(Shadow {
+                opacity: shadow.opacity.clamp(0., 1.),
+                blur: shadow.blur.max(0.),
+                size: shadow.size.map(|s| s.clamp(1., 200.)),
+                ..shadow.clone()
+            });
+        }
+        None => {}
+    }
+    if let Some(size) = req.shadow_size.filter(|v| v.is_finite()) {
+        slot.get_or_insert_with(Shadow::default).size = Some(size.clamp(1., 200.) as f32);
+    }
+    let Some(edit) = &req.shadow_edit else { return };
+    if let ShadowEdit::Position(kind) = edit {
+        slot.get_or_insert_with(Shadow::default).shadow_kind = *kind;
+        return;
+    }
+    let Some(s) = slot else { return };
+    use ShadowEdit::*;
+    match edit {
+        Color(value) => s.color.clone_from(value),
+        Opacity(v) => s.opacity = v.clamp(0., 1.),
+        Size(v) => s.size = Some(v.clamp(1., 200.) as f32),
+        Blur(v) => s.blur = v.clamp(0., 100.),
+        OffsetX(v) => s.offset_x = v.clamp(-200., 200.),
+        OffsetY(v) => s.offset_y = v.clamp(-200., 200.),
+        Angle(_) | Distance(_) => {
+            let angle = if let Angle(v) = edit {
+                v.to_radians()
+            } else {
+                s.offset_y.atan2(s.offset_x)
+            };
+            let distance = if let Distance(v) = edit {
+                v.clamp(0., 200.)
+            } else {
+                s.offset_x.hypot(s.offset_y)
+            };
+            s.offset_x = distance * angle.cos();
+            s.offset_y = distance * angle.sin();
+        }
+        Position(_) => unreachable!(),
+    }
+}
+
 /// 给选中的元素套样式补丁。`page` 是它所在的页：换连接线线型时按现有路线重新采样 / 布线要用。
 fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
     let mut element = element.clone();
@@ -412,18 +463,7 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
                     shape.style.stroke.sketch = on.then_some(true);
                 }
             }
-            match &req.shadow {
-                Some(ShadowPatch::None) => shape.style.shadow = None,
-                Some(ShadowPatch::Set(shadow)) => {
-                    shape.style.shadow = Some(Shadow {
-                        opacity: shadow.opacity.clamp(0.0, 1.0),
-                        blur: shadow.blur.max(0.0),
-                        size: shadow.size.map(|s| s.clamp(1., 200.)),
-                        ..shadow.clone()
-                    })
-                }
-                None => {}
-            }
+            patch_shadow(&mut shape.style.shadow, req);
         }
         // 文本框的底与边框：与图形共用同一套填充 / 线条
         Element::Text(text) => {
@@ -437,18 +477,7 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
             if let Some(patch) = &req.stroke {
                 patch_stroke(&mut image.style.stroke, patch);
             }
-            match &req.shadow {
-                Some(ShadowPatch::None) => image.style.shadow = None,
-                Some(ShadowPatch::Set(shadow)) => {
-                    image.style.shadow = Some(Shadow {
-                        opacity: shadow.opacity.clamp(0.0, 1.0),
-                        blur: shadow.blur.max(0.0),
-                        size: shadow.size.map(|s| s.clamp(1., 200.)),
-                        ..shadow.clone()
-                    })
-                }
-                None => {}
-            }
+            patch_shadow(&mut image.style.shadow, req);
         }
         Element::Connector(connector) => {
             if let Some(patch) = &req.stroke {
@@ -464,22 +493,15 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
             if let Some(arrow) = req.end_arrow {
                 connector.style.end_arrow = arrow;
             }
+            if let Some(on) = req.flow_animation {
+                connector.flow_animation = on.then_some(true);
+            }
             if let Some(avoid) = req.avoid {
                 if connector.connector == crate::engine::model::ConnectorKind::Orthogonal {
                     connector.detached_dirs = None;
                 }
                 connector.avoid = avoid;
             }
-        }
-    }
-    if let Some(size) = req.shadow_size.filter(|v| v.is_finite()) {
-        let target = match &mut element {
-            Element::Shape(s) => Some(&mut s.style.shadow),
-            Element::Image(i) => Some(&mut i.style.shadow),
-            _ => None,
-        };
-        if let Some(slot) = target {
-            slot.get_or_insert_with(Shadow::default).size = Some(size.clamp(1., 200.) as f32);
         }
     }
     element
@@ -1300,6 +1322,80 @@ mod tests {
     }
 
     #[test]
+    fn shadow_edits_keep_each_objects_other_properties() {
+        use crate::engine::model::ShadowKind;
+        let (mut state, _) = state_with_connector();
+        let ids: Vec<_> = state.editor.as_ref().unwrap().doc.pages[0]
+            .elements
+            .iter()
+            .map(|e| e.base().id.clone())
+            .collect();
+        let mut req = style_with(None);
+        for (id, factor) in ids.iter().zip([1., 2.]) {
+            state.editor.as_mut().unwrap().selection = vec![id.clone()];
+            req.shadow = Some(ShadowPatch::Set(Shadow {
+                offset_x: 3. * factor,
+                offset_y: 4. * factor,
+                blur: factor,
+                opacity: factor / 4.,
+                ..Shadow::default()
+            }));
+            style(&mut state, req.clone());
+        }
+        state.editor.as_mut().unwrap().selection = ids;
+        req.shadow = None;
+        req.shadow_edit = Some(ShadowEdit::Position(ShadowKind::Inner));
+        let inner = style(&mut state, req.clone());
+        req.shadow_edit = Some(ShadowEdit::Angle(90.));
+        let turned = style(&mut state, req.clone());
+        for (item, factor) in turned.items.iter().zip([1., 2.]) {
+            let s = item.shadow.as_ref().unwrap();
+            assert_eq!(s.shadow_kind, ShadowKind::Inner);
+            assert_eq!(s.blur, factor);
+            assert_eq!(s.opacity, factor / 4.);
+            assert!(s.offset_x.abs() < 1e-8);
+            assert_eq!(s.offset_y, 5. * factor);
+        }
+        assert!(turned.items[2].shadow.is_none());
+        req.shadow_edit = Some(ShadowEdit::Color("bad".into()));
+        assert!(handle_element_style_set(&mut state, req).is_err());
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.items, inner.items);
+        let mut absent = None;
+        let mut blur = style_with(None);
+        blur.shadow_edit = Some(ShadowEdit::Blur(19.));
+        patch_shadow(&mut absent, &blur);
+        assert!(absent.is_none());
+    }
+
+    #[test]
+    fn connector_flow_uses_stroke_history_and_keeps_the_route() {
+        let (mut state, _) = state_with_connector();
+        let mut req = style_with(None);
+        let before = style(&mut state, req.clone());
+        req.flow_animation = Some(true);
+        let enabled = style(&mut state, req.clone());
+        let mut expected = before.items.clone();
+        expected[2].flow_animation = Some(true);
+        assert_eq!(enabled.items, expected);
+        assert_eq!(
+            enabled.history.as_ref().unwrap().undo.len(),
+            before.history.as_ref().unwrap().undo.len() + 1
+        );
+        let repeated = style(&mut state, req.clone());
+        assert_eq!(
+            repeated.history.as_ref().unwrap().undo.len(),
+            enabled.history.as_ref().unwrap().undo.len()
+        );
+        req.flow_animation = Some(false);
+        assert_eq!(style(&mut state, req).items, before.items);
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.items, expected);
+    }
+
+    #[test]
     fn rounded_shape_and_shadow_size_follow_history_and_export() {
         use crate::engine::{
             geom::{hit::shape_signed_distance, Point},
@@ -1347,6 +1443,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
@@ -1399,6 +1497,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: None,
@@ -1419,6 +1519,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
@@ -1478,6 +1580,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: None,
@@ -1875,6 +1979,8 @@ mod tests {
         let mut state = state_with_shape();
         let none = || StyleRequest {
             shadow_size: None,
+            flow_animation: None,
+            shadow_edit: None,
             replace_colors: None,
             fill_opacity: None,
             fill: None,
@@ -1963,6 +2069,8 @@ mod tests {
         .expect("选中源");
         let mut red = StyleRequest {
             shadow_size: None,
+            flow_animation: None,
+            shadow_edit: None,
             replace_colors: None,
             fill_opacity: None,
             fill: Some(Fill {
@@ -2437,6 +2545,8 @@ mod tests {
     fn fill_only(fill: Fill) -> StyleRequest {
         StyleRequest {
             shadow_size: None,
+            flow_animation: None,
+            shadow_edit: None,
             replace_colors: None,
             fill_opacity: None,
             fill: Some(fill),
@@ -2588,6 +2698,8 @@ mod tests {
     fn none_fill_request() -> StyleRequest {
         StyleRequest {
             shadow_size: None,
+            flow_animation: None,
+            shadow_edit: None,
             replace_colors: None,
             fill_opacity: None,
             fill: Some(Fill {
@@ -2669,6 +2781,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
@@ -2808,6 +2922,8 @@ mod tests {
             &mut state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
@@ -3232,6 +3348,8 @@ mod tests {
     fn style_with(avoid: Option<bool>) -> StyleRequest {
         StyleRequest {
             shadow_size: None,
+            flow_animation: None,
+            shadow_edit: None,
             replace_colors: None,
             fill_opacity: None,
             fill: None,
@@ -3430,6 +3548,8 @@ mod tests {
             state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: None,
@@ -3507,6 +3627,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
             avoid: true,
         };

@@ -299,6 +299,8 @@ fn text_color(state: &EngineState, id: &str) -> Option<String> {
 fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> StyleRequest {
     StyleRequest {
         shadow_size: None,
+        flow_animation: None,
+        shadow_edit: None,
         replace_colors: None,
         fill_opacity: None,
         fill: fill.map(Fill::solid),

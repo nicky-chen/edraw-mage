@@ -653,6 +653,7 @@ fn link(start: Endpoint, end: Endpoint) -> ConnectorElement {
         topic_relation: None,
         detached_dirs: None,
         parallel: None,
+        flow_animation: None,
     }
 }
 fn fork(page: &Page, e: &Element, yes: &str, no: &str) -> Option<ops::ChangeSet> {

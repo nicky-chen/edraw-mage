@@ -1028,6 +1028,28 @@ pub struct StyleRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shadow_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub flow_animation: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shadow_edit: Option<ShadowEdit>,
+}
+
+/// 单项调整。极坐标以每个对象原有的偏移为基准。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ShadowEdit.ts")]
+pub enum ShadowEdit {
+    Position(super::model::ShadowKind),
+    Color(String),
+    Opacity(f64),
+    Size(f64),
+    Blur(f64),
+    OffsetX(f64),
+    OffsetY(f64),
+    Angle(f64),
+    Distance(f64),
 }
 
 /// 阴影补丁：`None` 是外层「不改」，这里的 `none` 是「去掉阴影」。

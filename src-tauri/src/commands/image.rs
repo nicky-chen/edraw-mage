@@ -881,6 +881,8 @@ mod tests {
             state,
             StyleRequest {
                 shadow_size: None,
+                flow_animation: None,
+                shadow_edit: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {

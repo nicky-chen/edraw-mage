@@ -310,6 +310,8 @@ mod tests {
     fn style_request(fill: Option<Fill>, stroke: Option<StrokePatch>) -> StyleRequest {
         StyleRequest {
             shadow_size: None,
+            flow_animation: None,
+            shadow_edit: None,
             replace_colors: None,
             fill_opacity: None,
             fill,

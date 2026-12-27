@@ -1154,6 +1154,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         }));
         page

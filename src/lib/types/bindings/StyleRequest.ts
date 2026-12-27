@@ -3,6 +3,7 @@ import type { Arrowhead } from "./Arrowhead";
 import type { ColorReplacement } from "./ColorReplacement";
 import type { ConnectorKind } from "./ConnectorKind";
 import type { Fill } from "./Fill";
+import type { ShadowEdit } from "./ShadowEdit";
 import type { ShadowPatch } from "./ShadowPatch";
 import type { StrokePatch } from "./StrokePatch";
 
@@ -43,4 +44,4 @@ text_color?: string, zoom: number,
 /**
  * 给出时独立执行批量换色，不套用普通选区样式。
  */
-replace_colors?: ColorReplacement, fill_opacity?: number, shadow_size?: number, };
+replace_colors?: ColorReplacement, fill_opacity?: number, shadow_size?: number, flow_animation?: boolean, shadow_edit?: ShadowEdit, };

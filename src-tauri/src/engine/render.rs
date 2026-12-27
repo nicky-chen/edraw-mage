@@ -477,6 +477,9 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_click: Option<super::model::LinkClick>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub flow_animation: Option<bool>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -1206,6 +1209,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         fill_tone: None,
         fill_end_tone: None,
         shadow_transform: None,
+        flow_animation: None,
         image_fill: None,
     }
 }
@@ -1673,6 +1677,7 @@ fn render_connector(
     item.stroke = connector.style.color.clone();
     item.line_cap = connector.style.line_cap;
     item.arrow_scale = connector.style.arrow_scale;
+    item.flow_animation = connector.flow_animation;
     item.begin_arrow_scale = connector.style.begin_arrow_scale;
     item.end_arrow_scale = connector.style.end_arrow_scale;
     item.stroke_width = connector.style.width;
@@ -3364,6 +3369,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         }
     }
@@ -4159,6 +4165,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();
@@ -4248,6 +4255,7 @@ mod tests {
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         };
         connector.base.id = "c".to_string();

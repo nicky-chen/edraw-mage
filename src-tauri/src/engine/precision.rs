@@ -130,6 +130,7 @@ impl PrecisionDraw {
                     topic_relation: None,
                     detached_dirs: None,
                     parallel: None,
+                    flow_animation: None,
                 }));
             }
             Rectangle | Ellipse if length(w) && length(h) => shape(

@@ -1945,6 +1945,7 @@ pub fn handle_connector_insert(
             topic_relation: None,
             detached_dirs: None,
             parallel: None,
+            flow_animation: None,
             samples: Vec::new(),
         });
         // 新连接线进当前层
@@ -2071,6 +2072,7 @@ fn connected_change(
         topic_relation: None,
         detached_dirs: None,
         parallel: None,
+        flow_animation: None,
         samples: Vec::new(),
     };
     // 新图形和这条连接线都进当前层

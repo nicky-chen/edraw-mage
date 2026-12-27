@@ -400,6 +400,7 @@ fn connect_groups(page: &mut crate::engine::model::Page, count: usize) {
                 topic_relation: None,
                 detached_dirs: None,
                 parallel: None,
+                flow_animation: None,
                 samples: Vec::new(),
             }));
         }
