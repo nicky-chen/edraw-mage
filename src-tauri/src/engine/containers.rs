@@ -621,6 +621,7 @@ mod tests {
             &["outside", "inner", "outer"],
             ops::DistributeAxis::Horizontal,
             40.,
+            None,
         )
         .unwrap()
         .apply(&mut spaced)

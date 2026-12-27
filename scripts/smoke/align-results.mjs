@@ -384,8 +384,24 @@ try {
       }
       await p.keyboard.press("Escape");
       await undo(all);
+
+      const limit = doc.page[dimension] - (axis === "x" ? padding.right : padding.bottom) * mm;
+      const panel = await popup("对齐");
+      const bounded = await set(panel, name, 1000);
+      const [first, mid, last] = bounded.items;
+      assert.deepEqual(first, original.items[0]);
+      near(last[axis] + last[dimension], limit);
+      near(mid[axis] - first[axis] - first[dimension], last[axis] - mid[axis] - mid[dimension]);
+      const gap = mid[axis] - first[axis] - first[dimension];
+      near(Number(await input(panel, name).inputValue()), Math.round((gap / mm) * 100) / 100);
+      assert.equal(bounded.history.undo.length, all.history.undo.length + 1);
+      const repeat = await set(panel, name, 1000);
+      assert.deepEqual(repeat.items, bounded.items);
+      assert.deepEqual(repeat.history, bounded.history);
+      await p.keyboard.press("Escape");
+      await undo(all);
     }
-    console.log("等宽、等高、相同大小、指定间距和撤销后保留基准通过");
+    console.log("等宽、等高、相同大小、指定间距、页边距限制和撤销后保留基准通过");
     for (const [axis, size, , title, by] of axes) {
       for (const [i, basis] of [...by, null].entries()) {
         const label = basis ? title + "（以" + basis + "为基准）" : title;

@@ -1299,7 +1299,13 @@ pub fn selection_gaps(
 }
 
 /// 固定最左或最上单元。相同坐标按页面顺序，不改变组内相对位置。
-pub fn set_gap(page: &Page, ids: &[&str], axis: DistributeAxis, gap: f64) -> AppResult<ChangeSet> {
+pub fn set_gap(
+    page: &Page,
+    ids: &[&str],
+    axis: DistributeAxis,
+    mut gap: f64,
+    frame: Option<Bounds>,
+) -> AppResult<ChangeSet> {
     if !gap.is_finite() || gap.abs() > MAX_ELEMENT_SIZE {
         return Err(AppError::InvalidInput("间距超出范围".into()));
     }
@@ -1309,6 +1315,35 @@ pub fn set_gap(page: &Page, ids: &[&str], axis: DistributeAxis, gap: f64) -> App
             .0
             .total_cmp(&axis_range(b.bounds, axis).0)
     });
+    if let Some(frame) = frame {
+        // 第 i 个单元的起点是前面各单元紧排后的末端 + i × 间距。
+        // 求所有单元都可用的间距，不能单独把末项截在纸边，破坏等距。
+        let (lo, hi) = axis_range(frame, axis);
+        let (mut min, mut max) = (gap.min(0.0), gap.max(0.0));
+        let mut cursor = 0.0;
+        for (i, unit) in units.iter().enumerate() {
+            let (start, end) = axis_range(unit.bounds, axis);
+            let size = end - start;
+            if size > hi - lo + 1e-8 {
+                return Ok(ChangeSet::default());
+            }
+            if i == 0 {
+                cursor = end;
+            } else {
+                // 旧图已越界时允许退回。负间距可以重叠，但不颠倒排列顺序。
+                min = min.max((lo.min(start) - cursor) / i as f64);
+                max = max.min((hi.max(end) - cursor - size) / i as f64);
+                cursor += size;
+            }
+            if i + 1 < units.len() {
+                min = min.max(-size);
+            }
+        }
+        if min > max {
+            return Ok(ChangeSet::default());
+        }
+        gap = gap.clamp(min, max);
+    }
     let mut deltas = Vec::new();
     if let Some(first) = units.first() {
         let mut cursor = axis_range(first.bounds, axis).1;
@@ -1565,35 +1600,43 @@ pub fn distribute_with(
                 .collect()
         }
     };
-    if let Some((from, to)) = span {
-        // 中间有特宽图形或负间隙时，首尾能放下不代表中间也能放下。
-        // 在能容纳最宽单元的范围内等距展开各基准线。
-        if sorted
-            .iter()
-            .zip(&deltas)
-            .any(|((_, start, extent, _), (_, delta))| {
-                start + delta < from - 1e-8 || start + delta + extent > to + 1e-8
-            })
-        {
-            let max = sorted.iter().map(|item| item.2).fold(0.0, f64::max);
-            let offset = |extent: f64| match basis {
-                Some(DistributeBasis::Start) => 0.0,
-                Some(DistributeBasis::End) => extent,
-                _ => extent / 2.0,
-            };
-            let step = (to - from - max) / (count - 1) as f64;
-            let safe: Vec<_> = sorted
-                .iter()
-                .enumerate()
-                .map(|(i, &(unit, start, extent, _))| {
-                    (
-                        unit,
-                        from + offset(max) + step * i as f64 - offset(extent) - start,
-                    )
-                })
-                .collect();
-            return move_along(page, &units, axis, &safe);
+    let (from, to) = span.unwrap_or_else(|| {
+        sorted.iter().fold(
+            (f64::INFINITY, f64::NEG_INFINITY),
+            |(lo, hi), &(_, start, extent, _)| (lo.min(start), hi.max(start + extent)),
+        )
+    });
+    // 中间有特宽图形或负间隙时，首尾能放下不代表中间也能放下。
+    if sorted
+        .iter()
+        .zip(&deltas)
+        .any(|((_, start, extent, _), (_, delta))| {
+            start + delta < from - 1e-8 || start + delta + extent > to + 1e-8
+        })
+    {
+        // 选区分布须固定两端。等距位置唯一，越框时不能挪动参照项来凑。
+        if span.is_none() {
+            return Ok(ChangeSet::default());
         }
+        // 相对页面才允许移动两端，在能容纳最宽单元的范围内等距展开各基准线。
+        let max = sorted.iter().map(|item| item.2).fold(0.0, f64::max);
+        let offset = |extent: f64| match basis {
+            Some(DistributeBasis::Start) => 0.0,
+            Some(DistributeBasis::End) => extent,
+            _ => extent / 2.0,
+        };
+        let step = (to - from - max) / (count - 1) as f64;
+        let safe: Vec<_> = sorted
+            .iter()
+            .enumerate()
+            .map(|(i, &(unit, start, extent, _))| {
+                (
+                    unit,
+                    from + offset(max) + step * i as f64 - offset(extent) - start,
+                )
+            })
+            .collect();
+        return move_along(page, &units, axis, &safe);
     }
     move_along(page, &units, axis, &deltas)
 }
@@ -1610,7 +1653,7 @@ fn move_along(
             DistributeAxis::Horizontal => (delta, 0.0),
             DistributeAxis::Vertical => (0.0, delta),
         };
-        if dx == 0.0 && dy == 0.0 {
+        if delta.abs() < 1e-8 {
             continue;
         }
         for id in &units[unit].ids {
@@ -3296,6 +3339,59 @@ mod tests {
         let change = align_to_bounds(page, &["l"], Alignment::Top, bounds).expect("变更");
         change.apply(&mut doc).expect("应用");
         assert_point_tuple(connector_endpoints(&doc, "l"), (0.0, 0.0), (100.0, 50.0));
+    }
+
+    #[test]
+    fn explicit_gap_uses_one_feasible_spacing_and_keeps_the_first_unit_fixed() {
+        let (mut doc, _) = doc_sized(&[
+            ("a", 10., 10., 40., 20.),
+            ("b", 70., 60., 20., 20.),
+            ("c", 100., 90., 30., 20.),
+        ]);
+        let ids = ["c", "b", "a"];
+        let frame = Some(Bounds::from_rect(10., 10., 150., 120.));
+        let axis = DistributeAxis::Horizontal;
+        for (input, expected) in [
+            (1000., [10., 80., 130.]),
+            (-8., [10., 42., 54.]),
+            (-1000., [10., 30., 30.]),
+        ] {
+            let change = set_gap(&doc.pages[0], &ids, axis, input, frame).unwrap();
+            change.apply(&mut doc).unwrap();
+            assert_eq!(["a", "b", "c"].map(|id| x_of(&doc, id)), expected);
+            assert!(set_gap(&doc.pages[0], &ids, axis, input, frame)
+                .unwrap()
+                .is_empty());
+            change.invert().apply(&mut doc).unwrap();
+            assert_eq!(["a", "b", "c"].map(|id| x_of(&doc, id)), [10., 70., 100.]);
+        }
+        // 放不下的轴不能强行引入重叠，未指定限制的旧调用仍允许扩页。
+        let narrow = Some(Bounds::from_rect(0., 0., 30., 120.));
+        assert!(set_gap(&doc.pages[0], &ids, axis, 10., narrow)
+            .unwrap()
+            .is_empty());
+        set_gap(&doc.pages[0], &ids, axis, 1000., None)
+            .unwrap()
+            .apply(&mut doc)
+            .unwrap();
+        assert_eq!(x_of(&doc, "c"), 2070.);
+    }
+
+    #[test]
+    fn distribute_selection_keeps_wide_middle_unit_inside_the_original_bounds() {
+        let (doc, _) = doc_sized(&[
+            ("a", 30., 30., 25., 25.),
+            ("b", 45., 45., 680., 400.),
+            ("c", 740., 460., 25., 25.),
+        ]);
+        for axis in [DistributeAxis::Horizontal, DistributeAxis::Vertical] {
+            for basis in [DistributeBasis::Start, DistributeBasis::End] {
+                let change =
+                    distribute_with(&doc.pages[0], &["a", "b", "c"], axis, Some(basis), None)
+                        .unwrap();
+                assert!(change.is_empty(), "{axis:?} {basis:?}");
+            }
+        }
     }
 
     #[test]

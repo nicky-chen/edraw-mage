@@ -766,7 +766,7 @@ export function EditorView({
   const arrange = useCallback<EditorActions["arrange"]>((action) => {
     if (view.margins && (action.kind === "align" || action.kind === "distribute") && action.target === "page") {
       action = { ...action, target: movementTarget(view) ?? "page" };
-    } else if (action.kind === "nudge" || action.kind === "set_center") {
+    } else if (action.kind === "nudge" || action.kind === "set_center" || action.kind === "set_gap") {
       action = { ...action, target: movementTarget(view, scene?.page.auto_expand) };
     }
     void applyArrangement(

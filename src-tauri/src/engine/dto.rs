@@ -754,6 +754,9 @@ pub enum ArrangeAction {
     SetGap {
         axis: DistributeAxis,
         gap: f64,
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<ArrangeTarget>,
     },
     /// 替换形状：选中的形状换成给定的形状，位置与尺寸不变。选中的里有组合、连接线或文本框时拒绝。
     ReplaceShape {

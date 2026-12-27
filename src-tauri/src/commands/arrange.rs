@@ -1149,7 +1149,7 @@ fn plan_arrange(
                 ops::align_to_bounds(page, &moving, alignment, bounds)?
             }
         }
-        ArrangeAction::SetGap { axis, gap } => {
+        ArrangeAction::SetGap { axis, gap, target } => {
             let ids = units_allowing(
                 &movable,
                 match axis {
@@ -1157,7 +1157,8 @@ fn plan_arrange(
                     ops::DistributeAxis::Vertical => ProtectionAspect::Y,
                 },
             );
-            ops::set_gap(page, &whole_units(page, &ids), axis, gap)?
+            let frame = arrangement_page_bounds(page, target.unwrap_or_default())?;
+            ops::set_gap(page, &whole_units(page, &ids), axis, gap, frame)?
         }
         ArrangeAction::Distribute {
             axis,
@@ -2941,6 +2942,7 @@ mod tests {
             ArrangeAction::SetGap {
                 axis: ops::DistributeAxis::Horizontal,
                 gap: 25.0,
+                target: None,
             },
         );
         assert_eq!(xs(&state), [10.0, 60.0, 125.0]);
@@ -2953,6 +2955,7 @@ mod tests {
             ArrangeAction::SetGap {
                 axis: ops::DistributeAxis::Vertical,
                 gap: 0.0,
+                target: None,
             },
         );
         assert_eq!(scene.selection.unwrap().vertical_gap, Some(0.0));
