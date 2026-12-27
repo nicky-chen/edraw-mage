@@ -338,8 +338,8 @@ fn builtin_pins(kind: ShapeKind) -> &'static [StencilPort] {
 impl Geometry {
     pub fn supports_photo(&self) -> bool {
         matches!(
-            self,
-            Self::Builtin(ShapeKind::OrgCard | ShapeKind::OrgPortrait)
+            self.builtin(),
+            Some(ShapeKind::OrgCard | ShapeKind::OrgPortrait)
         )
     }
 
@@ -386,7 +386,7 @@ impl Geometry {
         }
     }
 
-    fn original(shape: &ShapeElement) -> Self {
+    pub(super) fn original(shape: &ShapeElement) -> Self {
         if let Some(path) = &shape.outline {
             return Self::Path(Arc::from(path.as_ref()));
         }
@@ -1855,6 +1855,9 @@ pub(crate) fn outline_signed_distance(
 /// [`Geometry::flipped`] 得到的视图上的 [`Flipped::text_rect`]。
 pub fn text_rect(geometry: impl Into<Geometry>, width: f64, height: f64) -> (f64, f64, f64, f64) {
     let geometry = geometry.into();
+    if let Geometry::Rounded(source, _) = geometry {
+        return text_rect(*source, width, height);
+    }
     if let Geometry::Stencil(def, _) = &geometry {
         if let Some(frame) = def.text_frame {
             return (
@@ -1956,6 +1959,28 @@ pub fn shape_text_box(shape: &ShapeElement) -> Bounds {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounded_outline_preserves_photo_and_text_slots() {
+        let photo = crate::engine::org::CardPhoto {
+            asset_id: "p".into(),
+            width: 80,
+            height: 100,
+        };
+        for kind in [ShapeKind::OrgCard, ShapeKind::OrgPortrait] {
+            let source = Geometry::Builtin(kind);
+            let rounded = Geometry::Rounded(Box::new(source.clone()), 20.);
+            assert!(rounded.supports_photo());
+            assert_eq!(
+                source.photo_slot(160., 100., &photo),
+                rounded.photo_slot(160., 100., &photo)
+            );
+            assert_eq!(
+                text_rect(source, 160., 100.),
+                text_rect(rounded, 160., 100.)
+            );
+        }
+    }
 
     #[test]
     fn rect_path_corners() {

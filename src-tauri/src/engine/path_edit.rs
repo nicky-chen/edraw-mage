@@ -88,7 +88,8 @@ fn reflect(center: Point, point: Point) -> Point {
 }
 fn read(shape: &ShapeElement) -> Vec<Curve> {
     let b = &shape.base;
-    let geo = Geometry::of(shape);
+    // 编辑原顶点，显示用的圆弧不写回轮廓，避免每次编辑都多出切点。
+    let geo = Geometry::original(shape);
     let view = geo.flipped(b.flip_h, b.flip_v);
     let world = |p| geom::to_document(b, view.map(b.width, b.height, p));
     let commands = match &geo {
