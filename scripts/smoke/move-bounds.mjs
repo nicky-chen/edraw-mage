@@ -1,4 +1,7 @@
 // 真实模板的右侧节点只离内框约 2pt。覆盖键盘和不吸附拖动，连线仍要跟着走。
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { launchSmokeBrowser } from "./browser.mjs";
 import { useSvgFixture, withBridge } from "./bridge.mjs";
@@ -111,6 +114,74 @@ try {
     assert.deepEqual(errors, []);
     console.log("创意筛选流程：归入创意库左右拖动、微调、连线跟随和撤销通过");
   });
+  // 一串微调里，普通坐标修改和扩页快照有两种先后顺序。用真实键盘检验两端。
+  const dir = mkdtempSync(join(tmpdir(), "em-nudge-history-"));
+  const db = join(dir, "test.db");
+  try {
+    const last = await withBridge(db, async (call, url) => {
+      if (!native) await useSvgFixture(call);
+      const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+      const { doc } = await run("doc_new", { title: "跨纸边微调" });
+      for (const [x, y] of [[12, 6], [140, 86]]) {
+        await run("element_insert", { shape: "rectangle", x, y, width: 54, height: 42, exact: true });
+      }
+      const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1800, height: 1350 } });
+      p.setDefaultTimeout(6000);
+      await p.goto(url);
+      await p.locator('[data-doc-id="' + doc.id + '"]').click();
+      await p.locator("[data-canvas=page]").waitFor();
+      if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+      await p.getByRole("tab", { name: "视图", exact: true }).click();
+      await p.getByRole("checkbox", { name: "页边距", exact: true }).uncheck();
+      await p.locator("[data-canvas=margins]").waitFor({ state: "detached" });
+      const viewport = p.locator("[data-canvas-viewport]");
+      const key = async (cmd, keys) => {
+        await viewport.focus();
+        const [r] = await Promise.all([
+          p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+          p.keyboard.press(keys),
+        ]);
+        assert(r.ok(), await r.text());
+        return r.json();
+      };
+      const mod = process.platform === "darwin" ? "Meta" : "Control";
+      const start = await key("selection_all", mod + "+a");
+      assert.equal(start.selection.ids.length, 2);
+      const check = (s, expected) => {
+        assert.deepEqual(s.page, expected.page);
+        assert.deepEqual(s.items.map((i) => [i.x, i.y]), expected.items.map((i) => [i.x, i.y]));
+        assert.deepEqual(s.items, expected.items);
+        assert.deepEqual(s.selection.ids, start.selection.ids);
+      };
+      let moved;
+      for (const [direction, axis] of [["Left", "width"], ["Up", "height"]]) {
+        const press = () => key("arrange", "Shift+Arrow" + direction);
+        const first = await press();
+        moved = await press();
+        assert.equal(first.page[axis] > start.page[axis], direction === "Up");
+        assert(moved.page[axis] > start.page[axis]);
+        assert.equal(moved.history.undo.length, start.history.undo.length + 1);
+        assert.equal(moved.history.undo[0].count, 2);
+        check(await key("undo", undoKey), start);
+        check(await key("redo", mod + "+Shift+z"), moved);
+        if (direction === "Left") check(await key("undo", undoKey), start);
+      }
+      await p.close();
+      return moved;
+    });
+    await withBridge(db, async (call) => {
+      const restored = await call("doc_restore", { zoom: 1 });
+      // 页内坐标已补偿，视口偏移只属于上次会话。
+      const expected = { ...last.page };
+      delete expected.expansion_offset;
+      assert.deepEqual(restored.page, expected);
+      assert.deepEqual(restored.items, last.items);
+      assert.deepEqual(restored.history.undo, []);
+      console.log("多选微调跨越左上纸边，合并撤销、重做和同库重开通过");
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 } finally {
   await browser.close();
 }

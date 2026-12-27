@@ -337,6 +337,11 @@ impl History {
                     match top.change.merge(change) {
                         Ok(()) => {
                             top.merged_at = now;
+                            // 连按相反方向回到原位时，不留一条没有效果的撤销。
+                            if top.theme.is_none() && top.change.is_noop() {
+                                self.undo.pop();
+                                return;
+                            }
                             // 并进来的是同一选择集的又一次微调：数量取两次里的那个大的
                             top.count = top.count.max(count);
                             return;

@@ -114,7 +114,24 @@ impl ChangeSet {
     /// 并入后续修改（连续小步合并成一步撤销）：同一元素 / 页面取「更早的 before、
     /// 更晚的 after」；后出现的新元素追加。两次修改不属于同一页时并不到一起：把 `later`
     /// 原样还给调用方（`Err`），调用方得把它另立一步（不能丢）。
-    pub fn merge(&mut self, later: ChangeSet) -> Result<(), ChangeSet> {
+    pub fn merge(&mut self, mut later: ChangeSet) -> Result<(), ChangeSet> {
+        // 连续微调越过纸边时，扩页一步保存整页，普通一步只保存元素。两种坐标系不能
+        // 并列重放：将前面的微调从扩页前像撤回，或把后面的微调应用到扩页后像。
+        if !self.elements.is_empty() && !later.pages.is_empty() {
+            let Some((before, _)) = later.expanded_page_mut(self.page_id.as_deref()) else {
+                return Err(later);
+            };
+            apply_elements(&mut before.elements, &self.invert().elements);
+            *self = later;
+            return Ok(());
+        }
+        if !self.pages.is_empty() && !later.elements.is_empty() {
+            let Some((_, after)) = self.expanded_page_mut(later.page_id.as_deref()) else {
+                return Err(later);
+            };
+            apply_elements(&mut after.elements, &later.elements);
+            return Ok(());
+        }
         if self.page_id.is_none() {
             self.page_id = later.page_id.clone();
         } else if self.page_id != later.page_id {
@@ -156,6 +173,21 @@ impl ChangeSet {
         }
         self.pages = pages.into_values().collect();
         Ok(())
+    }
+
+    /// 只有同页的原位快照才能吸收元素变更。增删、移页或多页修改各自成步。
+    fn expanded_page_mut(&mut self, id: Option<&str>) -> Option<(&mut Page, &mut Page)> {
+        let [page] = self.pages.as_mut_slice() else {
+            return None;
+        };
+        if self.page_id.as_deref() != id
+            || id != Some(page.id.as_str())
+            || !self.elements.is_empty()
+            || page.before_index != page.after_index
+        {
+            return None;
+        }
+        Some((page.before.as_mut()?, page.after.as_mut()?))
     }
 }
 

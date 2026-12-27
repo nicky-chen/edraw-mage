@@ -2902,6 +2902,59 @@ mod tests {
     }
 
     #[test]
+    fn merged_nudges_keep_only_the_first_and_last_coordinate_systems() {
+        // 普通→扩页、扩页→普通、左右上下扩页交替。旁边的图形只随纸张原点平移。
+        for steps in [
+            vec![(-10., 0.), (-10., 0.)],
+            vec![(0., -10.), (0., -10.)],
+            vec![(-10., 0.), (-10., 0.), (1., 0.), (0., -10.), (950., 720.)],
+        ] {
+            let mut state = state_with_rects(0);
+            insert_rect(&mut state, 12., 6., 40., 40.);
+            insert_rect(&mut state, 140., 86., 40., 40.);
+            insert_rect(&mut state, 340., 186., 40., 40.);
+            select(&mut state, &[1, 0]);
+            let before = snapshot_scene(&state);
+            for (dx, dy) in steps {
+                arrange(&mut state, ArrangeAction::nudge(dx, dy));
+            }
+            let moved = snapshot_scene(&state);
+            let undo = &moved.history.as_ref().unwrap().undo;
+            assert_eq!(undo.len(), before.history.as_ref().unwrap().undo.len() + 1);
+            assert_eq!(undo[0].count, 2);
+            assert_ne!(
+                moved.page.width + moved.page.height,
+                before.page.width + before.page.height
+            );
+            let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(restored.page, before.page);
+            assert_eq!(restored.items, before.items);
+            assert_eq!(restored.selection, before.selection);
+            let redone = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(redone.page, moved.page);
+            assert_eq!(redone.items, moved.items);
+            assert_eq!(redone.selection, moved.selection);
+            let saved = state.db.load_document(&redone.doc.id).unwrap().unwrap();
+            let current = &state.editor.as_ref().unwrap().doc.pages[0];
+            assert_eq!(saved.pages[0].size, current.size);
+            assert_eq!(saved.pages[0].elements, current.elements);
+            assert_eq!(saved.pages[0].expansion_offset, None);
+        }
+    }
+
+    #[test]
+    fn reversing_a_nudge_does_not_leave_an_empty_history_step() {
+        let mut state = state_with_rects(1);
+        let before = snapshot_scene(&state);
+        arrange(&mut state, ArrangeAction::nudge(1., 0.));
+        let after = arrange(&mut state, ArrangeAction::nudge(-1., 0.));
+        assert_eq!(after.items, before.items);
+        assert_eq!(after.history, before.history);
+        let undone = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert!(undone.items.is_empty());
+    }
+
+    #[test]
     fn order_capabilities_follow_groups_and_layer_edges() {
         let mut state = state_with_rects(3);
         let limits = |state: &EngineState| {
