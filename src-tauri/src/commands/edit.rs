@@ -24,7 +24,9 @@ use crate::engine::geom::hit::{
     closest_point_on_polyline, edge_band, hit_polyline, hit_rect, hit_rect_interior, hit_shape,
     hit_shape_interior, pick_tolerance, selection_contains, selection_touches,
 };
-use crate::engine::geom::resize::{group_scale_with_floor, resize_element_with_floor};
+use crate::engine::geom::resize::{
+    group_scale_with_limits, resize_element_with_limits, ResizeLimits,
+};
 use crate::engine::geom::{
     element_bounds, element_center, rad_to_deg, rotate_point, union_bounds, Bounds, Point,
 };
@@ -651,13 +653,15 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 // 选了多个时整组缩放：形状与文本改几何，连接线的自由端点与拐点跟着映射走；
                 // 只选了连接线（没有形状 / 文本）就没有可拖的缩放手柄
                 let originals = movable_selected(page, editor);
-                let resizable = !crate::engine::table::partial_grid(page, originals.iter())
-                    && originals
-                        .iter()
-                        .any(|element| !matches!(element, Element::Connector(_)));
-                if !resizable {
+                let limits = if crate::engine::table::partial_grid(page, originals.iter()) {
                     None
                 } else {
+                    ResizeLimits::for_selection(
+                        &originals,
+                        crate::engine::table::minimum_scale(originals.iter()),
+                    )
+                };
+                if let Some(limits) = limits {
                     // 记下指针相对「手柄对应的选区角 / 边中点」的偏移，
                     // 缩放时扣掉——按住手柄不动就不会把角贴到指针而改动尺寸
                     let frame = selected_bases(page, editor);
@@ -667,11 +671,13 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     begin_history_gesture(editor)?;
                     Some(Gesture::Resize {
                         handle,
-                        table_floor: crate::engine::table::minimum_scale(originals.iter()),
+                        limits,
                         originals,
                         frame,
                         grab_offset,
                     })
+                } else {
+                    None
                 }
             }
             GestureKind::Rotate => {
@@ -2046,7 +2052,7 @@ fn apply_gesture_geometry(
         }
         Gesture::Resize {
             handle,
-            table_floor: floor,
+            limits,
             ref originals,
             ref frame,
             grab_offset,
@@ -2064,7 +2070,7 @@ fn apply_gesture_geometry(
                     .pages
                     .get(editor.doc.active_page)
                     .map(|page| Bounds::from_rect(0.0, 0.0, page.size.width, page.size.height));
-                let stationary = if modifiers.snap_allowed() && !modifiers.shift {
+                let stationary = if modifiers.snap_allowed() && !modifiers.shift && !limits.aspect {
                     stationary_bounds(editor, originals)
                 } else {
                     Default::default()
@@ -2073,6 +2079,7 @@ fn apply_gesture_geometry(
                     Some(modifiers.snap_allowed()),
                     snap::ResizeSnapInput {
                         originals: snap_basis,
+                        limits,
                         handle,
                         pointer: corner,
                         keep_aspect: modifiers.shift,
@@ -2097,8 +2104,13 @@ fn apply_gesture_geometry(
                     } else {
                         corner
                     };
-                    let mut updated =
-                        resize_element_with_floor(&before, handle, corner, modifiers.shift, floor);
+                    let mut updated = resize_element_with_limits(
+                        &before,
+                        handle,
+                        corner,
+                        modifiers.shift,
+                        limits,
+                    );
                     if modifiers.alt {
                         // 中心缩放：不动的点从对角换成中心
                         let back = element_center(&before).sub(element_center(&updated));
@@ -2108,13 +2120,6 @@ fn apply_gesture_geometry(
                     store_resized(editor, single, updated);
                 }
                 many => {
-                    // 保护清单的宽 / 高 / 纵横比锁只对形状 / 文本有意义（连接线没有尺寸）：
-                    // 决定整组哪一维能动时只看它们
-                    let members: Vec<ElementBase> = many
-                        .iter()
-                        .filter(|element| !matches!(element, Element::Connector(_)))
-                        .map(|element| element.base().clone())
-                        .collect();
                     let frame_bounds = union_bounds(frame);
                     // 中心缩放：以选区框的中心为固定点，被拖的边跟住指针、对边镜像
                     let corner = match (modifiers.alt, frame_bounds) {
@@ -2131,14 +2136,9 @@ fn apply_gesture_geometry(
                         }
                         _ => corner,
                     };
-                    let Some(mut scale) = group_scale_with_floor(
-                        &members,
-                        frame,
-                        handle,
-                        corner,
-                        modifiers.shift,
-                        floor,
-                    ) else {
+                    let Some(mut scale) =
+                        group_scale_with_limits(frame, handle, corner, modifiers.shift, limits)
+                    else {
                         return;
                     };
                     if modifiers.alt {

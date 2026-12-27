@@ -41,6 +41,7 @@ use ts_rs::TS;
 use crate::commands::doc::background_image_ref;
 use crate::engine::dto::{CustomPortDot, DocSummary, LayerSummary, SceneDto, SelectionBox};
 use crate::engine::geom::handles::{selection_geometry, Handle};
+use crate::engine::geom::resize::ResizeLimits;
 use crate::engine::geom::Bounds;
 use crate::engine::history_kind::{history_count, HistoryKind};
 use crate::engine::model::{Document, Element, Page, ShapeKind};
@@ -656,50 +657,28 @@ fn scene_frame(
             .collect();
         let mut geometry = selection_geometry(&bases, zoom)
             .ok_or_else(|| AppError::InvalidInput("空选区不应有选中框".to_string()))?;
-        // 锁定的元素不能缩放，只选了连接线也没有可拖的缩放手柄（连接线只在选区里还有
-        // 形状 / 文本时跟着一起缩放）：这样的选区不画手柄
-        let boxes: Vec<&Element> = selected
-            .iter()
-            .copied()
-            .filter(|element| {
-                !crate::engine::layers::is_locked(page, element)
-                    && !crate::engine::layers::is_hidden(page, element)
-                    && matches!(
-                        element,
-                        crate::engine::model::Element::Shape(_)
-                            | crate::engine::model::Element::Text(_)
-                            | crate::engine::model::Element::Image(_)
-                    )
-            })
-            .collect();
-        // 保护清单（整组缩放的口径，与 `geom::resize::group_scale` 一致）：可缩放的元素里任一锁了
-        // 宽 / 高，整组在这一维不动；任一锁了纵横比整组只能等比；纵横比锁着而某一维也锁着就都动不了。
-        // 只剩一维能动时不画拖角的手柄（拖角要两维一起改）与锁着那一轴的边手柄。
-        let (lock_w, lock_h) = (
-            boxes.iter().any(|element| element.base().protection.width),
-            boxes.iter().any(|element| element.base().protection.height),
-        );
-        let lock_aspect = boxes.iter().any(|element| element.base().protection.aspect);
-        let partial_grid = crate::engine::table::partial_grid(page, selected.iter().copied());
-        let resizable = !partial_grid
-            && !boxes.is_empty()
-            && !(lock_w && lock_h)
-            && !(lock_aspect && (lock_w || lock_h));
-        if lock_w || lock_h {
-            geometry.handles.retain(|handle| match handle.handle {
-                Handle::N | Handle::S => lock_w && !lock_h,
-                Handle::E | Handle::W => lock_h && !lock_w,
-                _ => false,
-            });
-        }
-        // 旋转手柄：选区里没有一个单元转得了时不画（整组操作的口径，与排列、旋转手势一致：
-        // 组里任一成员锁了旋转，整组都算转不了）
         let movable: Vec<Element> = selected
             .iter()
             .copied()
             .filter(|element| !crate::engine::layers::is_locked(page, element))
             .cloned()
             .collect();
+        let partial_grid = crate::engine::table::partial_grid(page, selected.iter().copied());
+        // 手柄可用性与实际手势共用约束。表格倍率只影响最小尺寸，起拖时再读取。
+        let limits = ResizeLimits::for_selection(&movable, [0.; 2]);
+        let resizable = !partial_grid && limits.is_some();
+        if !resizable {
+            geometry.handles.clear();
+        } else if let Some(limits) = limits {
+            let [lock_w, lock_h] = limits.locked;
+            geometry.handles.retain(|handle| match handle.handle {
+                Handle::N | Handle::S => !lock_h,
+                Handle::E | Handle::W => !lock_w,
+                _ => !lock_w && !lock_h,
+            });
+        }
+        // 旋转手柄：选区里没有一个单元转得了时不画（整组操作的口径，与排列、旋转手势一致：
+        // 组里任一成员锁了旋转，整组都算转不了）
         let rotatable = !partial_grid
             && (0..movable.len()).any(unit_permissions(&movable, ProtectionAspect::Rotation));
         let (can_raise, can_lower) = if flat && selected.len() == 1 {

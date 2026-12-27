@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::engine::geom::handles::Handle;
-use crate::engine::geom::resize::MIN_SIZE;
+use crate::engine::geom::resize::{ResizeLimits, MIN_SIZE};
 use crate::engine::geom::{
     element_center, rotate_point, rotate_vector, union_bounds, Bounds, Point,
 };
@@ -299,6 +299,7 @@ pub struct ResizeSnapInput<'a> {
     /// 被缩放的元素（手势开始时的原件，没缩放过的几何）。一个元素按它自己的矩形吸附（随旋转），
     /// 多个元素按选区包围盒吸附（不旋转）。
     pub originals: &'a [ElementBase],
+    pub(crate) limits: ResizeLimits,
     /// 被拖的手柄。
     pub handle: Handle,
     /// 指针位置（文档坐标，已扣掉抓取偏移——就是要交给 `resize_element` / `resize_group` 的那个点）。
@@ -325,7 +326,7 @@ pub struct ResizeSnapInput<'a> {
 /// `snap` 的含义同 [`snap_move_if`]。返回值的 `delta` 是加到指针位置上的修正量；
 /// 等比缩放、手柄不伸缩、没有参照时原样返回。
 pub fn snap_resize(snap: Option<bool>, input: ResizeSnapInput<'_>) -> SnapResult {
-    if snap == Some(false) || input.keep_aspect {
+    if snap == Some(false) || input.keep_aspect || input.limits.aspect {
         return SnapResult::default();
     }
     let (dir_x, dir_y) = input.handle.drag_direction();
@@ -346,12 +347,13 @@ pub fn snap_resize(snap: Option<bool>, input: ResizeSnapInput<'_>) -> SnapResult
         lines_y.extend([bounds.min_y, center_y(*bounds), bounds.max_y]);
     }
     match input.originals {
-        [single] => snap_resize_single(
+        [single] if single.rotation.rem_euclid(360.) != 0. => snap_resize_single(
             single,
             input.handle,
             input.pointer,
             (&lines_x, &lines_y),
             input.threshold,
+            input.limits,
         ),
         _ => snap_resize_selection(
             input.originals,
@@ -359,6 +361,7 @@ pub fn snap_resize(snap: Option<bool>, input: ResizeSnapInput<'_>) -> SnapResult
             input.pointer,
             (&lines_x, &lines_y),
             input.threshold,
+            input.limits,
         ),
     }
     .unwrap_or_default()
@@ -371,13 +374,14 @@ type GuideLines<'a> = (&'a [f64], &'a [f64]);
 /// 要把边拖出很远才能让手柄落到那根线上。
 const AXIS_REACH: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
-/// 多个元素：选区包围盒被拖的边 / 角就在指针位置上（`resize_group` 按屏幕轴缩放）。
+/// 单个未旋转元素或多选的外框，沿屏幕轴独立吸附。
 fn snap_resize_selection(
     originals: &[ElementBase],
     handle: Handle,
     pointer: Point,
     lines: GuideLines<'_>,
     threshold: f64,
+    limits: ResizeLimits,
 ) -> Option<SnapResult> {
     let selection = union_bounds(originals)?;
     let fixed = handle.opposite().anchor();
@@ -388,22 +392,42 @@ fn snap_resize_selection(
     let (dir_x, dir_y) = handle.drag_direction();
     let mut moved = pointer;
     let mut guides = Vec::new();
-    for (active, axis, value, anchor_value, candidates) in [
-        (dir_x.is_some(), Axis::X, pointer.x, anchor.x, lines.0),
-        (dir_y.is_some(), Axis::Y, pointer.y, anchor.y, lines.1),
-    ] {
-        if !active {
+    // 候选必须在固定边的正确一侧，并为最小成员留出空间。一个方向
+    // 受限，不应拦住另一个方向对齐，或掩盖容差内稍远的可用参考线。
+    for (i, (axis, dir, value, fixed, size, candidates)) in [
+        (
+            Axis::X,
+            dir_x,
+            pointer.x,
+            anchor.x,
+            selection.width(),
+            lines.0,
+        ),
+        (
+            Axis::Y,
+            dir_y,
+            pointer.y,
+            anchor.y,
+            selection.height(),
+            lines.1,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(direction) = dir else { continue };
+        if limits.locked[i] {
             continue;
         }
-        if let Some(at) = nearest_line(candidates, value, threshold) {
-            // 吸完选区在这一轴上的长度不能小于最小尺寸
-            if (at - anchor_value).abs() >= MIN_SIZE {
-                moved = match axis {
-                    Axis::X => Point::new(at, moved.y),
-                    Axis::Y => Point::new(moved.x, at),
-                };
-                guides.push(GuideLine::new(axis, at));
+        let minimum = MIN_SIZE.max(size * limits.floor[i]);
+        if let Some(at) = nearest_line(candidates, value, threshold, |at| {
+            direction * (at - fixed) + 1e-9 >= minimum
+        }) {
+            match axis {
+                Axis::X => moved.x = at,
+                Axis::Y => moved.y = at,
             }
+            guides.push(GuideLine::new(axis, at));
         }
     }
     Some(SnapResult {
@@ -420,6 +444,7 @@ fn snap_resize_single(
     pointer: Point,
     lines: GuideLines<'_>,
     threshold: f64,
+    limits: ResizeLimits,
 ) -> Option<SnapResult> {
     let center = element_center(base);
     let fixed = handle.opposite().anchor();
@@ -433,16 +458,24 @@ fn snap_resize_single(
     );
     // p 的 x / y 是手柄沿元素自身的宽 / 高方向离固定点的距离（带方向），缩放后的尺寸由它决定
     let p = rotate_point(pointer, anchor, -base.rotation).sub(anchor);
-    let (dir_x, dir_y) = handle.drag_direction();
-    // 被拖手柄此刻在文档坐标里的位置（不伸缩的轴离固定点 0）
-    let local = Point::new(dir_x.map_or(0.0, |_| p.x), dir_y.map_or(0.0, |_| p.y));
+    let (mut dir_x, mut dir_y) = handle.drag_direction();
+    let mut local = Point::new(dir_x.map_or(0., |_| p.x), dir_y.map_or(0., |_| p.y));
+    // 锁住的维度保留原长度。旋转后另一维仍能沿自身的方向吸附。
+    if limits.locked[0] {
+        local.x = dir_x.take().unwrap_or(0.) * base.width;
+    }
+    if limits.locked[1] {
+        local.y = dir_y.take().unwrap_or(0.) * base.height;
+    }
     let handle_at = anchor.add(rotate_vector(local, base.rotation));
-    // 缩放后的尺寸不能小于最小尺寸
+    let min_w = MIN_SIZE.max(base.width * limits.floor[0]);
+    let min_h = MIN_SIZE.max(base.height * limits.floor[1]);
     let sizes_ok = |q: Point| {
-        dir_x.is_none_or(|dir| dir * q.x >= MIN_SIZE)
-            && dir_y.is_none_or(|dir| dir * q.y >= MIN_SIZE)
+        dir_x.is_none_or(|dir| dir * q.x + 1e-9 >= min_w)
+            && dir_y.is_none_or(|dir| dir * q.y + 1e-9 >= min_h)
     };
     let (next, guides) = match (dir_x, dir_y) {
+        (None, None) => return None,
         // 边手柄只有一个自由度
         (Some(_), None) => snap_resize_side(
             true,
@@ -541,17 +574,15 @@ fn snap_resize_corner(
         (Axis::X, handle_at.x, lines.0),
         (Axis::Y, handle_at.y, lines.1),
     ] {
-        let Some(line) = nearest_line(candidates, at, threshold) else {
-            continue;
+        let candidate = |line| {
+            let shift = match axis {
+                Axis::X => Point::new(line - at, 0.0),
+                Axis::Y => Point::new(0.0, line - at),
+            };
+            next.add(rotate_vector(shift, -rotation))
         };
-        // 让手柄沿这根屏幕轴挪到线上（元素带旋转时两个尺寸会一起变）
-        let shift = match axis {
-            Axis::X => Point::new(line - at, 0.0),
-            Axis::Y => Point::new(0.0, line - at),
-        };
-        let candidate = next.add(rotate_vector(shift, -rotation));
-        if sizes_ok(candidate) {
-            next = candidate;
+        if let Some(line) = nearest_line(candidates, at, threshold, |v| sizes_ok(candidate(v))) {
+            next = candidate(line);
             guides.push(GuideLine::new(axis, line));
         }
     }
@@ -559,11 +590,16 @@ fn snap_resize_corner(
 }
 
 /// 离 `value` 最近的参考线（容差内）；并列取先出现的那条。
-fn nearest_line(lines: &[f64], value: f64, threshold: f64) -> Option<f64> {
+fn nearest_line(
+    lines: &[f64],
+    value: f64,
+    threshold: f64,
+    allowed: impl Fn(f64) -> bool,
+) -> Option<f64> {
     lines
         .iter()
         .copied()
-        .filter(|line| (line - value).abs() <= threshold)
+        .filter(|line| (line - value).abs() <= threshold && allowed(*line))
         .min_by(|a, b| {
             (a - value)
                 .abs()
@@ -1036,6 +1072,7 @@ mod tests {
         stationary: &'a [Bounds],
     ) -> ResizeSnapInput<'a> {
         ResizeSnapInput {
+            limits: ResizeLimits::new(originals.iter(), originals.len() > 1, [0.; 2]),
             originals,
             handle,
             pointer,
@@ -1221,6 +1258,67 @@ mod tests {
             resize_input(&originals, Handle::W, Point::new(104.0, 30.0), &fitting),
         );
         assert_eq!(result.delta, Point::new(4.0, 0.0));
+    }
+
+    #[test]
+    fn resize_uses_the_nearest_reachable_guide_on_each_axis() {
+        // 10pt 的最窄成员限制整组宽度不小于 24pt。
+        let items = [base(100., 100., 10., 80.), base(300., 100., 40., 80.)];
+        let lines = [
+            GuideLine::new(Axis::X, 119.),
+            GuideLine::new(Axis::Y, 225.),
+            GuideLine::new(Axis::X, 124.),
+        ];
+        let mut input = resize_input(&items, Handle::Se, Point::new(120., 227.), &[]);
+        input.ruler = &lines[..2];
+        let vertical = snap_resize(None, input);
+        assert_eq!(vertical.delta, Point::new(0., -2.));
+        assert_eq!(vertical.guides, [lines[1]]);
+        input.ruler = &lines;
+        let both = snap_resize(None, input);
+        assert_eq!(both.delta, Point::new(4., -2.));
+        assert_eq!(both.guides, [lines[2], lines[1]]);
+        let resized =
+            resize_group(&items, Handle::Se, input.pointer.add(both.delta), false).unwrap();
+        let actual = union_bounds(&resized).unwrap();
+        assert_eq!((actual.max_x, actual.max_y), (124., 225.));
+        // 越过不动的右边后，不能再吸到右边以外。
+        input.handle = Handle::W;
+        input.pointer = Point::new(366., 140.);
+        let outside = [GuideLine::new(Axis::X, 368.)];
+        input.ruler = &outside;
+        assert_eq!(snap_resize(None, input), SnapResult::default());
+    }
+
+    #[test]
+    fn resize_respects_merged_cell_minima_and_protected_dimensions() {
+        let mut items = [base(100., 100., 240., 80.)];
+        let lines = [GuideLine::new(Axis::X, 103.), GuideLine::new(Axis::Y, 225.)];
+        let pointer = Point::new(105., 227.);
+        let mut input = resize_input(&items, Handle::Se, pointer, &[]);
+        input.ruler = &lines;
+        input.limits.floor[0] = 1. / 24.;
+        assert_eq!(snap_resize(None, input).guides, [lines[1]]);
+        items[0].protection.width = true;
+        let mut input = resize_input(&items, Handle::Se, pointer, &[]);
+        input.ruler = &lines;
+        assert_eq!(snap_resize(None, input).guides, [lines[1]]);
+        items[0].protection.width = false;
+        items[0].protection.aspect = true;
+        let mut input = resize_input(&items, Handle::Se, pointer, &[]);
+        input.ruler = &lines;
+        assert_eq!(snap_resize(None, input), SnapResult::default());
+    }
+
+    #[test]
+    fn rotated_group_does_not_advertise_independent_axis_snaps() {
+        let items = [
+            base(0., 0., 10., 10.),
+            rotated(base(20., 20., 10., 10.), 30.),
+        ];
+        let target = [bounds(33., 38., 50., 50.)];
+        let input = resize_input(&items, Handle::Se, Point::new(30., 35.), &target);
+        assert_eq!(snap_resize(None, input), SnapResult::default());
     }
 
     #[test]

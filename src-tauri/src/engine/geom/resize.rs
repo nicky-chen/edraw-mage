@@ -6,7 +6,7 @@
 
 use super::handles::Handle;
 use super::{element_center, rotate_point, rotate_vector, union_bounds, Point};
-use crate::engine::model::ElementBase;
+use crate::engine::model::{Element, ElementBase};
 use crate::engine::protection::ProtectionAspect;
 
 /// 缩放后的最小尺寸（pt）。
@@ -65,6 +65,58 @@ fn fit_diagonal(pointer: Point, width: f64, height: f64, dir_x: f64, dir_y: f64)
     scale.max(MIN_SIZE / width).max(MIN_SIZE / height)
 }
 
+/// 手柄起拖时一次确定。吸附候选与最终几何共用尺寸、比例与保护限制。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ResizeLimits {
+    pub locked: [bool; 2],
+    pub aspect: bool,
+    pub floor: [f64; 2],
+}
+
+impl ResizeLimits {
+    /// 连接线跟随选区缩放，但没有宽高保护。含旋转成员的多选必须等比，
+    /// 此时任何一维被锁定都不能缩放，手柄和起拖判断共用这条规则。
+    pub fn for_selection(movable: &[Element], floor: [f64; 2]) -> Option<Self> {
+        let mut boxes = movable
+            .iter()
+            .filter(|e| !matches!(e, Element::Connector(_)))
+            .map(Element::base)
+            .peekable();
+        boxes.peek()?;
+        let limits = Self::new(boxes, movable.len() > 1, floor);
+        (!limits.fixed(false)).then_some(limits)
+    }
+
+    fn fixed(self, keep_aspect: bool) -> bool {
+        let [w, h] = self.locked;
+        (w && h) || ((keep_aspect || self.aspect) && (w || h))
+    }
+
+    pub fn new<'a>(
+        members: impl Iterator<Item = &'a ElementBase>,
+        group: bool,
+        mut floor: [f64; 2],
+    ) -> Self {
+        let mut locked = [false; 2];
+        let mut aspect = false;
+        for base in members {
+            locked[0] |= base.protects(ProtectionAspect::Width);
+            locked[1] |= base.protects(ProtectionAspect::Height);
+            aspect |=
+                base.protects(ProtectionAspect::Aspect) || (group && !axis_aligned(base.rotation));
+            if group {
+                floor[0] = floor[0].max(MIN_SIZE / base.width.max(MIN_SIZE));
+                floor[1] = floor[1].max(MIN_SIZE / base.height.max(MIN_SIZE));
+            }
+        }
+        Self {
+            locked,
+            aspect,
+            floor,
+        }
+    }
+}
+
 /// 单元素缩放：返回新的几何（只改 x / y / width / height，旋转不变）。
 /// `pointer` 是被拖手柄当前的文档坐标；固定不动的点是对角手柄的位置。
 ///
@@ -77,15 +129,21 @@ pub fn resize_element(
     pointer: Point,
     keep_aspect: bool,
 ) -> ElementBase {
-    resize_element_with_floor(base, handle, pointer, keep_aspect, [0.; 2])
+    resize_element_with_limits(
+        base,
+        handle,
+        pointer,
+        keep_aspect,
+        ResizeLimits::new(std::iter::once(base), false, [0.; 2]),
+    )
 }
 
-pub(crate) fn resize_element_with_floor(
+pub(crate) fn resize_element_with_limits(
     base: &ElementBase,
     handle: Handle,
     pointer: Point,
     keep_aspect: bool,
-    floor: [f64; 2],
+    limits: ResizeLimits,
 ) -> ElementBase {
     let center = element_center(base);
     let (dir_x, dir_y) = handle.drag_direction();
@@ -102,12 +160,10 @@ pub(crate) fn resize_element_with_floor(
     let p = rotate_point(pointer, anchor, -base.rotation).sub(anchor);
 
     let (w, h) = (base.width.max(MIN_SIZE), base.height.max(MIN_SIZE));
-    let (lock_w, lock_h) = (
-        base.protects(ProtectionAspect::Width),
-        base.protects(ProtectionAspect::Height),
-    );
-    let keep_aspect = keep_aspect || base.protects(ProtectionAspect::Aspect);
-    if (lock_w && lock_h) || (keep_aspect && (lock_w || lock_h)) {
+    let [lock_w, lock_h] = limits.locked;
+    let floor = limits.floor;
+    let keep_aspect = keep_aspect || limits.aspect;
+    if limits.fixed(keep_aspect) {
         return base.clone();
     }
     let (mut new_w, mut new_h) = (w, h);
@@ -207,16 +263,21 @@ pub fn group_scale(
     pointer: Point,
     keep_aspect: bool,
 ) -> Option<GroupScale> {
-    group_scale_with_floor(members, frame, handle, pointer, keep_aspect, [0.; 2])
+    group_scale_with_limits(
+        frame,
+        handle,
+        pointer,
+        keep_aspect,
+        ResizeLimits::new(members.iter(), true, [0.; 2]),
+    )
 }
 
-pub(crate) fn group_scale_with_floor(
-    members: &[ElementBase],
+pub(crate) fn group_scale_with_limits(
     frame: &[ElementBase],
     handle: Handle,
     pointer: Point,
     keep_aspect: bool,
-    floor: [f64; 2],
+    limits: ResizeLimits,
 ) -> Option<GroupScale> {
     let bounds = union_bounds(frame)?;
     let (dir_x, dir_y) = handle.drag_direction();
@@ -234,21 +295,9 @@ pub(crate) fn group_scale_with_floor(
     );
     let offset = pointer.sub(anchor);
     let (bound_w, bound_h) = (bounds.width().max(MIN_SIZE), bounds.height().max(MIN_SIZE));
-    let rotated = members.iter().any(|base| !axis_aligned(base.rotation));
-    let (lock_w, lock_h) = (
-        members
-            .iter()
-            .any(|base| base.protects(ProtectionAspect::Width)),
-        members
-            .iter()
-            .any(|base| base.protects(ProtectionAspect::Height)),
-    );
-    let keep_aspect = keep_aspect
-        || rotated
-        || members
-            .iter()
-            .any(|base| base.protects(ProtectionAspect::Aspect));
-    if (lock_w && lock_h) || (keep_aspect && (lock_w || lock_h)) {
+    let [lock_w, lock_h] = limits.locked;
+    let keep_aspect = keep_aspect || limits.aspect;
+    if limits.fixed(keep_aspect) {
         return Some(GroupScale {
             anchor,
             sx: 1.0,
@@ -278,12 +327,8 @@ pub(crate) fn group_scale_with_floor(
         }
     }
     // 先按组中最小成员限制倍率。若各成员事后单独截断，缩小时相对位置和比例会走样。
-    sx = sx.max(floor[0]);
-    sy = sy.max(floor[1]);
-    for base in members {
-        sx = sx.max(MIN_SIZE / base.width.max(MIN_SIZE));
-        sy = sy.max(MIN_SIZE / base.height.max(MIN_SIZE));
-    }
+    sx = sx.max(limits.floor[0]);
+    sy = sy.max(limits.floor[1]);
     if keep_aspect {
         sx = sx.max(sy);
         sy = sx;

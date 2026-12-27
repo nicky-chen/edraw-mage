@@ -778,6 +778,39 @@ fn locked_aspect_ratio_forces_proportional_scaling() {
 }
 
 #[test]
+fn rotated_multiple_selection_with_one_locked_dimension_has_no_resize_handles() {
+    for (aspect, available) in [
+        (ProtectionAspect::Width, vec![Handle::N, Handle::S]),
+        (ProtectionAspect::Height, vec![Handle::E, Handle::W]),
+    ] {
+        let (mut state, a) = sized_rect();
+        arrange(&mut state, ArrangeAction::SetRotation { degrees: 30. });
+        let b = rect(&mut state, 300., 100., 100., 50.);
+        select(&mut state, &[&a]);
+        let single = protect(&mut state, aspect, true);
+        assert_eq!(handles_of(&single), available);
+        select(&mut state, &[&a, &b]);
+        let both = scene(&state);
+        let selection = both.selection.as_ref().unwrap();
+        assert!(!selection.resizable && selection.rotatable);
+        assert!(handles_of(&both).is_empty());
+        let before = depth(&state);
+        gesture(
+            &mut state,
+            GestureKind::Resize {
+                handle: available[0],
+            },
+            Point::new(200., 100.),
+            Point::new(180., 70.),
+        );
+        assert_eq!(depth(&state), before);
+        let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert!(restored.selection.as_ref().unwrap().resizable);
+        assert_eq!(handles_of(&restored).len(), 8);
+    }
+}
+
+#[test]
 fn width_and_height_both_locked_leave_nothing_resizable() {
     let (mut state, a) = sized_rect();
     protect(&mut state, ProtectionAspect::Width, true);

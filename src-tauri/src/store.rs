@@ -116,8 +116,7 @@ pub enum Gesture {
     /// 外侧，缩放按「指针 − 偏移」贴回，按住手柄不动就不会改动尺寸。
     Resize {
         handle: Handle,
-        // 起手时读一次合并格的行列权重，后续帧使用同一对最小倍率。
-        table_floor: [f64; 2],
+        limits: crate::engine::geom::resize::ResizeLimits,
         originals: Vec<Element>,
         frame: Vec<ElementBase>,
         grab_offset: Point,
