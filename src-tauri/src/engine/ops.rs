@@ -2163,7 +2163,7 @@ pub fn rotate_element(element: &Element, center: Point, degrees: f64) -> Element
 
 /// 对连接线的自由端点与拐点逐个施加 `map`。`keep_locked_ends` 为真时，被「锁定起点 / 终点」
 /// 保护的自由端点不动。
-fn map_connector_points(
+pub(crate) fn map_connector_points(
     connector: &mut crate::engine::model::ConnectorElement,
     keep_locked_ends: bool,
     map: impl Fn(Point) -> Point,

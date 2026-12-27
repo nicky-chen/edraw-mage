@@ -2055,7 +2055,7 @@ fn apply_gesture_geometry(
         Gesture::Resize {
             handle,
             limits,
-            ref originals,
+            originals,
             ref frame,
             grab_offset,
         } => {
@@ -2069,7 +2069,7 @@ fn apply_gesture_geometry(
                     .get(editor.doc.active_page)
                     .map(|page| Bounds::from_rect(0.0, 0.0, page.size.width, page.size.height));
                 let stationary = if modifiers.snap_allowed() && !modifiers.shift && !limits.aspect {
-                    stationary_bounds(editor, originals)
+                    stationary_bounds(editor, &originals)
                 } else {
                     Default::default()
                 };
@@ -2117,7 +2117,7 @@ fn apply_gesture_geometry(
                     }
                     store_resized(editor, single, updated);
                 }
-                many => {
+                _ => {
                     let frame_bounds = union_bounds(frame);
                     // 中心缩放：以选区框的中心为固定点，被拖的边跟住指针、对边镜像
                     let corner = match (modifiers.alt, frame_bounds) {
@@ -2144,34 +2144,16 @@ fn apply_gesture_geometry(
                             scale = scale.about_center(center);
                         }
                     }
-                    for original in many {
-                        match original {
-                            Element::Shape(_) | Element::Text(_) | Element::Image(_) => {
-                                let updated = scale.apply_base(original.base());
-                                store_resized(editor, original, updated);
-                            }
-                            Element::Connector(connector) => {
-                                // 钉在元素上的端点由元素决定；自由端点、拐点与自由曲线的采样点
-                                // 跟着同一套映射走（「锁定起点 / 终点」保护的端点留在原处）
-                                let id = connector.base.id.as_str();
-                                if let Some(target) = connector_of_mut(editor, id) {
-                                    let stuck = locked_ends(target);
-                                    for (end, stuck) in
-                                        [&mut target.start, &mut target.end].into_iter().zip(stuck)
-                                    {
-                                        if let (Endpoint::Free { point }, false) = (end, stuck) {
-                                            *point = scale.apply(*point);
-                                        }
-                                    }
-                                    for waypoint in &mut target.waypoints {
-                                        *waypoint = scale.apply(*waypoint);
-                                    }
-                                    for sample in &mut target.samples {
-                                        *sample = scale.apply(*sample);
-                                    }
-                                }
-                            }
+                    // 每帧（包括松手）只变换起拖快照。若从页面取回上一帧的线再缩放，
+                    // 自由端、拐点与采样点会反复乘以同一个倍率，越拖越远。
+                    for mut element in originals {
+                        if let Element::Connector(line) = &mut element {
+                            ops::map_connector_points(line, true, |p| scale.apply(p));
+                        } else {
+                            let base = crate::engine::protection::base_mut(&mut element);
+                            *base = scale.apply_base(base);
                         }
+                        store_element(editor, element);
                     }
                 }
             }
@@ -4739,12 +4721,24 @@ mod tests {
             200.0,
             240.0,
         );
+        let original = page(&state).elements.clone();
+        for (x, y) in [(260., 300.), (300., 380.), (300., 380.), (200., 240.)] {
+            handle_gesture_update(&mut state, at(x, y)).unwrap();
+        }
+        assert_eq!(page(&state).elements, original, "拖回起点不能残留缩放");
+        handle_gesture_update(&mut state, at(300., 380.)).unwrap();
+        let preview = page(&state).elements.clone();
         handle_gesture_end(&mut state, at(300.0, 380.0)).expect("收尾");
         assert_geometry(&state, &shape, 100.0, 100.0, 200.0, 100.0);
         let (start, end, waypoints) = free_points_of(&state, &line);
         assert_eq!((start.x, start.y), (100.0, 300.0));
         assert_eq!((end.x, end.y), (300.0, 300.0));
         assert_eq!(waypoints, vec![Point::new(200.0, 380.0)]);
+        assert_eq!(page(&state).elements, preview, "松手不能再次放大");
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page(&state).elements, original);
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page(&state).elements, preview);
     }
 
     #[test]

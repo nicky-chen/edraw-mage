@@ -170,9 +170,38 @@ try {
     assert.equal(item(down, line).y, wire.y + dy);
     await checkFlow(down);
     await undoRedo(down);
+    // 同一条线随多个手势帧缩放。松手不再把最后一帧的倍率乘第二遍。
+    await key("selection_all", mod + "+a");
+    const stretch = async (handle) => {
+      const h = await p.locator('[data-handle="' + handle + '"]').boundingBox();
+      const from = [Math.round(h.x + h.width / 2), Math.round(h.y + h.height / 2)];
+      await p.mouse.move(...from);
+      await p.mouse.down();
+      const dest = [from[0] + 42, from[1] + 24];
+      const target = await sheet.evaluate((el, xy) => {
+        const pt = new DOMPoint(...xy).matrixTransform(el.getScreenCTM().inverse());
+        return [pt.x, pt.y];
+      }, dest);
+      const frame = p.waitForResponse((r) => {
+        if (!r.url().endsWith("/ipc/gesture_frame")) return false;
+        const { point } = r.request().postDataJSON().req;
+        return Math.hypot(point.x - target[0], point.y - target[1]) * point.zoom < 1;
+      });
+      await p.mouse.move(...dest, { steps: 8 });
+      assert((await frame).ok());
+      const last = await run("scene_get");
+      const result = await act("gesture_end", () => p.mouse.up());
+      assert.deepEqual(result.items, last.items, "松手时不能对预览结果再次变换");
+      assert.equal(result.history.undo.length, original.history.undo.length + 1);
+      await checkFlow(result);
+      await undoRedo(result);
+      return result;
+    };
+    const resized = await stretch("se");
+    assert(item(resized, line).width > wire.width);
     assert.deepEqual(errors, []);
     await p.close();
-    console.log("混选拖动、受保护轴微调、自由曲线流向与撤销重做通过");
+    console.log("混选拖动、缩放、受保护轴微调、自由曲线流向与撤销重做通过");
   });
 } finally {
   await browser.close();
