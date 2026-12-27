@@ -74,9 +74,6 @@ const reserved = new Set([
   ...Object.values(SHORTCUTS).map(
     (spec) => ("shift" in spec ? "mod+shift+" : "mod+") + spec.key.toLowerCase(),
   ),
-  "mod+b",
-  "mod+i",
-  "mod+u",
   "mod+f",
   "mod+shift+f",
   "mod+tab",

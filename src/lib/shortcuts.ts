@@ -19,6 +19,17 @@ export interface Shortcut {
   combo: readonly string[];
 }
 
+/** 画布、文字编辑、功能区提示和操作指南共用同一份按键映射。 */
+export const FORMAT_KEYS = { bold: "b", italic: "i", underline: "u" } as const;
+export type FormatShortcutField = keyof typeof FORMAT_KEYS;
+
+export function formatKeys(field: string) {
+  if (!Object.hasOwn(FORMAT_KEYS, field)) return undefined;
+  const id = field as FormatShortcutField;
+  const key = FORMAT_KEYS[id];
+  return { label: commandKeys(id), aria: `Control+${key} Meta+${key}` };
+}
+
 /** 编辑器里的快捷键（演示期间不响应）。 */
 export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
   { id: "delete", combo: ["delete"] },
@@ -41,6 +52,7 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
   { id: "nudgeBig", combo: ["shift", "arrowright"] },
   { id: "nudgeBig", combo: ["shift", "arrowup"] },
   { id: "nudgeBig", combo: ["shift", "arrowdown"] },
+  ...Object.entries(FORMAT_KEYS).map(([id, key]) => ({ id, combo: ["mod", key] })),
   { id: "editText", combo: ["enter"] },
   { id: "editText", combo: ["f2"] },
   { id: "deselect", combo: ["escape"] },
@@ -54,7 +66,7 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
 export const PASTE_SPECIAL = "mod+alt+v";
 
 export function commandKeys(
-  id: "print" | "copy" | "cut" | "paste" | "pasteSpecial" | "group" | "ungroup" | "selectAll",
+  id: FormatShortcutField | "print" | "copy" | "cut" | "paste" | "pasteSpecial" | "group" | "ungroup" | "selectAll",
   mac = isMacPlatform(),
 ) {
   const combo = id === "pasteSpecial" ? PASTE_SPECIAL.split("+") : EDITOR_SHORTCUTS.find((s) => s.id === id)?.combo;

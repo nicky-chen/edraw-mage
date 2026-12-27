@@ -1,3 +1,4 @@
+import { FORMAT_KEYS, type FormatShortcutField } from "./shortcuts";
 import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
 import type { TreeScope } from "@/lib/types/bindings/TreeScope";
 import { allowsStyle, selectionCaps } from "./selectionCaps";
@@ -730,14 +731,9 @@ export function everyTextStyle(
   return styles.length > 0 && styles.every((style) => style !== undefined && predicate(style));
 }
 
-/** 文字格式快捷键（Cmd / Ctrl + B / I / U）改的文字样式字段。 */
-export type FormatShortcutField = "bold" | "italic" | "underline";
-
-const FORMAT_SHORTCUT_FIELDS = {
-  b: "bold",
-  i: "italic",
-  u: "underline",
-} as const satisfies Record<string, FormatShortcutField>;
+const FORMAT_SHORTCUT_FIELDS = new Map(
+  (Object.keys(FORMAT_KEYS) as FormatShortcutField[]).map((id) => [FORMAT_KEYS[id] as string, id]),
+);
 
 /**
  * 这个按键事件是不是文字格式快捷键：Cmd 或 Ctrl 加 B / I / U，不带 Shift / Alt。
@@ -751,10 +747,7 @@ export function formatShortcutField(event: {
   shiftKey: boolean;
 }): FormatShortcutField | undefined {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return undefined;
-  const key = event.key.toLowerCase();
-  return key in FORMAT_SHORTCUT_FIELDS
-    ? FORMAT_SHORTCUT_FIELDS[key as keyof typeof FORMAT_SHORTCUT_FIELDS]
-    : undefined;
+  return FORMAT_SHORTCUT_FIELDS.get(event.key.toLowerCase());
 }
 
 /** 文字格式开关的补丁：只带一个字段，设成目标值（其余字段不改）。 */

@@ -66,6 +66,32 @@ try {
     assert.deepEqual(plain.items.map(i => i.text_style.underline), [false, true]);
     assert.deepEqual(formats(plain), formats(first));
     assert.deepEqual((await after("undo", () => button("撤销").click())).items, first.items);
+    const guideButton = p.locator("nav.w-right-strip").getByRole("button", { name: "操作指南" });
+    if (await guideButton.getAttribute("aria-pressed") !== "true") await guideButton.click();
+    const guide = p.locator('[data-editor-panel="guide"]');
+    await guide.getByRole("tab", { name: "快捷键" }).click();
+    const search = p.locator("[data-command-search]");
+    const mac = process.platform === "darwin";
+    const mod = mac ? "Meta" : "Control";
+    for (const [field, label, letter] of [
+      ["bold", "加粗", "b"], ["italic", "斜体", "i"], ["underline", "下划线", "u"],
+    ]) {
+      const hint = (mac ? "⌘" : "Ctrl+") + letter.toUpperCase();
+      const trigger = p.locator('[data-ribbon-tab="home"]').getByRole("button", { name: label, exact: true });
+      assert.equal(await trigger.getAttribute("aria-keyshortcuts"), "Control+" + letter + " Meta+" + letter);
+      assert((await trigger.getAttribute("title")).includes(hint));
+      const keys = guide.getByText(label, { exact: true });
+      assert.equal((await keys.evaluate(el => el.nextElementSibling.textContent)).replace(" ", mac ? "" : "+"), hint);
+      await search.fill(label);
+      assert.equal(await p.locator('[role="option"][id$="home.' + field + '"] kbd').innerText(), hint);
+      await search.press("Escape");
+      await p.locator("[data-canvas-viewport]").focus();
+      const applied = await after("text_style_set", () => p.keyboard.press(mod + "+" + letter));
+      assert(applied.items.every(item => item.text_style[field]));
+      assert.equal(applied.history.undo.length, first.history.undo.length + 1);
+      assert.deepEqual((await after("undo", () => p.keyboard.press(mod + "+z"))).items, first.items);
+    }
+    console.log("操作指南、搜索提示、按钮与多选文字快捷键一致，撤销通过");
     console.log("小窗多选字体、字号、相对增减、统一字号、混合字体风格和撤销重做通过");
   });
 } finally {

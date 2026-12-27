@@ -1060,6 +1060,9 @@
     "lineKind": "Line type",
     "shadow": "Shadow",
     "shortcut": {
+      "bold": "Bold",
+      "italic": "Italic",
+      "underline": "Underline",
       "wakeAi": "Open AI assistant",
       "undo": "Undo",
       "redo": "Redo",

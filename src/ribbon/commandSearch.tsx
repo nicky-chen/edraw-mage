@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { recommendedLayout } from "@/lib/recommendedLayout";
 import { createRecentList } from "@/lib/recentList";
 import { searchSymbols } from "@/lib/symbolDiscovery";
-import { commandKeys, isMacPlatform } from "@/lib/shortcuts";
+import { commandKeys, formatKeys, isMacPlatform } from "@/lib/shortcuts";
 import { Icon } from "@/components/icons/Icon";
 import type { EditorActions, RibbonTabId } from "@/lib/editorActions";
 import type { ThemeSummary } from "@/lib/types/bindings/ThemeSummary";
@@ -225,6 +225,7 @@ const COMMANDS: CommandEntry[] = [
     run: ({ actions }) => toggleBrush(actions),
   },
   ...fontActions.map<CommandEntry>(key => ({
+    shortcut: formatKeys(key)?.label,
     id: "home." + key, tab: "home", groupKey: "ribbon.groups.font", labelKey: "ribbon." + key,
     available: a => {
       const { hasSelection, canFormat } = fontCaps(a.scene);

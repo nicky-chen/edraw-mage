@@ -1060,6 +1060,9 @@
     "lineKind": "線型",
     "shadow": "陰影",
     "shortcut": {
+      "bold": "粗體",
+      "italic": "斜體",
+      "underline": "底線",
       "wakeAi": "喚醒 AI 助手",
       "undo": "復原",
       "redo": "重做",

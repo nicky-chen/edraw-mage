@@ -5150,6 +5150,14 @@ describe("设置 / 操作指南 / 放映", () => {
             });
             break;
           }
+          case "bold":
+          case "italic":
+          case "underline":
+            expect(unhandled).toBe(false);
+            expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith(
+              expect.objectContaining({ style: expect.objectContaining({ [row.id]: true }) }),
+            );
+            break;
           case "editText": {
             // 唯一选中的图形进入文字编辑；看完退出，别影响下一种按法
             const editor = screen.getByRole("textbox", { name: "文字编辑" });

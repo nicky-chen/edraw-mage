@@ -1061,6 +1061,9 @@
     "lineKind": "线型",
     "shadow": "阴影",
     "shortcut": {
+      "bold": "加粗",
+      "italic": "斜体",
+      "underline": "下划线",
       "wakeAi": "唤醒 AI 助手",
       "undo": "撤销",
       "redo": "重做",

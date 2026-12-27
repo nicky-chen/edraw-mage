@@ -1,3 +1,4 @@
+import { formatKeys } from "@/lib/shortcuts";
 import { FlowSettingsButton } from "@/ribbon/FlowSettings";
 import { displayOptions, moreViewOptions, playFlow, showBackground } from "@/lib/viewOptions";
 import { preferences } from "@/preferences";
@@ -162,6 +163,7 @@ function HomeTab() {
                   key={key}
                   icon={key}
                   label={b(key)}
+                  shortcut={formatKeys(key)}
                   iconOnly
                   active={active}
                   disabled={key === "superscript" || key === "subscript" ? !hasSelection : !canFormat}

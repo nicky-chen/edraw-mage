@@ -120,11 +120,13 @@ export function SmallButton({
   iconSize = 16,
   expanded,
   description,
-}: RibbonButtonProps & { iconOnly?: boolean; iconSize?: number }) {
+  shortcut,
+}: RibbonButtonProps & { iconOnly?: boolean; iconSize?: number; shortcut?: { label: string; aria: string } }) {
   return (
     <button
       type="button"
-      title={description ? undefined : label}
+      title={description ? undefined : shortcut ? `${label} (${shortcut.label})` : label}
+      aria-keyshortcuts={shortcut?.aria}
       aria-description={description}
       aria-label={label}
       aria-pressed={active}
