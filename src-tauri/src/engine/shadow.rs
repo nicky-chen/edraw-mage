@@ -30,6 +30,7 @@ pub(crate) struct Coverage {
 pub(crate) fn coverage(
     s: &Shadow,
     perspective: Option<&PerspectiveShadow>,
+    dimensions: (f64, f64),
     local: Affine,
     path: &BezPath,
 ) -> Result<Coverage, &'static str> {
@@ -42,7 +43,12 @@ pub(crate) fn coverage(
             .collect();
         Affine::new(a.try_into().map_err(|_| "投影矩阵无效")?) * local
     } else {
-        Affine::translate((s.offset_x, s.offset_y)) * local
+        let k = s.scale();
+        Affine::translate((
+            s.offset_x + (1. - k) * dimensions.0 / 2.,
+            s.offset_y + (1. - k) * dimensions.1 / 2.,
+        )) * Affine::scale(k)
+            * local
     };
     let shape = transform * path;
     let b = shape

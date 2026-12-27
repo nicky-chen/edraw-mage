@@ -149,7 +149,32 @@ impl Resources {
                 ),
             );
         }
-        if let Some(g) = &i.gradient {
+        if let (Some(pic), Some([x, y, w, h])) = (&i.image_fill, i.image_fill_rect) {
+            let key = crate::engine::render::asset_href(&pic.asset_id);
+            let (_, img) = self
+                .images
+                .get(&key)
+                .ok_or_else(|| unavailable("填充图片缺失"))?;
+            let brush = img.clone().with_alpha(i.fill_opacity as f32);
+            let map = Affine::translate((x, y))
+                * Affine::scale_non_uniform(
+                    w / img.image.width as f64,
+                    h / img.image.height as f64,
+                );
+            scene.push_clip_layer(t, &path);
+            if pic.fit == crate::engine::model::BackgroundFit::Tile {
+                scene.fill(
+                    Fill::NonZero,
+                    t,
+                    &brush.with_extend(Extend::Repeat),
+                    Some(map),
+                    &Rect::new(0., 0., i.width, i.height),
+                );
+            } else {
+                scene.draw_image(&brush, t * map);
+            }
+            scene.pop_layer();
+        } else if let Some(g) = &i.gradient {
             let colors = [
                 color(&g.from, i.fill_opacity)?,
                 color(&g.to, i.fill_opacity)?,
@@ -327,6 +352,7 @@ fn sk_color(s: &str) -> AppResult<sk::Color> {
 }
 // 额外复用最近的笔刷。字节预算只统计复用表，正在显示的场景持有自己的纹理引用。
 struct ShadowMask {
+    dimensions: (f64, f64),
     path: BezPath,
     local: Affine,
     style: Shadow,
@@ -395,7 +421,11 @@ impl Resources {
             return Ok(());
         };
         let mask = if let Some(hit) = self.shadows.iter().rev().find(|k| {
-            k.local == local && &k.style == s && k.perspective == i.perspective && &k.path == path
+            k.dimensions == (i.width, i.height)
+                && k.local == local
+                && &k.style == s
+                && k.perspective == i.perspective
+                && &k.path == path
         }) {
             hit
         } else {
@@ -425,7 +455,8 @@ impl Resources {
 }
 
 fn shadow_mask(s: &Shadow, i: &RenderItem, local: Affine, path: &BezPath) -> AppResult<ShadowMask> {
-    let coverage = shadow::coverage(s, i.perspective.as_ref(), local, path).map_err(unavailable)?;
+    let coverage = shadow::coverage(s, i.perspective.as_ref(), (i.width, i.height), local, path)
+        .map_err(unavailable)?;
     let (w, h) = coverage.alpha.dimensions();
     let c = color(&s.color, s.opacity)?.to_rgba8();
     let mut bytes = Vec::with_capacity(w as usize * h as usize * 4);
@@ -433,6 +464,7 @@ fn shadow_mask(s: &Shadow, i: &RenderItem, local: Affine, path: &BezPath) -> App
         bytes.extend_from_slice(&[c.r, c.g, c.b, (a as u16 * c.a as u16 / 255) as u8]);
     }
     Ok(ShadowMask {
+        dimensions: (i.width, i.height),
         path: path.clone(),
         local,
         style: s.clone(),

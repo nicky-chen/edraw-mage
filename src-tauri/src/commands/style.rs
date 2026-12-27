@@ -77,7 +77,7 @@ fn validate_style_request(req: &StyleRequest) -> AppResult<()> {
             validate_color(&tone.base, "亮度基色")?;
         }
         match &fill.kind {
-            FillKind::None => {}
+            FillKind::None | FillKind::Image => {}
             FillKind::Solid => {
                 if let Some(color) = &fill.color {
                     validate_color(color, "填充颜色")?;
@@ -262,6 +262,16 @@ pub fn handle_element_style_set(state: &mut EngineState, req: StyleRequest) -> A
     if let Some(colors) = &req.replace_colors {
         return replace_colors(state, colors, req.zoom);
     }
+    if let Some(fill) = req.fill.as_ref().filter(|f| f.kind == FillKind::Image) {
+        let image = fill
+            .image
+            .as_ref()
+            .ok_or_else(|| AppError::InvalidInput("缺少填充图片".into()))?;
+        let (width, height) = image.pixel_size();
+        if !image.valid_dimensions() || !state.db.matches_image(&image.asset_id, width, height)? {
+            return Err(AppError::InvalidInput("填充图片无效".into()));
+        }
+    }
     let zoom = req.zoom;
     let text_defaults = state.settings.text.text_style();
     {
@@ -327,6 +337,15 @@ fn normalize_fill(mut fill: Fill) -> Fill {
     } else {
         1.0
     };
+    if fill.kind == FillKind::Image {
+        return Fill {
+            kind: FillKind::Image,
+            image: fill.image,
+            opacity: fill.opacity,
+            ..Fill::none()
+        };
+    }
+    fill.image = None;
     if fill.is_tiled() {
         let defaults = ShapeStyle::default();
         let style = fill
@@ -399,6 +418,7 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
                     shape.style.shadow = Some(Shadow {
                         opacity: shadow.opacity.clamp(0.0, 1.0),
                         blur: shadow.blur.max(0.0),
+                        size: shadow.size.map(|s| s.clamp(1., 200.)),
                         ..shadow.clone()
                     })
                 }
@@ -423,6 +443,7 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
                     image.style.shadow = Some(Shadow {
                         opacity: shadow.opacity.clamp(0.0, 1.0),
                         blur: shadow.blur.max(0.0),
+                        size: shadow.size.map(|s| s.clamp(1., 200.)),
                         ..shadow.clone()
                     })
                 }
@@ -451,6 +472,16 @@ fn apply_style(element: &Element, req: &StyleRequest, page: &Page) -> Element {
             }
         }
     }
+    if let Some(size) = req.shadow_size.filter(|v| v.is_finite()) {
+        let target = match &mut element {
+            Element::Shape(s) => Some(&mut s.style.shadow),
+            Element::Image(i) => Some(&mut i.style.shadow),
+            _ => None,
+        };
+        if let Some(slot) = target {
+            slot.get_or_insert_with(Shadow::default).size = Some(size.clamp(1., 200.) as f32);
+        }
+    }
     element
 }
 
@@ -461,6 +492,7 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
         arrow_scale: line.arrow_scale,
         begin_arrow_scale: line.begin_arrow_scale,
         end_arrow_scale: line.end_arrow_scale,
+        corner_radius: line.corner_radius,
         sketch: line.sketch,
         compound: line.compound,
         line_gradient: line.line_gradient.clone(),
@@ -470,6 +502,7 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
         opacity: line.opacity,
     };
     patch_stroke(&mut stroke, patch);
+    line.corner_radius = stroke.corner_radius;
     line.color = stroke.color;
     line.width = stroke.width;
     line.dash = stroke.dash;
@@ -495,6 +528,9 @@ fn patch_line(line: &mut LineStyle, patch: &crate::engine::dto::StrokePatch) {
 
 /// 形状描边（与文本框边框）的字段级补丁：颜色 / 粗细 / 虚线 / 不透明度。
 fn patch_stroke(stroke: &mut Stroke, patch: &crate::engine::dto::StrokePatch) {
+    if let Some(value) = patch.corner_radius.filter(|n| n.is_finite()) {
+        stroke.corner_radius = (value > 0.).then_some(value.min(1000.));
+    }
     if let Some(compound) = patch.compound {
         stroke.compound = (compound != Default::default()).then_some(compound);
     }
@@ -879,6 +915,7 @@ fn stroke_to_line(stroke: &Stroke, current: &LineStyle) -> LineStyle {
         opacity: stroke.opacity,
         line_cap: stroke.line_cap,
         compound: stroke.compound,
+        corner_radius: stroke.corner_radius,
         sketch: stroke.sketch,
         line_gradient: stroke.line_gradient.clone(),
         ..current.clone()
@@ -892,6 +929,7 @@ fn line_to_stroke(line: &LineStyle) -> Stroke {
         arrow_scale: None,
         begin_arrow_scale: None,
         end_arrow_scale: None,
+        corner_radius: line.corner_radius,
         sketch: line.sketch,
         compound: line.compound,
         line_gradient: line.line_gradient.clone(),
@@ -1262,15 +1300,57 @@ mod tests {
     }
 
     #[test]
+    fn rounded_shape_and_shadow_size_follow_history_and_export() {
+        use crate::engine::{
+            geom::{hit::shape_signed_distance, Point},
+            render::page_to_svg,
+            shapes::Geometry,
+        };
+        let mut state = state_with_shape();
+        let mut req = fill_only(Fill::solid("#224466"));
+        req.stroke = Some(serde_json::from_str(r#"{"corner_radius":60}"#).unwrap());
+        req.shadow = Some(ShadowPatch::Set(Shadow {
+            offset_x: 11.,
+            blur: 4.,
+            ..Shadow::default()
+        }));
+        let orig = style(&mut state, req.clone());
+        assert_eq!(orig.items[0].corner_radius, Some(60.));
+        assert!(orig.items[0].path.as_ref().unwrap().contains("A25"));
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        let Element::Shape(s) = &page.elements[0] else {
+            unreachable!()
+        };
+        assert!(shape_signed_distance(Geometry::of(s), 100., 50., 0., Point::new(1., 1.)) > 5.);
+        req.stroke = None;
+        req.fill = None;
+        req.shadow = None;
+        req.shadow_size = Some(150.);
+        let changed = style(&mut state, req);
+        let item = &changed.items[0];
+        assert_eq!(item.path, orig.items[0].path);
+        assert_eq!(item.shadow.as_ref().unwrap().offset_x, 11.);
+        assert_eq!(item.shadow.as_ref().unwrap().blur, 4.);
+        assert!(item.paint_bounds.unwrap().width() > orig.items[0].paint_bounds.unwrap().width());
+        let svg = page_to_svg(&state.editor.as_ref().unwrap().doc.pages[0], &state.fonts);
+        assert!(svg.contains("scale(1.5)"));
+        let undo =
+            crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.items, orig.items);
+    }
+
+    #[test]
     fn style_patch_changes_only_the_given_fields() {
         let mut state = state_with_shape();
         let before = shape_style(&state).1;
         handle_element_style_set(
             &mut state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
+                    image: None,
                     kind: FillKind::None,
                     color: None,
                     opacity: 1.0,
@@ -1280,6 +1360,7 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -1317,6 +1398,7 @@ mod tests {
         handle_element_style_set(
             &mut state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: None,
@@ -1336,9 +1418,11 @@ mod tests {
         handle_element_style_set(
             &mut state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
+                    image: None,
                     kind: FillKind::None,
                     color: None,
                     opacity: 1.0,
@@ -1393,10 +1477,12 @@ mod tests {
         let scene = handle_element_style_set(
             &mut state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: None,
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -1788,6 +1874,7 @@ mod tests {
     fn shadow_is_set_clamped_and_removed() {
         let mut state = state_with_shape();
         let none = || StyleRequest {
+            shadow_size: None,
             replace_colors: None,
             fill_opacity: None,
             fill: None,
@@ -1827,6 +1914,7 @@ mod tests {
         .expect("撤销");
         let mut fill_only = none();
         fill_only.fill = Some(Fill {
+            image: None,
             kind: FillKind::Solid,
             color: Some("#ff0000".to_string()),
             opacity: 1.0,
@@ -1874,9 +1962,11 @@ mod tests {
         )
         .expect("选中源");
         let mut red = StyleRequest {
+            shadow_size: None,
             replace_colors: None,
             fill_opacity: None,
             fill: Some(Fill {
+                image: None,
                 kind: FillKind::Solid,
                 color: Some("#ff0000".to_string()),
                 opacity: 1.0,
@@ -2346,6 +2436,7 @@ mod tests {
     /// 只改填充的请求（其余不改）。
     fn fill_only(fill: Fill) -> StyleRequest {
         StyleRequest {
+            shadow_size: None,
             replace_colors: None,
             fill_opacity: None,
             fill: Some(fill),
@@ -2458,6 +2549,7 @@ mod tests {
             let mut req = none_fill_request();
             req.fill = None;
             req.stroke = Some(StrokePatch {
+                corner_radius: None,
                 color: None,
                 width: None,
                 dash: None,
@@ -2495,9 +2587,11 @@ mod tests {
 
     fn none_fill_request() -> StyleRequest {
         StyleRequest {
+            shadow_size: None,
             replace_colors: None,
             fill_opacity: None,
             fill: Some(Fill {
+                image: None,
                 kind: FillKind::None,
                 color: None,
                 opacity: 1.0,
@@ -2574,9 +2668,11 @@ mod tests {
         let scene = style(
             &mut state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
+                    image: None,
                     kind: FillKind::Solid,
                     color: Some("#017fff".to_string()),
                     opacity: 0.35,
@@ -2586,6 +2682,7 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -2639,6 +2736,7 @@ mod tests {
         style(
             &mut state,
             fill_only(Fill {
+                image: None,
                 kind: FillKind::Solid,
                 color: Some("#e74c3c".to_string()),
                 opacity: 0.5,
@@ -2709,9 +2807,11 @@ mod tests {
         let scene = style(
             &mut state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
+                    image: None,
                     kind: FillKind::Solid,
                     color: Some("#d9ecff".to_string()),
                     opacity: 0.8,
@@ -2721,6 +2821,7 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -2781,6 +2882,7 @@ mod tests {
         style(
             &mut state,
             fill_only(Fill {
+                image: None,
                 kind: FillKind::Solid,
                 color: Some("#fff8ef".to_string()),
                 opacity: 1.0,
@@ -2835,6 +2937,7 @@ mod tests {
         bad(
             "填充颜色",
             fill_only(Fill {
+                image: None,
                 kind: FillKind::Solid,
                 color: Some("red".to_string()),
                 opacity: 1.0,
@@ -2848,6 +2951,7 @@ mod tests {
             "线条颜色",
             StyleRequest {
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -2868,6 +2972,7 @@ mod tests {
             "阴影颜色",
             StyleRequest {
                 shadow: Some(ShadowPatch::Set(crate::engine::model::Shadow {
+                    size: None,
                     color: "rgb(0, 0, 0)".to_string(),
                     opacity: 0.3,
                     blur: 3.0,
@@ -2888,6 +2993,7 @@ mod tests {
         bad(
             "渐变终止颜色",
             fill_only(Fill {
+                image: None,
                 kind: FillKind::Gradient,
                 color: Some("#ffffff".to_string()),
                 opacity: 1.0,
@@ -2911,6 +3017,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 fill: Some(Fill {
+                    image: None,
                     kind: FillKind::Solid,
                     color: Some("#ABCDEF".to_string()),
                     opacity: 1.0,
@@ -2920,6 +3027,7 @@ mod tests {
                     tile: None,
                 }),
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -3036,6 +3144,7 @@ mod tests {
                 &mut state,
                 StyleRequest {
                     stroke: Some(StrokePatch {
+                        corner_radius: None,
                         line_cap: None,
                         arrow_scale: None,
                         begin_arrow_scale: None,
@@ -3070,6 +3179,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -3121,6 +3231,7 @@ mod tests {
 
     fn style_with(avoid: Option<bool>) -> StyleRequest {
         StyleRequest {
+            shadow_size: None,
             replace_colors: None,
             fill_opacity: None,
             fill: None,
@@ -3318,6 +3429,7 @@ mod tests {
         handle_element_style_set(
             state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: None,
@@ -3569,6 +3681,7 @@ mod tests {
             &mut state,
             StyleRequest {
                 stroke: Some(StrokePatch {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -3617,6 +3730,7 @@ mod tests {
         let mut custom = style_with(None);
         custom.end_arrow = Some(Arrowhead::Diamond);
         custom.stroke = Some(StrokePatch {
+            corner_radius: None,
             color: None,
             width: None,
             dash: None,
@@ -3817,6 +3931,7 @@ mod tests {
         let scene = style(
             &mut state,
             fill_only(Fill {
+                image: None,
                 kind: FillKind::Texture,
                 color: None,
                 opacity: 1.0,
@@ -3839,6 +3954,7 @@ mod tests {
         let scene = style(
             &mut state,
             fill_only(Fill {
+                image: None,
                 kind: FillKind::Pattern,
                 color: Some("#c0392b".to_string()),
                 opacity: 1.0,

@@ -757,6 +757,77 @@ fn map_points(
         .collect()
 }
 
+/// 只在相邻直线的交点切圆弧。每段最多让出一半，避免短边上的切点越过彼此。
+pub(crate) fn round_corners(d: &str, r: f64) -> String {
+    use PathCmd::*;
+    if !r.is_finite() || r <= 0. {
+        return d.into();
+    }
+    let Ok(sub) = parse_strict(d) else {
+        return d.into();
+    };
+    let mut out = Vec::new();
+    // 曲线、跨线弧和断口保持原样，只替换一对直线之间的顶点。
+    let mut start = 0;
+    while start < sub.len() {
+        let end = sub[start + 1..]
+            .iter()
+            .position(|c| matches!(c, Move(_)))
+            .map_or(sub.len(), |i| start + i + 1);
+        let mut part = &sub[start..end];
+        start = end;
+        let closed = matches!(part.last(), Some(Close));
+        if closed {
+            part = &part[..part.len() - 1];
+        }
+        let endpoint = |c: &PathCmd| match *c {
+            Move(p) | Line(p) | Quad(_, p) | Cubic(_, _, p) | Arc { to: p, .. } => p,
+            Close => Point::ZERO,
+        };
+        if closed && part.len() > 1 && matches!(part.last(),Some(Line(p)) if *p==endpoint(&part[0]))
+        {
+            part = &part[..part.len() - 1];
+        }
+        let n = part.len();
+        for (i, &cmd) in part.iter().enumerate() {
+            let next = &part[(i + 1) % n];
+            if n < 3
+                || (!closed && (i == 0 || i + 1 == n))
+                || !matches!(cmd, Move(_) | Line(_))
+                || !matches!(next, Line(_) | Move(_))
+            {
+                out.push(cmd);
+                continue;
+            }
+            let p = endpoint(&cmd);
+            let a = endpoint(&part[(i + n - 1) % n]).sub(p);
+            let b = endpoint(next).sub(p);
+            let angle = a.cross(b).atan2(a.dot(b));
+            let tangent = (angle.abs() * 0.5).tan();
+            if !(1e-6..1e6).contains(&tangent) {
+                out.push(cmd);
+                continue;
+            }
+            let cut = (r / tangent).min(a.length().min(b.length()) * 0.5);
+            let lead = if i == 0 { Move } else { Line };
+            out.push(lead(p.add(a.scale(cut / a.length()))));
+            let radius = cut * tangent;
+            out.push(Arc {
+                rx: radius,
+                ry: radius,
+                rotation: 0.,
+                large: false,
+                sweep: angle < 0.,
+                to: p.add(b.scale(cut / b.length())),
+            });
+        }
+        if closed {
+            out.push(Close);
+        }
+    }
+    emit(&out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

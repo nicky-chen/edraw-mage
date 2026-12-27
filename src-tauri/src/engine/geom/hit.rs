@@ -221,7 +221,7 @@ pub fn shape_signed_distance(
 ) -> f64 {
     let geometry = geometry.into();
     let _ = radius;
-    match geometry.builtin() {
+    match geometry.analytic_kind() {
         Some(ShapeKind::Rectangle) => rounded_rect_sdf(local.x, local.y, width, height, 0.0),
         Some(ShapeKind::RoundedRectangle) => rounded_rect_sdf(
             local.x,

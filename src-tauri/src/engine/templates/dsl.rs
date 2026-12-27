@@ -588,6 +588,7 @@ impl Sketch {
             // 默认样式：纸面白；括号这类线形符号本来就不填充
             Paint::Default => shape.style.fill,
             Paint::None => Fill {
+                image: None,
                 kind: FillKind::None,
                 color: None,
                 opacity: 1.0,
@@ -597,6 +598,7 @@ impl Sketch {
                 tile: None,
             },
             paint => Fill {
+                image: None,
                 kind: FillKind::Solid,
                 color: Some(self.color_of(paint)),
                 opacity: 1.0,
@@ -607,6 +609,7 @@ impl Sketch {
             },
         };
         shape.style.stroke = Stroke {
+            corner_radius: None,
             line_cap: None,
             arrow_scale: None,
             begin_arrow_scale: None,
@@ -752,6 +755,7 @@ impl Sketch {
             },
             waypoints: Vec::new(),
             style: LineStyle {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,

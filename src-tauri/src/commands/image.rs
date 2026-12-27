@@ -880,9 +880,11 @@ mod tests {
         handle_element_style_set(
             state,
             StyleRequest {
+                shadow_size: None,
                 replace_colors: None,
                 fill_opacity: None,
                 fill: Some(Fill {
+                    image: None,
                     kind: FillKind::Solid,
                     color: Some("#ff0000".to_string()),
                     gradient: None,
@@ -1256,6 +1258,7 @@ mod tests {
         style(
             &mut state,
             Some(StrokePatch {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,
@@ -1580,6 +1583,7 @@ mod tests {
         let scene = style(
             &mut state,
             Some(StrokePatch {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,
@@ -1609,6 +1613,7 @@ mod tests {
         let scene = style(
             &mut state,
             Some(StrokePatch {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,
@@ -1650,6 +1655,7 @@ mod tests {
         style(
             &mut state,
             Some(StrokePatch {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,

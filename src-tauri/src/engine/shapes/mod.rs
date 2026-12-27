@@ -223,6 +223,7 @@ impl SymbolCategory {
 #[derive(Debug, Clone)]
 pub enum Geometry {
     Builtin(ShapeKind),
+    Rounded(Box<Geometry>, f64),
     Path(Arc<str>),
     /// 符号包里的符号，连同它在包里声明的连接点（单位框；没声明是空表）。连接点跟着符号走，
     /// 取轮廓与取连接点是同一次查库，端口解析不用再按 `包/符号` 回查。
@@ -370,6 +371,22 @@ impl Geometry {
     /// 元素的几何来源：元素引用的符号包符号（已装载）优先，连同它声明的连接点；装载不到时
     /// 退回内置的 `shape`（按替身画，内容不丢）。没引用符号包的元素就是它自己的 `shape`。
     pub fn of(shape: &ShapeElement) -> Self {
+        let source = Self::original(shape);
+        match shape.style.stroke.corner_radius {
+            Some(r) if r.is_finite() && r > 0. => Self::Rounded(Box::new(source), r),
+            _ => source,
+        }
+    }
+
+    pub(crate) fn analytic_kind(&self) -> Option<ShapeKind> {
+        if matches!(self, Self::Rounded(..)) {
+            None
+        } else {
+            self.builtin()
+        }
+    }
+
+    fn original(shape: &ShapeElement) -> Self {
         if let Some(path) = &shape.outline {
             return Self::Path(Arc::from(path.as_ref()));
         }
@@ -390,6 +407,7 @@ impl Geometry {
 
     pub(crate) fn builtin(&self) -> Option<ShapeKind> {
         match self {
+            Self::Rounded(source, _) => source.builtin(),
             Self::Builtin(kind) => Some(*kind),
             Self::Stencil(_, _) | Self::Path(_) => None,
         }
@@ -398,6 +416,7 @@ impl Geometry {
     /// 内置引脚或符号包声明的连接点（单位框）。
     pub fn declared_ports(&self) -> &[StencilPort] {
         match self {
+            Self::Rounded(source, _) => source.declared_ports(),
             Self::Builtin(kind) => builtin_pins(*kind),
             Self::Path(_) => &[],
             Self::Stencil(_, ports) => ports,
@@ -412,6 +431,7 @@ impl Geometry {
                 .iter()
                 .map(|p| Point::new(p.x * width, p.y * height))
                 .collect(),
+            Self::Rounded(source, _) => source.declared_port_points(width, height),
             Self::Path(_) => Vec::new(),
             Self::Stencil(stencil, ports) => stencil
                 .port_points(ports, width, height)
@@ -428,6 +448,9 @@ impl Geometry {
         let short = width.min(height);
         if !short.is_finite() || short <= 0.0 {
             return 0.0;
+        }
+        if let Self::Rounded(_, r) = self {
+            return r.min(short / 2.);
         }
         match self.builtin() {
             Some(ShapeKind::RoundedRectangle) => (short * CORNER_RADIUS_RATIO).min(short / 2.0),
@@ -1018,6 +1041,10 @@ impl ShapeKind {
 /// 形状的轮廓路径（元素局部坐标）。渲染项的 `path` 就是它。
 pub fn shape_path(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
     match geometry.into() {
+        Geometry::Rounded(source, r) => match source.builtin() {
+            Some(ShapeKind::Rectangle | ShapeKind::RoundedRectangle) => round_rect_path(w, h, r),
+            _ => path::round_corners(&shape_path(*source, w, h), r),
+        },
         Geometry::Builtin(kind) => (kind.def().outline)(w, h),
         Geometry::Stencil(stencil, _) => stencil.paths(w, h).0,
         Geometry::Path(d) => path::emit(&path::scale_translate(&path::parse(&d), w, h, 0.0, 0.0)),
@@ -1027,6 +1054,7 @@ pub fn shape_path(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
 /// 形状的细节线（只描边、不填充）；没有细节线返回空串。
 pub fn shape_details(geometry: impl Into<Geometry>, w: f64, h: f64) -> String {
     match geometry.into() {
+        Geometry::Rounded(source, _) => shape_details(*source, w, h),
         Geometry::Builtin(kind) => (kind.def().details)(w, h),
         Geometry::Stencil(stencil, _) => stencil.paths(w, h).1,
         Geometry::Path(_) => String::new(),

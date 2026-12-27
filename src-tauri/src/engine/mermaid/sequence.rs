@@ -601,6 +601,7 @@ impl Builder<'_> {
                 ShapeKind::Rectangle,
             );
             rect.style.fill = Fill {
+                image: None,
                 kind: FillKind::None,
                 color: None,
                 opacity: 1.0,

@@ -158,16 +158,28 @@ fn perspective_shadow(base: &ElementBase, stroke_width: f64, shadow: &Shadow) ->
     };
     let (x1, y1) = undo(nx, ny);
     let (x2, y2) = undo(fx, fy);
+    let scale = shadow.scale();
+    let e = e + (1. - scale) * (center.x + c * center.y);
+    let f = f + (1. - scale) * d * center.y;
+    let c = c * scale;
+    let d = d * scale;
     let projected = frame
         .expand(stroke_width / 2.)
         .corners()
         .map(rotate)
-        .map(|p| Point::new(p.x + c * p.y + e, d * p.y + f));
+        .map(|p| Point::new(scale * p.x + c * p.y + e, d * p.y + f));
     let region = Bounds::from_points(projected)
         .expect("剪影四角")
         .expand(shadow.blur.max(0.) * 1.5 + 1.);
     PerspectiveShadow {
-        matrix: format!("1 0 {} {} {} {}", num(c), num(d), num(e), num(f)),
+        matrix: format!(
+            "{} 0 {} {} {} {}",
+            num(scale),
+            num(c),
+            num(d),
+            num(e),
+            num(f)
+        ),
         x1,
         y1,
         x2,
@@ -440,6 +452,18 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sketch: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub corner_radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image_fill: Option<super::model::BackgroundImage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image_fill_rect: Option<[f64; 4]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shadow_transform: Option<String>,
     // 图层锁单独标明，界面不能用对象解锁去解除它。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -809,7 +833,15 @@ impl RenderItem {
                 bounds = bounds.union(perspective.region.translate(origin));
             } else if shadow.shadow_kind == ShadowKind::Outer {
                 let offset = Point::new(shadow.offset_x, shadow.offset_y);
-                bounds = bounds.union(bounds.translate(offset).expand(shadow.blur * 2.));
+                let center = Point::new(self.x + self.width / 2., self.y + self.height / 2.);
+                let projection = bounds
+                    .corners()
+                    .map(|p| center.lerp(p, shadow.scale()).add(offset));
+                bounds = bounds.union(
+                    Bounds::from_points(projection)
+                        .unwrap()
+                        .expand(shadow.blur * 2.),
+                );
             }
         }
         // 文字可能超出图形（关闭换行、路径标注、独立文字块）。先转行，再转整个元素。
@@ -906,6 +938,7 @@ pub fn render_element(
                 base.width,
                 base.height,
             );
+            item.corner_radius = shape.style.stroke.corner_radius;
             item.sketch = shape.style.stroke.sketch;
             if item.sketch == Some(true) {
                 super::sketch::draw(&mut item.path);
@@ -1063,6 +1096,19 @@ pub fn render_element(
     {
         item.perspective = Some(perspective_shadow(base, item.stroke_width, shadow));
     }
+    if let Some(s) = item
+        .shadow
+        .as_ref()
+        .filter(|s| s.shadow_kind != ShadowKind::Perspective && s.scale() != 1.)
+    {
+        let k = s.scale();
+        item.shadow_transform = Some(format!(
+            "translate({} {}) scale({}) ",
+            num((1. - k) * base.width / 2.),
+            num((1. - k) * base.height / 2.),
+            num(k)
+        ));
+    }
     item.paint_bounds = Some(item.paint_extent(element));
     item
 }
@@ -1083,6 +1129,8 @@ fn render_image(base: &ElementBase, image: &super::model::ImageElement) -> Rende
 
 fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
     RenderItem {
+        corner_radius: None,
+        image_fill_rect: None,
         id: base.id.clone(),
         kind,
         x: base.x,
@@ -1157,6 +1205,8 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         photo_rect: None,
         fill_tone: None,
         fill_end_tone: None,
+        shadow_transform: None,
+        image_fill: None,
     }
 }
 
@@ -1181,12 +1231,24 @@ fn paint_fill(item: &mut RenderItem, fill: &Fill, width: f64, height: f64) {
         }
         _ => item.fill = fill.flat_color().map(str::to_string),
     }
+    if fill.kind == FillKind::Image {
+        item.image_fill = fill
+            .image
+            .as_deref()
+            .cloned()
+            .filter(|i| i.valid_dimensions());
+        item.image_fill_rect = item.image_fill.as_ref().map(|i| i.placement(width, height));
+    }
     item.fill_tone.clone_from(&fill.tone);
     item.fill_end_tone.clone_from(&fill.end_tone);
     item.fill_opacity = fill.opacity.clamp(0.0, 1.0);
     // 只有渐变才带端点；渐变缺了数据（不该发生）就按起始色到起始色的渐变画，等于单色
     item.gradient = match fill.kind {
-        FillKind::None | FillKind::Solid | FillKind::Pattern | FillKind::Texture => None,
+        FillKind::None
+        | FillKind::Solid
+        | FillKind::Pattern
+        | FillKind::Texture
+        | FillKind::Image => None,
         FillKind::Gradient => {
             let to = fill
                 .gradient
@@ -1602,6 +1664,7 @@ fn render_connector(
     item.height = bounds.height().max(1.0);
     item.rotation = 0.0;
     item.path = (!line.is_empty()).then_some(line);
+    item.corner_radius = connector.style.corner_radius;
     item.sketch = connector.style.sketch;
     if item.sketch == Some(true) {
         super::sketch::draw(&mut item.path);
@@ -2156,6 +2219,9 @@ pub(crate) fn route_paths(
                         line.push_str(&format!(" L{} {}", num(p.x), num(p.y)));
                     }
                 }
+                if let Some(r) = style.corner_radius {
+                    line = super::shapes::path::round_corners(&line, r);
+                }
                 append_arrows(
                     &mut line,
                     &mut marker,
@@ -2370,6 +2436,18 @@ pub(crate) fn dasharray(dash: DashStyle, stroke_width: f64) -> Option<String> {
 ///   （见 [`PerspectiveShadow::region`]）。
 fn shadow_filter(id: usize, item: &RenderItem) -> String {
     let shadow = item.shadow.as_ref().expect("只有带阴影的渲染项才定义滤镜");
+    if let (ShadowKind::Inner, Some(transform), Some(path)) =
+        (shadow.shadow_kind, &item.shadow_transform, &item.path)
+    {
+        return format!(
+            r##"<filter id="shadow-{id}" x="-100%" y="-100%" width="300%" height="300%"><feOffset dx="{}" dy="{}"/>{}</filter><mask id="rim-{id}" maskUnits="userSpaceOnUse" x="-100%" y="-100%" width="300%" height="300%"><rect x="-100%" y="-100%" width="300%" height="300%" fill="white"/><g filter="url(#shadow-{id})"><path fill="black" d="{}" transform="{transform}{}"/></g></mask>"##,
+            num(shadow.offset_x),
+            num(shadow.offset_y),
+            blur_primitive(shadow),
+            escape_xml(path),
+            item_local_transform(item, true)
+        );
+    }
     match shadow.shadow_kind {
         ShadowKind::Outer => format!(
             "<filter id=\"shadow-{id}\" x=\"-100%\" y=\"-100%\" width=\"300%\" height=\"300%\">\
@@ -2764,6 +2842,15 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
         if let (Some(p), Some(shadow)) = (&item.perspective, &item.shadow) {
             defs.push_str(&fade_def(fades.next().unwrap(), p, shadow));
         }
+        if let (Some(pic), Some([x, y, w, h])) = (&item.image_fill, item.image_fill_rect) {
+            let index = patterns.next().unwrap();
+            let (pw, ph) = if pic.fit == super::model::BackgroundFit::Tile {
+                (w, h)
+            } else {
+                (item.width, item.height)
+            };
+            defs.push_str(&format!(r#"<pattern id="pattern-{index}" patternUnits="userSpaceOnUse" width="{}" height="{}"><image href="{}" x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none"/></pattern>"#,num(pw),num(ph),escape_xml(&asset_href(&pic.asset_id)),num(x),num(y),num(w),num(h)));
+        }
         if let Some(p) = &item.pattern {
             defs.push_str(&pattern_def(patterns.next().unwrap(), p));
         }
@@ -2793,7 +2880,8 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
             .as_ref()
             .and(item.shadow.as_ref())
             .and_then(|_| fades.next());
-        let pattern_index = item.pattern.as_ref().and_then(|_| patterns.next());
+        let pattern_index =
+            (item.pattern.is_some() || item.image_fill.is_some()).then(|| patterns.next().unwrap());
         let local = item_local_transform(item, true);
         // 渐变 / 图案的填充写 `url(#…)`，其余写颜色；不透明度不是 1 时带上
         let fill = match (gradient_index, pattern_index) {
@@ -2834,7 +2922,7 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
                     escape_xml(path),
                     escape_xml(&shadow.color),
                     num(shadow.opacity),
-                    local,
+                    format_args!("{}{}",item.shadow_transform.as_deref().unwrap_or_default(),local),
                 ));
             }
         }
@@ -2843,7 +2931,7 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
             .shadow
             .as_ref()
             .is_some_and(|s| s.shadow_kind == ShadowKind::Inner);
-        let shape_transform = if shadowed {
+        let shape_transform = if shadowed && item.shadow_transform.is_none() {
             out.push_str(&format!(
                 "<g transform=\"translate({} {})\" filter=\"url(#shadow-{})\">",
                 num(item.x),
@@ -2934,7 +3022,13 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
             ));
         }
         if shadowed {
-            out.push_str("</g>\n");
+            if item.shadow_transform.is_some() {
+                if let (Some(path), Some(s), Some(id)) = (&item.path, &item.shadow, shadow_index) {
+                    out.push_str(&format!(r##"<g transform="translate({} {})" mask="url(#rim-{id})"><path d="{}" transform="{local}" fill="{}" fill-opacity="{}"/></g>"##,num(item.x),num(item.y),escape_xml(path),escape_xml(&s.color),num(s.opacity)));
+                }
+            } else {
+                out.push_str("</g>\n");
+            }
         }
         if !item.text.is_empty() {
             out.push_str(&format!(
@@ -4472,6 +4566,7 @@ mod tests {
             text: centered_text("标题"),
             style: crate::engine::model::TextBoxStyle {
                 fill: Fill {
+                    image: None,
                     kind: FillKind::Solid,
                     color: Some("#d9ecff".to_string()),
                     opacity: 0.5,
@@ -4481,6 +4576,7 @@ mod tests {
                     tile: None,
                 },
                 stroke: Stroke {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,

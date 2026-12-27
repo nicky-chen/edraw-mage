@@ -16,4 +16,4 @@ line_cap?: LineCap,
 /**
  * 连接线两端箭头的倍率，默认 1。
  */
-arrow_scale?: number, compound?: CompoundLine, line_gradient?: LinearGradientFill, begin_arrow_scale?: number, end_arrow_scale?: number, sketch?: boolean, };
+arrow_scale?: number, compound?: CompoundLine, line_gradient?: LinearGradientFill, begin_arrow_scale?: number, end_arrow_scale?: number, sketch?: boolean, corner_radius?: number, };

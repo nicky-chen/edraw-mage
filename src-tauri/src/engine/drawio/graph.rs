@@ -299,6 +299,7 @@ impl<'a, 'i> Cell<'a, 'i> {
     fn stroke(&self, warnings: &mut Warnings) -> AppResult<Stroke> {
         let line = self.style("strokeColor");
         Ok(Stroke {
+            corner_radius: None,
             color: color(line, "#000000", warnings),
             width: if line == Some("none") || (self.shape == "text" && line.is_none()) {
                 0.

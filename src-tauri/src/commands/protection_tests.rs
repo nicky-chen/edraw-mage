@@ -298,10 +298,12 @@ fn text_color(state: &EngineState, id: &str) -> Option<String> {
 /// 样式请求：只给出填充色 / 描边色 / 文字色（`None` 的不改）。
 fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> StyleRequest {
     StyleRequest {
+        shadow_size: None,
         replace_colors: None,
         fill_opacity: None,
         fill: fill.map(Fill::solid),
         stroke: stroke.map(|color| StrokePatch {
+            corner_radius: None,
             line_cap: None,
             arrow_scale: None,
             begin_arrow_scale: None,

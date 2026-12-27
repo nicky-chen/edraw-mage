@@ -87,7 +87,13 @@ pub fn prepare(state: &SharedState, req: &CanvasRequest) -> AppResult<canvas::Ba
     let mut lock = CACHE.lock().map_err(|_| AppError::StateLock)?;
     let cache = lock.get_or_insert_with(HashMap::new);
     cache.retain(|_, v| v.strong_count() > 0);
-    for href in items.iter().filter_map(|i| i.href.as_ref()) {
+    for href in items.iter().flat_map(|i| {
+        i.href.clone().into_iter().chain(
+            i.image_fill
+                .as_ref()
+                .map(|pic| crate::engine::render::asset_href(&pic.asset_id)),
+        )
+    }) {
         let Some(id) = href.strip_prefix("asset:") else {
             return Err(AppError::InvalidInput("图片引用无效".into()));
         };
@@ -103,7 +109,7 @@ pub fn prepare(state: &SharedState, req: &CanvasRequest) -> AppResult<canvas::Ba
             cache.insert(id.into(), Arc::downgrade(&a));
             a
         };
-        assets.insert(href.clone(), record);
+        assets.insert(href, record);
     }
     let editor = guard.editor.as_ref().unwrap();
     let graph = editor.graph.borrow();
@@ -395,6 +401,7 @@ mod tests {
             y2: 0.,
         });
         i.shadow = Some(Shadow {
+            size: None,
             color: "#000000".into(),
             opacity: 0.8,
             offset_x: 9.,

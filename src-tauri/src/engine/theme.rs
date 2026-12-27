@@ -740,6 +740,7 @@ pub fn capture_style(element: &Element, default_text: &str) -> Option<(&'static 
         Element::Connector(c) => {
             let l = &c.style;
             let stroke = Stroke {
+                corner_radius: l.corner_radius,
                 line_cap: l.line_cap,
                 arrow_scale: l.arrow_scale,
                 begin_arrow_scale: l.begin_arrow_scale,
@@ -770,6 +771,7 @@ pub fn capture_style(element: &Element, default_text: &str) -> Option<(&'static 
 /// 不透明的线条。
 fn ink(color: &str, width: f64, dash: DashStyle) -> Stroke {
     Stroke {
+        corner_radius: None,
         line_cap: None,
         arrow_scale: None,
         begin_arrow_scale: None,

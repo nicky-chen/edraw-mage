@@ -277,6 +277,7 @@ mod tests {
 
     fn fill() -> Fill {
         Fill {
+            image: None,
             kind: FillKind::None,
             color: None,
             gradient: None,
@@ -289,6 +290,7 @@ mod tests {
 
     fn stroke(color: Option<&str>) -> StrokePatch {
         StrokePatch {
+            corner_radius: None,
             line_cap: None,
             arrow_scale: None,
             begin_arrow_scale: None,
@@ -307,6 +309,7 @@ mod tests {
     /// 什么都没给的样式请求底子：只改给出的项。
     fn style_request(fill: Option<Fill>, stroke: Option<StrokePatch>) -> StyleRequest {
         StyleRequest {
+            shadow_size: None,
             replace_colors: None,
             fill_opacity: None,
             fill,
@@ -427,6 +430,7 @@ mod tests {
             &mut state,
             style_request(
                 Some(Fill {
+                    image: None,
                     kind: FillKind::Solid,
                     color: Some("#00ff00".to_string()),
                     gradient: None,

@@ -447,7 +447,7 @@ pub fn perimeter_point(
     let (half_w, half_h) = (base.width / 2.0, base.height / 2.0);
     // 这四种是对称形状，镜像不改变射线与它们的交点；其余形状的轮廓是任意路径（可能不对称）：
     // 经翻转视图从中心沿方向打到画出来的轮廓上
-    let hit_centered = match view.geometry().builtin() {
+    let hit_centered = match view.geometry().analytic_kind() {
         Some(ShapeKind::Rectangle) => ray_box(local_dir, half_w, half_h),
         Some(ShapeKind::RoundedRectangle) => ray_rounded_rect(
             local_dir,

@@ -104,6 +104,35 @@ pub struct BackgroundImage {
     pub height: f64,
 }
 
+impl BackgroundImage {
+    pub(crate) fn valid_dimensions(&self) -> bool {
+        !self.asset_id.is_empty()
+            && [self.width, self.height]
+                .into_iter()
+                .all(|v| (0.01..=1_000_000.).contains(&v))
+    }
+    /// 内嵌填充只保存按 96 DPI 折算的原始尺寸，校验时无需取回图片字节。
+    pub(crate) fn pixel_size(&self) -> (u32, u32) {
+        (
+            (self.width / 0.75).round() as u32,
+            (self.height / 0.75).round() as u32,
+        )
+    }
+
+    pub(crate) fn placement(&self, w: f64, h: f64) -> [f64; 4] {
+        match self.fit {
+            BackgroundFit::Stretch => [0., 0., w, h],
+            BackgroundFit::Center => [
+                (w - self.width) / 2.,
+                (h - self.height) / 2.,
+                self.width,
+                self.height,
+            ],
+            BackgroundFit::Tile => [0., 0., self.width, self.height],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Page.ts")]
 pub struct Page {
@@ -449,6 +478,17 @@ pub enum Element {
 }
 
 impl Element {
+    pub(crate) fn fill_image(&self) -> Option<&BackgroundImage> {
+        let fill = match self {
+            Self::Shape(s) => &s.style.fill,
+            Self::Text(t) => &t.style.fill,
+            _ => return None,
+        };
+        fill.image
+            .as_deref()
+            .filter(|_| fill.kind == FillKind::Image)
+    }
+
     pub fn base(&self) -> &ElementBase {
         match self {
             Self::Shape(e) => &e.base,
@@ -717,6 +757,7 @@ impl Default for TextBoxStyle {
         Self {
             fill: Fill::none(),
             stroke: Stroke {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,
@@ -983,6 +1024,7 @@ impl Default for ShapeStyle {
         Self {
             fill: Fill::solid("#ffffff"),
             stroke: Stroke {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,
@@ -1014,6 +1056,20 @@ pub struct Shadow {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub shadow_kind: ShadowKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub size: Option<f32>,
+}
+
+impl Shadow {
+    pub(crate) fn scale(&self) -> f64 {
+        self.size
+            .map(f64::from)
+            .filter(|s| s.is_finite())
+            .unwrap_or(100.)
+            .clamp(1., 200.)
+            / 100.
+    }
 }
 
 impl Default for Shadow {
@@ -1025,6 +1081,7 @@ impl Default for Shadow {
             offset_x: 3.0,
             offset_y: 3.0,
             shadow_kind: ShadowKind::Outer,
+            size: None,
         }
     }
 }
@@ -1273,12 +1330,16 @@ pub struct Fill {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub end_tone: Option<FillTone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image: Option<Box<BackgroundImage>>,
 }
 
 impl Fill {
     /// 无填充。
     pub fn none() -> Self {
         Self {
+            image: None,
             kind: FillKind::None,
             color: None,
             opacity: 1.0,
@@ -1292,6 +1353,7 @@ impl Fill {
     /// 单色填充（不透明）。
     pub fn solid(color: impl Into<String>) -> Self {
         Self {
+            image: None,
             kind: FillKind::Solid,
             color: Some(color.into()),
             opacity: 1.0,
@@ -1305,6 +1367,7 @@ impl Fill {
     /// 线性渐变（不透明）：自 `from` 向 `to`，角度见 [`LinearGradientFill::angle`]。
     pub fn gradient(from: impl Into<String>, to: impl Into<String>, angle: f64) -> Self {
         Self {
+            image: None,
             kind: FillKind::Gradient,
             color: Some(from.into()),
             opacity: 1.0,
@@ -1348,6 +1411,7 @@ impl Fill {
         background: impl Into<String>,
     ) -> Self {
         Self {
+            image: None,
             kind,
             color: Some(foreground.into()),
             opacity: 1.0,
@@ -1365,6 +1429,7 @@ impl Fill {
     pub fn flat_color(&self) -> Option<&str> {
         match self.kind {
             FillKind::None => None,
+            FillKind::Image => Some("#ffffff"),
             FillKind::Solid | FillKind::Gradient | FillKind::Pattern | FillKind::Texture => {
                 self.color.as_deref()
             }
@@ -1400,6 +1465,7 @@ pub enum FillKind {
     Pattern,
     /// 纹理：与图案同一种画法，单元更大更复杂。
     Texture,
+    Image,
 }
 
 /// 图案 / 纹理填充的数据：样式与背景色；前景色是 [`Fill::color`]。
@@ -1540,6 +1606,9 @@ pub struct Stroke {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sketch: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub corner_radius: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
@@ -1611,6 +1680,9 @@ pub struct LineStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sketch: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub corner_radius: Option<f64>,
 }
 
 impl LineStyle {
@@ -1623,6 +1695,7 @@ impl LineStyle {
 impl Default for LineStyle {
     fn default() -> Self {
         Self {
+            corner_radius: None,
             line_cap: None,
             arrow_scale: None,
             begin_arrow_scale: None,
@@ -1740,6 +1813,7 @@ impl Default for ImageStyle {
     fn default() -> Self {
         Self {
             stroke: Stroke {
+                corner_radius: None,
                 line_cap: None,
                 arrow_scale: None,
                 begin_arrow_scale: None,
@@ -1844,6 +1918,7 @@ mod tests {
             style: TextBoxStyle {
                 fill: Fill::solid("#ff0000"),
                 stroke: Stroke {
+                    corner_radius: None,
                     line_cap: None,
                     arrow_scale: None,
                     begin_arrow_scale: None,
@@ -1891,6 +1966,7 @@ mod tests {
         assert_eq!(
             flat,
             Fill {
+                image: None,
                 kind: FillKind::Gradient,
                 color: Some("#ffffff".to_string()),
                 opacity: 0.5,
@@ -2596,6 +2672,7 @@ mod tests {
             old,
             ShadowPatch::Set(Shadow {
                 shadow_kind: ShadowKind::Outer,
+                size: None,
                 ..Shadow::default()
             })
         );

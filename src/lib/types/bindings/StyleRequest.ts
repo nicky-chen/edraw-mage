@@ -43,4 +43,4 @@ text_color?: string, zoom: number,
 /**
  * 给出时独立执行批量换色，不套用普通选区样式。
  */
-replace_colors?: ColorReplacement, fill_opacity?: number, };
+replace_colors?: ColorReplacement, fill_opacity?: number, shadow_size?: number, };

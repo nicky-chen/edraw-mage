@@ -50,6 +50,9 @@ fn image_ids(doc: &Document) -> BTreeSet<String> {
             ids.insert(bg.asset_id.clone());
         }
         for e in &page.elements {
+            if let Some(pic) = e.fill_image() {
+                ids.insert(pic.asset_id.clone());
+            }
             if let Some(note) = &e.base().note_content {
                 ids.extend(note.pictures.iter().map(|picture| picture.asset_id.clone()));
             }
@@ -109,6 +112,9 @@ pub(super) fn validate(doc: &Document) -> AppResult<()> {
             }
             if let Some(files) = &b.attachments {
                 super::attachment::validate(files)?;
+            }
+            if e.fill_image().is_some_and(|pic| !pic.valid_dimensions()) {
+                return Err(bad());
             }
             if b.id.is_empty()
                 || !ids.insert(&b.id)
@@ -268,6 +274,18 @@ impl Project {
                         picture.asset_id =
                             resources.get(&picture.asset_id).ok_or_else(bad)?.clone();
                     }
+                }
+                let fill = match element {
+                    Element::Shape(s) => Some(&mut s.style.fill),
+                    Element::Text(t) => Some(&mut t.style.fill),
+                    _ => None,
+                };
+                if let Some(pic) = fill.and_then(|f| f.image.as_mut()) {
+                    let (_, size) =
+                        image::image_bytes(self.assets.get(&pic.asset_id).ok_or_else(bad)?)?;
+                    pic.width = f64::from(size.width) * 0.75;
+                    pic.height = f64::from(size.height) * 0.75;
+                    pic.asset_id = resources.get(&pic.asset_id).ok_or_else(bad)?.clone();
                 }
                 if let Element::Shape(card) = element {
                     if let Some(photo) = &mut card.photo {

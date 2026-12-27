@@ -10,7 +10,7 @@ struct Key {
     path: String,
     local: [u64; 6],
     kind: u8,
-    params: [u64; 5],
+    params: [u64; 6],
 }
 
 struct Mask {
@@ -46,6 +46,7 @@ impl Masks {
                 style.offset_x,
                 style.offset_y,
                 style.blur,
+                style.scale(),
             ]
             .map(f64::to_bits),
         };
@@ -53,7 +54,14 @@ impl Masks {
             return self.masks.get(index);
         }
         let shape = kurbo::BezPath::from_svg(path).ok()?;
-        let coverage = shadow::coverage(style, item.perspective.as_ref(), local, &shape).ok()?;
+        let coverage = shadow::coverage(
+            style,
+            item.perspective.as_ref(),
+            (item.width, item.height),
+            local,
+            &shape,
+        )
+        .ok()?;
         let (width, height) = coverage.alpha.dimensions();
         let placement =
             coverage.placement * kurbo::Affine::scale_non_uniform(width.into(), height.into());

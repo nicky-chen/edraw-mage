@@ -357,6 +357,28 @@ pub fn hit_drawn(
     point: Point,
     tolerance: f64,
 ) -> Option<bool> {
+    if connector.style.corner_radius.is_some()
+        && matches!(route,Route::Polyline(points) if points.len()>2)
+    {
+        use super::shapes::path::{flatten_subpaths, parse};
+        if !render::route_bounds(route)
+            .expand(tolerance + JUMP_SIZE)
+            .contains_point(point)
+        {
+            return Some(false);
+        }
+        let jumps = PageJumps::of(page);
+        let (line, marker) = jumps
+            .drawn(connector, route)
+            .paths(Point::ZERO, &connector.style);
+        let hits = |d: &str| {
+            flatten_subpaths(&parse(d)).iter().any(|sub| {
+                sub.segments()
+                    .any(|(a, b)| hit::distance_to_segment(point, a, b) <= tolerance)
+            })
+        };
+        return Some(hits(&line) || marker.as_deref().is_some_and(hits));
+    }
     page.line_jump?;
     if !jumpable(connector) {
         return None;
@@ -513,6 +535,9 @@ impl JumpedLine {
                 }
                 output.write(&mut line, origin);
             }
+        }
+        if let Some(r) = style.corner_radius {
+            line = super::shapes::path::round_corners(&line, r);
         }
         let mut marker = String::new();
         render::append_arrows(
@@ -772,6 +797,31 @@ mod tests {
         let connector = connector_of(page, id);
         let route = render::route_of(page, connector);
         hit_drawn(page, connector, &route, point, 3.0)
+    }
+
+    #[test]
+    fn rounded_elbow_keeps_arrow_and_hits_only_the_arc() {
+        let mut edge = connector(
+            "bend",
+            ConnectorKind::Straight,
+            (0., 0.),
+            (100., 100.),
+            vec![Point::new(100., 0.)],
+        );
+        let Element::Connector(c) = &mut edge else {
+            unreachable!()
+        };
+        c.style.corner_radius = Some(30.);
+        let page = page_with(None, vec![edge]);
+        let item = item_of(&page, "bend");
+        assert!(item.path.as_ref().unwrap().contains('A'), "{:?}", item.path);
+        assert_eq!(hits(&page, "bend", Point::new(100., 0.)), Some(false));
+        assert_eq!(hits(&page, "bend", Point::new(91.2, 8.8)), Some(true));
+        let mut sharp = page.clone();
+        if let Element::Connector(c) = &mut sharp.elements[0] {
+            c.style.corner_radius = None;
+        }
+        assert_eq!(item.marker_path, item_of(&sharp, "bend").marker_path);
     }
 
     #[test]

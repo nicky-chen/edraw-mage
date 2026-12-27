@@ -9,4 +9,4 @@ export type Shadow = { color: string, opacity: number, blur: number, offset_x: n
  * 阴影的种类。旧文档没有这个字段时是向外投影（从前只有这一种）。
  * 字段名没叫 `kind`：阴影补丁 `ShadowPatch` 拿 `kind` 当「去掉 / 设为」的标签，重名会撞。
  */
-shadow_kind?: ShadowKind, };
+shadow_kind?: ShadowKind, size?: number, };

@@ -1399,6 +1399,12 @@ pub fn handle_clipboard_import(
         }
     };
     for item in &imported {
+        if let Some(pic) = item.fill_image() {
+            let (width, height) = pic.pixel_size();
+            if !pic.valid_dimensions() || !state.db.matches_image(&pic.asset_id, width, height)? {
+                return Err(AppError::InvalidInput("剪贴板中的填充图片缺失".into()));
+            }
+        }
         if let Element::Image(image) = item {
             if !state
                 .db

@@ -263,6 +263,9 @@ fn embedded_images(
             if crate::engine::layers::is_hidden(page, element) {
                 continue;
             }
+            if let Some(pic) = element.fill_image() {
+                add(&pic.asset_id, "填充图片")?;
+            }
             match element {
                 Element::Image(image) => add(&image.asset_id, "图片")?,
                 Element::Shape(card) => {

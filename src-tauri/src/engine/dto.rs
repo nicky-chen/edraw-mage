@@ -975,6 +975,9 @@ pub struct StrokePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sketch: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub corner_radius: Option<f64>,
 }
 
 /// 按通道匹配页面或选区的原色，一次替换到目标色。
@@ -1022,6 +1025,9 @@ pub struct StyleRequest {
     #[serde(default)]
     #[ts(optional)]
     pub fill_opacity: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shadow_size: Option<f64>,
 }
 
 /// 阴影补丁：`None` 是外层「不改」，这里的 `none` 是「去掉阴影」。

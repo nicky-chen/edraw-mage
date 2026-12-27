@@ -800,6 +800,7 @@ struct BackgroundTile {
 }
 
 struct TiledFill {
+    picture: Option<(Ref, f32, f32)>,
     form: Ref,
     cell: Ref,
     width: f32,
@@ -1082,7 +1083,31 @@ impl<'a> PagePainter<'a> {
             if let Some(c) = &mut fill {
                 c.a *= item.fill_opacity as f32;
             }
-            if let Some(g) = &item.gradient {
+            if let (Some(pic), Some([x, y, w, h])) = (&item.image_fill, item.image_fill_rect) {
+                if self.raster.contains_key(&pic.asset_id) {
+                    self.content.save_state().transform(matrix.to_pdf());
+                    write_path(&mut self.content, path);
+                    self.content.clip_nonzero().end_path();
+                    self.apply_alpha(item.fill_opacity as f32);
+                    if pic.fit == super::model::BackgroundFit::Tile {
+                        let (_, id) = self.shared.image(&pic.asset_id, self.alloc);
+                        let index = self.fills.len();
+                        self.fills.push(TiledFill {
+                            form: self.alloc.bump(),
+                            cell: self.alloc.bump(),
+                            width: coord(item.width),
+                            height: coord(item.height),
+                            picture: Some((id, coord(w), coord(h))),
+                        });
+                        self.content
+                            .x_object(Name(format!("Fill{index}").as_bytes()));
+                    } else {
+                        self.image(&pic.asset_id, (0, 0), w, h, &Affine::translate(x, y));
+                    }
+                    self.content.restore_state();
+                    fill = None;
+                }
+            } else if let Some(g) = &item.gradient {
                 self.shade(path, matrix, g, item.fill_opacity, false);
                 fill = None;
             } else if let Some(cell) = &item.pattern {
@@ -1178,6 +1203,7 @@ impl<'a> PagePainter<'a> {
         });
         let index = self.fills.len();
         self.fills.push(TiledFill {
+            picture: None,
             form: self.alloc.bump(),
             cell,
             width,
@@ -1887,6 +1913,23 @@ impl AxialPaint {
 /// PDF 的平铺原点取自默认用户空间。用局部 Form 建立这个空间，跟随元素变换，
 /// 再通过隔离透明组让整体透明度只作用于合成后的前景与背景。
 fn write_fill_form(pdf: &mut Pdf, fill: &TiledFill) {
+    if let Some((image, w, h)) = fill.picture {
+        let mut cell = Content::new();
+        cell.transform([w, 0., 0., -h, 0., h])
+            .x_object(Name(b"Picture"));
+        let data = cell.finish();
+        let mut pattern = pdf.tiling_pattern(fill.cell, &data);
+        pattern
+            .paint_type(PaintType::Colored)
+            .tiling_type(TilingType::ConstantSpacing)
+            .bbox(Rect::new(0., 0., w, h))
+            .x_step(w)
+            .y_step(h);
+        pattern
+            .resources()
+            .x_objects()
+            .pair(Name(b"Picture"), image);
+    }
     let mut content = Content::new();
     content
         .set_fill_color_space(Name(b"Pattern"))

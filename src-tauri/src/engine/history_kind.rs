@@ -789,6 +789,7 @@ mod tests {
         use HistoryKind::*;
         let page = page_with(&[shape("a", 0.0)]);
         let no_fill = Fill {
+            image: None,
             kind: FillKind::None,
             color: None,
             gradient: None,
@@ -1013,6 +1014,7 @@ mod tests {
         // 文本框的底与边框：和图形的填充、线条是同一组控件
         let filled = set(&|style| {
             style.fill = Fill {
+                image: None,
                 kind: FillKind::Solid,
                 color: Some("#fff8ef".to_string()),
                 opacity: 1.0,
