@@ -120,6 +120,7 @@ fn replace_matches(text: &[char], matches: &[Match], replacement: &str) -> Strin
 /// 保护清单里「阻止编辑文本」的元素不替换（查找照样找得到它）。
 fn replace_element(
     measurer: &dyn TextMeasurer,
+    page: &Page,
     element: &Element,
     query: &[char],
     replacement: &str,
@@ -144,7 +145,7 @@ fn replace_element(
     let content = replace_matches(&chars, &matches, replacement);
     let mut updated = element.clone();
     text_mut(&mut updated)?.content = content;
-    super::style::fit_to_text(measurer, std::slice::from_mut(&mut updated));
+    super::style::fit_to_text(measurer, page, std::slice::from_mut(&mut updated));
     Some(updated)
 }
 
@@ -161,7 +162,9 @@ fn replace_in_page(
         .iter()
         // 藏着的层里的文字看不见，也不替换
         .filter(|element| layers::allows_edit(page, element))
-        .filter_map(|element| replace_element(measurer, element, query, replacement, opts, None))
+        .filter_map(|element| {
+            replace_element(measurer, page, element, query, replacement, opts, None)
+        })
         .collect();
     Ok(super::style::fit_table_rows(
         measurer,
@@ -296,6 +299,7 @@ pub fn handle_text_replace(
                 }
                 let updated = replace_element(
                     fonts,
+                    page,
                     element,
                     &query,
                     &req.replacement,

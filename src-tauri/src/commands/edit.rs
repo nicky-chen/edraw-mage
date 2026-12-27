@@ -183,8 +183,12 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
         if let Some(patch) = &req.style {
             super::style::patch_text_style(&mut style, patch);
         }
+        let (editor, fonts) = super::editor_with_fonts(state)?;
+        let page = active_page(editor)?;
+        let mut base = ElementBase::new(req.x, req.y, req.width, req.height);
+        crate::engine::placement::place_text(page, &mut base);
         let mut element = Element::Text(TextElement {
-            base: ElementBase::new(req.x, req.y, req.width, req.height),
+            base,
             text: {
                 let mut text = TextProps::for_text_box(req.content.unwrap_or_default(), style);
                 if let Some(value) = req.wrap {
@@ -198,11 +202,10 @@ pub fn handle_text_insert(state: &mut EngineState, req: TextInsertRequest) -> Ap
             // 新文本框没有底也没有边框
             style: Default::default(),
         });
-        super::style::fit_to_text(&state.fonts, std::slice::from_mut(&mut element));
-        let editor = editor_of_mut(state)?;
-        layers::assign_target(active_page(editor)?, &mut element);
+        super::style::fit_to_text(fonts, page, std::slice::from_mut(&mut element));
+        layers::assign_target(page, &mut element);
         let id = element.base().id.clone();
-        let change = ops::insert_elements(active_page(editor)?, &[element]);
+        let change = ops::insert_elements(page, &[element]);
         commit_change(editor, change, None)?;
         editor.selection = vec![id];
     }

@@ -74,6 +74,83 @@ fn fit_at(wanted: Bounds, area: Bounds, factor: f64) -> Bounds {
     )
 }
 
+/// 文本框不参与图库避让。固定页只把越界部分移回纸内，不改变正常落点。
+pub(crate) fn place_text(page: &Page, base: &mut super::model::ElementBase) {
+    if !page.auto_expand {
+        base.width = base.width.min(page.size.width);
+        base.height = base.height.min(page.size.height);
+        base.x = base.x.clamp(0., page.size.width - base.width);
+        base.y = base.y.clamp(0., page.size.height - base.height);
+    }
+}
+
+/// 横排按行高、竖排按列宽伸缩。先沿文字框自身的轴保持对齐锚点，再向纸内让位。
+pub(crate) fn fit_text_box(page: &Page, text: &mut super::model::TextElement, extent: f64) {
+    use super::geom::{resize::limit_resize, rotate_vector};
+    use super::model::{TextAlign, VAlign};
+    use super::protection::ProtectionAspect;
+
+    let style = &text.text.style;
+    let base = &mut text.base;
+    let protected = base.protects(ProtectionAspect::X) || base.protects(ProtectionAspect::Y);
+    let before = protected.then(|| base.clone());
+    let vertical = style.vertical();
+    let axis = if vertical {
+        Point::new(1., 0.)
+    } else {
+        Point::new(0., 1.)
+    };
+    let direction = rotate_vector(axis, base.rotation);
+    let anchor = if vertical {
+        match style.align {
+            TextAlign::Left | TextAlign::Justify => 0.,
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.,
+        }
+    } else {
+        match style.v_align {
+            VAlign::Top => 0.,
+            VAlign::Middle => 0.5,
+            VAlign::Bottom => 1.,
+        }
+    };
+    let mut growth = extent - if vertical { base.width } else { base.height };
+    let area = (!page.auto_expand).then(|| {
+        let old = element_bounds(base);
+        let paper = Bounds::from_rect(0., 0., page.size.width, page.size.height).union(old);
+        // 旋转后，本地增长量在纸面两个方向上都有投影。只限制框，不改正文。
+        for (component, room) in [
+            (direction.x.abs(), paper.width() - old.width()),
+            (direction.y.abs(), paper.height() - old.height()),
+        ] {
+            if component > 1e-9 {
+                growth = growth.min(room.max(0.) / component);
+            }
+        }
+        paper
+    });
+    base.width += axis.x * growth;
+    base.height += axis.y * growth;
+    base.x += growth * (direction.x * (0.5 - anchor) - axis.x * 0.5);
+    base.y += growth * (direction.y * (0.5 - anchor) - axis.y * 0.5);
+    if let Some(paper) = area {
+        let rect = element_bounds(base);
+        base.x += (paper.min_x - rect.min_x).max(0.) + (paper.max_x - rect.max_x).min(0.);
+        base.y += (paper.min_y - rect.min_y).max(0.) + (paper.max_y - rect.max_y).min(0.);
+    }
+    if let Some(before) = before {
+        if base.protects(ProtectionAspect::X) {
+            base.x = before.x;
+        }
+        if base.protects(ProtectionAspect::Y) {
+            base.y = before.y;
+        }
+        if let Some(paper) = area {
+            limit_resize(&before, base, paper, true);
+        }
+    }
+}
+
 /// 普通画布快速添加保留图形尺寸和出线间距，优先在与出线垂直的方向找空位。
 pub fn place_connected(page: &Page, shape: &mut ShapeElement, vertical: bool) {
     let wanted = element_bounds(&shape.base);

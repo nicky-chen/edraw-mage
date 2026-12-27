@@ -96,6 +96,64 @@ try {
     assert.deepEqual(restored.items, saved.items);
     console.log("任务名、优先级编辑格式快捷键独立，草稿、撤销重做和重启回读通过");
   });
+  await withBridge(":memory:", async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+    const { doc, page } = await run("doc_new", { title: "纸边文字" });
+    await run("page", { action: { kind: "set_auto_expand", enabled: false } });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 2200, height: 1440 } });
+    p.setDefaultTimeout(10000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.id + '"]').click();
+    const sheet = p.locator("[data-canvas=page]");
+    const editor = p.getByRole("textbox", { name: "文字编辑", exact: true });
+    const fire = async (cmd, action) => {
+      const [r] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        action(),
+      ]);
+      assert(r.ok(), await r.text());
+      return r.json();
+    };
+    const key = (cmd, code) => fire(cmd, () => p.keyboard.press(code));
+    const check = (scene) => {
+      const item = scene.items.at(-1);
+      assert(item.x >= -1e-6 && item.y >= -1e-6);
+      assert(item.x + item.width <= page.width + 1e-6);
+      assert(item.y + item.height <= page.height + 1e-6);
+      assert.equal(scene.page.width, page.width);
+      assert.equal(scene.page.height, page.height);
+      return item;
+    };
+    let last;
+    for (const x of [6, page.width - 6]) {
+      for (const y of [7, page.height - 7]) {
+        const at = await sheet.evaluate((el, xy) => {
+          const point = new DOMPoint(...xy).matrixTransform(el.getScreenCTM());
+          return [point.x, point.y];
+        }, [x, y]);
+        const draft = await fire("text_insert", () => p.mouse.dblclick(...at));
+        const box = check(draft);
+        await editor.waitFor();
+        const text = "在纸角插入文本框，再输入多行文字。".repeat(5);
+        await p.keyboard.insertText(text);
+        last = await key("text_commit", "Escape");
+        const committed = check(last);
+        assert.equal(committed.raw_text, text);
+        assert(committed.height > box.height);
+        assert.deepEqual((await key("undo", mod + "+z")).items, draft.items);
+        assert.deepEqual((await key("redo", mod + "+Shift+z")).items, last.items);
+      }
+    }
+    assert.equal(last.items.length, 4);
+    assert.deepEqual(errors, []);
+    await p.close();
+    await run("doc_close", { id: doc.id });
+    assert.deepEqual((await run("doc_open", { id: doc.id })).scene.items, last.items);
+    console.log("四个纸角双击插入、自动换行、撤销重做和重开均在纸内");
+  });
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });

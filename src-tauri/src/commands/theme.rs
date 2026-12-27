@@ -82,7 +82,7 @@ fn theme_changes(
     if extras.font.is_some() {
         for item in &mut changes.elements {
             if let Some(after) = item.after.as_mut() {
-                super::style::fit_to_text(&state.fonts, std::slice::from_mut(after));
+                super::style::fit_to_text(&state.fonts, page, std::slice::from_mut(after));
             }
         }
         changes = super::style::fit_table_rows(&state.fonts, page, changes);

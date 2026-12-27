@@ -26,7 +26,7 @@ use crate::engine::history_kind::HistoryKind;
 use crate::engine::layers;
 use crate::engine::model::{
     AutoFit, Element, Fill, FillKind, LineStyle, Page, Shadow, ShapeElement, ShapeStyle, Stroke,
-    TextElement, TextProps, TextStyle, TileFill, TileStyle, VAlign,
+    TextProps, TextStyle, TileFill, TileStyle, VAlign,
 };
 use crate::engine::ops;
 use crate::engine::protection::ProtectionAspect;
@@ -646,12 +646,12 @@ pub fn handle_text_style_set(
             .collect()
     };
     let refit = refits_text(&req);
-    if refit {
-        fit_to_text(&state.fonts, &mut updated);
-    }
     {
         let (editor, fonts) = super::editor_with_fonts(state)?;
         let page = active_page(editor)?;
+        if refit {
+            fit_to_text(fonts, page, &mut updated);
+        }
         let mut change = ops::update_elements(page, &updated)?;
         if refit {
             change = fit_table_rows(fonts, page, change);
@@ -709,7 +709,7 @@ fn apply_text_style(
 /// 「根据文字调整文本框大小」的元素按当前文字重新定高（空文字不动）：
 /// - 文本框：高度等于文字块的高——顶对齐顶边不动、底对齐底边不动、居中的中线不动；
 /// - 图形：只在文字装不下时长高，同样的锚点；装得下不动。
-pub(super) fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) {
+pub(super) fn fit_to_text(measurer: &dyn TextMeasurer, page: &Page, updated: &mut [Element]) {
     for element in updated {
         if !allows_auto_height(element) {
             continue;
@@ -722,7 +722,7 @@ pub(super) fn fit_to_text(measurer: &dyn TextMeasurer, updated: &mut [Element]) 
                     && !text.text.content.trim().is_empty()
                 {
                     let extent = box_extent(measurer, &text.text, &text.base);
-                    fit_box(text, extent);
+                    crate::engine::placement::fit_text_box(page, text, extent);
                 }
             }
             // 表格在整批文字修改完成后统一调行高，不能改变单格的位置或高度。
@@ -917,10 +917,10 @@ pub fn handle_style_copy(state: &mut EngineState, req: StyleCopyRequest) -> AppR
             })
             .collect()
     };
-    fit_to_text(&state.fonts, &mut updated);
     {
         let (editor, fonts) = super::editor_with_fonts(state)?;
         let page = active_page(editor)?;
+        fit_to_text(fonts, page, &mut updated);
         let change = fit_table_rows(fonts, page, ops::update_elements(page, &updated)?);
         // 格式刷与改样式同形（填充、线条、文字格式一起换）：种类由命令给
         commit_change_as(editor, change, None, HistoryKind::StyleCopy)?;
@@ -1107,7 +1107,7 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
                 }
                 Element::Image(_) => {}
             }
-            fit_to_text(fonts, std::slice::from_mut(&mut updated));
+            fit_to_text(fonts, &page, std::slice::from_mut(&mut updated));
             fit_table_rows(fonts, &page, ops::update_elements(&page, &[updated])?)
         };
         // 编辑看板任务名、优先级等组合成员后，逐步撤销仍应保留整组工具栏。
@@ -1130,27 +1130,6 @@ fn box_extent(
         render::text_block_height(measurer, props, base.width)
     }
 }
-fn fit_box(text: &mut TextElement, height: f64) {
-    if text.text.style.vertical() {
-        use crate::engine::model::TextAlign;
-        let grown = height - text.base.width;
-        text.base.width = height;
-        text.base.x -= match text.text.style.align {
-            TextAlign::Left | TextAlign::Justify => 0.,
-            TextAlign::Center => grown / 2.,
-            TextAlign::Right => grown,
-        };
-        return;
-    }
-    let grown = height - text.base.height;
-    text.base.height = height;
-    match text.text.style.v_align {
-        VAlign::Top => {}
-        VAlign::Middle => text.base.y -= grown / 2.0,
-        VAlign::Bottom => text.base.y -= grown,
-    }
-}
-
 fn set_text(text: &mut Option<TextProps>, content: &str, text_defaults: &TextStyle) {
     if content.is_empty() {
         *text = None;
@@ -1944,6 +1923,90 @@ mod tests {
         patch.font_size = Some(9.);
         let fixed = set_text_style(&mut state, patch);
         assert_eq!(large.items[0].height, fixed.items[0].height);
+    }
+
+    #[test]
+    fn fixed_page_text_boxes_grow_inward_and_keep_their_contents() {
+        use crate::commands::edit::{handle_redo, handle_undo};
+        use crate::engine::geom::element_bounds;
+        use crate::engine::model::WritingMode;
+        for vertical in [false, true] {
+            let mut state = EngineState::in_memory();
+            handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            page.auto_expand = false;
+            let size = page.size;
+            let (w, h) = if vertical { (40., 160.) } else { (160., 40.) };
+            let draft = handle_text_insert(
+                &mut state,
+                TextInsertRequest {
+                    content: None,
+                    wrap: None,
+                    auto_fit: None,
+                    x: size.width - 7.,
+                    y: size.height - 5.,
+                    width: w,
+                    height: h,
+                    zoom: 1.,
+                    style: Some(TextStylePatch {
+                        writing_mode: vertical.then_some(WritingMode::VerticalRl),
+                        ..Default::default()
+                    }),
+                },
+            )
+            .unwrap();
+            assert_eq!(draft.items[0].x + w, size.width);
+            assert_eq!(draft.items[0].y + h, size.height);
+            let saved = commit_text(&mut state, "一\n二\n三\n四\n五\n六");
+            let item = &saved.items[0];
+            assert!(item.width > w || item.height > h);
+            assert!((item.x + item.width - size.width).abs() < 1e-8);
+            assert!((item.y + item.height - size.height).abs() < 1e-8);
+            let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(undo.items, draft.items);
+            let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(redo.items, saved.items);
+
+            let long = "文字\n".repeat(200) + "尾行";
+            commit_text(&mut state, &long);
+            let page = &state.editor.as_ref().unwrap().doc.pages[0];
+            let Element::Text(text) = &page.elements[0] else {
+                unreachable!()
+            };
+            assert_eq!(text.text.content, long);
+            let b = element_bounds(&text.base);
+            assert!(b.min_x >= -1e-8 && b.min_y >= -1e-8);
+            assert!(b.max_x <= size.width + 1e-8 && b.max_y <= size.height + 1e-8);
+        }
+    }
+
+    #[test]
+    fn rotated_text_respects_local_anchor_and_protected_position() {
+        use crate::engine::geom::element_bounds;
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let id = insert_text_box(&mut state);
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        page.auto_expand = false;
+        let Element::Text(text) = &mut page.elements[0] else {
+            unreachable!()
+        };
+        text.text.style.v_align = VAlign::Top;
+        text.base.rotation = 90.;
+        let old = element_bounds(&text.base);
+        commit_id(&mut state, &id, "a\nb\nc\nd\ne\nf");
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        let Element::Text(text) = &mut page.elements[0] else {
+            unreachable!()
+        };
+        let new = element_bounds(&text.base);
+        assert!((new.max_x - old.max_x).abs() < 1e-8 && new.min_x < old.min_x);
+        text.base.protection.x = true;
+        let x = text.base.x;
+        let updated = commit_id(&mut state, &id, &"a\n".repeat(120));
+        assert_eq!(updated.items[0].x, x);
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        assert!(element_bounds(page.elements[0].base()).min_x >= -1e-8);
     }
 
     #[test]
