@@ -156,7 +156,21 @@ try {
           await canvas.focus();
           await p.keyboard.press("Escape");
         });
-        await act("selection_pick", () => clickMiddle());
+        const picked = await act("selection_pick", () => clickMiddle());
+        // Shift + 方括号在不同内核中可能产生花括号。验证真实键盘事件和图层内的顺序。
+        for (const [combo, order, expectedOrder] of [
+          ["Shift+BracketRight", "to_front", [0, 2, 1]],
+          ["Shift+BracketLeft", "to_back", [1, 0, 2]],
+          ["BracketRight", "forward", [0, 2, 1]],
+          ["BracketLeft", "backward", [1, 0, 2]],
+        ]) {
+          const moved = await act("arrange", keys(combo));
+          assert.deepEqual(requests.at(-1), { kind: "reorder", order });
+          assert.deepEqual(moved.items, expectedOrder.map(i => original.items[i]));
+          assert.deepEqual(moved.selection.ids, picked.selection.ids);
+          assert.equal(moved.history.undo.length, picked.history.undo.length + 1);
+          assert.deepEqual((await act("undo", keys("z"))).items, original.items);
+        }
         await p.locator("[data-ribbon-collapse]").click();
         await search("replaceShape", t.ribbon.replaceShape);
         const picker = p.locator("[data-picker-group]").first();

@@ -413,7 +413,12 @@ export type ShortcutEvent = ShortcutKeyState & { altKey: boolean };
 
 /** 这次按键是不是 `id` 对应的快捷键（修饰键必须正好一致：多按了 Shift 就不是它）。 */
 export function matchesShortcut(event: ShortcutEvent, id: ShortcutId): boolean {
-  // 这张表没有 `ctrl`（⌃）项，平台只影响 ⌃ 的语义，按 macOS 传即可
+  // Shift 会把方括号键的 key 变成 { 或 }。保留修饰键本身，避免把置顶误判为上移一层。
+  if (event.shiftKey && (event.key === "{" || event.key === "}")) {
+    const { metaKey, ctrlKey, shiftKey } = event;
+    const key = event.key === "{" ? "[" : "]";
+    return matchesSpec({ key, metaKey, ctrlKey, shiftKey }, SHORTCUTS[id], true);
+  }
   return matchesSpec(event, SHORTCUTS[id], true);
 }
 

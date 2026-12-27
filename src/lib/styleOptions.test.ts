@@ -379,6 +379,19 @@ describe("styleOptions · 快捷键表", () => {
     altKey: false,
   });
 
+  it("按下 Shift 后方括号和花括号都能置顶或置底，不能误触逐层移动", () => {
+    for (const key of ["]", "}"]) {
+      expect(matchesShortcut(press(key, true, true), "bringToFront")).toBe(true);
+      expect(matchesShortcut(press(key, true, true), "bringForward")).toBe(false);
+    }
+    for (const key of ["[", "{"]) {
+      expect(matchesShortcut(press(key, true, true), "sendToBack")).toBe(true);
+      expect(matchesShortcut(press(key, true, true), "sendBackward")).toBe(false);
+    }
+    expect(matchesShortcut(press("}", true), "bringForward")).toBe(false);
+    expect(matchesShortcut(press("{", false, true), "sendToBack")).toBe(false);
+  });
+
   it("键位：修饰键必须正好一致", () => {
     expect(matchesShortcut(press("]", true, true), "bringToFront")).toBe(true);
     expect(matchesShortcut(press("]", true), "bringToFront")).toBe(false);
