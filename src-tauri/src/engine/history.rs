@@ -588,8 +588,12 @@ impl History {
         }
         self.record_revision(&change);
         self.redo.clear();
-        // 移动会重算相关连线的端口。扩页则会把本步差异折成整页快照。
-        let preserve_selection = kind == HistoryKind::Move || !change.pages.is_empty();
+        // 变换会联动工作表、端口与路线，扩页还会折成整页快照。
+        // 撤销和重做仍只选回手势的操作对象，保持主图形与选入顺序。
+        let preserve_selection = matches!(
+            kind,
+            HistoryKind::Move | HistoryKind::Resize | HistoryKind::Rotate
+        ) || !change.pages.is_empty();
         self.push(Entry {
             kind,
             count,
@@ -953,6 +957,37 @@ mod tests {
             commit_move(&mut history, &mut doc, 1.0, None);
         }
         assert_eq!(history.depth(), 6);
+    }
+
+    #[test]
+    fn transform_history_preserves_selection_order_without_linked_followers() {
+        for kind in [HistoryKind::Resize, HistoryKind::Rotate] {
+            let mut doc = doc_with(&["a", "follower", "b"]);
+            doc.pages[0].auto_expand = false;
+            let mut history = History::new();
+            let selected = ["b".to_string(), "a".to_string()];
+            history.begin_gesture(&doc.pages[0]);
+            history.set_gesture_kind(kind);
+            for e in &mut doc.pages[0].elements {
+                let Element::Shape(s) = e else { unreachable!() };
+                if kind == HistoryKind::Resize {
+                    s.base.width += 4.;
+                } else {
+                    s.base.rotation = 45.;
+                }
+            }
+            assert!(history.end_gesture_with_selection(&mut doc.pages[0], 0, &selected));
+            history.undo(&mut doc).unwrap().unwrap();
+            assert_eq!(
+                history.restored_arrangement(false),
+                Some(selected.as_slice())
+            );
+            history.redo(&mut doc).unwrap().unwrap();
+            assert_eq!(
+                history.restored_arrangement(true),
+                Some(selected.as_slice())
+            );
+        }
     }
 
     #[test]
