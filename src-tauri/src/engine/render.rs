@@ -480,6 +480,10 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub flow_animation: Option<bool>,
+    /// 开口箭头并入描边时，流向只用 path 的前缀。SVG 指令和数字均为 ASCII。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub flow_path_end: Option<u32>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -1210,6 +1214,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         fill_end_tone: None,
         shadow_transform: None,
         flow_animation: None,
+        flow_path_end: None,
         image_fill: None,
     }
 }
@@ -1673,6 +1678,11 @@ fn render_connector(
     if item.sketch == Some(true) {
         super::sketch::draw(&mut item.path);
     }
+    item.flow_path_end = flow_path_end(
+        item.path.as_deref(),
+        connector.style.begin_arrow,
+        connector.style.end_arrow,
+    );
     item.marker_path = marker;
     item.stroke = connector.style.color.clone();
     item.line_cap = connector.style.line_cap;
@@ -2299,6 +2309,20 @@ pub(crate) fn arrow_sizes(style: &super::model::LineStyle) -> [f64; 2] {
         a * base * relation_markers::scale(style.begin_arrow),
         b * base * relation_markers::scale(style.end_arrow),
     ]
+}
+
+/// 每个开口箭头由 append_arrows 在末尾另起两笔。手绘会改写指令长度，
+/// 故在最终路径中从后往前数，只排除箭翼，保留跨线断口的所有子路径。
+fn flow_path_end(path: Option<&str>, begin: Arrowhead, end: Arrowhead) -> Option<u32> {
+    let wings = match (begin, end) {
+        (Arrowhead::Open, Arrowhead::Open) => 4,
+        (Arrowhead::Open, _) | (_, Arrowhead::Open) => 2,
+        _ => return None,
+    };
+    let path = path?;
+    let (offset, _) = path.rmatch_indices('M').nth(wings - 1)?;
+    let len = path[..offset].trim_end().len();
+    (len > 0).then_some(len as u32)
 }
 
 /// 追加两端的箭头：实心的进 marker（填充绘制），开口的并入 line（描边绘制）。
@@ -3748,6 +3772,29 @@ mod tests {
         let path = item.path.as_deref().expect("路径");
         assert!(path.contains(" M6 -2.4 L0 0"), "{path}");
         assert!(path.contains(" M6 2.4 L0 0"), "{path}");
+        assert_eq!(&path[..item.flow_path_end.unwrap() as usize], "M0 0 L100 0");
+    }
+
+    #[test]
+    fn flow_preserves_jump_gaps_and_sketch_curves_but_skips_both_open_heads() {
+        let mut path = Some(
+            "M0 0 L40 0 M60 0 L100 0 M6 -2 L0 0 M6 2 L0 0 M94 -2 L100 0 M94 2 L100 0".to_string(),
+        );
+        super::super::sketch::draw(&mut path);
+        let d = path.as_deref().unwrap();
+        let stop = flow_path_end(Some(d), Arrowhead::Open, Arrowhead::Open).unwrap();
+        let body = &d[..stop as usize];
+        assert_eq!(body.matches('M').count(), 2);
+        assert_eq!(body.matches('C').count(), 2);
+        assert!(body.ends_with("100,0") || body.ends_with("100 0"), "{body}");
+        assert_eq!(
+            flow_path_end(Some(d), Arrowhead::None, Arrowhead::Triangle),
+            None
+        );
+        assert_eq!(
+            flow_path_end(Some("M0 0"), Arrowhead::Open, Arrowhead::None),
+            None
+        );
     }
 
     #[test]

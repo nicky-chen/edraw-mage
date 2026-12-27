@@ -24,10 +24,11 @@ try {
       return scene.selection.ids[0];
     };
     const fixed = await insert(180);
-    await run("element_style_set", { flow_animation: true });
+    await run("element_style_set", { flow_animation: true, begin_arrow: "open", end_arrow: "none" });
     await insert(230);
     await run("element_style_set", { stroke: { width: 0 } });
     const hidden = await insert(280);
+    await run("element_style_set", { begin_arrow: "open", end_arrow: "open", stroke: { sketch: true } });
     const changed = await run("element_style_set", { stroke: { opacity: 0 } });
     const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 922 } });
     page.setDefaultTimeout(5000);
@@ -51,6 +52,20 @@ try {
     await page.keyboard.press(mod + "+z");
     await check(fixed, hidden);
     assert(await play.isEnabled());
+    // 原描边仍有箭翼，动效头、尾和减少动态效果的替代线只沿线身。
+    for (const [id, count, direction] of [[fixed, 3, "1;0"], [hidden, 5, "0;1"]]) {
+      const line = changed.items.find((item) => item.id === id);
+      assert.equal(line.path.match(/M/g).length, count);
+      const body = line.path.slice(0, line.flow_path_end);
+      assert.equal(body.match(/M/g).length, 1);
+      assert(body.includes(id === hidden ? "C" : "L"));
+      const overlay = page.locator('[data-flow-line="' + id + '"]');
+      const motion = overlay.locator("animateMotion");
+      assert.equal(await motion.getAttribute("keyPoints"), direction);
+      assert.equal(await motion.getAttribute("path"), body);
+      assert.equal(await overlay.locator(".flow-direction").getAttribute("d"), body);
+      assert.equal(await overlay.locator(".flow-static").getAttribute("d"), body);
+    }
     await page.keyboard.press(mod + "+Shift+z");
     await check(fixed);
     await page.locator("[data-canvas-viewport]").focus();

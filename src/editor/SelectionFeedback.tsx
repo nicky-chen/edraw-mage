@@ -84,31 +84,34 @@ export function RelatedPaths({
   const pulseScale = Math.min(1, Math.max(0.65, (1 + zoom / ACTUAL_SIZE) / 2));
   return (
     <g data-canvas="related-paths" pointerEvents="none" aria-hidden="true" fill="none">
-      {visible.map((line) => (
-        <g key={line.id} data-flow-line={line.id} transform={itemTransform(line, true)}>
-          <path
-            className={play ? (options.color ? "flow-static" : "flow-static stroke-primary") : "stroke-primary"}
-            stroke={play ? options.color : undefined}
-            strokeOpacity={0.85}
-            d={line.path}
-            strokeDasharray={line.stroke_dasharray ?? undefined}
-            strokeWidth={line.stroke_width}
-          />
-          {play && (
-            <FlowPulse
-              options={options}
-              path={line.path}
-              unit={pulseScale / zoom}
-              width={Math.min(line.stroke_width, 1.25 * pulseScale / zoom)}
-              reverse={
-                !!line.begin_arrow &&
-                line.begin_arrow !== "none" &&
-                (!line.end_arrow || line.end_arrow === "none")
-              }
+      {visible.map((line) => {
+        const path = play ? line.path.slice(0, line.flow_path_end) : line.path;
+        return (
+          <g key={line.id} data-flow-line={line.id} transform={itemTransform(line, true)}>
+            <path
+              className={play ? (options.color ? "flow-static" : "flow-static stroke-primary") : "stroke-primary"}
+              stroke={play ? options.color : undefined}
+              strokeOpacity={0.85}
+              d={path}
+              strokeDasharray={line.stroke_dasharray ?? undefined}
+              strokeWidth={line.stroke_width}
             />
-          )}
-        </g>
-      ))}
+            {play && (
+              <FlowPulse
+                options={options}
+                path={path}
+                unit={pulseScale / zoom}
+                width={Math.min(line.stroke_width, 1.25 * pulseScale / zoom)}
+                reverse={
+                  !!line.begin_arrow &&
+                  line.begin_arrow !== "none" &&
+                  (!line.end_arrow || line.end_arrow === "none")
+                }
+              />
+            )}
+          </g>
+        );
+      })}
     </g>
   );
 }

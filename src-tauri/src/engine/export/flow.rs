@@ -63,14 +63,8 @@ pub fn flow_svg(
         let Some(d) = item.path.as_deref() else {
             continue;
         };
-        let mut parts = path::flatten_subpaths(&path::parse(d));
-        let arrows = [item.begin_arrow, item.end_arrow];
-        let extra = arrows
-            .iter()
-            .filter(|a| **a == Some(Arrowhead::Open))
-            .count()
-            * 2;
-        parts.truncate(parts.len().saturating_sub(extra));
+        let body = item.flow_path_end.map_or(d, |end| &d[..end as usize]);
+        let parts = path::flatten_subpaths(&path::parse(body));
         let transform = local_matrix(&item, true).then(&Affine::translate(item.x, item.y));
         let mut segments: Vec<_> = parts
             .iter()
