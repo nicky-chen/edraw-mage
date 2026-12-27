@@ -525,6 +525,11 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 | ArrangeAction::SetCenter { .. }
                 | ArrangeAction::SetRotation { .. }
                 | ArrangeAction::Rotate { .. }
+                | ArrangeAction::PackContainer { .. }
+                | ArrangeAction::BindContents
+                | ArrangeAction::ReleaseContents
+                | ArrangeAction::DetachMember
+                | ArrangeAction::SetAutoMembers { .. }
                 | ArrangeAction::Lock
                 | ArrangeAction::Unlock
                 | ArrangeAction::SetProtection { .. }
@@ -4658,6 +4663,60 @@ mod tests {
         assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
         let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert_eq!(redo.selection.unwrap().ids, [source]);
+    }
+
+    #[test]
+    fn container_history_keeps_the_frame_selected_and_never_redeletes_members() {
+        use crate::commands::edit::handle_element_delete;
+        use crate::engine::dto::DeleteRequest;
+        for cut in [false, true] {
+            let mut state = state_with_rects(3);
+            let elems = &mut state.editor.as_mut().unwrap().doc.pages[0].elements;
+            let Element::Shape(frame) = &mut elems[0] else {
+                panic!()
+            };
+            frame.shape = ShapeKind::Container;
+            frame.base.width = 210.;
+            frame.base.height = 140.;
+            let outer = frame.base.id.clone();
+            for member in &mut elems[1..] {
+                base_mut(member).y = 74.;
+            }
+            select(&mut state, &[0]);
+            let req = || SceneRequest { zoom: 1. };
+            let bound = arrange(&mut state, ArrangeAction::BindContents);
+            assert_eq!(bound.selection.unwrap().bound_members, Some(2));
+            let members = snapshot(&state);
+            let frame_only = |scene: SceneDto| {
+                assert_eq!(scene.selection.unwrap().ids, std::slice::from_ref(&outer));
+            };
+            frame_only(handle_undo(&mut state, req()).unwrap());
+            frame_only(handle_redo(&mut state, req()).unwrap());
+            let released = arrange(&mut state, ArrangeAction::ReleaseContents);
+            assert_eq!(released.selection.unwrap().bound_members, Some(0));
+            frame_only(handle_undo(&mut state, req()).unwrap());
+            assert_eq!(snapshot(&state), members);
+            let delete = |state: &mut EngineState| {
+                handle_element_delete(state, DeleteRequest { zoom: 1. }).unwrap()
+            };
+            let removed = if cut {
+                let scene = clipboard(&mut state, ClipboardAction::Cut);
+                assert_eq!(state.editor.as_ref().unwrap().clipboard.len(), 1);
+                scene
+            } else {
+                delete(&mut state)
+            };
+            assert_eq!(removed.history.as_ref().unwrap().undo[0].count, 1);
+            assert_eq!(removed.items.len(), 2);
+            assert!(snapshot(&state).iter().all(|b| b.container_id.is_none()));
+            frame_only(handle_undo(&mut state, req()).unwrap());
+            assert_eq!(snapshot(&state), members);
+            let redone = handle_redo(&mut state, req()).unwrap();
+            assert!(redone.selection.is_none());
+            let repeated = delete(&mut state);
+            assert_eq!(repeated.history, redone.history);
+            assert_eq!(repeated.items, removed.items);
+        }
     }
 
     #[test]

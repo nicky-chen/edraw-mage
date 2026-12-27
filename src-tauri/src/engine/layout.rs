@@ -475,6 +475,43 @@ pub fn pack_container(
     base.height = ((area.height() + 32.) / (1. - ratio)).max(min_height);
     base.x = area.min_x - horizontal_margin;
     base.y = area.min_y - 16. - if b.flip_v { 0. } else { base.height * ratio };
+    // 适应内容时只收回外框留白，成员的位置保持不动。重新排版时外框与
+    // 成员整体移回纸内，再从这个落点避让外部对象。放不下就保留原布局。
+    if !page.auto_expand {
+        let (w, h) = (page.size.width, page.size.height);
+        if updates.is_empty() {
+            base.width = base.width.min(w);
+            base.height = base.height.min(h);
+            if ratio > 0. {
+                let space = if b.flip_v { h - area.max_y } else { area.min_y };
+                base.height = base.height.min(space / ratio);
+            }
+            if base.width < min_width || base.height < min_height {
+                return empty();
+            }
+        } else if base.width > w || base.height > h {
+            return empty();
+        }
+        let delta = Point::new(
+            base.x.clamp(0., w - base.width) - base.x,
+            base.y.clamp(0., h - base.height) - base.y,
+        );
+        base.translate(delta.x, delta.y);
+        if updates.is_empty() {
+            let body = if ratio > 0. {
+                super::containers::body(base)
+            } else {
+                element_bounds(base)
+            };
+            if !body.contains(area) {
+                return empty();
+            }
+        } else if delta != Point::ZERO {
+            for item in &mut updates {
+                *item = ops::move_element(item, delta.x, delta.y);
+            }
+        }
+    }
     if !updates.is_empty() {
         let Some(delta) = container_offset(page, element_bounds(base), &outside) else {
             return empty();
@@ -498,6 +535,64 @@ pub fn pack_container(
 mod tests {
     use super::*;
     use crate::engine::model::{PageSize, ShapeElement, ShapeKind};
+    #[test]
+    fn fixed_page_keeps_fitted_frames_and_repacked_children_inside_each_corner() {
+        use super::super::geom::element_bounds;
+        let paper = Bounds::from_rect(0., 0., 480., 320.);
+        for x in [2., 286.] {
+            for y in [2., 158.] {
+                let mut page = Page::new(
+                    "test",
+                    PageSize {
+                        width: 480.,
+                        height: 320.,
+                    },
+                );
+                page.auto_expand = false;
+                let frame = ShapeElement::new(x, y, 192., 160., ShapeKind::Container);
+                let ids = vec![frame.base.id.clone()];
+                page.elements.push(Element::Shape(frame));
+                for (dx, dy) in [(6., 27.), (99., 124.)] {
+                    page.elements.push(Element::Shape(ShapeElement::new(
+                        x + dx,
+                        y + dy,
+                        88.,
+                        34.,
+                        ShapeKind::Rectangle,
+                    )));
+                }
+                let before = page.clone();
+                for mode in [
+                    None,
+                    Some(LayoutMode::Grid),
+                    Some(LayoutMode::TreeDown),
+                    Some(LayoutMode::TreeRight),
+                    Some(LayoutMode::Circle),
+                    Some(LayoutMode::Layered),
+                ] {
+                    let change = pack_container(&page, &ids, mode).unwrap();
+                    assert!(!change.is_empty(), "{x} {y} {mode:?}");
+                    ops::apply_elements(&mut page.elements, &change.elements);
+                    let frame = page.elements[0].base();
+                    assert!(paper.contains(element_bounds(frame)));
+                    let body = super::super::containers::body(frame);
+                    for member in &page.elements[1..] {
+                        assert!(body.contains(element_bounds(member.base())));
+                    }
+                    if mode.is_none() {
+                        assert_eq!(page.elements[1..], before.elements[1..]);
+                    }
+                    ops::apply_elements(&mut page.elements, &change.invert().elements);
+                    assert_eq!(page, before);
+                }
+                page.size.width = 195.;
+                assert!(pack_container(&page, &ids, Some(LayoutMode::Grid))
+                    .unwrap()
+                    .is_empty());
+            }
+        }
+    }
+
     #[test]
     fn growing_frame_avoids_external_notes_without_moving_them() {
         use crate::engine::geom::element_bounds;

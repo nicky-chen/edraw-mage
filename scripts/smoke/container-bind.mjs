@@ -97,6 +97,35 @@ try {
     const bound = await fire("arrange", () => item("绑定内部对象").click());
     assert.equal(bound.selection.bound_members, 2);
     assert.equal(bound.history.undo.length, before.history.undo.length + 1);
+    // 绑定仅改成员的归属，撤销、重做都应保留用户选中的外框。
+    const redo = () => key(mod + "+Shift+z", "redo");
+    await p.locator("[data-canvas-viewport]").focus();
+    const unbound = await undo();
+    assert.deepEqual(unbound.selection.ids, [outer]);
+    assert.equal(unbound.selection.bound_members, 0);
+    const rebound = await redo();
+    assert.deepEqual(rebound.selection.ids, [outer]);
+    assert.equal(rebound.selection.bound_members, 2);
+    // 重做删除后不能选中留下的成员，否则再按一次 Delete 会删掉内部图和连线。
+    const removed = await key("Delete", "element_delete");
+    assert.equal(removed.history.undo[0].count, 1);
+    assert.equal(removed.selection, null);
+    assert.deepEqual(removed.items.map((e) => e.id), bound.items.map((e) => e.id).filter((id) => id !== outer));
+    const restoredFrame = await undo();
+    assert.deepEqual(restoredFrame.items, bound.items);
+    assert.deepEqual(restoredFrame.selection.ids, [outer]);
+    assert.equal(restoredFrame.selection.bound_members, 2);
+    const redone = await redo();
+    assert.equal(redone.selection, null);
+    await p.locator("[data-selection]").first().waitFor({ state: "detached" });
+    await p.keyboard.press("Delete");
+    const repeated = await call("scene_get", { zoom: 1 });
+    assert.deepEqual(repeated.items, removed.items);
+    assert.deepEqual(repeated.history, redone.history);
+    const back = await undo();
+    assert.deepEqual(back.items, bound.items);
+    assert.deepEqual(back.selection.ids, [outer]);
+    await p.locator("[data-selection]").first().waitFor();
     // 实际执行页面对齐，框内两层成员和手动分开的内部线保持局部形状，跨框线只移动一端。
     await p
       .locator('[data-ribbon-tab="home"]')
@@ -286,6 +315,10 @@ try {
     await right(-185, -120);
     const released = await fire("arrange", () => item("解除成员绑定 (2)").click());
     assert.equal(released.selection.bound_members, 0);
+    const undoRelease = await undo();
+    assert.deepEqual(undoRelease.selection.ids, [outer]);
+    assert.equal(undoRelease.selection.bound_members, 2);
+    assert.deepEqual((await redo()).selection.ids, [outer]);
     await undo();
     assert.deepEqual(errors, []);
     await p.close();
@@ -338,6 +371,71 @@ try {
     native ? "GPU" : "SVG",
     "嵌套绑定、方向键、拖框、单个脱离、整框解除、撤销、重启、父子去重与副本独立通过",
   );
+  // 右下角的外框在适应内容时不能因补留白越过纸面，网格排版需要整体向内移。
+  await withBridge(join(root, "edge.db"), async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+    const { doc } = await run("doc_new", { title: "贴边容器" });
+    const { page } = await run("page", { action: { kind: "set_auto_expand", enabled: false } });
+    const x = page.width - 194, y = page.height - 162;
+    const add = async (shape, dx, dy, width, height) =>
+      (await run("element_insert", { shape, x: x + dx, y: y + dy, width, height, exact: true })).selection.ids[0];
+    const frame = await add("container", 0, 0, 192, 160);
+    const children = [await add("rectangle", 10, 72, 88, 34), await add("rectangle", 99, 124, 88, 34)];
+    const before = await run("selection_set", { ids: [frame] });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1860, height: 1420 } });
+    p.setDefaultTimeout(6500);
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.id + '"]').click();
+    const paper = p.locator("[data-canvas=page]");
+    await paper.waitFor();
+    if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+    const fire = async (cmd, action) => {
+      const [response] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        action(),
+      ]);
+      assert(response.ok(), await response.text());
+      return response.json();
+    };
+    const item = (name) => p.getByRole("menuitem", { name, exact: true });
+    const key = async (code, cmd) => {
+      await p.locator("[data-canvas-viewport]").focus();
+      return fire(cmd, () => p.keyboard.press(code));
+    };
+    for (const label of ["适应内部对象", "网格"]) {
+      const at = await paper.evaluate((el, pt) => {
+        const q = new DOMPoint(...pt).matrixTransform(el.getScreenCTM());
+        return [q.x, q.y];
+      }, [x + 38, y + 20]);
+      await p.mouse.click(...at, { button: "right" });
+      const menu = item("整理容器 (2)");
+      await menu.focus();
+      await menu.press("ArrowRight");
+      const packed = await fire("arrange", () => item(label).click());
+      const box = get(packed, frame);
+      assert(box.x >= 0 && box.y >= 0);
+      assert(box.x + box.width <= page.width + 1e-6);
+      assert(box.y + box.height <= page.height + 1e-6);
+      assert.deepEqual(packed.selection.ids, [frame]);
+      assert.equal(packed.history.undo.length, before.history.undo.length + 1);
+      for (const id of children) {
+        const child = get(packed, id);
+        assert(child.x >= box.x && child.y >= box.y);
+        assert(child.x + child.width <= box.x + box.width + 1e-6);
+        assert(child.y + child.height <= box.y + box.height + 1e-6);
+        if (label === "适应内部对象") assert.deepEqual(child, get(before, id));
+      }
+      const restored = await key(mod + "+z", "undo");
+      assert.deepEqual(restored.items, before.items);
+      assert.deepEqual(restored.selection.ids, [frame]);
+      const redone = await key(mod + "+Shift+z", "redo");
+      assert.deepEqual(redone.items, packed.items);
+      assert.deepEqual(redone.selection.ids, [frame]);
+      await key(mod + "+z", "undo");
+    }
+    await p.close();
+  });
 } finally {
   await browser.close();
   rmSync(root, { recursive: true, force: true });

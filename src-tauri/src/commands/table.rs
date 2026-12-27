@@ -1068,17 +1068,18 @@ mod tests {
             ["A", "B", "", "D"]
         );
         assert!(deleted.items.iter().all(|i| i.id != first.items[0].id));
+        assert_eq!(deleted.history.as_ref().unwrap().undo[0].count, 2);
+        let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(restored.items, before.items);
         assert_eq!(
-            handle_undo(&mut state, SceneRequest { zoom: 1. })
-                .unwrap()
-                .items,
-            before.items
+            restored.selection.unwrap().ids,
+            [first.items[0].id.clone(), grid.items[3].id.clone()]
         );
+        let redone = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(redone.items, deleted.items);
         assert_eq!(
-            handle_redo(&mut state, SceneRequest { zoom: 1. })
-                .unwrap()
-                .items,
-            deleted.items
+            redone.selection.unwrap().ids,
+            std::slice::from_ref(&grid.items[3].id)
         );
         state.editor.as_mut().unwrap().selection = grid.selection.unwrap().ids;
         let blocked = handle_element_delete(&mut state, DeleteRequest { zoom: 1. }).unwrap();

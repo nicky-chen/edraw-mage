@@ -287,20 +287,24 @@ fn commit_change_record(
     crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
-    // 删除时仅修复引用的连接线没有被删，不计入数量，也不在撤销、重做后被选中。
+    // 删除、剪切时，容器成员、连接线和公式目标只修复引用。撤销后选中实际
+    // 删除的对象和内容被清空的单元格，重做时再由当前页过滤已不存在的对象。
     let targets = match kind {
         HistoryKind::LayerMove => Some(crate::engine::layers::moved_ids(&change)),
         HistoryKind::Delete | HistoryKind::Cut
-            if change
-                .elements
-                .iter()
-                .any(|c| matches!(c.after, Some(Element::Connector(_)))) =>
+            if change.elements.iter().any(|c| c.after.is_some()) =>
         {
             Some(
                 change
                     .elements
                     .iter()
-                    .filter(|c| !matches!(c.after, Some(Element::Connector(_))))
+                    .filter(|c| match (&c.before, &c.after) {
+                        (Some(_), None) => true,
+                        (Some(Element::Shape(old)), Some(Element::Shape(new))) => {
+                            old.table_cell.is_some() && old.text != new.text
+                        }
+                        _ => false,
+                    })
                     .map(|c| c.id.clone())
                     .collect(),
             )
