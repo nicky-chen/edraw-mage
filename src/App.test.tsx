@@ -7722,6 +7722,63 @@ describe("多文档标签条", () => {
     expect(mocks.docOpen).not.toHaveBeenCalled();
   });
 
+  it("启动恢复迟到时，不把已新建的文档换回旧画布", async () => {
+    engine.seed({ title: "旧文件", open: true });
+    const restore = mocks.restoreDocument.getMockImplementation()!;
+    let resume!: () => void;
+    const delay = new Promise<void>((resolve) => { resume = resolve; });
+    mocks.restoreDocument.mockImplementationOnce(async () => {
+      const restored = await restore();
+      await delay;
+      return restored;
+    });
+    render(<App />);
+    await screen.findByRole("tab", { name: "旧文件" });
+    await newDoc();
+    expect(pageTabs()).toHaveLength(2);
+    await act(async () => { resume(); });
+    expect(docTab(2)).toHaveAttribute("aria-selected", "true");
+    expect(pageTabs()).toHaveLength(2);
+    expect(engine.current()).toBe("d2");
+  });
+
+  it("连按 Ctrl+Tab 从上一次请求的标签继续走，跳过还没发出的中间切换", async () => {
+    await newDocs(4);
+    const open = mocks.docOpen.getMockImplementation()!;
+    let resume!: () => void;
+    const delay = new Promise<void>((resolve) => { resume = resolve; });
+    mocks.docOpen.mockImplementationOnce(async (request) => {
+      const opened = await open(request);
+      await delay;
+      return opened;
+    });
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: "Tab", ctrlKey: true });
+    await act(async () => { resume(); });
+    expect(mocks.docOpen.mock.calls.map(([req]) => req.id)).toEqual(["d1", "d3"]);
+    expect(docTab(3)).toHaveAttribute("aria-selected", "true");
+    expect(pageTabs()).toHaveLength(3);
+    expect(engine.current()).toBe("d3");
+  });
+
+  it("连续打开时最后一次失败，标签和画布都停在引擎上一次成功切入的文档", async () => {
+    await newDocs(3);
+    const open = mocks.docOpen.getMockImplementation()!;
+    let resume!: () => void;
+    const delay = new Promise<void>((resolve) => { resume = resolve; });
+    mocks.docOpen.mockImplementationOnce(async (request) => {
+      const opened = await open(request);
+      await delay;
+      return opened;
+    }).mockRejectedValueOnce(new Error("无法读取目标文档"));
+    fireEvent.click(docTab(1));
+    fireEvent.click(docTab(2));
+    await act(async () => { resume(); });
+    expect(engine.current()).toBe("d1");
+    expect(docTab(1)).toHaveAttribute("aria-selected", "true");
+    expect(pageTabs()).toHaveLength(1);
+    expect(screen.getByText(/无法读取目标文档/)).toBeInTheDocument();
+  });
+
   it("每份文档记住自己的视图：切走再切回来，缩放回到原样", async () => {
     // jsdom 没有布局：把视口报成 1000×700，编辑器才会按整页适配
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);

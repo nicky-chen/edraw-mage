@@ -173,7 +173,8 @@ export default function App() {
       const opening = scene ? null : restoring.current;
       const current = opening ? await opening : scene;
       if (seq !== navSeq.current) return false;
-      if (current?.doc.id === id) {
+      // 有其他标签正在切入时，引擎可能已切走。即使点回当前标签，也要显式打开它。
+      if (current?.doc.id === id && !session.openingId()) {
         setCurrentId(id);
         setMountedView(docViews.current[id]);
         // 停在首页时编辑器没挂着，记下 key 只是为了统一；已经在编辑器里看的就是它，换了会白白重挂
@@ -184,13 +185,14 @@ export default function App() {
       const next = await session.openDoc(id, docViews.current[id]?.zoom ?? 1);
       // 场景已经换上了（引擎里它就是当前文档）；只是用户在这期间去了别处，界面就不跟着动
       if (!next) return false;
+      const opened = next.doc.id;
       if (seq === navSeq.current) {
-        setCurrentId(id);
-        setEditorKey(id);
-        setMountedView(docViews.current[id]);
+        setCurrentId(opened);
+        setEditorKey(opened);
+        setMountedView(docViews.current[opened]);
         setView("editor");
       }
-      return true;
+      return opened === id;
     },
     [scene, view, session],
   );
@@ -315,13 +317,15 @@ export default function App() {
     [currentId],
   );
 
+  const openingId = session.openingId;
   const stepDocument = useCallback((delta: -1 | 1) => {
-    const at = orderedTabs.findIndex((doc) => doc.id === currentId);
+    const from = openingId() ?? currentId;
+    const at = orderedTabs.findIndex((doc) => doc.id === from);
     const count = orderedTabs.length;
     if (!count) return;
     const index = at < 0 ? (delta === 1 ? 0 : count - 1) : (at + delta + count) % count;
     void showDoc(orderedTabs[index].id);
-  }, [currentId, orderedTabs, showDoc]);
+  }, [currentId, openingId, orderedTabs, showDoc]);
 
   /**
    * 标签快捷键：Ctrl / Cmd + W 关当前标签，Ctrl + Tab / Ctrl + Shift + Tab 在标签之间切换。

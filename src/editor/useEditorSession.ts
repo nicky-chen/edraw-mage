@@ -116,6 +116,16 @@ function gestureFrame(x: number, y: number, zoom: number, mods: GestureModifiers
  *  外壳只管「当前在哪一份、停在首页还是编辑器」。 */
 export function useEditorSession() {
   const [scene, setScene] = useState<SceneDto | null>(null);
+  // 引擎只有一个编辑器。连续点标签时串行切换，跳过尚未发出的中间目标。
+  const opening = useRef<{ id: string; request?: ReturnType<typeof docOpen> } | null>(null);
+  const openingId = useCallback(() => opening.current?.id, []);
+  const documentEpoch = useRef(0);
+  const docsSeq = useRef(0);
+  const beginDocument = useCallback(() => {
+    opening.current = null;
+    documentEpoch.current += 1;
+    docsSeq.current += 1;
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [themes, setThemes] = useState<ThemeSummary[]>([]);
   const [symbols, setSymbols] = useState<SymbolGroup[]>([]);
@@ -189,7 +199,9 @@ export function useEditorSession() {
     mode?: "latest" | "history",
   ) => {
     const seq = ++requestSeq.current;
-    const stale = () => (mode !== undefined && seq !== requestSeq.current)
+    const docEpoch = documentEpoch.current;
+    const stale = () => docEpoch !== documentEpoch.current
+      || (mode !== undefined && seq !== requestSeq.current)
       || (epoch !== undefined && epoch !== gestureEpoch.current);
     try {
       const next = await action();
@@ -220,10 +232,11 @@ export function useEditorSession() {
    */
   const createFromTemplate = useCallback(async (req: NewFromTemplateRequest) => {
     const next = await newDocFromTemplate(req);
+    beginDocument();
     setScene(next);
     setError(null);
     return next;
-  }, []);
+  }, [beginDocument]);
   const idleScene = useRef<SceneDto | null>(null);
   useLayoutEffect(() => {
     idleScene.current = scene?.scene_key && !scene.gesture_token ? scene : null;
@@ -446,11 +459,14 @@ export function useEditorSession() {
   );
   /** 启动时读回上次自动保存的文档；有草稿才替换场景。 */
   const restore = useCallback(async () => {
+    const epoch = documentEpoch.current;
     try {
       const scene = await restoreDocument();
+      if (epoch !== documentEpoch.current) return null;
       if (scene) setScene(scene);
       return scene;
     } catch (err) {
+      if (epoch !== documentEpoch.current) return null;
       setError(err instanceof IpcError ? err.message : String(err));
       return null;
     }
@@ -607,10 +623,11 @@ export function useEditorSession() {
   const inGesture = useCallback(() => appliedPoint.current !== null, []);
 
   const close = useCallback(() => {
+    beginDocument();
     setScene(null);
     setError(null);
     dropGesture();
-  }, [dropGesture]);
+  }, [beginDocument, dropGesture]);
 
   /** 收起错误横幅（下一次命令失败会重新报错）。 */
   const clearError = useCallback(() => setError(null), []);
@@ -621,10 +638,12 @@ export function useEditorSession() {
   // ---- 多文档：标签条的数据、切文档 / 关文档 -------------------------------------------------
   /** 取回文档列表（标签条与「打开」对话框的数据）：失败进 `error`，列表保持上一份。 */
   const refreshDocs = useCallback(async () => {
+    const seq = ++docsSeq.current;
     try {
-      setDocs(await docList());
+      const list = await docList();
+      if (seq === docsSeq.current) setDocs(list);
     } catch (err) {
-      setError(err instanceof IpcError ? err.message : String(err));
+      if (seq === docsSeq.current) setError(err instanceof IpcError ? err.message : String(err));
     }
   }, []);
 
@@ -634,27 +653,38 @@ export function useEditorSession() {
    */
   const adoptScene = useCallback(
     (next: SceneDto | null, nextDocs?: DocumentMeta[]) => {
+      beginDocument();
       dropGesture();
       setScene(next);
       setError(null);
       if (nextDocs) setDocs(nextDocs);
     },
-    [dropGesture],
+    [beginDocument, dropGesture],
   );
 
   /**
-   * 切到（或重新打开）一份文档：场景与文档列表一起换上。失败进 `error`、返回 null，现场不动。
+   * 切到（或重新打开）一份文档：失败保留最后成功切入的场景，未切换时返回 null。
    * `zoom` 是这份文档要用的缩放（手柄位置按它算）。
    */
   const openDoc = useCallback(
     async (id: string, zoom: number) => {
+      const intent = { id, request: opening.current?.request };
+      opening.current = intent;
+      // 等待前一次切换落定。若这次失败，界面也应显示引擎最后成功打开的文档。
+      const previous = intent.request ? await intent.request.catch(() => null) : null;
+      if (opening.current !== intent) return null;
       try {
-        const { scene: next, docs: list } = await docOpen({ id, zoom });
+        intent.request = docOpen({ id, zoom });
+        const { scene: next, docs: list } = await intent.request;
+        if (opening.current !== intent) return null;
         adoptScene(next, list);
         return next;
       } catch (err) {
+        if (opening.current !== intent) return null;
+        if (previous) adoptScene(previous.scene, previous.docs);
+        else opening.current = null;
         setError(err instanceof IpcError ? err.message : String(err));
-        return null;
+        return previous?.scene ?? null;
       }
     },
     [adoptScene],
@@ -670,7 +700,10 @@ export function useEditorSession() {
       try {
         const result = await docClose({ id, zoom, ...(successor ? { successor_id: successor } : {}) });
         if (result.scene || sceneIdRef.current === id) adoptScene(result.scene, result.docs);
-        else setDocs(result.docs);
+        else {
+          docsSeq.current += 1;
+          setDocs(result.docs);
+        }
         return result;
       } catch (err) {
         setError(err instanceof IpcError ? err.message : String(err));
@@ -687,6 +720,7 @@ export function useEditorSession() {
   const createDoc = useCallback(
     (req?: NewDocRequest) => {
       // 新文档一来就占住编辑器：不留上一份的场景，免得新文档的场景到之前画的是它
+      beginDocument();
       dropGesture();
       setScene(null);
       return createDocRequest(req).then(async (next) => {
@@ -694,7 +728,7 @@ export function useEditorSession() {
         return next;
       });
     },
-    [createDocRequest, dropGesture, refreshDocs],
+    [beginDocument, createDocRequest, dropGesture, refreshDocs],
   );
 
   /** 对外的「从模板新建」：上面的实现不动它，这里加一步——建完顺手刷新文档列表，新文档随即出现在标签条上。 */
@@ -758,6 +792,7 @@ export function useEditorSession() {
     loadFonts,
     restore,
     docs,
+    openingId,
     openDoc,
     closeDoc,
     refreshDocs,

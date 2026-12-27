@@ -89,6 +89,56 @@ try {
     assert.deepEqual(errors, []);
     console.log("窄窗滚动、标签右键、后台改名、拷贝名称、另存为、副本、关闭各范围与回首页通过");
   });
+  // B 已被引擎打开，但场景仍在传输。快速点回 A 或切到 C 时不能用迟到的 B 覆盖当前画布。
+  await withBridge(":memory:", async (call, url) => {
+    const ids = {};
+    for (const title of ["甲", "乙", "丙"]) {
+      const created = await call("doc_new", { title });
+      ids[title] = created.doc.id;
+      await call("page", { action: { kind: "rename", index: 0, name: "页面" + title }, zoom: 1 });
+    }
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1200, height: 800 } });
+    p.setDefaultTimeout(6000);
+    await p.goto(url);
+    const tab = (title) => p.locator('[data-doc-id="' + ids[title] + '"]');
+    const page = p.locator('[data-page-tab="0"]');
+    await tab("甲").click();
+    await page.waitFor();
+    // 从甲改选丙、点回当前标签、最后一次打开失败而停留在已打开的乙。
+    for (const [from, dest, expected] of [["甲", "丙", "丙"], ["丙", "丙", "丙"], ["丙", "甲", "乙"]]) {
+      assert.equal(await tab(from).getAttribute("aria-selected"), "true");
+      let release, loaded;
+      const paused = new Promise((resolve) => { release = resolve; });
+      const ready = new Promise((resolve) => { loaded = resolve; });
+      await p.route("**/ipc/doc_open", async (route) => {
+        const response = await route.fetch();
+        loaded();
+        await paused;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      const late = p.waitForResponse((r) =>
+        r.url().endsWith("/ipc/doc_open") && r.request().postDataJSON().req.id === ids["乙"]);
+      await tab("乙").click();
+      await ready;
+      if (expected !== dest) {
+        await p.route("**/ipc/doc_open", (route) => route.fulfill({
+          status: 400,
+          json: { code: "not_found", message: "无法读取目标文档" },
+        }), { times: 1 });
+      }
+      const latest = p.waitForResponse((r) =>
+        r.url().endsWith("/ipc/doc_open") && r.request().postDataJSON().req.id === ids[dest]);
+      await tab(dest).click();
+      release();
+      assert((await late).ok());
+      assert.equal((await latest).ok(), expected === dest);
+      await p.getByRole("tab", { name: "页面" + expected, exact: true }).waitFor();
+      assert.equal(await tab(expected).getAttribute("aria-selected"), "true");
+      assert.equal(await page.getAttribute("aria-label"), "页面" + expected);
+      assert.equal((await call("scene_get", { zoom: 1 })).doc.id, ids[expected]);
+    }
+    await p.close();
+  });
   const orderDb = join(root, "order.db");
   const order = [];
   const openTabs = async (url, ids) => {
