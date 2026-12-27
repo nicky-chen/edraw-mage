@@ -24,10 +24,16 @@ try {
       page.setDefaultTimeout(6000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
+      const gpu = process.env.EM_NATIVE === "1"
+        ? page.locator('canvas[data-native-canvas="gpu"][data-current="true"]')
+        : null;
       const open = async () => {
+        // 等选择或窗口变化后的原生帧落定，避免重载打断 WebKit 在途的绘图请求。
+        if (page.url() !== "about:blank") await gpu?.waitFor();
         await page.goto(url);
         await page.locator('[data-doc-id="' + doc.id + '"]').click();
         await page.locator("[data-canvas-viewport]").waitFor();
+        await gpu?.waitFor();
       };
       await open();
       const dialog = page.getByRole("dialog", { name: t.flowSettings.title });
