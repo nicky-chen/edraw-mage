@@ -2092,6 +2092,74 @@ pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
     })
 }
 
+/// 位置引用可能把未选中的图形一起带走。只在起拖或提交坐标时试算四向
+/// 行程，预览和最终落点共用同一个范围。工作表按引用链求值，不扩充选区。
+pub(crate) fn page_movement_limits(
+    page: &Page,
+    elements: &[Element],
+    area: Bounds,
+) -> Option<Bounds> {
+    let mut limits = movement_limits(elements, area)?;
+    let linked: Vec<_> = page
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e, Element::Shape(s) if s.sheet_formulas.is_some()))
+        .collect();
+    if linked.is_empty() {
+        return Some(limits);
+    }
+    let ids: HashSet<_> = elements.iter().map(|e| e.base().id.as_str()).collect();
+    if !linked
+        .iter()
+        .any(|(_, e)| super::symbol_sheet::references(e, &ids))
+    {
+        return Some(limits);
+    }
+    let axes: HashMap<_, _> = elements
+        .iter()
+        .zip(movement_axes(elements))
+        .map(|(e, axes)| (e.base().id.as_str(), axes))
+        .collect();
+    let mut trial = page.clone();
+    let mut limit = |delta: Point| {
+        if delta == Point::ZERO {
+            return 1.;
+        }
+        for (e, old) in trial.elements.iter_mut().zip(&page.elements) {
+            let Element::Shape(s) = e else { continue };
+            let Element::Shape(original) = old else {
+                continue;
+            };
+            if original.sheet_formulas.is_some() {
+                s.clone_from(original);
+            }
+            if let Some([x, y]) = axes.get(original.base.id.as_str()) {
+                s.base.x = original.base.x + if *x { delta.x } else { 0. };
+                s.base.y = original.base.y + if *y { delta.y } else { 0. };
+            }
+        }
+        super::symbol_sheet::sync_frame(&mut trial, &page.elements);
+        linked
+            .iter()
+            .map(|(i, old)| {
+                super::geom::resize::resize_fraction(
+                    element_bounds(old.base()),
+                    element_bounds(trial.elements[*i].base()),
+                    area,
+                    true,
+                )
+                .x
+            })
+            .fold(1., f64::min)
+    };
+    limits.min_x *= limit(Point::new(limits.min_x, 0.));
+    limits.max_x *= limit(Point::new(limits.max_x, 0.));
+    limits.min_y *= limit(Point::new(0., limits.min_y));
+    limits.max_y *= limit(Point::new(0., limits.max_y));
+    Some(limits)
+}
+
 /// 即时预览只有一次整体平移。不同对象的可动方向不同时，该轴只显示引擎返回的
 /// 真实位置，不能先带动锁定成员再回弹。与最终落点的边界分开，避免限制可动成员。
 pub(crate) fn preview_pointer(
@@ -2178,7 +2246,7 @@ pub fn position_elements(
     let selected = super::containers::with_contents(page, selected);
     let Point { x: dx, y: dy } = limit_translation(
         Point::new(dx, dy),
-        frame.and_then(|area| movement_limits(&selected, area)),
+        frame.and_then(|area| page_movement_limits(page, &selected, area)),
     );
     let moved: Vec<Element> = selected
         .iter()

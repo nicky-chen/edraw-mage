@@ -627,16 +627,14 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     } else {
                         (originals, axes)
                     };
+                    let page = active_page(editor)?;
                     if copy {
-                        containers = crate::engine::containers::DropPlan::build(
-                            active_page(editor)?,
-                            &originals,
-                            true,
-                        );
+                        containers =
+                            crate::engine::containers::DropPlan::build(page, &originals, true);
                     }
-                    let bounds =
-                        ops::move_snap_bounds(&presented(active_page(editor)?, &originals), &axes);
-                    let limits = frame.and_then(|area| ops::movement_limits(&originals, area));
+                    let bounds = ops::move_snap_bounds(&presented(page, &originals), &axes);
+                    let limits =
+                        frame.and_then(|area| ops::page_movement_limits(page, &originals, area));
                     let preview_pointer = ops::preview_pointer(point, limits, &axes);
                     bounds.map(|bounds| Gesture::Move {
                         preview_pointer,

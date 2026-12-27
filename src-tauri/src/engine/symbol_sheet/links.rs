@@ -567,6 +567,25 @@ mod tests {
         value(shape(page, i).unwrap(), key).unwrap()
     }
     #[test]
+    fn movement_limits_include_followers_and_preserve_the_other_axis() {
+        use crate::engine::geom::Bounds;
+        let p = change(&fixture(), 1, "GPinX", "=Sheet.101!GPinX+230").unwrap();
+        let p = change(&p, 2, "GPinX", "=Sheet.102!GPinX+230").unwrap();
+        let source = &p.elements[..1];
+        let area = Bounds::from_rect(20., 20., 660., 360.);
+        let limits = ops::page_movement_limits(&p, source, area).unwrap();
+        assert!((limits.max_x - 20.).abs() < 1e-8);
+        assert_eq!(
+            (limits.min_x, limits.min_y, limits.max_y),
+            (-80., -80., 240.)
+        );
+        let outside = Bounds::from_rect(20., 20., 600., 360.);
+        let limits = ops::page_movement_limits(&p, source, outside).unwrap();
+        assert_eq!((limits.min_x, limits.max_x), (-80., 0.));
+        assert_eq!(get(&p, 2, "GPinX"), 610.);
+    }
+
+    #[test]
     fn geometry_and_port_chains_track_actual_lengths_and_distinct_cells() {
         let p = change(&fixture(), 1, "Geometry1.1.Y", "=Sheet.101!Height/2").unwrap();
         let p = change(&p, 1, "CPoints.Pt5.X", "=Geometry1.1.Y + 5").unwrap();

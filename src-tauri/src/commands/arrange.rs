@@ -1033,7 +1033,7 @@ fn plan_arrange(
         }
         ArrangeAction::Nudge { dx, dy, target } => {
             let limits = arrangement_page_bounds(page, target.unwrap_or_default())?
-                .and_then(|area| ops::movement_limits(&movable, area));
+                .and_then(|area| ops::page_movement_limits(page, &movable, area));
             let Point { x: dx, y: dy } = ops::limit_translation(Point::new(dx, dy), limits);
             // 仅选连接线时方向键精确平移，微调距离通常小于吸附半径，不自动吸回。
             let only_wires = movable.iter().all(|e| matches!(e, Element::Connector(_)));
