@@ -1530,9 +1530,12 @@ try {
       await linePanel.getByRole("tab",{name:"阴影",exact:true}).click();
       const shadowPanel=p.locator('[data-style-tab="shadow"]');
       const xOffset=shadowPanel.getByRole("slider",{name:"X 偏移"});
+      assert(await xOffset.isDisabled());
+      const presetShadow = await editStyle(shadowPanel.getByRole("button",{name:"右下阴影",exact:true}));
       const shadowChange=p.waitForResponse(r=>r.url().endsWith("/element_style_set"));
       await xOffset.press("Home");
       assert.equal((await (await shadowChange).json()).items[0].shadow.offset_x,-200);
+      assert.deepEqual((await revertStyle()).shadow,presetShadow.shadow);
       assert.deepEqual((await revertStyle()).shadow,orig.shadow);
       await p.locator('[data-editor-panel="style"]').getByRole("tab",{name:"填充",exact:true}).click();
       console.log("色板、图钉、线条二级菜单、面板与撤销通过");

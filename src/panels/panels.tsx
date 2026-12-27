@@ -26,7 +26,6 @@ import { useImageAsset } from "@/lib/imageSources";
 import {
   selectedShadow,
   offsetToPolar,
-  polarToOffset,
   shadowKindOf,
   withShadowKind,
 } from "@/lib/shadowKinds";
@@ -40,7 +39,6 @@ import {
   type Shortcut,
 } from "@/lib/shortcuts";
 import { selectionCaps, styleCaps } from "@/lib/selectionCaps";
-import { SHADOW_PRESETS, shadowPresetPatch } from "@/lib/shadowPresets";
 import {
   LINE_WIDTHS,
   STANDARD_COLORS,
@@ -51,6 +49,7 @@ import {
 } from "@/lib/styleOptions";
 import type { Arrowhead } from "@/lib/types/bindings/Arrowhead";
 import type { Fill } from "@/lib/types/bindings/Fill";
+import type { ShadowEdit } from "@/lib/types/bindings/ShadowEdit";
 import type { Shadow } from "@/lib/types/bindings/Shadow";
 import type { ShadowPatch } from "@/lib/types/bindings/ShadowPatch";
 import type { StrokePatch } from "@/lib/types/bindings/StrokePatch";
@@ -415,7 +414,7 @@ function LineTab() {
       ? (scene?.custom_ports ?? []).filter((dot) => dot.element === focus.id).length
       : 0;
   const { setStyle } = useEditorActions();
-  const { arrows, canStyleConnector, connectorKind, stroke, mixed } = styleSelection(sel);
+  const { arrows, canStyleConnector, connectorKind, flowAnimation, stroke, mixed } = styleSelection(sel);
   const kindSection =
     arrows ? (
       <Section title={t("panel.lineKind")}>
@@ -457,6 +456,19 @@ function LineTab() {
         onChange={patchStroke}
         onArrowChange={setArrow}
       />
+      {arrows && (
+        <label className="mt-3 flex items-center gap-2 text-menu">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            disabled={!canStyleConnector}
+            ref={node => { if (node) node.indeterminate = flowAnimation === null; }}
+            checked={flowAnimation === true}
+            onChange={() => setStyle(styleChange({flow_animation: flowAnimation !== true}))}
+          />
+          {t("panel.lineFlow")}
+        </label>
+      )}
       {kindSection}
       {portCount > 0 && focus && (
         <Section title={t("ports.section")}>
@@ -479,109 +491,60 @@ const SHADOW_OFFSET_MAX = 200;
 const SHADOW_DISTANCE_MAX = 200;
 const SHADOW_ANGLE_MAX = 359;
 
-/** 第一个阴影预置（右下阴影）的五个值：没有阴影时自定义从它起步。 */
-const FIRST_PRESET: Shadow = (() => {
-  const first = shadowPresetPatch(SHADOW_PRESETS[0].id);
-  return first.kind === "set"
-    ? first
-    : { color: "", opacity: 1, blur: 0, offset_x: 0, offset_y: 0, shadow_kind: "outer" };
-})();
+/** 无阴影时展示禁用的参数。预置与位置仍可开启阴影。 */
+const INACTIVE_SHADOW: Shadow = {
+  color: "", opacity: 0.13, blur: 3, offset_x: 0, offset_y: 0,
+};
 
-/**
- * 阴影页签：种类、预置和自定义（颜色、透明度、大小、模糊，偏移按种类给——向外投影是
- * X / Y 偏移，内阴影 / 透视阴影是距离 + 角度）。
- */
 function ShadowTab() {
   const { t } = useTranslation();
-  const { sel, caps, setShadow,themeColors } = usePanelStyle();
-  const {focus,shadow,mixed,kindMixed,sizeMixed} = selectedShadow(sel);
+  const { sel, caps, setShadow, themeColors } = usePanelStyle();
+  const { focus, shadow, sample, mixed, kindMixed, fields } = selectedShadow(sel);
   const { setStyle } = useEditorActions();
   const off = !caps.shadow;
-  const kind = shadowKindOf(shadow);
-  // 没有阴影时在「右下阴影」的基础上改：动任何一个自定义项都会得到一个阴影
-  const base: Shadow = shadow ?? FIRST_PRESET;
-  const edit = (patch: Partial<Shadow>) => setShadow({ kind: "set", ...base, ...patch });
+  const disabled = off || !sample;
+  const base = sample ?? INACTIVE_SHADOW;
   const polar = offsetToPolar(base.offset_x, base.offset_y);
-  const editPolar = (patch: { distance?: number; angle?: number }) =>
-    edit(
-      polarToOffset(
-        patch.distance ?? polar.distance,
-        patch.angle ?? polar.angle,
-      ),
-    );
+  const edit = (shadow_edit: ShadowEdit) => setStyle(styleChange({ shadow_edit }));
   return (
     <>
-      <Section title={t("panel.shadowKind")}>
-        <ShadowKindChoices
-          value={kindMixed || !shadow ? null : kind}
-          disabled={off}
-          onPick={(next) => setShadow(withShadowKind(shadow, next))}
-        />
-      </Section>
       <Section title={t("panel.shadowPresets")}>
         <ShadowChoices value={shadow} mixed={mixed} disabled={off} onPick={setShadow} compact className="justify-between px-0" />
       </Section>
-      <Section title={t("panel.customShadow")}>
-        <div className={cn("flex flex-col gap-3", off && "pointer-events-none opacity-60")}>
-          <fieldset disabled={off} key={focus?.id} className="min-w-0 px-1">
-            <PropertyColor color={base.color} themeColors={themeColors} onPick={color=>edit({color})}/>
-            <PropertyPercent label={t("ribbon.style.transparency")} value={toTransparency(base.opacity)} onCommit={percent=>edit({opacity:toOpacity(percent)})}/>
-            <PropertyPercent
-              label={t("panel.shadowSize")}
-              value={round2(base.size ?? 100)}
-              min={1}
-              max={200}
-              mixed={sizeMixed}
-              onCommit={size => sel.count > 1 ? setStyle(styleChange({shadow_size:size})) : edit({size})}
-            />
-            <PropertyPercent
-              label={t("panel.blur")}
-              value={round2(base.blur)}
-              min={0}
-              max={SHADOW_BLUR_MAX}
-              suffix="pt"
-              onCommit={(blur) => edit({ blur })}
-            />
-            <PropertyPercent
-              label={t("panel.shadowAngle")}
-              value={round2(polar.angle)}
-              min={0}
-              max={SHADOW_ANGLE_MAX}
-              suffix="°"
-              onCommit={(angle) => editPolar({ angle })}
-            />
-            {kind === "outer" ? (
-              <>
-                <PropertyPercent
-                  label={t("panel.offsetX")}
-                  value={round2(base.offset_x)}
-                  min={-SHADOW_OFFSET_MAX}
-                  max={SHADOW_OFFSET_MAX}
-                  suffix="pt"
-                  onCommit={(offset_x) => edit({ offset_x })}
-                />
-                <PropertyPercent
-                  label={t("panel.offsetY")}
-                  value={round2(base.offset_y)}
-                  min={-SHADOW_OFFSET_MAX}
-                  max={SHADOW_OFFSET_MAX}
-                  suffix="pt"
-                  onCommit={(offset_y) => edit({ offset_y })}
-                />
-              </>
-            ) : (
-                <PropertyPercent
-                  label={t("panel.shadowDistance")}
-                  value={round2(polar.distance)}
-                  min={0}
-                  max={SHADOW_DISTANCE_MAX}
-                  suffix="pt"
-                  onCommit={(distance) => editPolar({ distance })}
-                />
-            )}
-          </fieldset>
-        </div>
+      <Section title={t("panel.shadowKind")}>
+        <ShadowKindChoices
+          value={kindMixed || !shadow ? null : shadowKindOf(shadow)}
+          disabled={off}
+          onPick={(next) => mixed ? edit({kind: "position", value: next}) : setShadow(withShadowKind(shadow, next))}
+        />
       </Section>
+      <fieldset disabled={disabled} key={focus?.id} className="mt-4 min-w-0 px-1 disabled:opacity-60">
+        <PropertyColor color={base.color} mixed={fields.color} themeColors={themeColors}
+          onPick={value => edit({kind: "color", value})} />
+        <PropertyPercent label={t("ribbon.style.transparency")} value={toTransparency(base.opacity)}
+          mixed={fields.opacity} onCommit={percent => edit({kind: "opacity", value: toOpacity(percent)})} />
+        <PropertyPercent label={t("panel.shadowSize")} value={round2(base.size ?? 100)}
+          min={1} max={200} mixed={fields.size} onCommit={value => edit({kind: "size", value})} />
+        <PropertyPercent label={t("panel.blur")} value={round2(base.blur)} max={SHADOW_BLUR_MAX}
+          suffix="pt" mixed={fields.blur} onCommit={value => edit({kind: "blur", value})} />
+        <PropertyPercent label={t("panel.shadowAngle")} value={round2(polar.angle)}
+          max={SHADOW_ANGLE_MAX} suffix="°" mixed={fields.angle} onCommit={value => edit({kind: "angle", value})} />
+        {(kindMixed || shadowKindOf(base) === "outer") && (
+          <>
+            <PropertyPercent label={t("panel.offsetX")} value={round2(base.offset_x)}
+              min={-SHADOW_OFFSET_MAX} max={SHADOW_OFFSET_MAX} suffix="pt" mixed={fields.x}
+              onCommit={value => edit({kind: "offset_x", value})} />
+            <PropertyPercent label={t("panel.offsetY")} value={round2(base.offset_y)}
+              min={-SHADOW_OFFSET_MAX} max={SHADOW_OFFSET_MAX} suffix="pt" mixed={fields.y}
+              onCommit={value => edit({kind: "offset_y", value})} />
+          </>
+        )}
+        {(kindMixed || shadowKindOf(base) !== "outer") && (
+          <PropertyPercent label={t("panel.shadowDistance")} value={round2(polar.distance)}
+            max={SHADOW_DISTANCE_MAX} suffix="pt" mixed={fields.distance}
+            onCommit={value => edit({kind: "distance", value})} />
+        )}
+      </fieldset>
     </>
   );
 }

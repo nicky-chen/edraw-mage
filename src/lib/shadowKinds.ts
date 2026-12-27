@@ -75,11 +75,25 @@ export function selectedShadow(sel: SelectionCaps) {
   const targets = styleSelection(sel).shadows;
   const focus = targets.at(-1);
   const shadow = focus?.shadow ?? null;
+  const present = targets.flatMap(item => item.shadow ? [item.shadow] : []);
+  const sample = present.at(-1);
+  const differs = (read: (s: Shadow) => number | string) =>
+    !!sample && (present.length !== targets.length || present.some(s => read(s) !== read(sample)));
   return {
     shadow,
     focus,
     mixed: targets.some((item) => !sameShadow(item.shadow ?? null, shadow)),
-    sizeMixed: targets.some(item => (item.shadow?.size ?? 100) !== (shadow?.size ?? 100)),
+    sample,
+    fields: {
+      size: differs(s => s.size ?? 100),
+      color: differs(s => s.color.toLowerCase()),
+      opacity: differs(s => s.opacity),
+      blur: differs(s => s.blur),
+      x: differs(s => s.offset_x),
+      y: differs(s => s.offset_y),
+      angle: differs(s => offsetToPolar(s.offset_x, s.offset_y).angle.toFixed(2)),
+      distance: differs(s => Math.hypot(s.offset_x, s.offset_y).toFixed(2)),
+    },
     kindMixed: targets.some((item) => !sameShadowKind(item.shadow ?? null, shadow)),
   };
 }

@@ -1317,7 +1317,41 @@ export function LineEditor({
             mixed={mixed?.radius} max={100} suffix="pt" onCommit={corner_radius => stroke({corner_radius})} />
         </>
       )}
-      {arrows !== undefined && (
+      {arrows && panel && (["begin", "end"] as const).map((end) => {
+        const kind = arrows[end];
+        const scale = arrows.scales ? arrows.scales[end]
+          : value?.[end === "begin" ? "begin_arrow_scale" : "end_arrow_scale"] ?? value?.arrow_scale ?? 1;
+        const typeLabel = t(end === "begin" ? "panel.startType" : "panel.endType");
+        const sizeLabel = t(end === "begin" ? "panel.startSize" : "panel.endSize");
+        const field = end === "begin" ? "begin_arrow_scale" : "end_arrow_scale";
+        return (
+          <fieldset key={end} disabled={off || arrowsDisabled} className="min-w-0 space-y-2 text-menu disabled:opacity-60">
+            <label className="flex items-center justify-between gap-2">
+              <span className="shrink-0">{typeLabel}</span>
+              <span className="flex h-7 w-32 min-w-0 items-center gap-1 rounded-md border border-border pl-1 focus-within:border-primary">
+                {kind && <ArrowGlyph kind={kind} end={end} />}
+                <select aria-label={typeLabel} value={kind ?? ""}
+                  className="h-full min-w-0 flex-1 bg-transparent"
+                  onChange={event => onArrowChange?.(end, event.target.value as Arrowhead)}>
+                  {kind === null && <option value="" disabled>—</option>}
+                  {ARROWHEADS.map(arrow => <option key={arrow.value} value={arrow.value}>{t(`panel.option.arrow.${arrow.id}`)}</option>)}
+                </select>
+              </span>
+            </label>
+            <label className="flex items-center justify-between gap-2">
+              <span className="shrink-0">{sizeLabel}</span>
+              <select aria-label={sizeLabel} value={scale ?? ""}
+                className="h-7 w-32 min-w-0 rounded-md border border-border bg-background px-1 tabular-nums focus:border-primary"
+                onChange={event => stroke({ [field]: Number(event.target.value) })}>
+                {scale === null ? <option value="" disabled>—</option>
+                  : !ARROW_SCALES.some(v => v === scale) && <option value={scale}>{round2(scale * 100)}%</option>}
+                {ARROW_SCALES.map(v => <option key={v} value={v}>{v * 100}%</option>)}
+              </select>
+            </label>
+          </fieldset>
+        );
+      })}
+      {!panel && arrows !== undefined && (
         <>
           <Caption>{t("ribbon.style.beginArrow")}</Caption>
           <ChoiceGroup

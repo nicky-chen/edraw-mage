@@ -84,6 +84,7 @@ import {
   type ViewSettings,
 } from "@/lib/editorActions";
 import { ImageBatch } from "./ImageBatch";
+import { selectedShadow } from "@/lib/shadowKinds";
 import { allowsStyle, canEditText, clipboardCaps, editableImages, selectionCaps } from "@/lib/selectionCaps";
 import { tableSize } from "@/lib/tableSizes";
 import { parseLastUsedStyle } from "@/lib/styleOptions";
@@ -772,8 +773,12 @@ export function EditorView({
         return;
       } // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) {
-        return;
+      if (target instanceof Element && target.closest("input, textarea, [contenteditable], [data-style-tab] select")) {
+        // 参数选择器保留本地的方向键、空格和删除键，已提交的改动由画布历史撤销。
+        const control = target.closest('[data-style-tab] :is(select,input[type="checkbox"],input[type="range"])');
+        const history = control && (matchesEditorShortcut(event, "undo", isMacPlatform())
+          || matchesEditorShortcut(event, "redo", isMacPlatform()) || looseShortcut(event, "redoAlt"));
+        if (!history) return;
       }
       // 焦点落在图层浮窗里的按键归浮窗（Esc 关它、改名输入框自己收尾），不落到画布的快捷键上；
       // 浮窗开着、焦点在画布上时照常——它是非模态的
@@ -1569,7 +1574,14 @@ export function EditorView({
     setFocusMode,
     pageNav,
     setPageNav,
-    setStyle: (req) => void session.setStyle(req, zoom),
+    setStyle: (req) => {
+      const result = session.setStyle(req, zoom);
+      if (req.shadow_edit) void result.then(next => {
+        if (!next) return;
+        const { sample } = selectedShadow(selectionCaps(next));
+        if (sample) rememberLastUsed({ shadow: { kind: "set", ...sample } });
+      });
+    },
     setTextStyle: (patch) => {
       const caps = selectionCaps(scene);
       if (caps.items.some((item) => allowsStyle(item, caps.count, "text")))

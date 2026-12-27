@@ -38,7 +38,15 @@ export function usePageFlow(scene: SceneDto | null) {
   return [paused, setPaused] as const;
 }
 
+/** 文档内开启的线始终跟随当前渲染项。临时预览在下方排除这些线，避免叠加。 */
+export function ConnectorFlow({ scene, zoom }: { scene: SceneDto; zoom: number }) {
+  const ids = scene.items.filter(item => item.flow_animation && item.stroke_width > 0 && item.stroke_opacity > 0)
+    .map(item => item.id);
+  return ids.length ? <RelatedPaths scene={scene} zoom={zoom} idsOverride={ids} play persistent /> : null;
+}
+
 export function RelatedPaths({
+  persistent = false,
   scene,
   all,
   play,
@@ -50,6 +58,7 @@ export function RelatedPaths({
   play?: boolean;
   zoom?: number;
   idsOverride?: string[];
+  persistent?: boolean;
 }) {
   const options = useEditorActions().view.flowOptions ?? defaultFlow;
   if (play && !idsOverride && options.trigger === "selection" && !scene.selection) return null;
@@ -71,9 +80,9 @@ export function RelatedPaths({
     <g data-canvas="related-paths" pointerEvents="none" aria-hidden="true" fill="none">
       {scene.items.map(
         (line) =>
-          ids.has(line.id) &&
+          (persistent || !line.flow_animation) && ids.has(line.id) &&
           line.path && (
-            <g key={line.id} transform={itemTransform(line, true)}>
+            <g key={line.id} data-flow-line={line.id} transform={itemTransform(line, true)}>
               <path
                 className={play ? (options.color ? "flow-static" : "flow-static stroke-primary") : "stroke-primary"}
                 stroke={play ? options.color : undefined}

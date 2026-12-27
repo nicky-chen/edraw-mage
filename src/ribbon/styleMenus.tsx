@@ -547,6 +547,7 @@ export function ShadowMenu() {
           value={shadow}
           mixed={mixed}
           kindMixed={kindMixed}
+          onPosition={value => actions.setStyle(styleChange({shadow_edit: {kind: "position", value}}))}
           onPick={setShadow}
           disabled={!caps.shadow}
         />

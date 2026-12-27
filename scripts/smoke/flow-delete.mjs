@@ -20,6 +20,9 @@ try {
     const lines = doc.items.filter((i) => i.kind === "connector");
     const branch = lines.find((i) => i.raw_text === "到货后");
     assert.equal(lines.length, 8);
+    await call("selection_set", {ids:[branch.id],zoom:1});
+    await call("element_style_set", {flow_animation:true,zoom:1});
+    await call("selection_set", {ids:[],zoom:1});
     const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1540, height: 1120 } });
     p.setDefaultTimeout(5000);
     const errors = [];
@@ -62,8 +65,8 @@ try {
         ]),
       );
       assert.deepEqual(
-        routes,
-        expected.map((i) => [`translate(${i.x} ${i.y})`, i.path]),
+        routes.sort(),
+        expected.map((i) => [`translate(${i.x} ${i.y})`, i.path]).sort(),
       );
     };
     const pick = async () => {
@@ -78,6 +81,20 @@ try {
       await p.locator("[data-endpoint]").first().waitFor();
       assert.deepEqual((await call("scene_get", { zoom: 1 })).selection.ids, [branch.id]);
     };
+    await check([branch]);
+    await toggle.click();
+    // 文档上的独立流向与全页预览不叠加。
+    await check(lines);
+    await toggle.click();
+    await check([branch]);
+    await pick();
+    await key("Delete", "element_delete");
+    await check([]);
+    await key(mod + "+z", "undo");
+    await check([branch]);
+    await key(mod + "+z", "undo");
+    await check([]);
+    await key("Escape", "selection_set");
     await toggle.click();
     await check(lines);
     await pick();
@@ -94,6 +111,10 @@ try {
     await key(mod + "+Shift+z", "redo");
     await check([]);
     // 同一会话刷新后保留刚删除的现场和动效偏好。
+    if (native) {
+      await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+      await p.waitForLoadState("networkidle");
+    }
     await p.reload();
     await p.locator('[data-doc-id="' + doc.doc.id + '"]').click();
     await page.waitFor();

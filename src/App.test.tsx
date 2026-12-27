@@ -9246,7 +9246,7 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
 
     // 阴影页签：当前是内阴影，参数是距离 + 角度（不是 X / Y 偏移）
     fireEvent.click(screen.getByRole("tab", { name: "阴影" }));
-    expect(screen.getByRole("radiogroup", { name: "阴影种类" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "阴影位置" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "内阴影" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("textbox", { name: "距离" })).toHaveValue("4.24");
     expect(screen.getByRole("textbox", { name: "角度" })).toHaveValue("45");

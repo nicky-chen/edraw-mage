@@ -72,6 +72,7 @@ function summarize(sel: SelectionCaps) {
         ? (lineItem?.stroke ?? null)
         : null,
     canStyleConnector: connectors.some((item) => allowsStyle(item, sel.count)),
+    flowAnimation: common(connectors, (i) => !!i.flow_animation),
     connectorKind: common(connectors, (i) => i.connector_kind),
     avoid: common(connectors, (i) => i.avoid ?? true),
     arrows: connectors.length

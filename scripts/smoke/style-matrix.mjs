@@ -112,7 +112,7 @@ try {
             }
           }
           await select(b);
-          await apply({ end_arrow: "circle", stroke: { width: 4, end_arrow_scale: 2 } });
+          await apply({ flow_animation: true, end_arrow: "circle", stroke: { width: 4, end_arrow_scale: 2 } });
           await select();
           const p = await browser.newPage({
             locale: lang === "zh" ? "zh-CN" : lang,
@@ -172,18 +172,30 @@ try {
           }
           await p.getByRole("tab", { name: t.panel.line, exact: true }).click();
           const panel = p.locator('[data-style-tab="line"]');
-          const pressed = (name) =>
-            panel.getByRole("group", { name, exact: true }).locator("button[aria-pressed=true]");
-          await pressed(t.ribbon.style.beginArrow).waitFor();
-          assert.equal(await pressed(t.ribbon.style.endArrow).count(), 0);
+          const field = name => panel.getByRole("combobox", {name, exact:true});
+          assert.equal(await field(t.panel.startType).inputValue(), "diamond");
+          assert.equal(await field(t.panel.endType).inputValue(), "");
+          assert.equal(await field(t.panel.startSize).inputValue(), "1.5");
+          assert.equal(await field(t.panel.endSize).inputValue(), "");
           assert.equal(
             await panel.getByRole("textbox", { name: t.ribbon.style.widthCustom }).inputValue(),
             "",
           );
-          assert.equal(await button("150%", panel).getAttribute("aria-pressed"), "false");
-          await button(t.ribbon.style.arrowStart, panel).click();
-          assert.equal(await button("150%", panel).getAttribute("aria-pressed"), "true");
-          const next = await act("element_style_set", () => button("100%", panel).click());
+          const flow = panel.getByRole("checkbox", {name:t.panel.lineFlow});
+          const pulses = p.locator("[data-flow-line] .flow-pulse");
+          assert(await flow.evaluate(el => el.indeterminate));
+          assert.equal(await pulses.count(), 1);
+          const enabled = await act("element_style_set", () => flow.click());
+          assert.deepEqual(enabled.items.filter(i => i.flow_animation).map(i => i.id).sort(), [a,b].sort());
+          await pulses.nth(1).waitFor({state:"attached"});
+          assert.equal(await pulses.count(), 2);
+          const disabled = await act("element_style_set", () => flow.click());
+          assert(!disabled.items.some(i => i.flow_animation));
+          await pulses.first().waitFor({state:"detached"});
+          await act("undo", () => p.keyboard.press(mod + "+z"));
+          const mixed = await act("undo", () => p.keyboard.press(mod + "+z"));
+          assert.deepEqual(mixed.items, after.items);
+          const next = await act("element_style_set", () => field(t.panel.startSize).selectOption("1"));
           for (const id of [a, b])
             assert.equal(item(next, id).begin_arrow_scale ?? item(next, id).arrow_scale ?? 1, 1);
           assert.equal(item(next, b).end_arrow_scale, 2);

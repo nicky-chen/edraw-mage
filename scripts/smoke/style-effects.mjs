@@ -91,12 +91,14 @@ try {
     assert.equal((await number("圆角大小", 21.5)).corner_radius, 21.5);
     await tab("阴影");
     assert.equal(await pane.locator('[role="radio"][aria-checked="true"]').count(), 0);
+    assert(await pane.getByRole("textbox", {name: "大小", exact: true}).isDisabled());
+    const preset = await change(() => button("右下阴影", pane).click());
     const size = await number("大小", 145);
     assert.equal(size.shadow.size, 145);
     assert(size.shadow_transform.includes("scale(1.45)"));
     await painted.waitFor();
     const undo = await act("undo", () => p.keyboard.press(mod + "+z"));
-    assert.equal(undo.items[0].shadow, null);
+    assert.deepEqual(undo.items[0].shadow, preset.shadow);
     const redo = await act("redo", () => p.keyboard.press(mod + "+Shift+z"));
     assert.deepEqual(redo.items[0], size);
     const svg = (await run("export_svg")).toString();

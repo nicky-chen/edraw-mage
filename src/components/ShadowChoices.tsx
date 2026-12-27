@@ -175,12 +175,14 @@ export function ShadowGallery({
   value,
   mixed,
   kindMixed,
+  onPosition,
   onPick,
   disabled,
 }: {
   value: Shadow | null;
   mixed: boolean;
   kindMixed: boolean;
+  onPosition: (kind: ShadowKind) => void;
   disabled: boolean;
   onPick: (patch: ShadowPatch) => void;
 }) {
@@ -221,7 +223,11 @@ export function ShadowGallery({
             className="flex h-7 w-full items-center rounded-sm px-1 hover:bg-menu-hover aria-pressed:text-primary"
             aria-label={label}
             aria-pressed={!kindMixed && !!value && shadowKindOf(value) === kind}
-            onClick={() => apply(withShadowKind(value, kind))}
+            onClick={() => {
+              if (!mixed) return apply(withShadowKind(value, kind));
+              onPosition(kind);
+              after();
+            }}
           >
             {label}
           </button>

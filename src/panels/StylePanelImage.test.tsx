@@ -337,7 +337,9 @@ describe("样式面板 · 填充和线条", () => {
   });
 
   it("阴影的偏移滑块可以过零，取消拖动不提交", () => {
-    const {actions} = renderPanel(imageItem(), "shadow");
+    const {actions} = renderPanel(imageItem({shadow: {
+      color: "#123456", opacity: 0.5, offset_x: 2, offset_y: 4, blur: 8,
+    }}), "shadow");
     const slider = screen.getByRole("slider", {name: "X 偏移"});
     fireEvent.pointerDown(slider, {button: 0});
     fireEvent.change(slider, {target: {value: "-13"}});
@@ -345,7 +347,7 @@ describe("样式面板 · 填充和线条", () => {
     expect(actions.setStyle).not.toHaveBeenCalled();
     fireEvent.change(slider, {target: {value: "-15"}});
     expect(actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({
-      shadow: expect.objectContaining({offset_x: -15}),
+      shadow_edit: {kind: "offset_x", value: -15},
     }));
   });
 

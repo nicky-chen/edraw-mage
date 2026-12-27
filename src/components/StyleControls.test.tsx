@@ -835,7 +835,7 @@ describe("ShadowKindChoices", () => {
   it("三个种类单选：当前高亮，点了给出种类", () => {
     const onPick = vi.fn();
     const { rerender } = render(<ShadowKindChoices value="outer" onPick={onPick} />);
-    const group = screen.getByRole("radiogroup", { name: "阴影种类" });
+    const group = screen.getByRole("radiogroup", { name: "阴影位置" });
     expect(within(group).getByRole("radio", { name: "外阴影" })).toHaveAttribute(
       "aria-checked",
       "true",

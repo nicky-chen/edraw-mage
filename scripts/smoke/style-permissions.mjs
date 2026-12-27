@@ -155,16 +155,12 @@ try {
           await tools.getByRole("button", { name: t.qat.settings, exact: true }).click();
           await p.getByRole("tab", { name: t.panel.line, exact: true }).click();
           const panel = p.locator('[data-style-tab="line"]');
-          for (const name of [
-            t.ribbon.style.beginArrow,
-            t.ribbon.style.endArrow,
-            t.ribbon.style.arrowSize,
-          ]) {
-            const group = panel.getByRole("group", { name, exact: true });
-            await group.waitFor();
-            assert.equal(await group.locator("button:enabled").count(), 0);
-            assert(await group.locator("button[aria-pressed=true]").count());
+          for (const name of [t.panel.startType, t.panel.startSize, t.panel.endType, t.panel.endSize]) {
+            const select = panel.getByRole("combobox", { name, exact: true });
+            assert(await select.isDisabled());
+            assert(await select.inputValue());
           }
+          assert(await panel.getByRole("checkbox", {name: t.panel.lineFlow}).isDisabled());
           const straight = panel.getByRole("button", {
             name: t.ribbon.lineTypes.straight,
             exact: true,

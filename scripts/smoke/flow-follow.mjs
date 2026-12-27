@@ -116,7 +116,8 @@ try {
     await p.mouse.down();
     // 高频帧会合并。等指定落点的回包，不能拿首次回包后的旧场景与下一帧动效比较。
     for (const [dx, dy] of [[35, -15], [70, -30]]) {
-      const dest = [x + dx, y + dy];
+      // WebKit 将鼠标位置取整，预期坐标与实际派发都用整数像素。
+      const dest = [Math.round(x + dx), Math.round(y + dy)];
       const target = await page.evaluate((el, xy) => {
         const point = new DOMPoint(...xy).matrixTransform(el.getScreenCTM().inverse());
         return [point.x, point.y];

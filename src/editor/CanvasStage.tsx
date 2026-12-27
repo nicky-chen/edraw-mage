@@ -9,6 +9,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
 import { sceneItem } from "@/lib/sceneItems";
 import { SceneSurface, type SurfaceStatus } from "@/rendering/SceneSurface";
+import { ConnectorFlow } from "./SelectionFeedback";
 import { moveRoutes } from "@/rendering/viewportItems";
 import { usePaintFrame } from "@/rendering/paintFrame";
 import { itemTransform } from "@/rendering/SvgScene";
@@ -2928,6 +2929,7 @@ export function CanvasStage({
                     routes={moveRoutes(original.items, scene.items, windowBounds, frame.selected)} />
                 )}
                 {scene?.selection?.branch_members && !editing && tool==="select"&& <BranchPreview scene={scene}/>}
+                {scene && !view.background && <ConnectorFlow scene={scene} zoom={zoom} />}
                 {scene && view.highlightFlow && !onResumeFlow && tool==="select" && !editing &&
                   !view.background && !scene.marquee && !scene.lasso &&
                   <DefaultFlow zoom={zoom} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
