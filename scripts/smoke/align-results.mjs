@@ -114,6 +114,15 @@ try {
     };
     const initial = original.items[1];
     const center = single.selection.geometry.center;
+    const display = await popup("大小");
+    for (const digits of [2, 4]) {
+      await display.getByRole("combobox", {name:"精确度"}).selectOption(String(digits));
+      for (const name of ["宽度", "高度", "X", "Y"]) {
+        const metrics = await input(display, name).evaluate(el => [el.scrollWidth, el.clientWidth, el.value]);
+        assert(metrics[0] <= metrics[1] + 1, name + " 显示不全 " + JSON.stringify(metrics));
+      }
+    }
+    await p.keyboard.press("Escape");
     for (const [name, axis, value] of [["X", "x", 237.5], ["Y", "y", 256.25]]) {
       const menu = await sizePanel();
       assert(Math.abs(Number(await input(menu, name).inputValue()) - center[axis]) < 0.006);

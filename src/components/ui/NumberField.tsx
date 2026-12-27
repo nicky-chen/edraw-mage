@@ -32,6 +32,7 @@ export function NumberField({
   precision = 2,
   percent = false,
   inlineUnit = false,
+  compactUnit = false,
   fixed = false,
 }: {
   /** 字段名（宽度 / 高度），显示在输入框前，也是无障碍名称。 */
@@ -58,6 +59,8 @@ export function NumberField({
   percent?: boolean;
   /** 单位与数字在同一边框内，段落缩进可保留末尾的零。 */
   inlineUnit?: boolean;
+  /** 组标题已显示单位时，长数字优先使用整个输入区。 */
+  compactUnit?: boolean;
   fixed?: boolean;
 }) {
   const { t } = useTranslation();
@@ -177,7 +180,9 @@ export function NumberField({
                 : "h-6 w-16 rounded-l-sm border border-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary disabled:text-disabled"
           }
         />
-        {inlineUnit && <span className="self-center px-0.5">{suffix}</span>}
+        {inlineUnit && (!compactUnit || (draft ?? display).length <= 6) && (
+          <span className="self-center px-0.5">{suffix}</span>
+        )}
         {percent && <span className="self-center px-1">%</span>}
         <span
           className={cn(

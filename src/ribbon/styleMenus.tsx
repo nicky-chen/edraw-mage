@@ -60,97 +60,43 @@ export type GlyphName =
   | "linkRatio";
 
 const BOX = "fill-icon-blue-light stroke-icon-blue";
-const AXIS = "stroke-icon-gray";
-
-/** 对齐图标：一条基准线 + 两个贴着它的方块。 */
+/** 一根连续基准线加两条长短不同的实心条，宽度和高度都能读出参照边。 */
 function AlignGlyph({ name }: { name: GlyphName }) {
-  const axis =
-    name === "alignLeft"
-      ? "M3 2v12"
-      : name === "alignCenterH"
-        ? "M8 2v12"
-        : name === "alignRight"
-          ? "M13 2v12"
-          : name === "alignTop"
-            ? "M2 3h12"
-            : name === "alignMiddle"
-              ? "M2 8h12"
-              : "M2 13h12";
-  const rows =
-    name === "alignLeft"
-      ? ["M3 3.5h9v3.5H3z", "M3 9h6v3.5H3z"]
-      : name === "alignCenterH"
-        ? ["M4.5 3.5h7v3.5h-7z", "M5.5 9h5v3.5h-5z"]
-        : name === "alignRight"
-          ? ["M4 3.5h9v3.5H4z", "M7 9h6v3.5H7z"]
-          : name === "alignTop"
-            ? ["M3.5 3h3.5v3.5H3.5z", "M9 3h3.5v3.5H9z"]
-            : name === "alignMiddle"
-              ? ["M3.5 6.25h3.5v3.5H3.5z", "M9 6.25h3.5v3.5H9z"]
-              : ["M3.5 9.5h3.5v3.5H3.5z", "M9 9.5h3.5v3.5H9z"];
+  const vertical = name === "alignTop" || name === "alignMiddle" || name === "alignBottom";
+  const first = name === "alignLeft" || name === "alignTop";
+  const middle = name === "alignCenterH" || name === "alignMiddle";
+  const line = first ? 2 : middle ? 10 : 18;
+  const start = (length: number) => first ? 4 : middle ? (20 - length) / 2 : 16 - length;
   return (
-    <svg viewBox="0 0 16 16" width={16} height={16} fill="none" aria-hidden="true">
-      <path d={axis} className={AXIS} strokeWidth={1} strokeDasharray="2 1.5" />
-      {rows.map((d) => (
-        <path key={d} d={d} className={BOX} strokeWidth={1} />
-      ))}
+    <svg viewBox="0 0 20 20" width={20} height={20} fill="currentColor" aria-hidden>
+      <g transform={vertical ? "matrix(0 1 1 0 0 0)" : undefined}>
+        <rect x={line - 0.75} y={1} width={1.5} height={18} rx={0.75} />
+        <rect x={start(8)} y={5} width={8} height={4} rx={1} />
+        <rect x={start(12)} y={11} width={12} height={4} rx={1} />
+      </g>
     </svg>
   );
 }
 
-/** 等距分布图标：两条边界线 + 三个等距的方块；蓝色细线标出基准边（左 / 中 / 右）。 */
-function DistributeGlyph({ axis, basis }: { axis: "horizontal" | "vertical"; basis: string }) {
-  const blocks =
-    axis === "horizontal"
-      ? [
-          ["2.5", "6", "3", "4"],
-          ["6.5", "6", "3", "4"],
-          ["10.5", "6", "3", "4"],
-        ]
-      : [
-          ["6", "2.5", "4", "3"],
-          ["6", "6.5", "4", "3"],
-          ["6", "10.5", "4", "3"],
-        ];
-  // 基准线落在每个方块的哪一条边上
-  const at = basis === "start" ? 0 : basis === "center" ? 0.5 : 1;
+/** 空白表示等间隙。其余三项用横穿短条的长线标出起边、中线和末边。 */
+export function DistributeIcon({
+  axis,
+  basis,
+}: {
+  axis: "horizontal" | "vertical";
+  basis?: "start" | "center" | "end";
+}) {
+  const at = basis === "start" ? 0 : basis === "center" ? 1.5 : 3;
   return (
-    <svg viewBox="0 0 16 16" width={16} height={16} fill="none" aria-hidden="true">
-      {axis === "horizontal" ? (
-        <>
-          <path d="M1.5 2v12" className={AXIS} strokeWidth={1} />
-          <path d="M14.5 2v12" className={AXIS} strokeWidth={1} />
-        </>
-      ) : (
-        <>
-          <path d="M2 1.5h12" className={AXIS} strokeWidth={1} />
-          <path d="M2 14.5h12" className={AXIS} strokeWidth={1} />
-        </>
-      )}
-      {blocks.map(([x, y, w, h]) => (
-        <rect
-          key={`${x},${y}`}
-          x={x}
-          y={y}
-          width={w}
-          height={h}
-          rx={0.75}
-          className={BOX}
-          strokeWidth={1}
-        />
-      ))}
-      {blocks.map(([x, y, w, h]) => (
-        <path
-          key={`basis ${x},${y}`}
-          d={
-            axis === "horizontal"
-              ? `M${Number(x) + Number(w) * at} ${Number(y) - 1}v${Number(h) + 2}`
-              : `M${Number(x) - 1} ${Number(y) + Number(h) * at}h${Number(w) + 2}`
-          }
-          className="stroke-icon-blue"
-          strokeWidth={1.25}
-        />
-      ))}
+    <svg viewBox="0 0 20 20" width={20} height={20} fill="currentColor" aria-hidden>
+      <g transform={axis === "horizontal" ? "matrix(0 1 1 0 0 0)" : undefined}>
+        {[2.5, 8.5, 14.5].map((y, i) => (
+          <g key={y}>
+            <rect x={i === 1 ? 3 : 5} y={y} width={i === 1 ? 14 : 10} height={3} rx={0.75} />
+            {basis && <rect x={1} y={y + at - 0.65} width={18} height={1.3} rx={0.65} />}
+          </g>
+        ))}
+      </g>
     </svg>
   );
 }
@@ -232,10 +178,9 @@ function LockGlyph({ locked }: { locked: boolean }) {
 /** 锁定纵横比图标：链环。 */
 function LinkGlyph() {
   return (
-    <svg viewBox="0 0 16 16" width={16} height={16} fill="none" aria-hidden="true">
-      <rect x={2.5} y={8.5} width={5} height={5} rx={1.5} className={BOX} strokeWidth={1} />
-      <rect x={8.5} y={2.5} width={5} height={5} rx={1.5} className={BOX} strokeWidth={1} />
-      <path d="M6.5 9.5 9.5 6.5" className="stroke-icon-blue" strokeWidth={1.25} />
+    <svg viewBox="0 0 20 20" width={20} height={20} fill="none" stroke="currentColor"
+      strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+      <path d="M8 6H6a4 4 0 0 0 0 8h2M12 6h2a4 4 0 0 1 0 8h-2M6.5 10h7" />
     </svg>
   );
 }
@@ -273,16 +218,6 @@ export function Glyph({ name }: { name: GlyphName }) {
 }
 
 /** 等距分布的小图标。 */
-export function DistributeIcon({
-  axis,
-  basis,
-}: {
-  axis: "horizontal" | "vertical";
-  basis: "start" | "center" | "end";
-}) {
-  return <DistributeGlyph axis={axis} basis={basis} />;
-}
-
 // ---- 选择集与样式动作 ----
 
 /** 当前选择集与改样式的动作：按可编辑的属性分别回显，每次改动都记成「上次使用的值」。 */

@@ -7,7 +7,6 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowUpDown,
   ArrowLeftRight,
-  Equal,
   MoveHorizontal,
   MoveVertical,
   RotateCw,
@@ -167,11 +166,7 @@ export function AlignPopup({ caps, floating = false }: { caps: ArrangeCaps; floa
               disabled={!caps.distribute || counts[axis] < 3}
               onPick={() => arrange({ kind: "distribute", axis, basis, target })}
             >
-              {basis ? (
-                <DistributeIcon axis={axis} basis={basis} />
-              ) : (
-                <Equal size={18} className={axis === "horizontal" ? "rotate-90" : ""} />
-              )}
+              <DistributeIcon axis={axis} basis={basis} />
             </GridButton>
           ))}
         </div>
@@ -277,12 +272,14 @@ function SizePopup({
     const size = field === "width" || field === "height";
     const label = size ? t("common." + field) : a(field);
     return (
-      <div className="flex items-center gap-1">
-        <span className="w-3 text-xs">{field[0].toUpperCase()}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <span className="w-3 shrink-0 text-xs">{field[0].toUpperCase()}</span>
         <NumberField
           label={label}
           hideLabel
+          className="min-w-0 flex-1 [&>span]:w-full [&_input]:text-xs"
           value={toRulerUnit(raw, unit)}
+          compactUnit
           inlineUnit
           suffix={unit}
           precision={precision}
@@ -305,9 +302,9 @@ function SizePopup({
   const choice =
     "h-7 flex-1 min-w-0 rounded-sm border border-border bg-background px-1.5 text-xs text-foreground focus:border-primary";
   return (
-    <PopupBody className="flex flex-col gap-2.5 px-2.5 py-3 text-menu">
+    <PopupBody className="flex flex-col gap-2.5 px-2.5 py-3.5 text-menu">
       <FieldSet title={a("size") + " (" + unit + ")"}>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1">
           {measure("width", table?.[1] ?? focus?.width ?? 0)}
           <button
             type="button"
@@ -328,7 +325,7 @@ function SizePopup({
         </div>
       </FieldSet>
       <FieldSet title={a("position")}>
-        <div className="flex justify-between">
+        <div className="flex gap-8">
           {measure("x", center?.x ?? 0)}
           {measure("y", center?.y ?? 0)}
         </div>
