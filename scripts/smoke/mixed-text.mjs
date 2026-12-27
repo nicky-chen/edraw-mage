@@ -12,7 +12,7 @@ try {
         shape: "rectangle", x, y: 280, width: 146, height: 66, exact: true, zoom: 1,
       });
       await call("text_commit", { id: result.selection.ids[0], content: font_family, zoom: 1 });
-      await call("text_style_set", { style: { font_family, font_size }, zoom: 1 });
+      await call("text_style_set", { style: { font_family, font_size, bold: x === 430, underline: x === 430 }, zoom: 1 });
     }
     const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1100, height: 720 } });
     p.setDefaultTimeout(5000);
@@ -55,7 +55,18 @@ try {
     assert.deepEqual(formats(result), [["Arial",12],["Georgia",12]]);
     const undo = await after("undo", () => button("撤销").click());
     assert.deepEqual(formats(undo), formats(first));
-    console.log("小窗多选字体、字号、下拉无勾选、相对增减、统一字号和撤销重做通过");
+    await button("文本设置").click();
+    const dialog = p.getByRole("dialog", { name: "文本设置" });
+    assert.equal(await dialog.getByRole("spinbutton", { name: "大小(S)" }).inputValue(), "");
+    assert.equal(await dialog.getByRole("textbox", { name: "字体风格(Y)" }).inputValue(), "");
+    assert(await dialog.getByRole("checkbox", { name: "下划线(U)" }).evaluate(el => el.indeterminate));
+    await dialog.getByRole("option", { name: "Regular" }).click();
+    const plain = await after("text_style_set", () => dialog.getByRole("button", { name: "确定" }).click());
+    assert.deepEqual(plain.items.map(i => i.text_style.bold), [false, false]);
+    assert.deepEqual(plain.items.map(i => i.text_style.underline), [false, true]);
+    assert.deepEqual(formats(plain), formats(first));
+    assert.deepEqual((await after("undo", () => button("撤销").click())).items, first.items);
+    console.log("小窗多选字体、字号、相对增减、统一字号、混合字体风格和撤销重做通过");
   });
 } finally {
   await browser.close();

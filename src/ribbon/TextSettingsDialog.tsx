@@ -1,9 +1,10 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Modal } from "@/components/ui/Modal";
 import { NumberField } from "@/components/ui/NumberField";
 import { Button } from "@/components/ui/button";
+import { selectionTextStyles, useEditorActions } from "@/lib/editorActions";
 import { fontDisplayName, pushRecentFont } from "@/lib/recentFonts";
 import { UNIT_PT } from "@/lib/rulerUnits";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,13 @@ const facePatch = (value: string) => ({
 const FIELD =
   "h-6 min-w-0 w-full rounded-md border border-border bg-background px-1.5 text-menu focus:border-primary focus:outline-none";
 type Changes = Partial<Omit<TextStyle, "highlight" | "list_format">>;
+
+/** 旧图未存的可选字段按界面默认值比较，格式保护对象由 selectionTextStyles 排除。 */
+function settingValue(style: TextStyle, key: keyof Changes) {
+  if (key === "font_family" || key === "western_font") return (style[key] ?? "").toLowerCase();
+  if (key === "overline") return !!style[key];
+  return style[key] ?? 0;
+}
 
 function Presets({
   name,
@@ -110,20 +118,38 @@ export function TextSettingsDialog({
   const name = (key: string) => t(`ribbon.typeset.${key}`);
   const [page, setPage] = useState<"font" | "paragraph">(initialPage);
   const [draft, setDraft] = useState<Changes>({});
+  const { scene } = useEditorActions();
+  const differences = useMemo(() => {
+    const styles = selectionTextStyles(scene);
+    const keys: (keyof Changes)[] = [
+      "font_family", "western_font", "font_size", "bold", "italic", "strike", "underline",
+      "overline", "align", "v_align", "indent_left", "indent_right", "indent_first",
+      "space_before", "space_after", "line_height",
+    ];
+    return new Set(keys.filter(key => {
+      const first = settingValue(initial, key);
+      return styles.some(item => settingValue(item ?? scene?.text_defaults ?? initial, key) !== first);
+    }));
+  }, [scene, initial]);
+  const mixed = (key: keyof Changes) => !(key in draft) && differences.has(key);
+  const mixedLabel = t("ribbon.style.mixedValues");
   const change = (patch: Changes) => setDraft((prev) => ({ ...prev, ...patch }));
   const sample = useRef("AaBbYyZz");
   const mountSample = useCallback((node: HTMLDivElement | null) => {
     if (node) node.textContent = sample.current;
   }, []);
-  const [size, setSize] = useState(String(initial.font_size));
+  const [sizeDraft, setSize] = useState<string | null>(null);
+  const size = sizeDraft ?? (mixed("font_size") ? "" : String(initial.font_size));
   const style = { ...initial, ...draft };
-  const face = FACES[Number(style.bold) + 2 * Number(style.italic)];
+  const face = mixed("bold") || mixed("italic")
+    ? ""
+    : FACES[Number(style.bold) + 2 * Number(style.italic)];
   const [faceDraft, setFaceDraft] = useState<string | null>(null);
   const pickFace = (value: string) => {
     setFaceDraft(null);
     if (value !== face) change(facePatch(value));
   };
-  const validSize = Number(size) >= 1 && Number(size) <= MAX_FONT_SIZE;
+  const validSize = sizeDraft === null || (Number(size) >= 1 && Number(size) <= MAX_FONT_SIZE);
   const fontNames = Array.from(
     new Set(
       [
@@ -169,6 +195,7 @@ export function TextSettingsDialog({
             key={key}
             label={name(key)}
             fixed={indent}
+            mixed={mixed(key)}
             inlineUnit
             className="gap-2"
             suffix={indent ? "mm" : line ? "%" : "pt"}
@@ -246,6 +273,7 @@ export function TextSettingsDialog({
                     className="mt-2"
                     name={name(key === "font_family" ? "cjk" : "western")}
                     value={fontDisplayName(fonts, style[key] ?? "")}
+                    mixedLabel={mixed(key) ? mixedLabel : undefined}
                     onPick={(value) => change({ [key]: value })}
                     options={
                       key === "western_font"
@@ -263,6 +291,7 @@ export function TextSettingsDialog({
                   <input
                     className={cn(FIELD, "mt-2")}
                     value={faceDraft ?? face}
+                    placeholder={face === "" ? mixedLabel : undefined}
                     onFocus={(e) => e.currentTarget.select()}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -299,6 +328,7 @@ export function TextSettingsDialog({
                     className={cn(FIELD, "mt-2", !validSize && "border-destructive")}
                     aria-invalid={!validSize}
                     value={size}
+                    placeholder={sizeDraft === null && size === "" ? mixedLabel : undefined}
                     onChange={(e) => chooseSize(e.target.value)}
                   />
                 </label>
@@ -317,7 +347,8 @@ export function TextSettingsDialog({
                   <input
                     type="checkbox"
                     className="size-3 accent-primary"
-                    checked={!!style[key]}
+                    ref={(node) => { if (node) node.indeterminate = mixed(key); }}
+                    checked={!mixed(key) && !!style[key]}
                     onChange={(e) => change({ [key]: e.target.checked })}
                   />
                   {name(key)}
@@ -366,6 +397,7 @@ export function TextSettingsDialog({
                   className="w-1/2"
                   name={name("horizontal")}
                   value={style.align}
+                  mixedLabel={mixed("align") ? mixedLabel : undefined}
                   onPick={(align) => change({ align })}
                   options={[
                     { id: "left", label: t("ribbon.menu.alignLeft") },
@@ -381,6 +413,7 @@ export function TextSettingsDialog({
                   className="w-1/2"
                   name={name("vertical")}
                   value={style.v_align}
+                  mixedLabel={mixed("v_align") ? mixedLabel : undefined}
                   onPick={(v_align) => change({ v_align })}
                   options={[
                     { id: "top", label: t("ribbon.menu.alignTop") },

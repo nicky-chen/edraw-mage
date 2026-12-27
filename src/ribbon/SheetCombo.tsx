@@ -7,6 +7,7 @@ export function SheetCombo<T extends string>({
   name,
   options,
   value,
+  mixedLabel,
   onPick,
   disabled,
   longList = false,
@@ -15,6 +16,7 @@ export function SheetCombo<T extends string>({
   name: string;
   options: readonly { id: T; label: string }[];
   value: T;
+  mixedLabel?: string;
   onPick: (id: T) => void;
   disabled?: boolean;
   longList?: boolean;
@@ -24,7 +26,7 @@ export function SheetCombo<T extends string>({
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
   const search = useRef({ text: "", time: 0 });
-  const selected = Math.max(
+  const selected = mixedLabel ? 0 : Math.max(
     0,
     options.findIndex((o) => o.id === value),
   );
@@ -149,7 +151,7 @@ export function SheetCombo<T extends string>({
           open && "border-primary",
         )}
       >
-        <span className="truncate">{options[selected]?.label}</span>
+        <span className="truncate">{mixedLabel ?? options[selected]?.label}</span>
         <Icon name="menuTriangle" size={10} className="shrink-0 text-tertiary" />
       </button>
       {open && (
@@ -166,13 +168,13 @@ export function SheetCombo<T extends string>({
               role="option"
               id={id + "-" + index}
               key={option.id}
-              aria-selected={selected === index}
+              aria-selected={!mixedLabel && selected === index}
               onMouseMove={() => setActive(index)}
               onClick={() => pick(index)}
               className={cn(
                 "flex h-6 cursor-default items-center whitespace-nowrap px-1.5",
                 index === active && "bg-menu-hover",
-                index === selected && "text-primary",
+                !mixedLabel && index === selected && "text-primary",
               )}
             >
               <span className="truncate" title={option.label}>

@@ -136,6 +136,50 @@ describe("功能区「字体和段落」分组", () => {
     expect(lastPatch()).toMatchObject({font_size:null, line_height:1.5,space_before:1});
   });
 
+  it("文本设置逐字段显示混合值，显式选择首项的常规风格也能应用到全部对象", () => {
+    const { lastPatch } = renderHome(sceneOf([
+      itemOf({ text_style: { ...TEXT_DEFAULTS, font_size: 12 } }),
+      itemOf({ id: "e2", text_style: { ...TEXT_DEFAULTS, font_family: "Arial", font_size: 18,
+        bold: true, underline: true, align: "right", line_height: 1.5 } }),
+    ], ["e1", "e2"]));
+    fireEvent.click(button("文本设置"));
+    const dialog = within(screen.getByRole("dialog", { name: "文本设置" }));
+    expect(dialog.getByRole("textbox", { name: "字体风格(Y)" })).toHaveValue("");
+    expect(dialog.getByRole("spinbutton", { name: "大小(S)" })).toHaveValue(null);
+    expect(dialog.getByRole("combobox", { name: "中文字体(F)" })).toHaveTextContent("多种值");
+    expect(dialog.getByRole("combobox", { name: "西文字体" })).toHaveTextContent("默认");
+    expect(dialog.getByLabelText("下划线(U)")).toBePartiallyChecked();
+    expect(dialog.queryAllByRole("option", { selected: true })).toHaveLength(0);
+    fireEvent.click(dialog.getByRole("option", { name: "Regular" }));
+    fireEvent.click(dialog.getByRole("tab", { name: "段落" }));
+    expect(dialog.getByRole("textbox", { name: "行间距" })).toHaveValue("");
+    const align = dialog.getByRole("combobox", { name: "水平对齐" });
+    expect(align).toHaveTextContent("多种值");
+    fireEvent.click(align);
+    expect(dialog.queryAllByRole("option", { selected: true })).toHaveLength(0);
+    fireEvent.keyDown(align, { key: "Escape" });
+    fireEvent.click(button("确定"));
+    expect(lastPatch()).toMatchObject({ bold: false, italic: false, font_size: null,
+      font_family: null, underline: null, align: null, line_height: null });
+  });
+
+  it("混选字号未编辑时可确定，输入后清空须先修正，勾选半选项时统一打开", () => {
+    const { lastPatch } = renderHome(sceneOf([
+      itemOf({ text_style: { ...TEXT_DEFAULTS, underline: true } }),
+      itemOf({ id: "e2", text_style: { ...TEXT_DEFAULTS, font_size: 20 } }),
+    ], ["e1", "e2"]));
+    fireEvent.click(button("文本设置"));
+    expect(button("确定")).toBeEnabled();
+    const size = screen.getByRole("spinbutton", { name: "大小(S)" });
+    fireEvent.change(size, { target: { value: "12" } });
+    fireEvent.change(size, { target: { value: "" } });
+    expect(button("确定")).toBeDisabled();
+    fireEvent.change(size, { target: { value: "10.5" } });
+    fireEvent.click(screen.getByLabelText("下划线(U)"));
+    fireEvent.click(button("确定"));
+    expect(lastPatch()).toMatchObject({ underline: true, font_size: 10.5 });
+  });
+
   it("文本设置切页不提交，确认只提交改过的字段，取消不改选区", () => {
     const {setTextStyle,lastPatch} = renderHome(sceneOf([itemOf()]));
     fireEvent.click(button("文本设置"));
