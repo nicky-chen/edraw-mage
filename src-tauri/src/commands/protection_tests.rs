@@ -314,6 +314,8 @@ fn style(fill: Option<&str>, stroke: Option<&str>, text_color: Option<&str>) -> 
             compound: None,
             line_gradient: None,
             clear_line_gradient: None,
+            line_gradient_angle: None,
+            line_gradient_to: None,
             color: Some(color.to_string()),
             width: None,
             dash: None,

@@ -371,7 +371,10 @@ export function mergeStroke(current: StrokePatch | null, patch: Partial<StrokePa
       }),
       line_gradient: patch.clear_line_gradient
         ? undefined
-        : (patch.line_gradient ?? current?.line_gradient),
+        : (patch.line_gradient ?? (current?.line_gradient && {
+            angle: patch.line_gradient_angle ?? current.line_gradient.angle,
+            to: patch.line_gradient_to ?? current.line_gradient.to,
+          })),
     }),
   };
 }

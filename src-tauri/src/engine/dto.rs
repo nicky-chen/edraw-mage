@@ -978,6 +978,13 @@ pub struct StrokePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub corner_radius: Option<f64>,
+    // 仅编辑已有渐变，保留每个对象未指定的另一项。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_gradient_angle: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line_gradient_to: Option<String>,
 }
 
 /// 按通道匹配页面或选区的原色，一次替换到目标色。

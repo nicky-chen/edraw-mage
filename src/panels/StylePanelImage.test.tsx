@@ -328,7 +328,7 @@ describe("样式面板 · 填充和线条", () => {
     expect(screen.getByRole("button", {name: "单色渐变线"})).toHaveAttribute("aria-pressed", "true");
     fireEvent.change(screen.getByRole("slider", { name: "亮度" }), { target: { value: "-50" } });
     expect(next.actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({
-      stroke: expect.objectContaining({color: "#404040", line_gradient: {angle: 30, to: shadeColor("#404040", 65)}}),
+      stroke: expect.objectContaining({color: "#404040", line_gradient_to: shadeColor("#404040", 65)}),
     }));
     fireEvent.click(within(screen.getByRole("group", {name: "线条"})).getByRole("button", {name: "实线"}));
     expect(next.actions.setStyle).toHaveBeenLastCalledWith(expect.objectContaining({

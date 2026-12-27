@@ -47,6 +47,8 @@ function summarize(sel: SelectionCaps) {
     radius: common(lines.filter(i => i.kind === "shape" || i.kind === "connector"), i => i.corner_radius ?? 0) === null,
     cap: common(lines, (i) => i.line_cap ?? "round") === null,
     compound: common(lines, (i) => i.compound ?? "single") === null,
+    gradientTo: common(lines, (i) => i.stroke_gradient?.to.toLowerCase()) === null,
+    gradientAngle: common(lines, (i) => i.stroke_gradient?.angle) === null,
     gradient: common(lines, (i) => {
       if (!i.stroke_gradient) return "solid";
       return i.stroke_gradient.to.toLowerCase() === monoEnd(i.stroke) ? "mono" : "gradient";

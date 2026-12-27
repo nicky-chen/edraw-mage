@@ -1105,7 +1105,7 @@ export function LineEditor({
     const next = {
       color,
       ...(value.opacity === 0 && !mixed?.opacity ? { opacity: 1 } : {}),
-      ...(panel && mono ? { line_gradient: { ...gradient, to: monoEnd(color) } } : {}),
+      ...(panel && mono ? { line_gradient_to: monoEnd(color) } : {}),
     };
     stroke(on ? next : turnOn(next));
   };
@@ -1167,6 +1167,28 @@ export function LineEditor({
         disabled={off}
       />
   );
+  const gradientFields = value?.line_gradient && on && !mixed?.gradient && !mixed?.on && (
+        <fieldset className="flex min-w-0 flex-col gap-2 px-1" disabled={off}>
+          {(!panel || !mono) && <PropertyColor
+            label={t("ribbon.style.gradientTo")}
+            mixed={mixed?.gradientTo}
+            color={value.line_gradient.to}
+            themeColors={themeColors}
+            onPick={(to) => stroke({ line_gradient_to: to })}
+          />}
+          <NumberField
+            label={t("ribbon.style.gradientAngle")}
+            mixed={mixed?.gradientAngle}
+            value={round2(value.line_gradient.angle)}
+            min={0}
+            max={359}
+            step={ROTATION_STEP}
+            suffix="°"
+            disabled={off}
+            onCommit={(angle) => stroke({ line_gradient_angle: angle })}
+          />
+        </fieldset>
+  );
   const wrapper = cn("flex flex-col gap-2", off && "opacity-60");
   if (panel && !on) return <div className={wrapper}>{controls}</div>;
   return (
@@ -1175,6 +1197,7 @@ export function LineEditor({
       {panel ? (
         <fieldset disabled={off} className="min-w-0 px-1">
           <PropertyColor
+            label={gradientFields ? t("ribbon.style.gradientFrom") : undefined}
             mixed={mixed?.color}
             color={value?.color ?? fallbackColor}
             themeColors={themeColors}
@@ -1216,6 +1239,7 @@ export function LineEditor({
           />
         </>
       )}
+      {panel && gradientFields}
       <Caption>{t("ribbon.style.width")}</Caption>
       <ChoiceGroup
         label={t("ribbon.style.width")}
@@ -1394,26 +1418,7 @@ export function LineEditor({
           )
         }
       />}
-      {value?.line_gradient && on && (
-        <fieldset className="flex min-w-0 flex-col gap-2 px-1" disabled={off}>
-          {(!panel || !mono) && <PropertyColor
-            label={t("ribbon.style.gradientTo")}
-            color={value.line_gradient.to}
-            themeColors={themeColors}
-            onPick={(to) => stroke({ line_gradient: { to, angle: value.line_gradient!.angle } })}
-          />}
-          <NumberField
-            label={t("ribbon.style.gradientAngle")}
-            value={round2(value.line_gradient.angle)}
-            min={0}
-            max={359}
-            step={ROTATION_STEP}
-            suffix="°"
-            disabled={off}
-            onCommit={(angle) => stroke({ line_gradient: { angle, to: value.line_gradient!.to } })}
-          />
-        </fieldset>
-      )}
+      {!panel && gradientFields}
     </div>
   );
 }

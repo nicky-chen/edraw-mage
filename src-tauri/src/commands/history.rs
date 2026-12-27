@@ -299,6 +299,8 @@ mod tests {
             compound: None,
             line_gradient: None,
             clear_line_gradient: None,
+            line_gradient_angle: None,
+            line_gradient_to: None,
             color: color.map(str::to_string),
             width: None,
             dash: None,

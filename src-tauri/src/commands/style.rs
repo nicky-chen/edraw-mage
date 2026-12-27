@@ -107,6 +107,15 @@ fn validate_style_request(req: &StyleRequest) -> AppResult<()> {
         }
     }
     if let Some(stroke) = &req.stroke {
+        if let Some(to) = &stroke.line_gradient_to {
+            validate_color(to, "线条渐变终止色")?;
+        }
+        if stroke
+            .line_gradient_angle
+            .is_some_and(|angle| !angle.is_finite())
+        {
+            return Err(AppError::InvalidInput("渐变角度无效".into()));
+        }
         if let Some(g) = &stroke.line_gradient {
             validate_color(&g.to, "线条渐变终止色")?;
             if !g.angle.is_finite() {
@@ -560,6 +569,13 @@ fn patch_stroke(stroke: &mut Stroke, patch: &crate::engine::dto::StrokePatch) {
         stroke.line_gradient = None;
     } else if let Some(g) = &patch.line_gradient {
         stroke.line_gradient = Some(g.clone());
+    } else if let Some(gradient) = &mut stroke.line_gradient {
+        if let Some(angle) = patch.line_gradient_angle {
+            gradient.angle = angle;
+        }
+        if let Some(to) = &patch.line_gradient_to {
+            gradient.to.clone_from(to);
+        }
     }
     if let Some(cap) = patch.line_cap {
         stroke.line_cap = (cap != Default::default()).then_some(cap);
@@ -1322,6 +1338,31 @@ mod tests {
     }
 
     #[test]
+    fn partial_gradient_edits_do_not_replace_other_parameters() {
+        use crate::engine::model::LinearGradientFill;
+        let angle = serde_json::from_str(r#"{"line_gradient_angle":0}"#).unwrap();
+        let color = serde_json::from_str(r##"{"line_gradient_to":"#876543"}"##).unwrap();
+        let mut stroke = ShapeStyle::default().stroke;
+        patch_stroke(&mut stroke, &angle);
+        assert_eq!(stroke.line_gradient, None);
+        for (to, degrees) in [("#123456", 45.), ("#abcdef", 120.)] {
+            stroke.line_gradient = Some(LinearGradientFill {
+                to: to.into(),
+                angle: degrees,
+            });
+            let mut second = stroke.clone();
+            patch_stroke(&mut stroke, &angle);
+            let result = stroke.line_gradient.as_ref().unwrap();
+            assert_eq!(result.to, to);
+            assert_eq!(result.angle, 0.);
+            patch_stroke(&mut second, &color);
+            let result = second.line_gradient.unwrap();
+            assert_eq!(result.to, "#876543");
+            assert_eq!(result.angle, degrees);
+        }
+    }
+
+    #[test]
     fn shadow_edits_keep_each_objects_other_properties() {
         use crate::engine::model::ShadowKind;
         let (mut state, _) = state_with_connector();
@@ -1467,6 +1508,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: Some("#ff0000".to_string()),
                     width: None,
                     dash: Some(DashStyle::Dash),
@@ -1595,6 +1638,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: Some("#00ff00".to_string()),
                     width: Some(3.0),
                     dash: None,
@@ -2672,6 +2717,8 @@ mod tests {
                 compound: None,
                 line_gradient: None,
                 clear_line_gradient: None,
+                line_gradient_angle: None,
+                line_gradient_to: None,
             });
             req
         };
@@ -2805,6 +2852,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: None,
                     width: None,
                     dash: None,
@@ -2946,6 +2995,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: Some("#0b5ed7".to_string()),
                     width: Some(1.5),
                     dash: Some(DashStyle::Dash),
@@ -3076,6 +3127,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: Some("#12345".to_string()),
                     width: None,
                     dash: None,
@@ -3152,6 +3205,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: Some("#80123456".to_string()),
                     width: None,
                     dash: None,
@@ -3269,6 +3324,8 @@ mod tests {
                         compound: None,
                         line_gradient: None,
                         clear_line_gradient: None,
+                        line_gradient_angle: None,
+                        line_gradient_to: None,
                         color: None,
                         width: None,
                         dash: Some(dash),
@@ -3304,6 +3361,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: None,
                     width: Some(2.0),
                     dash: Some(DashStyle::DashDotDot),
@@ -3811,6 +3870,8 @@ mod tests {
                     compound: None,
                     line_gradient: None,
                     clear_line_gradient: None,
+                    line_gradient_angle: None,
+                    line_gradient_to: None,
                     color: Some("#ff0000".to_string()),
                     width: Some(3.0),
                     dash: Some(DashStyle::Dash),
@@ -3864,6 +3925,8 @@ mod tests {
             compound: None,
             line_gradient: None,
             clear_line_gradient: None,
+            line_gradient_angle: None,
+            line_gradient_to: None,
         });
         style(&mut state, custom);
         let brush = |state: &mut EngineState, targets: &[String]| {

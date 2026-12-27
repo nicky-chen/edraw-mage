@@ -660,6 +660,8 @@ export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
     ...(patch.compound !== undefined ? { compound: patch.compound } : {}),
     ...(patch.line_gradient ? { line_gradient: patch.line_gradient } : {}),
     ...(patch.clear_line_gradient ? { clear_line_gradient: true } : {}),
+    ...(patch.line_gradient_angle !== undefined ? { line_gradient_angle: patch.line_gradient_angle } : {}),
+    ...(patch.line_gradient_to !== undefined ? { line_gradient_to: patch.line_gradient_to } : {}),
     ...(patch.line_cap !== undefined ? { line_cap: patch.line_cap } : {}),
     ...(patch.arrow_scale !== undefined ? { arrow_scale: patch.arrow_scale } : {}),
     ...(patch.begin_arrow_scale !== undefined ? { begin_arrow_scale: patch.begin_arrow_scale } : {}),
