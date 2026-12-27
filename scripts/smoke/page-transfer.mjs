@@ -35,7 +35,8 @@ try {
         link_click: "hyperlink",
         ids: [second],
       });
-      await add();
+      const third = await add();
+      await run("layer_add", { name: "Notes" });
       const p = await browser.newPage({
         locale: lang === "zh" ? "zh-CN" : lang,
         viewport: { width: lang === "zh" ? 1454 : 1100, height: 860 },
@@ -120,18 +121,37 @@ try {
       await p.keyboard.press("Escape");
       await confirmDelete.waitFor({ state: "hidden" });
       assert.deepEqual((await run("scene_get")).history, original.history);
-      const undo = async () => {
-        const response = ready("undo");
-        await role("button", t.qat.undo).first().click();
-        assert.deepEqual((await (await response).json()).pages, original.pages);
-        await cards.nth(2).waitFor();
+      const checkPage = async (response, expected, pages = original.pages) => {
+        const scene = await (await response).json();
+        assert.deepEqual(scene.pages, pages);
+        assert.equal(scene.page.id, expected.page.id);
+        const index = pages.findIndex((v) => v.id === expected.page.id);
+        await p.locator(`[data-page-tab="${index}"][aria-selected="true"]`).waitFor();
+        await p.locator(`[data-preview-page="${expected.page.id}"][aria-current="page"]`).waitFor();
+        return scene;
       };
+      const replay = async (cmd, expected, pages) => {
+        const response = ready(cmd);
+        await role("button", t.qat[cmd]).first().click();
+        return checkPage(response, expected, pages);
+      };
+      const switchTo = async (index, expected, pages) => {
+        const response = ready("page");
+        await p.locator(`[data-page-tab="${index}"]`).click();
+        await checkPage(response, expected, pages);
+      };
+      // 在别页撤回或重做图层变更，页签、预览与当前画布都要回到图层所在页。
+      await switchTo(0, source);
+      assert.deepEqual((await replay("undo", third, third.pages)).page.layers, third.page.layers);
+      await switchTo(1, other, third.pages);
+      assert.deepEqual((await replay("redo", third)).page.layers, original.page.layers);
       await prompt(cards.first());
       const removed = ready("page");
       await confirmDelete.getByRole("button", { name: t.menu.page.delete, exact: true }).click();
       assert.deepEqual((await (await removed).json()).pages.map((v) => v.id),
         original.pages.slice(1).map((v) => v.id));
-      await undo();
+      await replay("undo", source);
+      await switchTo(1, other);
       const beforeDrag = await run("scene_get");
       const drag = async () => {
         const a = await cards.nth(0).boundingBox();
@@ -154,7 +174,9 @@ try {
       const sorted = await (await order).json();
       assert.deepEqual(sorted.pages.map((v) => v.id), [1, 2, 0].map((i) => original.pages[i].id));
       assert.equal(sorted.page.id, beforeDrag.page.id);
-      await undo();
+      await replay("undo", other);
+      await replay("redo", other, sorted.pages);
+      await replay("undo", other);
       await start(p.locator('[data-preview-page="' + other.page.id + '"]'));
       const boxes = dlg.getByRole("group", { name: t.transfer.choose }).getByRole("checkbox");
       assert(await boxes.nth(1).isChecked());

@@ -1516,6 +1516,32 @@ mod tests {
     }
 
     #[test]
+    fn layer_history_follows_the_changed_page_and_reopens_on_it() {
+        let mut state = state();
+        let turn = |state: &mut EngineState, action| {
+            handle_page(state, PageRequest { action, zoom: ZOOM }).unwrap()
+        };
+        rect(&mut state, 0);
+        let second = turn(&mut state, PageAction::Add).page.id;
+        let id = rect(&mut state, 1);
+        set(&mut state, None, None, Some(true), None);
+        turn(&mut state, PageAction::Switch { index: 0 });
+        let back = handle_undo(&mut state, scene_req()).unwrap();
+        assert_eq!(back.page.id, second);
+        assert!(!back.page.layers[0].locked);
+        assert_eq!(item_ids(&state), std::slice::from_ref(&id));
+        turn(&mut state, PageAction::Switch { index: 0 });
+        let forward = handle_redo(&mut state, scene_req()).unwrap();
+        assert_eq!(forward.page.id, second);
+        assert!(forward.page.layers[0].locked);
+        let mut reopened = EngineState::new(state.db);
+        let restored = handle_doc_restore(&mut reopened).unwrap().unwrap();
+        assert_eq!(restored.page.id, second);
+        assert!(restored.page.layers[0].locked);
+        assert_eq!(item_ids(&reopened), [id]);
+    }
+
+    #[test]
     fn layers_survive_the_database_and_reopening() {
         let mut state = state();
         let d1 = rect(&mut state, 0);

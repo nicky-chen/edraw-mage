@@ -1360,7 +1360,7 @@ pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
     scene_snapshot(state, req.zoom)
 }
 
-/// 撤销 / 重做之后：回到发生修改的那一页（页内元素的修改，或页面本身的增删），选择集换成
+/// 历史已定位到对应页，撤销 / 重做之后将选择集换成
 /// 这次改动之后还在页上的那些元素——用户看得出这一步撤销了什么。无可撤销时只收敛现场。
 /// 一次跳过多步（`commands::history`）收尾时同样走这里。
 pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::ChangeSet>, redo: bool) {
@@ -1369,29 +1369,9 @@ pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::Chang
         return;
     };
     let arrangement = editor.history.restored_arrangement(redo);
-    let structural = change
-        .pages
-        .iter()
-        .any(|page| page.before.is_none() || page.after.is_none());
-    let target = change.page_id.clone().or_else(|| {
-        (structural || arrangement.is_some())
-            .then(|| change.pages.first().map(|page| page.id.clone()))
-            .flatten()
-    });
-    if let Some(index) =
-        target.and_then(|id| editor.doc.pages.iter().position(|page| page.id == id))
-    {
-        editor.doc.active_page = index;
-    }
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
         return;
     };
-    // 页面原地替换（图层操作、页面设置、自动扩展……）：不是增删页面，选中过的元素大多还在
-    let in_place = !change.pages.is_empty()
-        && change
-            .pages
-            .iter()
-            .all(|page| page.before.is_some() && page.after.is_some());
     if let Some(ids) = arrangement {
         let visible: std::collections::HashSet<_> = page
             .elements
@@ -1418,16 +1398,8 @@ pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::Chang
             .filter(|e| changed.contains(&e.base().id) && !layers::is_hidden(page, e))
             .map(|e| e.base().id.clone())
             .collect();
-    } else if in_place {
-        // 留在页上、看得见的选中元素照旧选中（撤回到隐藏层的自然出局）
-        editor.selection.retain(|id| {
-            page.elements
-                .iter()
-                .any(|element| element.base().id == *id && !layers::is_hidden(page, element))
-        });
-    } else {
-        editor.selection.clear();
     }
+    // 整页操作沿用 after_structural_change 留下的可见选区，移动页签也不丢选中项。
 }
 
 /// 撤销 / 重做 / 页面操作之后：活动页下标收回有效范围，选择集收敛到当前页仍存在的元素。

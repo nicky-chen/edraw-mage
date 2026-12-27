@@ -127,6 +127,52 @@ fn system_millis() -> u128 {
         .unwrap_or(0)
 }
 
+/// 每步都按页面标识定位，让一次跳过多步与逐次点击落在同一页。
+/// 整页快照也可能是一次页内修改（图层、参考线、扩页等），不能只看元素变更的 page_id。
+fn apply_history_change(
+    doc: &mut Document,
+    change: &ChangeSet,
+    kind: HistoryKind,
+) -> AppResult<()> {
+    use HistoryKind::{PageFields, PageMove, PageRename};
+    let current = doc.active_page;
+    let keep = || doc.pages.get(current).map(|page| page.id.clone());
+    let target = match (kind, change.pages.as_slice()) {
+        // 普通元素操作通常还在原页，避免给移动快路径增加分配和遍历。
+        (_, []) => {
+            if doc.pages.get(current).map(|p| &p.id) == change.page_id.as_ref() {
+                return change.apply(doc);
+            }
+            change.page_id.clone()
+        }
+        // 排序只改变位置，改名和全局设置也不应切走当前画布。
+        (PageMove | PageRename | PageFields, _) => keep(),
+        (_, [page]) if page.after.is_some() => Some(page.id.clone()),
+        // 一次恢复多页时显示第一张恢复的页面。
+        (_, pages) => pages
+            .iter()
+            .find(|p| p.before.is_none())
+            .map(|p| p.id.clone())
+            .or_else(keep),
+    };
+    change.apply(doc)?;
+    let Some(id) = target else { return Ok(()) };
+    doc.active_page = doc
+        .pages
+        .iter()
+        .position(|p| p.id == id)
+        .unwrap_or_else(|| {
+            // 当前页也被删掉时，停在尚存的左邻页，没有左邻则留在第一页。
+            let removed = change
+                .pages
+                .iter()
+                .filter(|p| p.after.is_none() && p.before_index.is_some_and(|i| i < current))
+                .count();
+            current.saturating_sub(removed + 1)
+        });
+    Ok(())
+}
+
 impl History {
     fn record_revision(&mut self, change: &ChangeSet) {
         self.text_draft = None;
@@ -627,7 +673,7 @@ impl History {
             return Ok(None);
         };
         let inverted = entry.change.invert();
-        if let Err(err) = inverted.apply(doc) {
+        if let Err(err) = apply_history_change(doc, &inverted, entry.kind) {
             self.undo.push(entry);
             return Err(err);
         }
@@ -646,7 +692,7 @@ impl History {
         let Some(entry) = self.redo.pop() else {
             return Ok(None);
         };
-        if let Err(err) = entry.change.apply(doc) {
+        if let Err(err) = apply_history_change(doc, &entry.change, entry.kind) {
             self.redo.push(entry);
             return Err(err);
         }

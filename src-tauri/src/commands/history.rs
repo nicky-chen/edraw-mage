@@ -1082,6 +1082,68 @@ mod tests {
     }
 
     #[test]
+    fn page_history_keeps_the_open_canvas_and_selection_when_reordering_other_tabs() {
+        let mut state = new_doc();
+        let id = insert_rect(&mut state, 100., 100.);
+        let first = scene(&mut state).page.id;
+        page(&mut state, PageAction::Add);
+        page(&mut state, PageAction::Add);
+        page(&mut state, PageAction::Switch { index: 0 });
+        select(&mut state, &[&id]);
+        page(&mut state, PageAction::Move { index: 2, to: 0 });
+        let back = handle_undo_to(&mut state, jump(1)).unwrap();
+        assert_eq!(back.page.id, first);
+        assert_eq!(back.doc.active_page, 0);
+        assert_eq!(selected(&state), id);
+        let forward = handle_redo_to(&mut state, jump(1)).unwrap();
+        assert_eq!(forward.page.id, first);
+        assert_eq!(forward.doc.active_page, 1);
+        assert_eq!(selected(&state), id);
+
+        // 跳转先恢复第一页的背景，再撤销页签换位。定位必须沿用中间一步的当前页。
+        page(
+            &mut state,
+            PageAction::Background {
+                color: Some("#fff8ef".into()),
+            },
+        );
+        page(&mut state, PageAction::Switch { index: 2 });
+        let back = handle_undo_to(&mut state, jump(2)).unwrap();
+        assert_eq!(back.page.id, first);
+        assert_eq!(back.doc.active_page, 0);
+        assert!(back.page.background.is_none());
+        page(&mut state, PageAction::Switch { index: 2 });
+        let forward = handle_redo_to(&mut state, jump(2)).unwrap();
+        assert_eq!(forward.page.id, first);
+        assert_eq!(forward.doc.active_page, 1);
+        assert_eq!(forward.page.background.as_deref(), Some("#fff8ef"));
+    }
+
+    #[test]
+    fn page_history_returns_to_the_left_neighbor_when_the_current_page_disappears() {
+        let mut state = new_doc();
+        let first = scene(&mut state).page.id;
+        page(&mut state, PageAction::Add);
+        let last = scene(&mut state).page.id;
+        page(&mut state, PageAction::Switch { index: 0 });
+        page(&mut state, PageAction::Duplicate { index: 0 });
+        let middle = scene(&mut state).page.id;
+        let back = handle_undo_to(&mut state, jump(1)).unwrap();
+        assert_eq!(back.page.id, first);
+        assert_eq!(back.pages[1].id, last);
+        assert_eq!(handle_redo_to(&mut state, jump(1)).unwrap().page.id, middle);
+        page(&mut state, PageAction::Delete { index: 1 });
+        assert_eq!(scene(&mut state).page.id, first);
+        assert_eq!(handle_undo_to(&mut state, jump(1)).unwrap().page.id, middle);
+        assert_eq!(handle_redo_to(&mut state, jump(1)).unwrap().page.id, first);
+        handle_undo_to(&mut state, jump(1)).unwrap();
+        page(&mut state, PageAction::Switch { index: 2 });
+        let forward = handle_redo_to(&mut state, jump(1)).unwrap();
+        assert_eq!(forward.page.id, last);
+        assert_eq!(forward.doc.active_page, 1);
+    }
+
+    #[test]
     fn auto_expand_does_not_hide_what_the_step_really_was() {
         // 页面默认开着自动扩展：把图形画到页外，那一步会被折成整页快照——种类与数量在折之前
         // 已经算好，列表里仍是「插入 1 个元素」
