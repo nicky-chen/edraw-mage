@@ -243,6 +243,77 @@ try {
     });
     assert.equal(result.items.length, 5);
   });
+  // 选框边缘盖住第三个图形时，拖动仍移动原选区，原地松手才拾取下层。
+  await withBridge(":memory:", async (call, url) => {
+    const native = process.env.EM_NATIVE === "1";
+    if (!native) await useSvgFixture(call);
+    const { doc, page } = await call("doc_new", { title: "多选边框拾取" });
+    const x = page.width / 2, y = page.height / 2;
+    const insert = async (dx, dy) => (await call("element_insert", {
+      x: x + dx - 36, y: y + dy - 22, width: 72, height: 44,
+      shape: "rectangle", zoom: 1, exact: true,
+    })).selection.ids[0];
+    const left = await insert(-150, 22);
+    const right = await insert(150, 22);
+    const behind = await insert(-64, 0);
+    const initial = await call("selection_set", { ids: [], zoom: 1 });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1580, height: 980 } });
+    p.setDefaultTimeout(5000);
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.id + '"]').click();
+    const paper = p.locator('[data-canvas="page"]');
+    await paper.waitFor();
+    if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+    const point = (dx, dy) => paper.evaluate((el, coords) => {
+      const pt = new DOMPoint(...coords).matrixTransform(el.getScreenCTM());
+      return [pt.x, pt.y];
+    }, [x + dx, y + dy]);
+    const response = (name) => p.waitForResponse(r => r.url().endsWith("/ipc/" + name)).then(r => r.json());
+    const click = async (at, shift = false) => {
+      if (shift) await p.keyboard.down("Shift");
+      const picked = response("selection_pick");
+      await p.mouse.click(...at);
+      const result = await picked;
+      if (shift) await p.keyboard.up("Shift");
+      return result;
+    };
+    const border = p.locator("[data-selection-border]");
+    const selectPair = async () => {
+      await click(await point(-150, 22));
+      const pair = await click(await point(150, 22), true);
+      assert.deepEqual(pair.selection.ids, [left, right]);
+      await border.waitFor();
+    };
+    const through = await point(-64, 0);
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    await selectPair();
+    assert(await p.evaluate(([x,y]) => document.elementFromPoint(x,y).hasAttribute("data-selection-border"), through));
+    await p.mouse.move(...through);
+    await p.mouse.down();
+    const moved = response("gesture_end");
+    await p.mouse.move(through[0] + 45, through[1] + 60, { steps: 5 });
+    await p.mouse.up();
+    const result = await moved;
+    assert.deepEqual(result.selection.ids, [left, right]);
+    assert.deepEqual(result.items.find(i => i.id === behind), initial.items.find(i => i.id === behind));
+    assert.notEqual(result.items.find(i => i.id === left).x, initial.items.find(i => i.id === left).x);
+    const undo = response("undo");
+    await p.keyboard.press(mod + "+z");
+    const restored = await undo;
+    assert.deepEqual(restored.items, initial.items);
+    await border.waitFor();
+    await p.mouse.click(...(await point(65, 0)));
+    const scene = () => call("scene_get", { zoom: 1 });
+    assert.deepEqual((await scene()).selection.ids, [left, right]);
+    await p.mouse.click(...through);
+    await border.waitFor({ state: "detached" });
+    assert.deepEqual((await scene()).selection.ids, [behind]);
+    await selectPair();
+    const added = await click(through, true);
+    assert.deepEqual(added.selection.ids, [left, right, behind]);
+    assert.deepEqual(added.history, restored.history);
+    await p.close();
+  });
   console.log("选框、缩放、收展、拖动手柄、旋转、连接与取消、撤销和重开通过");
 } finally {
   await browser.close();

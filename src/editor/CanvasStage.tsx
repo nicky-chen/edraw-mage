@@ -1038,7 +1038,7 @@ export function CanvasStage({
   const panDrag = useRef<{ x: number; y: number; pan: Pan } | null>(null);
   /** 最近一次按下落在元素 / 空白画布上的目标：双击靠它识别元素（见 `onDoubleClick`）。 */
   const pressTarget = useRef<EventTarget | null>(null);
-  /** 按在已选中元素上的那一按：松开时没拖动就把多选收窄为它（见 `releaseClick`）。 */
+  /** 按在选中元素或总框边缘时记录下方图元，松开时没拖动才拾取它（见 `releaseClick`）。 */
   const pressInSelection = useRef<{ id: string; x: number; y: number } | null>(null);
   /** 最近一次按下的序号：等引擎往返的路上被新的按下 / 窗口失焦打断，旧流程就作废。 */
   const pressSeq = useRef(0);
@@ -1903,10 +1903,11 @@ export function CanvasStage({
     const checkBlank = event.shiftKey && !localId && scene?.selection && tool === "select";
     // 方向按钮可能覆盖邻接对象。加选时让引擎拾取下方图元，保留原有加减选和拖动复制。
     const throughQuick = tool === "select" && additivePick(event) && !!target.closest("[data-quick-add]");
+    const throughBorder = tool === "select" && !!target.closest("[data-selection-border]");
     const queryCanvas = (engineHit.current || checkBlank) &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle],[data-route-owner]");
-    const query = event.button === 0 && !spaceHeld && !editing && (throughQuick || queryCanvas);
+    const query = event.button === 0 && !spaceHeld && !editing && (throughQuick || throughBorder || queryCanvas);
     // SVG 拾取也要往返引擎。与原生画布共用队列，保留最后一次移动及随后的松开。
     const queuedPick = event.button === 0 && !spaceHeld && !editing && tool === "select" &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]") &&
@@ -2176,6 +2177,10 @@ export function CanvasStage({
     }
 
     if (target.closest("[data-selection-border]") && scene.selection) {
+      // 只记录命中，按下不改变选区。若起拖，仍由整组选区接管。
+      if (hitId && tool === "select") {
+        pressInSelection.current = { id: hitId, x: sample.clientX, y: sample.clientY };
+      }
       pending({ kind: "move" }, scene.selection.ids, duplicatePick(event));
       return;
     }
