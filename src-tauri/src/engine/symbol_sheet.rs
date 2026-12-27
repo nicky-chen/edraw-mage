@@ -14,7 +14,7 @@ use crate::error::{AppError, AppResult};
 #[cfg(test)]
 use links::sync;
 pub(crate) use links::{
-    edit, read_page, references, remap, remove_ports, sync_changes, sync_frame,
+    edit, read_page, references, remap, remove_ports, sync_changes, sync_frame, LinkedMovement,
 };
 use serde::Serialize;
 use ts_rs::TS;

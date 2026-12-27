@@ -2092,72 +2092,43 @@ pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
     })
 }
 
-/// 位置引用可能把未选中的图形一起带走。只在起拖或提交坐标时试算四向
-/// 行程，预览和最终落点共用同一个范围。工作表按引用链求值，不扩充选区。
+/// 选中对象的矩形行程和工作表引用的联动约束。手势帧共用起拖时的引用快照。
+#[derive(Debug, Clone)]
+pub struct MovementLimits {
+    bounds: Bounds,
+    linked: Option<std::sync::Arc<super::symbol_sheet::LinkedMovement>>,
+}
+
+impl MovementLimits {
+    pub(crate) fn constrain(delta: Point, limits: Option<&Self>) -> Point {
+        let Some(limits) = limits else { return delta };
+        let delta = limit_translation(delta, Some(limits.bounds));
+        limits
+            .linked
+            .as_ref()
+            .map_or(delta, |links| links.constrain(delta))
+    }
+
+    pub(crate) fn preview(&self, anchor: Point, axes: &[[bool; 2]]) -> Option<Bounds> {
+        if self.linked.is_some() {
+            // 跨图形公式的可达范围未必是矩形，只显示引擎算出的真实位移。
+            Some(Bounds::from_rect(anchor.x, anchor.y, 0., 0.))
+        } else {
+            preview_pointer(anchor, Some(self.bounds), axes)
+        }
+    }
+}
+
 pub(crate) fn page_movement_limits(
     page: &Page,
     elements: &[Element],
     area: Bounds,
-) -> Option<Bounds> {
-    let mut limits = movement_limits(elements, area)?;
-    let linked: Vec<_> = page
-        .elements
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| matches!(e, Element::Shape(s) if s.sheet_formulas.is_some()))
-        .collect();
-    if linked.is_empty() {
-        return Some(limits);
-    }
-    let ids: HashSet<_> = elements.iter().map(|e| e.base().id.as_str()).collect();
-    if !linked
-        .iter()
-        .any(|(_, e)| super::symbol_sheet::references(e, &ids))
-    {
-        return Some(limits);
-    }
-    let axes: HashMap<_, _> = elements
-        .iter()
-        .zip(movement_axes(elements))
-        .map(|(e, axes)| (e.base().id.as_str(), axes))
-        .collect();
-    let mut trial = page.clone();
-    let mut limit = |delta: Point| {
-        if delta == Point::ZERO {
-            return 1.;
-        }
-        for (e, old) in trial.elements.iter_mut().zip(&page.elements) {
-            let Element::Shape(s) = e else { continue };
-            let Element::Shape(original) = old else {
-                continue;
-            };
-            if original.sheet_formulas.is_some() {
-                s.clone_from(original);
-            }
-            if let Some([x, y]) = axes.get(original.base.id.as_str()) {
-                s.base.x = original.base.x + if *x { delta.x } else { 0. };
-                s.base.y = original.base.y + if *y { delta.y } else { 0. };
-            }
-        }
-        super::symbol_sheet::sync_frame(&mut trial, &page.elements);
-        linked
-            .iter()
-            .map(|(i, old)| {
-                super::geom::resize::resize_fraction(
-                    element_bounds(old.base()),
-                    element_bounds(trial.elements[*i].base()),
-                    area,
-                    true,
-                )
-                .x
-            })
-            .fold(1., f64::min)
-    };
-    limits.min_x *= limit(Point::new(limits.min_x, 0.));
-    limits.max_x *= limit(Point::new(limits.max_x, 0.));
-    limits.min_y *= limit(Point::new(0., limits.min_y));
-    limits.max_y *= limit(Point::new(0., limits.max_y));
-    Some(limits)
+) -> Option<MovementLimits> {
+    Some(MovementLimits {
+        bounds: movement_limits(elements, area)?,
+        linked: super::symbol_sheet::LinkedMovement::new(page, elements, area)
+            .map(std::sync::Arc::new),
+    })
 }
 
 /// 即时预览只有一次整体平移。不同对象的可动方向不同时，该轴只显示引擎返回的
@@ -2244,9 +2215,11 @@ pub fn position_elements(
         .cloned()
         .collect();
     let selected = super::containers::with_contents(page, selected);
-    let Point { x: dx, y: dy } = limit_translation(
+    let Point { x: dx, y: dy } = MovementLimits::constrain(
         Point::new(dx, dy),
-        frame.and_then(|area| page_movement_limits(page, &selected, area)),
+        frame
+            .and_then(|area| page_movement_limits(page, &selected, area))
+            .as_ref(),
     );
     let moved: Vec<Element> = selected
         .iter()

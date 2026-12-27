@@ -1034,7 +1034,8 @@ fn plan_arrange(
         ArrangeAction::Nudge { dx, dy, target } => {
             let limits = arrangement_page_bounds(page, target.unwrap_or_default())?
                 .and_then(|area| ops::page_movement_limits(page, &movable, area));
-            let Point { x: dx, y: dy } = ops::limit_translation(Point::new(dx, dy), limits);
+            let Point { x: dx, y: dy } =
+                ops::MovementLimits::constrain(Point::new(dx, dy), limits.as_ref());
             // 仅选连接线时方向键精确平移，微调距离通常小于吸附半径，不自动吸回。
             let only_wires = movable.iter().all(|e| matches!(e, Element::Connector(_)));
             // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）

@@ -103,7 +103,7 @@ pub enum Gesture {
         // 与 originals 一一对应。起手时确定，逐帧不重建端点和组的索引。
         axes: Vec<[bool; 2]>,
         bounds: Bounds,
-        limits: Option<Bounds>,
+        limits: Option<crate::engine::ops::MovementLimits>,
         // 即时预览是一层整体位移，只能提前画全体共同可动的轴。
         preview_pointer: Option<Bounds>,
         containers: Option<std::sync::Arc<crate::engine::containers::DropPlan>>,

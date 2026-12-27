@@ -4,6 +4,7 @@ use super::{
     unit_commands, ShapeElement, SymbolSheet,
 };
 use crate::engine::{
+    geom::{element_bounds, Bounds, Point},
     layers,
     model::{Document, Element, Page},
     ops,
@@ -65,6 +66,142 @@ pub(crate) fn remap(s: &mut ShapeElement, ids: &HashMap<&str, String>) {
 pub(crate) fn references(e: &Element, ids: &HashSet<&str>) -> bool {
     matches!(e,Element::Shape(s) if s.sheet_formulas.as_ref().is_some_and(|links|
         links.values().any(|raw| words(raw).any(|word| word.split_once('!').and_then(|(prefix,_)|prefix.strip_prefix("Id.")).is_some_and(|id|ids.contains(id))))))
+}
+
+/// 同一条边可能同时引用横纵坐标，也可能是非线性公式。只保留工作表和其
+/// 引用的图形，用实际位移试算，避免拆轴后把相互抵消的位移分别截掉。
+#[derive(Debug)]
+pub(crate) struct LinkedMovement {
+    page: Page,
+    axes: Vec<(usize, [bool; 2])>,
+    edges: Vec<(usize, Bounds, Bounds)>,
+}
+
+impl LinkedMovement {
+    pub(crate) fn new(page: &Page, moving: &[Element], area: Bounds) -> Option<Self> {
+        if !has_links(&page.elements) {
+            return None;
+        }
+        let ids: HashSet<_> = moving.iter().map(|e| e.base().id.as_str()).collect();
+        if !page.elements.iter().any(|e| references(e, &ids)) {
+            return None;
+        }
+        let mut needed = HashSet::new();
+        for e in &page.elements {
+            if let Element::Shape(s) = e {
+                if let Some(links) = &s.sheet_formulas {
+                    needed.insert(s.base.id.as_str());
+                    for raw in links.values() {
+                        needed.extend(
+                            words(raw).filter_map(|w| w.split_once('!')?.0.strip_prefix("Id.")),
+                        );
+                    }
+                }
+            }
+        }
+        let mut subset = page.clone();
+        subset
+            .elements
+            .retain(|e| needed.contains(e.base().id.as_str()));
+        let index = Index::new(&subset.elements);
+        let axes = moving
+            .iter()
+            .zip(ops::movement_axes(moving))
+            .filter_map(|(e, allowed)| Some((*index.0.get(&e.base().id)?, allowed)))
+            .collect();
+        let edges = subset
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(e, Element::Shape(s) if s.sheet_formulas.is_some()))
+            .map(|(i, e)| {
+                let old = element_bounds(e.base());
+                (i, old, area.union(old))
+            })
+            .collect();
+        Some(Self {
+            page: subset,
+            axes,
+            edges,
+        })
+    }
+
+    // 只比较朝外移动的边。返回最大越界量与根据本次实际外沿变化估计的可走比例。
+    fn measure(&self, delta: Point) -> (f64, f64) {
+        let mut trial = self.page.clone();
+        for &(i, [x, y]) in &self.axes {
+            let b = crate::engine::protection::base_mut(&mut trial.elements[i]);
+            if x {
+                b.x += delta.x;
+            }
+            if y {
+                b.y += delta.y;
+            }
+        }
+        sync_frame(&mut trial, &self.page.elements);
+        let mut excess = f64::NEG_INFINITY;
+        let mut fraction = 1_f64;
+        for &(i, old, area) in &self.edges {
+            let new = element_bounds(trial.elements[i].base());
+            for (start, end, limit) in [
+                (-old.min_x, -new.min_x, -area.min_x),
+                (old.max_x, new.max_x, area.max_x),
+                (-old.min_y, -new.min_y, -area.min_y),
+                (old.max_y, new.max_y, area.max_y),
+            ] {
+                if end > start {
+                    excess = excess.max(end - limit);
+                    fraction = fraction.min((limit - start) / (end - start));
+                }
+            }
+        }
+        (excess, fraction)
+    }
+
+    pub(crate) fn constrain(&self, delta: Point) -> Point {
+        const EPS: f64 = 1e-8;
+        if delta == Point::ZERO {
+            return delta;
+        }
+        let (excess, estimate) = self.measure(delta);
+        if excess <= EPS {
+            return delta;
+        }
+        // 一轴触边时保留仍然可行的切向移动；两轴共同触边时沿拖动方向回退。
+        let mut start = Point::ZERO;
+        if delta.x != 0. && delta.y != 0. {
+            let x = Point::new(delta.x, 0.);
+            let y = Point::new(0., delta.y);
+            match (self.measure(x).0 <= EPS, self.measure(y).0 <= EPS) {
+                (true, false) => start = x,
+                (false, true) => start = y,
+                _ => {}
+            }
+        }
+        if estimate * start.dist(delta) <= EPS {
+            return start;
+        }
+        let mut lo = start;
+        let mut hi = delta;
+        let mut candidate = start.lerp(delta, estimate);
+        // 线性公式通常一次命中；乘除等非线性联动在可行和不可行落点间收窄。
+        for _ in 0..32 {
+            let gap = self.measure(candidate).0;
+            if gap.abs() <= EPS {
+                return candidate;
+            }
+            if gap > 0. {
+                hi = candidate;
+            } else {
+                lo = candidate;
+            }
+            if lo.dist(hi) < EPS {
+                break;
+            }
+            candidate = lo.lerp(hi, 0.5);
+        }
+        lo
+    }
 }
 
 pub(crate) fn read_page(page: &Page, s: &ShapeElement, editable: bool) -> SymbolSheet {
@@ -573,16 +710,34 @@ mod tests {
         let p = change(&p, 2, "GPinX", "=Sheet.102!GPinX+230").unwrap();
         let source = &p.elements[..1];
         let area = Bounds::from_rect(20., 20., 660., 360.);
-        let limits = ops::page_movement_limits(&p, source, area).unwrap();
-        assert!((limits.max_x - 20.).abs() < 1e-8);
-        assert_eq!(
-            (limits.min_x, limits.min_y, limits.max_y),
-            (-80., -80., 240.)
-        );
+        let limit = |area, x, y| {
+            let limits = ops::page_movement_limits(&p, source, area);
+            ops::MovementLimits::constrain(Point::new(x, y), limits.as_ref())
+        };
+        assert_eq!(limit(area, 200., 400.), Point::new(20., 240.));
+        assert_eq!(limit(area, -200., -200.), Point::new(-80., -80.));
         let outside = Bounds::from_rect(20., 20., 600., 360.);
-        let limits = ops::page_movement_limits(&p, source, outside).unwrap();
-        assert_eq!((limits.min_x, limits.max_x), (-80., 0.));
+        assert_eq!(limit(outside, 10., 0.), Point::ZERO);
+        assert_eq!(limit(outside, -50., 0.), Point::new(-50., 0.));
         assert_eq!(get(&p, 2, "GPinX"), 610.);
+    }
+
+    #[test]
+    fn nonlinear_position_link_reaches_the_edge_without_overshooting() {
+        let p = change(
+            &fixture(),
+            1,
+            "GPinX",
+            "=Sheet.101!GPinX+230+(Sheet.101!GPinX-150)*(Sheet.101!GPinX-150)/20",
+        )
+        .unwrap();
+        let limits =
+            ops::page_movement_limits(&p, &p.elements[..1], Bounds::from_rect(0., 0., 460., 500.))
+                .unwrap();
+        let step = ops::MovementLimits::constrain(Point::new(90., 60.), Some(&limits));
+        assert_eq!(step.y, 60.);
+        assert!((step.x + step.x * step.x / 20. - 30.).abs() < 1e-6);
+        assert_eq!(get(&p, 1, "GPinX"), 380.);
     }
 
     #[test]

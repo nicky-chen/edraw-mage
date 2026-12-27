@@ -635,7 +635,10 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     let bounds = ops::move_snap_bounds(&presented(page, &originals), &axes);
                     let limits =
                         frame.and_then(|area| ops::page_movement_limits(page, &originals, area));
-                    let preview_pointer = ops::preview_pointer(point, limits, &axes);
+                    let preview_pointer = match &limits {
+                        Some(range) => range.preview(point, &axes),
+                        None => ops::preview_pointer(point, None, &axes),
+                    };
                     bounds.map(|bounds| Gesture::Move {
                         preview_pointer,
                         limits,
@@ -2087,7 +2090,7 @@ fn apply_gesture_geometry(
                 ],
             );
             let requested = delta.add(snap_result.delta);
-            let final_delta = ops::limit_translation(requested, limits);
+            let final_delta = ops::MovementLimits::constrain(requested, limits.as_ref());
             for (original, [x, y]) in originals.iter().zip(axes) {
                 // 吸附修正按整个选区算，各单元只吃自己没被锁的那一分量
                 let step = Point::new(
@@ -4263,6 +4266,93 @@ mod tests {
         )
         .unwrap();
         state
+    }
+
+    #[test]
+    fn diagonal_move_limits_a_position_linked_to_both_axes() {
+        use crate::commands::symbol_sheet::{handle_symbol_sheet, SymbolSheetRequest};
+        use crate::engine::dto::ArrangeTarget;
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_rect(&mut state);
+        let source = scene.items[0].id.clone();
+        let n = scene.items[0].shape_number.unwrap();
+        let target = handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 10.,
+                y: 320.,
+                width: 100.,
+                height: 50.,
+                zoom: 1.,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: None,
+            },
+        )
+        .unwrap();
+        handle_symbol_sheet(
+            &mut state,
+            SymbolSheetRequest {
+                id: target.items[1].id.clone(),
+                page_id: scene.page.id,
+                edit: Some((
+                    "GPinX".into(),
+                    format!("=Sheet.{n}!GPinX+Sheet.{n}!GPinY-215"),
+                )),
+            },
+        )
+        .unwrap();
+        let before = handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![source],
+                zoom: 1.,
+                nested: None,
+            },
+        )
+        .unwrap();
+        begin(
+            &mut state,
+            GestureKind::Move {
+                target: Some(ArrangeTarget::Page),
+            },
+            150.,
+            125.,
+        );
+        let opposite = handle_gesture_update(
+            &mut state,
+            GesturePoint {
+                snap: Some(false),
+                ..at(100., 175.)
+            },
+        )
+        .unwrap();
+        assert_eq!((opposite.items[0].x, opposite.items[0].y), (50., 150.));
+        assert_eq!(opposite.items[1].x, 10.);
+        let drag = GesturePoint {
+            snap: Some(false),
+            ..at(50., 25.)
+        };
+        let preview = handle_gesture_update(&mut state, drag.clone()).unwrap();
+        assert!(preview.items[1].x.abs() < 1e-6);
+        assert!((preview.items[0].x - 95.).abs() < 1e-6);
+        assert!((preview.items[0].y - 95.).abs() < 1e-6);
+        let done = handle_gesture_end(&mut state, drag).unwrap();
+        assert_eq!(done.items, preview.items);
+        assert_eq!(
+            handle_undo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            before.items
+        );
+        assert_eq!(
+            handle_redo(&mut state, SceneRequest { zoom: 1. })
+                .unwrap()
+                .items,
+            done.items
+        );
     }
 
     #[test]
