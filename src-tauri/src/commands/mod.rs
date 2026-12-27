@@ -277,6 +277,13 @@ pub(crate) fn commit_change_with(
     change.apply(&mut editor.doc)?;
     if let Some(id) = draft {
         editor.history.commit_text_draft(change, id);
+    } else if matches!(
+        kind,
+        HistoryKind::ArrangeAlign | HistoryKind::ArrangeDistribute
+    ) {
+        editor
+            .history
+            .commit_arrangement(change, kind, count, &editor.selection);
     } else {
         editor.history.commit_as(change, merge_key, kind, count);
     }

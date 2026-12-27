@@ -1324,7 +1324,7 @@ pub fn handle_undo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
         abandon_gesture(editor);
         let applied = editor.history.undo(&mut editor.doc)?;
         let modified = applied.is_some();
-        after_history_step(editor, applied);
+        after_history_step(editor, applied, false);
         modified
     };
     // 没有可撤销的那一步：文档没变，不必落库
@@ -1340,7 +1340,7 @@ pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
         abandon_gesture(editor);
         let applied = editor.history.redo(&mut editor.doc)?;
         let modified = applied.is_some();
-        after_history_step(editor, applied);
+        after_history_step(editor, applied, true);
         modified
     };
     if modified {
@@ -1352,17 +1352,18 @@ pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
 /// 撤销 / 重做之后：回到发生修改的那一页（页内元素的修改，或页面本身的增删），选择集换成
 /// 这次改动之后还在页上的那些元素——用户看得出这一步撤销了什么。无可撤销时只收敛现场。
 /// 一次跳过多步（`commands::history`）收尾时同样走这里。
-pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::ChangeSet>) {
+pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::ChangeSet>, redo: bool) {
     after_structural_change(editor);
     let Some(change) = applied else {
         return;
     };
+    let arrangement = editor.history.restored_arrangement(redo);
     let structural = change
         .pages
         .iter()
         .any(|page| page.before.is_none() || page.after.is_none());
     let target = change.page_id.clone().or_else(|| {
-        structural
+        (structural || arrangement.is_some())
             .then(|| change.pages.first().map(|page| page.id.clone()))
             .flatten()
     });
@@ -1380,7 +1381,19 @@ pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::Chang
             .pages
             .iter()
             .all(|page| page.before.is_some() && page.after.is_some());
-    if change.page_id.is_some() {
+    if let Some(ids) = arrangement {
+        let visible: std::collections::HashSet<_> = page
+            .elements
+            .iter()
+            .filter(|e| !layers::is_hidden(page, e))
+            .map(|e| &e.base().id)
+            .collect();
+        editor.selection = ids
+            .iter()
+            .filter(|id| visible.contains(*id))
+            .cloned()
+            .collect();
+    } else if change.page_id.is_some() {
         // 只恢复本步实际改动的可见成员，避免下一次微调误动整组。
         let changed: std::collections::HashSet<_> = change
             .elements

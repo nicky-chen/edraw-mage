@@ -7,7 +7,7 @@ import { booleanActions } from "./booleanActions";
 import { textToolOptions, obstacleOption, chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
 import { brushState, pasteAvailable, toggleBrush } from "./clipboardTools";
 import { arrangeCaps, clipboardCaps, selectionCaps, canBoolean, canSmartShape, canSaveSymbol, hasSelectableKind, symbolEditCaps } from "@/lib/selectionCaps";
-import { ARRANGE_COMMANDS, canArrange } from "@/lib/arrangeCommands";
+import { ARRANGE_COMMANDS, canArrange, resolveArrangeCommand } from "@/lib/arrangeCommands";
 import { shortcutLabel } from "@/lib/styleOptions";
 import { EXPORT_FORMATS, PROJECT_FORMATS, canExport } from "@/lib/export";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -280,8 +280,8 @@ const COMMANDS: CommandEntry[] = [
     groupKey: "ribbon.groups.arrange",
     labelKey: "ribbon.menu." + label,
     shortcut: shortcut && shortcutLabel(shortcut, isMacPlatform()),
-    available: ({ scene }) => canArrange(scene, action),
-    run: ({ actions }) => actions.arrange(action),
+    available: ({ scene }) => canArrange(scene, resolveArrangeCommand(scene, action)),
+    run: ({ actions }) => actions.arrange(resolveArrangeCommand(actions.scene, action)),
   })),
   {
     id: "home.group",

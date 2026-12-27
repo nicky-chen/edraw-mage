@@ -32,6 +32,8 @@ pub struct ThemeChange {
 #[derive(Debug, Clone)]
 struct Entry {
     change: ChangeSet,
+    /// 对齐和分布的参照图形可能没有变更，单靠差异无法还原参与操作的选择集。
+    arrangement: Option<Box<[String]>>,
     /// 连续合并键：同键的下一次提交（时间窗内）会并入这一条。
     merge_key: Option<String>,
     /// 最近一次并入的时间戳（毫秒）：时间窗从这时算起。
@@ -198,7 +200,7 @@ impl History {
     /// 且能并进栈顶那一步（同一页的元素修改），就并入栈顶不另开一步；并不进去（换了页、
     /// 换了选择集、隔太久）就另立一步——修改绝不能丢。什么都没变的修改不入栈。
     pub fn commit(&mut self, change: ChangeSet, merge_key: Option<String>) {
-        self.commit_with(change, merge_key, None, None);
+        self.commit_with(change, merge_key, None, None, None);
     }
 
     /// 立即入栈，种类与数量由调用方给：变更内容看不出语义的时候用（粘贴与插入同形），
@@ -210,7 +212,23 @@ impl History {
         kind: HistoryKind,
         count: u32,
     ) {
-        self.commit_with(change, merge_key, Some((kind, count)), None);
+        self.commit_with(change, merge_key, Some((kind, count)), None, None);
+    }
+
+    pub(crate) fn commit_arrangement(
+        &mut self,
+        change: ChangeSet,
+        kind: HistoryKind,
+        count: u32,
+        ids: &[String],
+    ) {
+        self.commit_with(change, None, Some((kind, count)), None, Some(ids));
+    }
+
+    /// 单步和多步操作均以刚移到另一侧栈顶的最后一步为准。
+    pub(crate) fn restored_arrangement(&self, redo: bool) -> Option<&[String]> {
+        let completed = if redo { &self.undo } else { &self.redo };
+        completed.last()?.arrangement.as_deref()
     }
 
     /// 保留插入时会丢弃的历史。只移动条目，不为新建文本框复制整条重做栈。
@@ -284,6 +302,7 @@ impl History {
             merge_key,
             Some((HistoryKind::ThemeApply, count)),
             theme,
+            None,
         );
     }
 
@@ -293,6 +312,7 @@ impl History {
         merge_key: Option<String>,
         label: Option<(HistoryKind, u32)>,
         theme: Option<ThemeChange>,
+        arrangement: Option<&[String]>,
     ) {
         let theme_changed = theme
             .as_ref()
@@ -330,6 +350,7 @@ impl History {
             kind,
             count,
             theme,
+            arrangement: arrangement.map(Into::into),
         });
     }
 
@@ -370,6 +391,7 @@ impl History {
                 kind,
                 count,
                 theme: None,
+                arrangement: None,
             });
         }
     }
@@ -502,6 +524,7 @@ impl History {
             merge_key: None,
             merged_at: self.now(),
             theme: None,
+            arrangement: None,
         });
         true
     }
@@ -543,6 +566,7 @@ impl History {
             self.undo.last()?
         };
         if entry.theme.is_some()
+            || entry.arrangement.is_some()
             || !entry.change.pages.is_empty()
             || entry.change.page_id.as_ref() != Some(&page.id)
         {

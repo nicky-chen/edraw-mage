@@ -1112,10 +1112,10 @@ describe("排列 · 对齐与分布", () => {
       "垂直居中",
       "底部对齐",
     ]);
-    for (const node of align.getAllByRole("menuitem")) expect(node).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "相对页面" })).toBeChecked();
     for (const node of distribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
     for (const field of spacing.getAllByRole("textbox")) expect(field).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "相对页面" }));
+    expect(screen.getByRole("checkbox", { name: "相对页面" })).toBeDisabled();
     for (const node of align.getAllByRole("menuitem")) expect(node).toBeEnabled();
     for (const node of distribute.getAllByRole("menuitem")) expect(node).toBeDisabled();
     fireEvent.click(align.getByRole("menuitem", { name: "底部对齐" }));
@@ -1147,7 +1147,9 @@ describe("排列 · 对齐与分布", () => {
     // 成组的两个图形是一个单元：对齐到选区不可用；组 + 散的图形是两个单元
     const asGroup = setup(grouped());
     fireEvent.click(button("对齐"));
-    for (const node of sections()[0].getAllByRole("menuitem")) expect(node).toBeDisabled();
+    for (const node of sections()[0].getAllByRole("menuitem")) expect(node).toBeEnabled();
+    fireEvent.click(sections()[0].getByRole("menuitem", { name: "垂直居中" }));
+    expect(asGroup.arrange).toHaveBeenCalledWith({ kind: "align", alignment: "middle", target: "page" });
     asGroup.unmount();
   });
 

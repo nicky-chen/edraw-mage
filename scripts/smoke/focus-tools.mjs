@@ -173,7 +173,7 @@ try {
       assert.equal(moved.items[0].id, id);
       await undo();
       await btn(r.align).click();
-      await role(menu, "checkbox", r.arrange.targetPage).check();
+      assert(await role(menu, "checkbox", r.arrange.targetPage).isChecked());
       await act("arrange", () => role(menu, "menuitem", r.menu.alignLeft).click());
       await undo();
       await btn(r.size).click();

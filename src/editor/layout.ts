@@ -439,6 +439,23 @@ export function pinnedTitleY(viewport: Bounds, top: number, bottom: number, heig
   return Math.min(viewport.min_y, bottom - height);
 }
 
+/** 对齐、撤销及重做后仅滚动发生移动且已被裁切的轴，缩放与另一轴保持不变。 */
+export function revealAlignedBounds(
+  before: Bounds, after: Bounds, viewport: PageSize, page: PageSize, { zoom, pan }: DocView, inset: number,
+): Pan {
+  const { origin } = pagePlacement(viewport.width, viewport.height, zoom, page, pan);
+  function shift(lo: number, hi: number, start: number, end: number, offset: number, extent: number) {
+    if ((lo === start && hi === end) || extent <= 2 * inset) return 0;
+    const left = offset + start * zoom - inset;
+    const right = offset + end * zoom + inset - extent;
+    // 超过视口宽高时取较近的一端，已跨过整个视口则保持不动。
+    return Math.min(0, Math.max(left, right)) + Math.max(0, Math.min(left, right));
+  }
+  const x = shift(before.min_x, before.max_x, after.min_x, after.max_x, origin.x, viewport.width);
+  const y = shift(before.min_y, before.max_y, after.min_y, after.max_y, origin.y, viewport.height);
+  return x || y ? scrolledPan(viewport, zoom, page, pan, { x, y }) : pan;
+}
+
 export function scrolledPan(viewport: PageSize, zoom: number, page: PageSize, pan: Pan, delta: Pan): Pan {
   const {home,origin,reach} = pagePlacement(viewport.width,viewport.height,zoom,page,pan);
   const next = (axis:"x"|"y") => Math.max(-reach[axis],Math.min(reach[axis],home[axis]-origin[axis]+delta[axis]));

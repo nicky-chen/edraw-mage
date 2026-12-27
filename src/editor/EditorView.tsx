@@ -89,7 +89,7 @@ import { allowsStyle, canEditText, clipboardCaps, editableImages, selectionCaps 
 import { tableSize } from "@/lib/tableSizes";
 import { parseLastUsedStyle } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
-import { arrangeShortcut, canArrange } from "@/lib/arrangeCommands";
+import { arrangeShortcut, canArrange, resolveArrangeCommand } from "@/lib/arrangeCommands";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import {
   clipboardExport,
@@ -147,6 +147,7 @@ import {
   fitWidthZoom,
   framedView,
   revealTemplateView,
+  revealAlignedBounds,
   fitZoom,
   insertArea,
   gridSpacing,
@@ -837,7 +838,8 @@ export function EditorView({
       } else if (arrangeAction) {
         // 排在撤销 / 复制 / 再制之前：Cmd/Ctrl + Shift + C / D 是居中 / 等间距，不能被复制 / 再制抢走
         event.preventDefault();
-        if (canArrange(session.scene, arrangeAction)) void session.arrange(arrangeAction, zoom);
+        const action = resolveArrangeCommand(session.scene, arrangeAction);
+        if (canArrange(session.scene, action)) void session.arrange(action, zoom);
       } else if (matchesEditorShortcut(event, "undo", mac)) {
         event.preventDefault();
         void session.undo(zoom);
@@ -1023,12 +1025,28 @@ export function EditorView({
   );
   /** 插入符号：按符号的默认尺寸放到「页面 ∩ 可视区」的正中；与已有元素挨着时引擎只在那个范围里找空位。 */
   const pageSize = scene?.page ?? PAGE;
-  const previousPaper = useRef(scene?.page);
+  const previousScene = useRef(scene);
   const pendingTemplate = useRef(new WeakSet<NonNullable<typeof scene>>());
   useLayoutEffect(() => {
-    const before = previousPaper.current;
+    const previous = previousScene.current;
+    const before = previous?.page;
     const after = scene?.page;
-    previousPaper.current = after;
+    previousScene.current = scene;
+    if (previous !== scene && previous?.selection && scene?.selection && before?.id === after?.id &&
+        previous.history && scene.history && !previous.gesture_token && !scene.gesture_token) {
+      const undoing = scene.history.redo.length > previous.history.redo.length;
+      const step = undoing ? scene.history.redo[0] : scene.history.undo[0];
+      if (step?.kind === "arrange.align" &&
+          previous.selection.ids.length === scene.selection.ids.length &&
+          previous.selection.ids.every((id, index) => scene.selection?.ids[index] === id)) {
+        const next = revealAlignedBounds(previous.selection.geometry.bounds, scene.selection.geometry.bounds,
+          viewport, scene.page, { zoom, pan }, REVEAL_INSET_PX);
+        if (next !== pan) {
+          autoFitTemplate.current = false;
+          setPan(next);
+        }
+      }
+    }
     // 新模板和扩页可能同帧到达。按扩页后的坐标定位一次，避免重复平移。
     if (scene?.selection && pendingTemplate.current.delete(scene)) {
       const adjusted = before?.id === scene.page.id && (before.expansion_offset || scene.page.expansion_offset)

@@ -3094,6 +3094,37 @@ mod tests {
     }
 
     #[test]
+    fn arrangement_history_keeps_unchanged_references_and_selection_order() {
+        let mut state = state_with_rects(4);
+        select(&mut state, &[2, 0]);
+        let ids = state.editor.as_ref().unwrap().selection.clone();
+        let visible = snapshot_scene(&state).selection.unwrap().ids;
+        arrange(
+            &mut state,
+            ArrangeAction::Align {
+                alignment: ops::Alignment::Left,
+                target: ArrangeTarget::Selection,
+            },
+        );
+        let editor = state.editor.as_ref().unwrap();
+        assert_eq!(editor.history.summary().undo[0].count, 1);
+        assert!(editor
+            .history
+            .single_translation(active_page(editor).unwrap(), false)
+            .is_none());
+        select(&mut state, &[3]);
+        let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undo.selection.unwrap().ids, visible);
+        assert_eq!(state.editor.as_ref().unwrap().selection, ids);
+        assert_eq!(xs(&state), [10., 60., 110., 160.]);
+        select(&mut state, &[1]);
+        let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(redo.selection.unwrap().ids, visible);
+        assert_eq!(state.editor.as_ref().unwrap().selection, ids);
+        assert_eq!(xs(&state), [10., 60., 10., 160.]);
+    }
+
+    #[test]
     fn align_treats_a_group_as_one_unit() {
         // e0、e2 成组（组占 x ∈ [10,150]），e1、e3 各自独立
         let mut state = state_with_rects(4);

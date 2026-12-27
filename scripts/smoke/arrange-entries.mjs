@@ -99,7 +99,9 @@ try {
             "toolbar",
             async () => {
               await button(t.ribbon.align, p.locator("[data-selection-tools]")).click();
-              await menu("left").click();
+              const popup = p.getByRole("menu", { name: t.ribbon.align, exact: true });
+              assert.equal(await popup.getByRole("menuitem").count(), 14);
+              await popup.getByRole("menuitem", { name: t.ribbon.menu.alignLeft, exact: true }).click();
             },
           ],
           [
@@ -132,17 +134,20 @@ try {
         await all();
         const grouped = await act("arrange", keys("g"));
         const n = requests.length;
-        await keys("Shift+ArrowLeft")();
         await keys("Shift+d")();
-        await field.fill(t.ribbon.menu.alignLeft);
-        assert.equal(await option("alignLeft").count(), 0);
-        await field.press("Escape");
         await clickMiddle(true);
-        assert(await menu("align").isDisabled());
+        assert(await menu("align").isEnabled());
         await p.keyboard.press("Escape");
         await p.locator("[data-context-menu]").waitFor({ state: "detached" });
         assert.equal(requests.length, n);
         assert.deepEqual((await run("scene_get")).history, grouped.history);
+        for (const fn of [keys("Shift+ArrowLeft"), () => search("alignLeft")]) {
+          const aligned = await act("arrange", fn);
+          assert.equal(requests.at(-1).target, "page");
+          assert.deepEqual(aligned.items.map(i => i.x), [0, 100, 200]);
+          assert.deepEqual(aligned.items.map(i => i.y), grouped.items.map(i => i.y));
+          assert.deepEqual((await act("undo", keys("z"))).items, grouped.items);
+        }
         await act("undo", keys("z"));
         await all();
         await act("selection_set", async () => {
@@ -202,7 +207,7 @@ try {
         assert.deepEqual((await act("undo", keys("z"))).items, original.items);
         assert.deepEqual((await act("redo", keys("Shift+z"))).items, batch.items);
         assert.deepEqual(errors, []);
-        console.log(lang, gpu ? "GPU" : "SVG", "五入口对齐、单组禁用、折叠选形、图库单选换形、同类替换与撤销重做通过");
+        console.log(lang, gpu ? "GPU" : "SVG", "五入口对齐、单组相对页面、折叠选形、图库单选换形、同类替换与撤销重做通过");
         await p.close();
       });
   }

@@ -252,8 +252,8 @@ describe("buildElementMenu · 出项", () => {
     expect(byId(menu, "copy")).toMatchObject({ shortcut: "⌘C" });
     expect(byId(menu, "paste")).toMatchObject({ shortcut: "⌘V", disabled: true });
     expect(byId(menu, "delete")).toMatchObject({ label: "删除", shortcut: "⌫" });
-    // 单个元素：组合与对齐没有对象
-    expect(disabledIds(menu)).toEqual(["paste", "group", "align"]);
+    // 单个元素直接对齐到页面。
+    expect(disabledIds(menu)).toEqual(["paste", "group"]);
     const windows = elementMenu([rect], { ids: ["a"] }, { mod: "Ctrl", canPaste: true });
     expect(byId(windows, "copy")).toMatchObject({ shortcut: "Ctrl+C" });
     expect(byId(windows, "delete")).toMatchObject({ shortcut: "Backspace" });

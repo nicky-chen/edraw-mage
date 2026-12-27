@@ -1,5 +1,5 @@
 import { isMacPlatform as isMac, commandKeys } from "@/lib/shortcuts";
-import { ALIGNMENTS } from "@/lib/arrangeCommands";
+import { alignmentTarget, ALIGNMENTS } from "@/lib/arrangeCommands";
 import { preferences } from "@/preferences";
 import { useState, type PointerEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,8 +36,6 @@ import {
   shortcutLabel,
   type ShortcutId,
 } from "@/lib/styleOptions";
-import type { ArrangeTarget } from "@/lib/types/bindings/ArrangeTarget";
-import type { Alignment } from "@/lib/types/bindings/Alignment";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import type { DistributeAxis } from "@/lib/types/bindings/DistributeAxis";
 import type { DistributeBasis } from "@/lib/types/bindings/DistributeBasis";
@@ -122,25 +120,13 @@ const SAME = [
   ["size", "sameSize", Scaling],
 ] as const;
 
-function AlignPopup({
-  caps,
-  onAlign,
-  onDistribute,
-}: {
-  caps: ArrangeCaps;
-  onAlign: (alignment: Alignment, target: ArrangeTarget) => void;
-  onDistribute: (
-    axis: DistributeAxis,
-    basis: DistributeBasis | undefined,
-    target: ArrangeTarget,
-  ) => void;
-}) {
+export function AlignPopup({ caps, floating = false }: { caps: ArrangeCaps; floating?: boolean }) {
   const { t } = useTranslation();
   const m = (id: string) => t("ribbon.menu." + id);
   const a = (id: string) => t("ribbon.arrange." + id);
   const { scene, arrange } = useEditorActions();
   const [page, setPage] = useState(false);
-  const target = page ? "page" : "selection";
+  const target = page ? "page" : alignmentTarget(caps);
   return (
     <PopupBody className="flex flex-col gap-3 px-2 py-1.5 text-menu">
       <FieldSet title={m("alignSection")}>
@@ -149,22 +135,23 @@ function AlignPopup({
             <GridButton
               key={id}
               label={m(id)}
-              disabled={page ? !caps.align : !caps.alignToSelection}
-              onPick={() => onAlign(alignment, target)}
+              disabled={!caps.align}
+              onPick={() => arrange({ kind: "align", alignment, target })}
             >
               <Glyph name={id} />
             </GridButton>
           ))}
         </div>
-        <label className="flex h-6 items-center gap-2 -mb-0.5">
+        {!floating && <label className="flex h-6 items-center gap-2 -mb-0.5">
           <input
             type="checkbox"
             className="accent-primary"
-            checked={page}
+            checked={target === "page"}
+            disabled={!caps.alignToSelection}
             onChange={(e) => setPage(e.target.checked)}
           />
           {a("targetPage")}
-        </label>
+        </label>}
       </FieldSet>
       <div role="separator" className="h-px bg-border" />
       <FieldSet title={m("distributeSection")}>
@@ -174,7 +161,7 @@ function AlignPopup({
               key={axis + by}
               label={by ? m(id) + "（" + m(by) + "）" : m(id)}
               disabled={!caps.distribute}
-              onPick={() => onDistribute(axis, basis, target)}
+              onPick={() => arrange({ kind: "distribute", axis, basis, target })}
             >
               {basis ? (
                 <DistributeIcon axis={axis} basis={basis} />
@@ -185,36 +172,38 @@ function AlignPopup({
           ))}
         </div>
       </FieldSet>
-      <div role="separator" className="h-px bg-border" />
-      <FieldSet title={a("gap")}>
-        {(["vertical", "horizontal"] as const).map((axis) => {
-          const gap =
-            axis === "vertical" ? scene?.selection?.vertical_gap : scene?.selection?.horizontal_gap;
-          const Axis = axis === "vertical" ? ArrowUpDown : ArrowLeftRight;
-          return (
-            <div
-              key={axis}
-              className="flex h-8 items-center justify-between gap-2 px-1"
-              title={a(axis + "Gap")}
-            >
-              <Axis size={16} />
-              <NumberField
-                label={a(axis + "Gap")}
-                hideLabel
-                suffix="mm"
-                value={toRulerUnit(gap ?? 0, "mm")}
-                mixed={gap == null}
-                disabled={!caps.alignToSelection}
-                min={toRulerUnit(-ELEMENT_SIZE_MAX, "mm")}
-                max={toRulerUnit(ELEMENT_SIZE_MAX, "mm")}
-                onCommit={(value) =>
-                  arrange({ kind: "set_gap", axis, gap: fromRulerUnit(value, "mm") })
-                }
-              />
-            </div>
-          );
-        })}
-      </FieldSet>
+      {!floating && (<>
+        <div role="separator" className="h-px bg-border" />
+        <FieldSet title={a("gap")}>
+          {(["vertical", "horizontal"] as const).map((axis) => {
+            const gap =
+              axis === "vertical" ? scene?.selection?.vertical_gap : scene?.selection?.horizontal_gap;
+            const Axis = axis === "vertical" ? ArrowUpDown : ArrowLeftRight;
+            return (
+              <div
+                key={axis}
+                className="flex h-8 items-center justify-between gap-2 px-1"
+                title={a(axis + "Gap")}
+              >
+                <Axis size={16} />
+                <NumberField
+                  label={a(axis + "Gap")}
+                  hideLabel
+                  suffix="mm"
+                  value={toRulerUnit(gap ?? 0, "mm")}
+                  mixed={gap == null}
+                  disabled={!caps.alignToSelection}
+                  min={toRulerUnit(-ELEMENT_SIZE_MAX, "mm")}
+                  max={toRulerUnit(ELEMENT_SIZE_MAX, "mm")}
+                  onCommit={(value) =>
+                    arrange({ kind: "set_gap", axis, gap: fromRulerUnit(value, "mm") })
+                  }
+                />
+              </div>
+            );
+          })}
+        </FieldSet>
+      </>)}
     </PopupBody>
   );
 }
@@ -595,13 +584,7 @@ function useArrangementMenus(compact: boolean) {
           description={h("align")}
           disabled={!caps.align}
         >
-          <AlignPopup
-            caps={caps}
-            onAlign={(alignment, target) => arrange({ kind: "align", alignment, target })}
-            onDistribute={(axis, basis, target) =>
-              arrange({ kind: "distribute", axis, basis, target })
-            }
-          />
+          <AlignPopup caps={caps} />
         </RibbonMenu>
     ),
     size: (

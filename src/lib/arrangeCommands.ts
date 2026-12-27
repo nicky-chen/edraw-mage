@@ -1,7 +1,18 @@
-import { arrangeCaps, canReorder, selectionCaps } from "./selectionCaps";
+import { arrangeCaps, canReorder, selectionCaps, type ArrangeCaps } from "./selectionCaps";
 import { matchesShortcut, type ShortcutEvent, type ShortcutId } from "./styleOptions";
 import type { ArrangeAction } from "./types/bindings/ArrangeAction";
 import type { SceneDto } from "./types/bindings/SceneDto";
+
+/** 一个组合与一个散图一样，只有页面可作为参照。 */
+export function alignmentTarget(caps: ArrangeCaps) {
+  return caps.alignToSelection ? "selection" : "page";
+}
+
+/** 仅用于没有显式选择参照物的搜索和键盘命令。 */
+export function resolveArrangeCommand(scene: SceneDto | null, action: ArrangeAction): ArrangeAction {
+  if (action.kind !== "align") return action;
+  return { ...action, target: alignmentTarget(arrangeCaps(selectionCaps(scene))) };
+}
 
 export const ALIGNMENTS = [
   ["left", "alignLeft"],

@@ -14,6 +14,7 @@ import {
   clampZoom,
   framedView,
   revealTemplateView,
+  revealAlignedBounds,
   expansionPan,
   fitBounds,
   fitWidthZoom,
@@ -449,5 +450,25 @@ describe("选区浮栏的屏幕位置", () => {
     const obstacle = { paint_bounds: {...bounds,min_y:90,max_y:110} };
     expect(position([obstacle])).toEqual({x:200,y:490});
     expect(position([{paint_bounds:{...bounds,min_y:0,max_y:300}}])).toBeUndefined();
+  });
+});
+
+describe("对齐后的视口", () => {
+  const viewport = { width: 500, height: 300 };
+  const before = { min_x: 390, max_x: 450, min_y: 260, max_y: 330 };
+  const view = { zoom: 2, pan: { x: 0, y: 11 } };
+  const reveal = (after: typeof before) =>
+    revealAlignedBounds(before, after, viewport, PAGE, view, 16);
+
+  it("移向纸边只滚动被裁切的一轴，已可见和未移动的选区不滚动", () => {
+    const pan = reveal({ ...before, min_x: 0, max_x: 60 });
+    expect(pan.y).toBe(view.pan.y);
+    expect(pagePlacement(500, 300, 2, PAGE, pan).origin.x).toBe(16);
+    expect(reveal({ ...before, min_x: 420, max_x: 480 })).toBe(view.pan);
+    expect(reveal(before)).toBe(view.pan);
+  });
+
+  it("大于视口的选区已经横跨视野时保持位置", () => {
+    expect(reveal({ ...before, min_x: 0, max_x: PAGE.width })).toBe(view.pan);
   });
 });

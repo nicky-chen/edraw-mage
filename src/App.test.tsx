@@ -1848,10 +1848,8 @@ describe("编辑会话接线", () => {
     // 只选了一个元素：对齐到选区不可用，相对页面的对齐可用
     fireEvent.click(screen.getByRole("button", { name: "对齐" }));
     const alignMenu = await screen.findByRole("menu", { name: "对齐" });
-    expect(
-      within(alignMenu).getAllByRole("menuitem", { name: "左对齐" })[0] as HTMLElement,
-    ).toBeDisabled();
-    fireEvent.click(within(alignMenu).getByRole("checkbox",{name:"相对页面"}));
+    expect(within(alignMenu).getByRole("checkbox", { name: "相对页面" })).toBeChecked();
+    expect(within(alignMenu).getByRole("menuitem", { name: "左对齐" })).toBeEnabled();
     fireEvent.click(within(alignMenu).getByRole("menuitem",{name:"左对齐"}));
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
       action: { kind: "align", alignment: "left", target: "page" },

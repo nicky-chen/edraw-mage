@@ -119,7 +119,7 @@ fn jump(state: &mut EngineState, req: HistoryJumpRequest, redo: bool) -> AppResu
             editor.history.undo_to(&mut editor.doc, steps)?
         };
         let modified = applied.is_some();
-        after_history_step(editor, applied);
+        after_history_step(editor, applied, redo);
         modified
     };
     // 一步都没跳：文档没变，不必落库

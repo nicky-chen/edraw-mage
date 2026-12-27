@@ -1,7 +1,6 @@
 import { FlowSettingsButton } from "@/ribbon/FlowSettings";
-import { isMacPlatform } from "@/lib/shortcuts";
-import { shortcutLabel } from "@/lib/styleOptions";
-import { ALIGNMENTS } from "@/lib/arrangeCommands";
+import { AlignPopup } from "@/ribbon/arrangeGroup";
+import { RibbonMenu, type RibbonMenuTriggerProps } from "@/ribbon/RibbonMenu";
 import { useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -33,8 +32,10 @@ type ToolProps = {
   active?: boolean;
   run?: () => void;
   menu?: ContextMenuEntry[];
+  expanded?: boolean;
 };
-function Tool({ compact, icon: Icon, label, run, menu, disabled, active }: ToolProps) {
+function Tool({ compact, icon: Icon, label, run, menu, disabled, active, expanded }: ToolProps) {
+  const hasMenu = !!menu || expanded !== undefined;
   const button = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number }>();
   return (
@@ -47,8 +48,8 @@ function Tool({ compact, icon: Icon, label, run, menu, disabled, active }: ToolP
         className="flex-col gap-0 rounded-md px-2 text-xs font-normal aria-pressed:bg-accent aria-pressed:text-primary aria-expanded:bg-accent"
         title={label}
         aria-label={label}
-        aria-haspopup={menu ? "menu" : undefined}
-        aria-expanded={menu ? !!anchor : undefined}
+        aria-haspopup={hasMenu ? "menu" : undefined}
+        aria-expanded={menu ? !!anchor : expanded}
         aria-pressed={active}
         disabled={disabled}
         onClick={(e) => {
@@ -60,7 +61,7 @@ function Tool({ compact, icon: Icon, label, run, menu, disabled, active }: ToolP
         <Icon size={18} strokeWidth={1.7} aria-hidden />
         <span className="flex items-center">
           {label}
-          {menu && <ChevronDown size={12} aria-hidden />}
+          {hasMenu && <ChevronDown size={12} aria-hidden />}
         </span>
       </Button>
       {menu && anchor && (
@@ -73,6 +74,19 @@ function Tool({ compact, icon: Icon, label, run, menu, disabled, active }: ToolP
         />
       )}
     </>
+  );
+}
+
+function AlignTrigger({ label, iconOnly, disabled, open, toggle }: RibbonMenuTriggerProps) {
+  return (
+    <Tool
+      compact={!!iconOnly}
+      icon={AlignStartVertical}
+      label={label}
+      disabled={disabled}
+      expanded={open}
+      run={toggle}
+    />
   );
 }
 
@@ -179,19 +193,16 @@ export function SelectionToolbar({
             : undefined
         }
       />
-      <Tool
-        compact={bar.compact}
-        icon={AlignStartVertical}
+      <RibbonMenu
+        trigger={AlignTrigger}
+        iconOnly={bar.compact}
         label={t("ribbon.align")}
-        disabled={!actions.alignToSelection}
-        menu={ALIGNMENTS.map(([alignment, key]) => ({
-          kind: "item",
-          id: alignment,
-          label: t(`ribbon.menu.${key}`),
-          shortcut: shortcutLabel(key, isMacPlatform()),
-          onPick: () => a.arrange({ kind: "align", alignment, target: "selection" }),
-        }))}
-      />
+        pinTitle={t("ribbon.arrange.alignTitle")}
+        popupClassName="!w-align-popup py-1 text-menu"
+        disabled={!actions.align}
+      >
+        <AlignPopup caps={actions} floating />
+      </RibbonMenu>
       <Tool
         compact={bar.compact}
         icon={Settings2}
