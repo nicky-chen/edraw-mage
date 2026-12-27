@@ -315,7 +315,7 @@ fn commit_change_record(
         }
         _ => None,
     };
-    auto_expand(&editor.doc, &mut change);
+    let expanded_ids = auto_expand(&editor.doc, &mut change);
     change.apply(&mut editor.doc)?;
     if let Some(id) = draft {
         editor.history.commit_text_draft(change, id);
@@ -330,6 +330,10 @@ fn commit_change_record(
         editor
             .history
             .commit_arrangement(change, merge_key, kind, count, &editor.selection);
+    } else if let Some(ids) = expanded_ids {
+        editor
+            .history
+            .commit_arrangement(change, merge_key, kind, count, &ids);
     } else {
         editor.history.commit_as(change, merge_key, kind, count);
     }
@@ -363,21 +367,24 @@ fn apply_routed_elements(page: &mut Page, change: &ChangeSet) -> bool {
 
 /// 自动扩展：这次修改所在的页面开了「自动扩展」、且修改后内容伸出了页面时，把页面撑大并
 /// 把内容挪回页面里。并进同一步修改——撤销这一步，页面尺寸和内容位置一起回去。
-fn auto_expand(doc: &Document, change: &mut ChangeSet) {
-    let Some(page_id) = change.page_id.clone() else {
-        return;
-    };
-    let Some(index) = doc.pages.iter().position(|page| page.id == page_id) else {
-        return;
-    };
+/// 折成快照后仍需知道本步操作了哪些对象；由扩页整体平移、自动换端口牵动的邻居不入选。
+fn auto_expand(doc: &Document, change: &mut ChangeSet) -> Option<Vec<String>> {
+    let page_id = change.page_id.clone()?;
+    let index = doc.pages.iter().position(|page| page.id == page_id)?;
     let mut after = doc.pages[index].clone();
-    if apply_routed_elements(&mut after, change) {
-        change.elements =
-            ops::diff_elements(&page_id, &doc.pages[index].elements, &after.elements).elements;
-    }
+    let routed = apply_routed_elements(&mut after, change);
     let Some(expanded) = ops::expand_page_to_content(&after) else {
-        return;
+        if routed {
+            change.elements =
+                ops::diff_elements(&page_id, &doc.pages[index].elements, &after.elements).elements;
+        }
+        return None;
     };
+    let ids = change
+        .elements
+        .iter()
+        .map(|element| element.id.clone())
+        .collect();
     // 页面快照里已经是修改后的内容（必要时还整体挪了位），逐元素的修改不再重放一遍
     change.elements.clear();
     change.pages.push(PageChange {
@@ -387,6 +394,7 @@ fn auto_expand(doc: &Document, change: &mut ChangeSet) {
         before_index: Some(index),
         after_index: Some(index),
     });
+    Some(ids)
 }
 
 /// 提交后自动保存：整份文档落库（页面整组替换），保存成功清掉脏标记。

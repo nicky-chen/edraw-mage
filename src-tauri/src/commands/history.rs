@@ -1103,6 +1103,40 @@ mod tests {
     }
 
     #[test]
+    fn expanding_commands_and_gestures_reselect_only_their_own_objects() {
+        let mut state = new_doc();
+        let anchor = insert_rect(&mut state, 100., 100.);
+        let before = scene(&mut state);
+        let added = insert_rect(&mut state, -50., 150.);
+        let expanded = scene(&mut state);
+        assert!(expanded.page.width > before.page.width);
+        assert_ne!(expanded.items[0].x, before.items[0].x);
+        let back = handle_undo_to(&mut state, jump(1)).unwrap();
+        assert_eq!(back.items, before.items);
+        assert!(back.selection.is_none());
+        let forward = handle_redo_to(&mut state, jump(1)).unwrap();
+        assert_eq!(forward.selection.unwrap().ids, [added]);
+
+        select(&mut state, &[&anchor]);
+        gesture(
+            &mut state,
+            GestureKind::Move { target: None },
+            &[(180., 110.), (180., -80.)],
+            Some(true),
+        );
+        let copy = scene(&mut state);
+        assert!(copy.page.height > expanded.page.height);
+        let copy_ids = copy.selection.unwrap().ids;
+        assert_eq!(copy_ids.len(), 1);
+        assert_ne!(copy_ids[0], anchor);
+        let back = handle_undo_to(&mut state, jump(2)).unwrap();
+        assert_eq!(back.items, before.items);
+        let forward = handle_redo_to(&mut state, jump(2)).unwrap();
+        assert_eq!(forward.items, copy.items);
+        assert_eq!(forward.selection.unwrap().ids, copy_ids);
+    }
+
+    #[test]
     fn the_summary_and_the_jumps_travel_over_the_bridge_as_json() {
         let state = std::sync::Mutex::new(new_doc());
         let state_ref = &state;

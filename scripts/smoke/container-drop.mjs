@@ -36,7 +36,7 @@ try {
     left = await insert("container", -255, -72, 218, 202);
     right = await insert("container", 37, -72, 218, 202);
     const before = await call("selection_set", { ids: [], zoom: 1 });
-    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1640, height: 1060 } });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 2200, height: 1440 } });
     p.setDefaultTimeout(8000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
@@ -120,20 +120,35 @@ try {
     await clear();
     await p.getByRole("searchbox", { name: "搜索符号" }).fill("圆角矩形");
     const tile = p.getByRole("button", { name: "圆角矩形", exact: true }).first();
-    await tile.scrollIntoViewIfNeeded();
-    const box = await tile.boundingBox();
-    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await p.mouse.down();
-    const drop = await point(...b);
-    await p.mouse.move(...drop, { steps: 14 });
-    await p.mouse.move(...drop);
-    await p
-      .locator("[data-canvas=library-drop] rect[stroke-dasharray]")
-      .first()
-      .waitFor({ state: "attached" });
-    const inserted = await fire("element_insert", () => p.mouse.up());
+    const dropTile = async (drop, container = false) => {
+      await tile.scrollIntoViewIfNeeded();
+      const box = await tile.boundingBox();
+      await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(...drop, { steps: 14 });
+      await p.mouse.move(...drop);
+      const overlay = p.locator("[data-canvas=library-drop]");
+      await (container ? overlay.locator("rect[stroke-dasharray]").first() : overlay).waitFor({
+        state: "attached",
+      });
+      return fire("element_insert", () => p.mouse.up());
+    };
+    const inserted = await dropTile(await point(...b), true);
     assert(inserted.selection.can_detach);
     tileId = inserted.selection.ids[0];
+
+    // 拖到纸边触发扩页，重做只应选回新图形。
+    const expanded = await dropTile(await point(x - 4, 0));
+    assert(expanded.page.width > inserted.page.width);
+    assert.equal(expanded.selection.ids.length, 1);
+    await p.locator("[data-canvas-viewport]").focus();
+    const restored = await key(mod + "+z", "undo");
+    assert.deepEqual(restored.items, inserted.items);
+    assert.equal(restored.selection, null);
+    const redoneDrop = await key(mod + "+Shift+z", "redo");
+    assert.deepEqual(redoneDrop.items, expanded.items);
+    assert.deepEqual(redoneDrop.selection?.ids, expanded.selection.ids);
+    assert.deepEqual((await key(mod + "+z", "undo")).items, inserted.items);
     assert.deepEqual(errors, []);
     await p.close();
     const svg =

@@ -32,7 +32,7 @@ pub struct ThemeChange {
 #[derive(Debug, Clone)]
 struct Entry {
     change: ChangeSet,
-    /// 对齐和分布的参照图形可能没有变更，单靠差异无法还原参与操作的选择集。
+    /// 对齐的参照图形可能没有变更，扩页又会整体平移，单靠差异无法还原参与操作的选择集。
     arrangement: Option<Box<[String]>>,
     /// 连续合并键：同键的下一次提交（时间窗内）会并入这一条。
     merge_key: Option<String>,
@@ -241,7 +241,13 @@ impl History {
             self.record_revision(&change);
             Some(change)
         } else {
-            self.commit_as(change, None, HistoryKind::Insert, 1);
+            self.commit_arrangement(
+                change,
+                None,
+                HistoryKind::Insert,
+                1,
+                std::slice::from_ref(&id),
+            );
             None
         };
         self.text_draft = Some(Box::new(TextDraft {
@@ -536,6 +542,8 @@ impl History {
         }
         self.record_revision(&change);
         self.redo.clear();
+        // 移动会重算相关连线的端口。扩页则会把本步差异折成整页快照。
+        let preserve_selection = kind == HistoryKind::Move || !change.pages.is_empty();
         self.push(Entry {
             kind,
             count,
@@ -543,9 +551,7 @@ impl History {
             merge_key: None,
             merged_at: self.now(),
             theme: None,
-            // 移动会重算相关连线的端口。撤销时不能把这些线也当成用户选中的对象。
-            arrangement: (kind == HistoryKind::Move && !selection.is_empty())
-                .then(|| selection.into()),
+            arrangement: (preserve_selection && !selection.is_empty()).then(|| selection.into()),
         });
         true
     }
