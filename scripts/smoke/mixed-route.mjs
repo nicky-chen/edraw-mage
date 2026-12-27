@@ -64,9 +64,9 @@ try {
     const original = await run("scene_get");
     const wire = item(original, line);
     assert.equal(wire.connector_kind, "freehand");
-    const checkFlow = async (s) => {
-      const current = item(s, line);
-      const pulse = p.locator('[data-flow-line="' + line + '"]');
+    const checkFlow = async (s, id = line) => {
+      const current = item(s, id);
+      const pulse = p.locator('[data-flow-line="' + id + '"]');
       assert.equal(await pulse.count(), 1);
       assert.equal(
         await pulse.getAttribute("transform"),
@@ -77,15 +77,16 @@ try {
         current.path.slice(0, current.flow_path_end),
       );
     };
-    const undoRedo = async (s) => {
+    const undoRedo = async (s, before = original, id = line) => {
       for (const [cmd, code, expected] of [
-        ["undo", "z", original],
+        ["undo", "z", before],
         ["redo", "Shift+z", s],
-        ["undo", "z", original],
+        ["undo", "z", before],
       ]) {
         const changed = await key(cmd, mod + "+" + code);
         assert.deepEqual(changed.items, expected.items);
-        await checkFlow(changed);
+        assert.deepEqual(changed.selection.ids, s.selection.ids);
+        await checkFlow(changed, id);
       }
     };
     const unchangedWire = async (s) => {
@@ -242,6 +243,60 @@ try {
     await followsNodes(translated);
     await undoRedo(translated);
     assert.deepEqual((await run("scene_get")).selection.ids, [a, b]);
+    // 单节点自环沿节点本地坐标变换。数值旋转与快捷旋转应得到相同的路线。
+    const loopDoc = await run("doc_new", { title: "自环与排列" });
+    const node = await box(210, 180);
+    const loop = (await run("connector_insert", {
+      start: { x: 290, y: 203 },
+      end: { x: 250, y: 180 },
+      connector: "orthogonal",
+    })).selection.ids[0];
+    await run("element_style_set", { connector_kind: "freehand", flow_animation: true });
+    const initial = await run("selection_set", { ids: [node] });
+    await p.reload();
+    await p.locator('[data-doc-id="' + loopDoc.doc.id + '"]').click();
+    await sheet.waitFor();
+    if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+    const originalLoop = item(initial, loop);
+    const dx = originalLoop.x + originalLoop.width / 2 - 250;
+    const offsetY = originalLoop.y + originalLoop.height / 2 - 203;
+    for (const [title, label, value, expectedX, expectedY] of [
+      ["大小", "宽度", "160", 2 * dx, offsetY],
+      ["大小", "角度", "90", -offsetY, dx],
+      ["旋转", "顺时针旋转 90°", null, -offsetY, dx],
+      ["翻转", "水平翻转", null, -dx, offsetY],
+      ["翻转", "垂直翻转", null, dx, -offsetY],
+      ["对齐", "水平居中", null, dx, offsetY],
+    ]) {
+      await p.locator('[data-ribbon-tab="home"]').getByRole("button", { name: title, exact: true }).click();
+      const panel = p.getByRole("menu", { name: title, exact: true });
+      let result;
+      if (value) {
+        await panel.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
+        const input = panel.getByRole("textbox", { name: label, exact: true });
+        await input.fill(value);
+        result = await act("arrange", () => input.press("Enter"));
+        await p.keyboard.press("Escape");
+      } else {
+        if (title === "对齐") await panel.getByRole("checkbox", { name: "相对页面" }).check();
+        result = await act("arrange", () =>
+          panel.getByRole("menuitem", { name: label, exact: true }).click(),
+        );
+      }
+      const shape = item(result, node);
+      const route = item(result, loop);
+      assert.notDeepEqual(shape, item(initial, node), label);
+      // 非等比缩放后曲线重新平滑，极值位置允许小于 0.2pt 的偏差。
+      assert(Math.abs(route.x + route.width / 2 - shape.x - shape.width / 2 - expectedX) < 0.2, label);
+      assert(Math.abs(route.y + route.height / 2 - shape.y - shape.height / 2 - expectedY) < 0.2, label);
+      await checkFlow(result, loop);
+      await undoRedo(result, initial, loop);
+    }
+    const saved = await key("redo", mod + "+Shift+z");
+    await run("doc_close", { id: loopDoc.doc.id });
+    const { scene: reopened } = await run("doc_open", { id: loopDoc.doc.id });
+    assert.deepEqual(reopened.items, saved.items);
+    assert.equal(reopened.history.undo.length, 0);
     assert.deepEqual(errors, []);
     await p.close();
     console.log("混选拖动、缩放、受保护轴微调、自由曲线流向与撤销重做通过");

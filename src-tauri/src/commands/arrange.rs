@@ -427,7 +427,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         // 锁定之后选择集保留：功能区要据此显示「解除锁定」。锁定的东西不参与拖动 / 缩放 / 排列
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
-        let kind = super::history::arrange_history_kind(&req.action);
+        let mut kind = super::history::arrange_history_kind(&req.action);
         let table_group = match &req.action {
             ArrangeAction::Table { group, .. } => Some(group.clone()),
             _ => None,
@@ -520,6 +520,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             req.action,
             ArrangeAction::Nudge { .. }
                 | ArrangeAction::MakeSame { .. }
+                | ArrangeAction::Flip { .. }
                 | ArrangeAction::SetSize { .. }
                 | ArrangeAction::SetCenter { .. }
                 | ArrangeAction::SetRotation { .. }
@@ -536,6 +537,14 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 ArrangeAction::SetSize { .. }
                     | ArrangeAction::MakeSame { .. }
                     | ArrangeAction::SetRotation { .. }
+            );
+        let follow_routes = (transform && !rotate_together)
+            || matches!(
+                req.action,
+                ArrangeAction::Align { .. }
+                    | ArrangeAction::Distribute { .. }
+                    | ArrangeAction::SetGap { .. }
+                    | ArrangeAction::Flip { .. }
             );
         let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
         if transform {
@@ -555,6 +564,11 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                     }
                 }
             }
+        }
+        if follow_routes {
+            // 先识别节点操作，自动跟随的拐点不能把旋转记成“调整拐点”。
+            kind.get_or_insert_with(|| HistoryKind::of(&change));
+            ops::follow_arranged_routes(page, &mut change);
         }
         if fit_cells {
             change = super::style::fit_table_rows(fonts, page, change);
@@ -5666,6 +5680,125 @@ mod tests {
         assert_eq!(snapshot(&state)[0].width, 152.);
         assert_eq!(snapshot(&state)[1].width, 200.);
         assert_xy(&snapshot(&state)[2], 642., 200.);
+    }
+
+    #[test]
+    fn toolbar_manual_self_loop_uses_final_node_frame_and_undo_kind() {
+        let mut state = state_with_rects(0);
+        page(&mut state, PageAction::SetAutoExpand { enabled: false });
+        let id = add_rect(&mut state, 100., 200., 80., 40.);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(180., 220.),
+                end: Point::new(140., 200.),
+                connector: ConnectorKind::Orthogonal,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        let Element::Connector(c) = &mut page.elements[1] else {
+            panic!()
+        };
+        c.waypoints.push(Point::new(210., 170.));
+        let original = page.elements.clone();
+        select(&mut state, &[0]);
+        let width = |w| ArrangeAction::SetSize {
+            width: Some(w),
+            height: None,
+            keep_ratio: Some(false),
+        };
+        for (action, expected, kind) in [
+            (width(160.), Point::new(280., 170.), HistoryKind::Resize),
+            // 加宽后中心被校正到 x=160，不能按校正前的中心映射。
+            (width(320.), Point::new(440., 170.), HistoryKind::Resize),
+            (
+                ArrangeAction::Flip { horizontal: true },
+                Point::new(70., 170.),
+                HistoryKind::ArrangeFlip,
+            ),
+            (
+                ArrangeAction::Flip { horizontal: false },
+                Point::new(210., 270.),
+                HistoryKind::ArrangeFlip,
+            ),
+            (
+                ArrangeAction::SetRotation { degrees: 90. },
+                Point::new(190., 290.),
+                HistoryKind::Rotate,
+            ),
+        ] {
+            let result = arrange(&mut state, action);
+            assert_eq!(result.history.unwrap().undo[0].kind, kind);
+            assert!(connector_at(&state, 1).waypoints[0].dist(expected) < 1e-7);
+            let undo = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(undo.selection.unwrap().ids, std::slice::from_ref(&id));
+            assert_eq!(
+                state.editor.as_ref().unwrap().doc.pages[0].elements,
+                original
+            );
+            let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(redo.selection.unwrap().ids, std::slice::from_ref(&id));
+            assert_eq!(result.items, redo.items);
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        }
+        let depth = history_depth(&state);
+        arrange(&mut state, width(920.));
+        assert_eq!(history_depth(&state), depth);
+        assert_eq!(
+            state.editor.as_ref().unwrap().doc.pages[0].elements,
+            original
+        );
+    }
+
+    #[test]
+    fn align_manual_route_only_follows_equal_unlocked_translations() {
+        for (second, locked, expected_x) in
+            [(100., false, 491.), (200., false, 210.), (100., true, 210.)]
+        {
+            let mut state = state_with_rects(0);
+            let a = add_rect(&mut state, 100., 200., 80., 40.);
+            let b = add_rect(&mut state, second, 400., 80., 40.);
+            handle_connector_insert(
+                &mut state,
+                ConnectorInsertRequest {
+                    start: Point::new(140., 240.),
+                    end: Point::new(second + 40., 400.),
+                    connector: ConnectorKind::Orthogonal,
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            let Element::Connector(c) = &mut page.elements[2] else {
+                panic!()
+            };
+            c.waypoints.push(Point::new(210., 330.));
+            c.base.locked = locked;
+            let original = page.elements.clone();
+            select(&mut state, &[1, 0]);
+            let result = arrange(
+                &mut state,
+                ArrangeAction::Align {
+                    alignment: ops::Alignment::Center,
+                    target: ArrangeTarget::Page,
+                },
+            );
+            let selection = result.selection.unwrap();
+            assert_eq!(selection.arrange_reference.as_ref(), Some(&a));
+            assert_eq!(selection.ids, [a.clone(), b.clone()]);
+            assert_eq!(
+                connector_at(&state, 2).waypoints,
+                [Point::new(expected_x, 330.)]
+            );
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(state.editor.as_ref().unwrap().selection, [b, a]);
+            assert_eq!(
+                state.editor.as_ref().unwrap().doc.pages[0].elements,
+                original
+            );
+        }
     }
 
     #[test]

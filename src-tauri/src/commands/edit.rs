@@ -2194,17 +2194,7 @@ fn apply_gesture_geometry(
                         let Element::Connector(mut line) = route.clone() else {
                             continue;
                         };
-                        if before != updated && before.width > 0. && before.height > 0. {
-                            let sx = updated.width / before.width;
-                            let sy = updated.height / before.height;
-                            ops::map_connector_points(&mut line, true, |p| {
-                                let local = crate::engine::geom::to_local(&before, p);
-                                crate::engine::geom::to_document(
-                                    &updated,
-                                    Point::new(local.x * sx, local.y * sy),
-                                )
-                            });
-                        }
+                        ops::map_loop_points(&mut line, &before, &updated);
                         store_element(editor, Element::Connector(line));
                     }
                     store_resized(editor, single, updated);

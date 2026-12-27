@@ -1939,24 +1939,122 @@ pub(crate) fn include_manual_routes(page: &Page, elements: &mut Vec<Element>) ->
         .elements
         .iter()
         .filter(|e| {
-            let Element::Connector(c) = e else {
-                return false;
-            };
-            (!c.waypoints.is_empty() || !c.samples.is_empty())
-                && !ids.contains(c.base.id.as_str())
-                && bound_nodes(e).is_some_and(|(a, b)| ids.contains(a) && ids.contains(b))
-                && c.lane_divider != Some(true)
-                && c.topic_relation != Some(true)
-                && c.base.group_id.is_none()
-                && !c.base.protection.select
-                && !layers::is_hidden(page, e)
-                && !layers::is_locked(page, e)
+            !ids.contains(e.base().id.as_str())
+                && manual_route_nodes(page, e)
+                    .is_some_and(|(a, b)| ids.contains(a) && ids.contains(b))
         })
         .cloned()
         .collect();
     let added = !extra.is_empty();
     elements.extend(extra);
     added
+}
+
+/// 自动布线只由端点重新解析，系统线和其他组内的连线不单独改写。
+fn manual_route_nodes<'a>(page: &Page, element: &'a Element) -> Option<(&'a str, &'a str)> {
+    let Element::Connector(c) = element else {
+        return None;
+    };
+    if (c.waypoints.is_empty() && c.samples.is_empty())
+        || c.lane_divider == Some(true)
+        || c.topic_relation == Some(true)
+        || c.base.group_id.is_some()
+        || c.base.protection.select
+        || layers::is_hidden(page, element)
+        || layers::is_locked(page, element)
+    {
+        return None;
+    }
+    bound_nodes(element)
+}
+
+/// 手柄与数值输入共用节点局部坐标。折点常在框外，不能把比例截到 0..1。
+pub(crate) fn map_loop_points(
+    line: &mut super::model::ConnectorElement,
+    before: &ElementBase,
+    after: &ElementBase,
+) {
+    if before == after
+        || before.width <= 0.
+        || before.height <= 0.
+        || (before.rotation != after.rotation && line.base.protects(ProtectionAspect::Rotation))
+    {
+        return;
+    }
+    let sx = after.width / before.width;
+    let sy = after.height / before.height;
+    let flip = super::shapes::Geometry::Builtin(super::model::ShapeKind::Rectangle)
+        .flipped(before.flip_h != after.flip_h, before.flip_v != after.flip_v);
+    map_connector_points(line, true, |p| {
+        let local = super::geom::to_local(before, p);
+        let mapped = flip.map(
+            after.width,
+            after.height,
+            Point::new(local.x * sx, local.y * sy),
+        );
+        super::geom::to_document(after, mapped)
+    });
+}
+
+/// 排列以节点最后落位为准，包含贴回页边距的修正。两个不同节点只在
+/// 同向等量平移时带走中间点。容器等已经处理过的路线不再叠加第二次。
+pub(crate) fn follow_arranged_routes(page: &Page, change: &mut ChangeSet) {
+    if change.elements.is_empty() {
+        return;
+    }
+    let changed: HashMap<_, _> = change.elements.iter().map(|c| (c.id.as_str(), c)).collect();
+    let boxes = |id: &str| {
+        let c = changed.get(id)?;
+        Some((c.before.as_ref()?.base(), c.after.as_ref()?.base()))
+    };
+    let translation = |(old, new): (&ElementBase, &ElementBase)| {
+        (old.width == new.width
+            && old.height == new.height
+            && old.rotation == new.rotation
+            && old.flip_h == new.flip_h
+            && old.flip_v == new.flip_v)
+            .then(|| Point::new(new.x - old.x, new.y - old.y))
+    };
+    let mut extra = Vec::new();
+    for (index, e) in page.elements.iter().enumerate() {
+        let Some((a, b)) = manual_route_nodes(page, e) else {
+            continue;
+        };
+        if changed.contains_key(e.base().id.as_str()) {
+            continue;
+        }
+        let Some(pair) = boxes(a) else { continue };
+        let next = if let Some(delta) = translation(pair) {
+            if delta == Point::ZERO
+                || boxes(b)
+                    .and_then(translation)
+                    .is_none_or(|d| d.dist(delta) > 1e-8)
+                || (delta.x != 0. && e.base().protects(ProtectionAspect::X))
+                || (delta.y != 0. && e.base().protects(ProtectionAspect::Y))
+            {
+                continue;
+            }
+            move_element(e, delta.x, delta.y)
+        } else if a == b {
+            let Element::Connector(mut line) = e.clone() else {
+                continue;
+            };
+            map_loop_points(&mut line, pair.0, pair.1);
+            Element::Connector(line)
+        } else {
+            continue;
+        };
+        if &next != e {
+            extra.push(ElementChange {
+                id: e.base().id.clone(),
+                before: Some(e.clone()),
+                after: Some(next),
+                before_index: Some(index),
+                after_index: Some(index),
+            });
+        }
+    }
+    change.elements.extend(extra);
 }
 
 /// 起拖时一次筛出能整体变换的路线。只改变一端时仍由端口解析该端，
