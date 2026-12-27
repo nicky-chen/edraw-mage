@@ -843,6 +843,12 @@ const sampleOf = (event: ReactPointerEvent<HTMLDivElement>): PointerSample => ({
   canceled: event.type === "pointercancel",
 });
 
+/** 捕获后事件目标是视口，仍以指针下的实际按钮判断是否松在原处。 */
+function onQuickButton(button: Element, event: ReactPointerEvent<HTMLDivElement>) {
+  const under = document.elementFromPoint?.(event.clientX, event.clientY) ?? event.target;
+  return under instanceof Node && button.contains(under);
+}
+
 /** 加选键：按住它点选是往选择集里加 / 从里面减，而不是换成点中的那个。 */
 const additivePick = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) =>
   event.shiftKey || event.metaKey || event.ctrlKey;
@@ -1045,7 +1051,12 @@ export function CanvasStage({
   const latestScene = useRef(session.scene);
   const doubled = useRef(false);
   const cycled = useRef<{ scene: SceneDto; at: Point } | null>(null);
-  const cancelRepeat = useCallback(() => {
+  const quickPress = useRef<{ pointerId: number; button: Element; source: string; side: number } | null>(null);
+  const cancelRepeat = useCallback((event?: Event) => {
+    if (quickPress.current && event instanceof KeyboardEvent && event.key === "Escape") {
+      event.preventDefault();
+    }
+    quickPress.current = null;
     clickEpoch.current++;
     window.clearTimeout(clickTimer.current);
     window.clearTimeout(repeatTimer.current);
@@ -1109,6 +1120,7 @@ export function CanvasStage({
     pressQueue.current = null;
     pressHit.current = null;
     pressTarget.current = null;
+    quickPress.current = null;
     cycled.current = null;
     rightPress.current = null;
     pendingMenu.current = null;
@@ -1889,9 +1901,12 @@ export function CanvasStage({
     cycled.current = null;
     // Shift 加框前只查询命中。点空白时 selection_pick 会原样返回已有选区，无法区分命中与否。
     const checkBlank = event.shiftKey && !localId && scene?.selection && tool === "select";
-    const query = (engineHit.current || checkBlank) && event.button === 0 && !spaceHeld && !editing &&
+    // 方向按钮可能覆盖邻接对象。加选时让引擎拾取下方图元，保留原有加减选和拖动复制。
+    const throughQuick = tool === "select" && additivePick(event) && !!target.closest("[data-quick-add]");
+    const queryCanvas = (engineHit.current || checkBlank) &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle],[data-route-owner]");
+    const query = event.button === 0 && !spaceHeld && !editing && (throughQuick || queryCanvas);
     // SVG 拾取也要往返引擎。与原生画布共用队列，保留最后一次移动及随后的松开。
     const queuedPick = event.button === 0 && !spaceHeld && !editing && tool === "select" &&
       !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]") &&
@@ -1985,7 +2000,9 @@ export function CanvasStage({
     pendingMenu.current = null;
     const additive = additivePick(event);
     const sample = sampleOf(event);
-    setHovered(tool === "select" && !additive && !editing ? hitId : null);
+    const quickAdd = target.closest("[data-quick-add]");
+    const quickSource = quickAdd?.getAttribute("data-for");
+    setHovered(tool === "select" && !additive && !editing ? quickSource ?? hitId : null);
     // 最近一次按下的目标：双击靠它识别元素与手柄（见 `onDoubleClick`）
     pressTarget.current = target;
     pressInSelection.current = null;
@@ -2042,17 +2059,14 @@ export function CanvasStage({
         folded:fold.getAttribute("data-folded")!=="true"},zoom);
       return;
     }
-    // 悬浮箭头快速添加相连图形。
-    const quickAdd = target.closest("[data-quick-add]");
-    if (quickAdd) {
-      const source = quickAdd.getAttribute("data-for");
-      if (source) {
-        void session.quickAdd(
-          source,
-          Number(quickAdd.getAttribute("data-quick-add")),
-          nextShape(scene.doc.workspace,sceneItem(scene.items,source)?.shape),
-          zoom,
-        );
+    // 按下只记录按钮，松手仍在同一按钮上才真正插入。
+    if (quickAdd && !additive) {
+      if (quickSource) {
+        capturePointer(viewport, event.pointerId);
+        quickPress.current = {
+          pointerId: event.pointerId, button: quickAdd, source: quickSource,
+          side: Number(quickAdd.getAttribute("data-quick-add")),
+        };
       }
       return;
     }
@@ -2249,6 +2263,17 @@ export function CanvasStage({
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const quick = quickPress.current;
+    if (quick && quick.pointerId === event.pointerId) {
+      quickPress.current = null;
+      if (event.type === "pointerup" && event.button === 0 && scene && tool === "select" &&
+          onQuickButton(quick.button, event) &&
+          quick.button.getAttribute("data-for") === quick.source) {
+        const item = sceneItem(scene.items, quick.source);
+        if (item) void session.quickAdd(quick.source, quick.side, nextShape(scene.doc.workspace, item.shape), zoom);
+      }
+      return;
+    }
     if (pressQueue.current && event.button === 0) {
       pressQueue.current.up = event;
       return;
@@ -2422,6 +2447,11 @@ export function CanvasStage({
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>, keys?: Pick<PointerSample, "shift" | "alt">) => {
+    const quick = quickPress.current;
+    if (quick && quick.pointerId === event.pointerId) {
+      if (event.buttons === 1 && onQuickButton(quick.button, event)) return;
+      quickPress.current = null;
+    }
     if (pressQueue.current) {
       if (!pressQueue.current.up) {
         pressQueue.current.move = event;
@@ -2500,6 +2530,12 @@ export function CanvasStage({
       return;
     }
     if (drag.current.kind !== "gesture") {
+      // 原生画布异步命中下方对象时，不要把正在指向的方向按钮切换到另一个图形。
+      if (!event.buttons && (event.target as Element).closest("[data-quick-add]")) {
+        hoverSeq.current++;
+        setGuideTarget(null);
+        return;
+      }
       trackHover(event);
       if (!engineHit.current && drag.current.kind === "idle" && !event.buttons) {
         const id = elementIdAt(event.target);

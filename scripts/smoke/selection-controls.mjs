@@ -201,6 +201,22 @@ try {
     await target.hover();
     const add = p.locator('[data-quick-add="2"][data-for="' + id + '"]');
     await add.waitFor();
+    const start = await call("scene_get", { zoom: 1 });
+    for (const mode of ["escape", "away"]) {
+      await target.hover();
+      const [px, py] = await center(add);
+      await p.mouse.move(px, py);
+      await p.mouse.down();
+      assert.deepEqual((await call("scene_get", { zoom: 1 })).items, start.items);
+      if (mode === "escape") await p.keyboard.press("Escape");
+      else await p.mouse.move(px + 85, py + 55, { steps: 6 });
+      await p.mouse.up();
+      const canceled = await call("scene_get", { zoom: 1 });
+      assert.deepEqual(canceled.items, start.items);
+      assert.deepEqual(canceled.history, start.history);
+      assert.deepEqual(canceled.selection?.ids, start.selection?.ids);
+    }
+    await target.hover();
     const inserted = response("connected_shape_insert");
     await add.click();
     assert.equal((await (await inserted).json()).items.length, 7);

@@ -2532,7 +2532,19 @@ describe("编辑会话接线", () => {
     fireEvent.pointerOver(plus);
     fireEvent.pointerMove(viewport, { clientX: 238, clientY: 140, pointerId: 7 });
     expect(container.querySelector('[data-quick-add="1"]')).not.toBeNull();
-    fireEvent.pointerDown(plus, { button: 0, clientX: 240, clientY: 140, pointerId: 7 });
+    const press = { button: 0, clientX: 240, clientY: 140, pointerId: 7 };
+    fireEvent.pointerDown(plus, press);
+    fireEvent.pointerCancel(plus, press);
+    fireEvent.pointerUp(plus, press);
+    fireEvent.pointerDown(plus, press);
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(plus, press);
+    fireEvent.pointerDown(plus, press);
+    fireEvent.pointerUp(viewport, { ...press, clientX: 300 });
+    fireEvent.pointerDown(plus, press);
+    expect(mocks.connectedShapeInsert).not.toHaveBeenCalled();
+    fireEvent.pointerUp(plus, press);
+    expect(mocks.connectedShapeInsert).toHaveBeenCalledTimes(1);
     expect(mocks.connectedShapeInsert).toHaveBeenCalledWith({
       source: "e1",
       port: 1,
@@ -2614,7 +2626,7 @@ describe("编辑会话接线", () => {
       expect(node).not.toBeNull();
       return node as Element;
     });
-    // 「+」排第一个：任何一次按下都会收起悬浮态，它就跟着卸载了
+    // 先点方向按钮，再点其他控件，以免悬浮态提前收起。
     const controls: Array<[Element | null, number, number]> = [
       [plus, 240, 140],
       [container.querySelector('[data-handle="se"]'), 220, 180],
