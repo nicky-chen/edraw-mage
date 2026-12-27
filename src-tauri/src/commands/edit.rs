@@ -653,18 +653,20 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 // 选了多个时整组缩放：形状与文本改几何，连接线的自由端点与拐点跟着映射走；
                 // 只选了连接线（没有形状 / 文本）就没有可拖的缩放手柄
                 let originals = movable_selected(page, editor);
+                let frame = selected_bases(page, editor);
                 let limits = if crate::engine::table::partial_grid(page, originals.iter()) {
                     None
                 } else {
                     ResizeLimits::for_selection(
                         &originals,
+                        frame.len() > 1,
                         crate::engine::table::minimum_scale(originals.iter()),
                     )
                 };
-                if let Some(limits) = limits {
+                if let Some(mut limits) = limits {
+                    limits.limit_guides(&frame, &originals, handle);
                     // 记下指针相对「手柄对应的选区角 / 边中点」的偏移，
                     // 缩放时扣掉——按住手柄不动就不会把角贴到指针而改动尺寸
-                    let frame = selected_bases(page, editor);
                     let grab_offset = selection_geometry(&frame, req.zoom)
                         .map(|geometry| point.sub(geometry.anchor_of(handle)))
                         .unwrap_or(Point::ZERO);
@@ -2061,10 +2063,6 @@ fn apply_gesture_geometry(
             // 缩放吸附：只吸被拖的边 / 角，让它落到其他元素的边、中线或页面参考线上。单个元素按
             // 它自己的矩形吸（随旋转），多个按选区框吸；吸附关着、按着 Alt 或等比缩放时不吸
             let snap_result = {
-                let snap_basis: &[ElementBase] = match originals.as_slice() {
-                    [single] => std::slice::from_ref(single.base()),
-                    _ => frame.as_slice(),
-                };
                 let page_bounds = editor
                     .doc
                     .pages
@@ -2078,7 +2076,7 @@ fn apply_gesture_geometry(
                 snap::snap_resize(
                     Some(modifiers.snap_allowed()),
                     snap::ResizeSnapInput {
-                        originals: snap_basis,
+                        originals: frame,
                         limits,
                         handle,
                         pointer: corner,
@@ -2093,7 +2091,7 @@ fn apply_gesture_geometry(
             let corner = corner.add(snap_result.delta);
             match originals.as_slice() {
                 // 单个形状 / 文本：在它自己的坐标系里伸缩（旋转过的也沿自身的边）
-                [single] => {
+                [single] if frame.len() == 1 => {
                     let before = single.base().clone();
                     let corner = if modifiers.alt {
                         centred_corner(

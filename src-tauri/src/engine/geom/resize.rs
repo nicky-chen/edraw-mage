@@ -71,20 +71,56 @@ pub(crate) struct ResizeLimits {
     pub locked: [bool; 2],
     pub aspect: bool,
     pub floor: [f64; 2],
+    // 只有可动成员真正到达选区边缘时才吸附。此限制不干涉自由缩放。
+    pub snap_min: [f64; 2],
 }
 
 impl ResizeLimits {
     /// 连接线跟随选区缩放，但没有宽高保护。含旋转成员的多选必须等比，
     /// 此时任何一维被锁定都不能缩放，手柄和起拖判断共用这条规则。
-    pub fn for_selection(movable: &[Element], floor: [f64; 2]) -> Option<Self> {
+    pub fn for_selection(movable: &[Element], group: bool, floor: [f64; 2]) -> Option<Self> {
         let mut boxes = movable
             .iter()
             .filter(|e| !matches!(e, Element::Connector(_)))
             .map(Element::base)
             .peekable();
         boxes.peek()?;
-        let limits = Self::new(boxes, movable.len() > 1, floor);
+        let limits = Self::new(boxes, group, floor);
         (!limits.fixed(false)).then_some(limits)
+    }
+
+    /// 混选时手柄按整个选区绘制，锁定成员留在原位。如果外沿只属于
+    /// 锁定成员，或向内缩过了它，就不能提示可动成员贴上了参考线。
+    pub fn limit_guides(&mut self, frame: &[ElementBase], movable: &[Element], handle: Handle) {
+        if frame.len() == movable.len() || self.aspect {
+            return;
+        }
+        let ids: std::collections::HashSet<_> = movable.iter().map(|e| &e.base().id).collect();
+        let bounds = |active| {
+            frame
+                .iter()
+                .filter(|b| ids.contains(&b.id) == active)
+                .map(super::element_bounds)
+                .reduce(super::Bounds::union)
+        };
+        let (Some(free), Some(fixed)) = (bounds(true), bounds(false)) else {
+            return;
+        };
+        let (dx, dy) = handle.drag_direction();
+        let extent = |dir: Option<f64>,
+                      [fixed_min, fixed_max]: [f64; 2],
+                      [free_min, free_max]: [f64; 2]| {
+            match dir {
+                None => 0.,
+                Some(d) if d > 0. && free_max >= fixed_max => fixed_max - fixed_min.min(free_min),
+                Some(d) if d < 0. && free_min <= fixed_min => fixed_max.max(free_max) - fixed_min,
+                _ => f64::INFINITY,
+            }
+        };
+        self.snap_min = [
+            extent(dx, [fixed.min_x, fixed.max_x], [free.min_x, free.max_x]),
+            extent(dy, [fixed.min_y, fixed.max_y], [free.min_y, free.max_y]),
+        ];
     }
 
     fn fixed(self, keep_aspect: bool) -> bool {
@@ -113,6 +149,7 @@ impl ResizeLimits {
             locked,
             aspect,
             floor,
+            snap_min: [0.; 2],
         }
     }
 }

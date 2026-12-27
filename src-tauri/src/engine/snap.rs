@@ -419,7 +419,7 @@ fn snap_resize_selection(
         if limits.locked[i] {
             continue;
         }
-        let minimum = MIN_SIZE.max(size * limits.floor[i]);
+        let minimum = MIN_SIZE.max(size * limits.floor[i]).max(limits.snap_min[i]);
         if let Some(at) = nearest_line(candidates, value, threshold, |at| {
             direction * (at - fixed) + 1e-9 >= minimum
         }) {

@@ -665,7 +665,7 @@ fn scene_frame(
             .collect();
         let partial_grid = crate::engine::table::partial_grid(page, selected.iter().copied());
         // 手柄可用性与实际手势共用约束。表格倍率只影响最小尺寸，起拖时再读取。
-        let limits = ResizeLimits::for_selection(&movable, [0.; 2]);
+        let limits = ResizeLimits::for_selection(&movable, bases.len() > 1, [0.; 2]);
         let resizable = !partial_grid && limits.is_some();
         if !resizable {
             geometry.handles.clear();

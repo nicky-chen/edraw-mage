@@ -778,6 +778,27 @@ fn locked_aspect_ratio_forces_proportional_scaling() {
 }
 
 #[test]
+fn resizing_a_mixed_lock_selection_uses_the_entire_handle_frame() {
+    let (mut state, a) = sized_rect();
+    let b = rect(&mut state, 300., 100., 100., 50.);
+    arrange(&mut state, ArrangeAction::Lock);
+    select(&mut state, &[&a, &b]);
+    let before = depth(&state);
+    let kind = GestureKind::Resize { handle: Handle::E };
+    let start = Point::new(400., 125.);
+    gesture(&mut state, kind.clone(), start, start);
+    assert_eq!(depth(&state), before);
+    gesture(&mut state, kind, start, Point::new(430., 125.));
+    assert!(geometry_is(&state, &a, 100., 100., 110., 50.));
+    assert!(geometry_is(&state, &b, 300., 100., 100., 50.));
+    assert_eq!(depth(&state), before + 1);
+    handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+    assert!(geometry_is(&state, &a, 100., 100., 100., 50.));
+    handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+    assert!(geometry_is(&state, &a, 100., 100., 110., 50.));
+}
+
+#[test]
 fn rotated_multiple_selection_with_one_locked_dimension_has_no_resize_handles() {
     for (aspect, available) in [
         (ProtectionAspect::Width, vec![Handle::N, Handle::S]),
