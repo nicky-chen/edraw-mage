@@ -59,6 +59,8 @@ import {
   type ViewSettings,
 } from "@/lib/editorActions";
 import type { Endpoint } from "@/lib/types/bindings/Endpoint";
+import { movementTarget } from "@/lib/arrangeCommands";
+import type { Bounds } from "@/lib/types/bindings/Bounds";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { Handle } from "@/lib/types/bindings/Handle";
 import type { Point } from "@/lib/types/bindings/Point";
@@ -1151,6 +1153,7 @@ export function CanvasStage({
    *  只做位移，几何仍全在 Rust。只有不受约束的帧敢抢先（见 `paintPreview`）。 */
   const [moveBase, setMoveBase] = useState<SceneDto | null>(null);
   const previewIds = useRef<string[]>([]);
+  const previewLimits = useRef<Bounds>();
   // 视口捕获指针后 event.target 一直是视口，实际落点要重新命中 DOM。
   const libraryTarget = useRef<HTMLElement | null>(null);
   const markLibrary = useCallback((target: HTMLElement | null) => {
@@ -1188,6 +1191,7 @@ export function CanvasStage({
   const clearPreview = useCallback(() => {
     markLibrary(null);
     previewIds.current = [];
+    previewLimits.current = undefined;
     pointerDoc.current = null;
     previewable.current = false;
     for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ?? [])
@@ -1199,10 +1203,17 @@ export function CanvasStage({
   const paintPreview = useCallback(() => {
     const applied = appliedGesturePoint();
     const pointer = pointerDoc.current;
-    const lead =
-      applied?.free && previewable.current && pointer
-        ? { x: pointer.x - applied.x, y: pointer.y - applied.y }
-        : { x: 0, y: 0 };
+    // 引擎给的是指针的可达范围。当前帧与在途帧都应用它，越界后回拉时不会跳动。
+    const limits = previewLimits.current;
+    const offset = (next: number, base: number, min?: number, max?: number) => {
+      if (min === undefined || max === undefined) return next - base;
+      const bounded = (value: number) => Math.min(max, Math.max(min, value));
+      return bounded(next) - bounded(base);
+    };
+    const lead = applied?.free && previewable.current && pointer ? {
+      x: offset(pointer.x, applied.x, limits?.min_x, limits?.max_x),
+      y: offset(pointer.y, applied.y, limits?.min_y, limits?.max_y),
+    } : { x: 0, y: 0 };
     const transform = lead.x === 0 && lead.y === 0 ? "none" : `translate(${lead.x}px, ${lead.y}px)`;
     const preview = svgRef.current?.querySelector<SVGGElement>("[data-move-preview]");
     if (preview) {
@@ -1715,7 +1726,9 @@ export function CanvasStage({
     setGestureAlt(current.alt);
     setMeasuring(pending.gesture.kind);
     const begun = await session.begin(
-      pending.gesture,
+      pending.gesture.kind === "move"
+        ? { ...pending.gesture, target: movementTarget(view, scene?.page.auto_expand) }
+        : pending.gesture,
       pending.press.x,
       pending.press.y,
       zoom,
@@ -1728,6 +1741,7 @@ export function CanvasStage({
       clearPreview();
       return;
     }
+    previewLimits.current = begun.selection?.move_pointer;
     if (moving && !showOriginal) previewIds.current = begun.selection?.ids ?? [];
     if (showOriginal) setMoveBase(begun);
     const released = takeEarlyRelease();

@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const defaultFrame = { page_margins_mm: { left: 10, right: 10, top: 10, bottom: 10 } };
+
 const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.hoisted(() => {
   /** 应用设置的出厂值替身（与引擎的默认值一致）。 */
   const defaultAppSettings: AppSettings = {
@@ -1629,7 +1631,7 @@ describe("编辑会话接线", () => {
     // 手势从按下点开始：阈值内的那几像素不算位移
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
-        kind: { kind: "move" },
+        kind: { kind: "move", target: defaultFrame },
         x: 50,
         y: 60,
         zoom: 1,
@@ -1720,7 +1722,7 @@ describe("编辑会话接线", () => {
     pointer(viewport, "move", undefined, 134, 130);
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
-        kind: { kind: "move" },
+        kind: { kind: "move", target: defaultFrame },
         x: 130,
         y: 130,
         zoom: 1,
@@ -1766,12 +1768,12 @@ describe("编辑会话接线", () => {
 
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-      action: { kind: "nudge", dx: 1, dy: 0 },
+      action: { kind: "nudge", target: defaultFrame, dx: 1, dy: 0 },
       zoom: 1,
     });
     fireEvent.keyDown(window, { key: "ArrowUp", shiftKey: true });
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-      action: { kind: "nudge", dx: 0, dy: -10 },
+      action: { kind: "nudge", target: defaultFrame, dx: 0, dy: -10 },
       zoom: 1,
     });
 
@@ -3367,7 +3369,7 @@ describe("编辑会话接线", () => {
       pointer(viewport, "move", undefined, 190, 125, { [key]: true });
       await waitFor(() =>
         expect(mocks.beginGesture).toHaveBeenLastCalledWith({
-          kind: { kind: "move" },
+          kind: { kind: "move", target: defaultFrame },
           x: 150,
           y: 125,
           zoom: 1,
@@ -3402,7 +3404,7 @@ describe("编辑会话接线", () => {
     pointer(viewport, "move", undefined, 200, 140, { metaKey: true });
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
-        kind: { kind: "move" },
+        kind: { kind: "move", target: defaultFrame },
         x: 160,
         y: 140,
         zoom: 1,
@@ -3439,7 +3441,7 @@ describe("编辑会话接线", () => {
     pointer(viewport, "move", undefined, 190, 125, { shiftKey: true });
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenLastCalledWith({
-        kind: { kind: "move" },
+        kind: { kind: "move", target: defaultFrame },
         x: 150,
         y: 125,
         zoom: 1,
@@ -4064,7 +4066,7 @@ describe("编辑会话接线", () => {
     pointer(viewport, "move", undefined, 200, 140);
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenCalledWith({
-        kind: { kind: "move" },
+        kind: { kind: "move", target: defaultFrame },
         x: 160,
         y: 140,
         zoom: 1,
@@ -5096,7 +5098,7 @@ describe("设置 / 操作指南 / 放映", () => {
             const [dx, dy] = nudge[keyOf[keys[0]]];
             const scale = row.id === "nudge" ? 1 : 10;
             expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-              action: { kind: "nudge", dx: dx * scale, dy: dy * scale },
+              action: { kind: "nudge", target: defaultFrame, dx: dx * scale, dy: dy * scale },
               zoom: 1,
             });
             break;
@@ -5382,7 +5384,7 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     expect(mocks.undoScene).toHaveBeenCalledWith(1);
     fireEvent.keyDown(window, { key: "ArrowLeft", shiftKey: true });
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
-      action: { kind: "nudge", dx: -10, dy: 0 },
+      action: { kind: "nudge", target: defaultFrame, dx: -10, dy: 0 },
       zoom: 1,
     });
 

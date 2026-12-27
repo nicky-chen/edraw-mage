@@ -455,7 +455,7 @@ mod tests {
         handle_gesture_begin(
             state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: from.x,
                 y: from.y,
                 zoom: ZOOM,
@@ -676,14 +676,14 @@ mod tests {
         set(&mut state, Some(&f), Some(true), None, None);
         assert_eq!(page(&state).size.width, 100.0);
         select(&mut state, &[&d1]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 1.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(1.0, 0.0));
         assert!(page(&state).size.width > 2000.0, "看得见了就把页面撑大");
         // 再藏起来、缩回去：之后的内容修改不计藏着的，页面不再长
         set(&mut state, Some(&f), Some(false), None, None);
         handle_page(&mut state, fit).unwrap();
         assert_eq!(page(&state).size.width, 100.0);
         select(&mut state, &[&d1]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 1.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(1.0, 0.0));
         assert_eq!(page(&state).size.width, 100.0, "藏着的元素不参与自动扩展");
     }
 
@@ -743,7 +743,7 @@ mod tests {
             crate::engine::model::Endpoint::Free { .. }
         ));
         // 微调、删除都不动它
-        arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(10.0, 0.0));
         assert_eq!(x_of(&state, &l1), x);
         handle_element_delete(&mut state, DeleteRequest { zoom: ZOOM }).unwrap();
         assert_eq!(order(&state).len(), 2);
@@ -790,7 +790,7 @@ mod tests {
         // 解锁图层：立刻能动了
         set(&mut state, Some(&l), None, Some(false), None);
         select(&mut state, &[&l1]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(10.0, 0.0));
         assert_eq!(x_of(&state, &l1), x + 10.0);
     }
 
@@ -919,7 +919,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: inside.x,
                 y: inside.y,
                 zoom: ZOOM,

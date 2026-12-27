@@ -161,7 +161,7 @@ try {
       assert.deepEqual(positions(undone), positions(grid));
       // 对单格启用文字增高，实际输入多行。相邻格一起增高，下面的行仍可继续编辑。
       const a1 = grid.items[4];
-      await select(a1, [a1.id], "selection_set");
+      assert.deepEqual(undone.selection.ids, [a1.id], "撤销整表移动仍只选中原单元格");
       await p.getByRole("button", { name: "文本更多选项" }).click();
       const fitted = await act("text_style_set", () =>
         p.getByText("根据文字调整文本框大小", { exact: true }).click(),

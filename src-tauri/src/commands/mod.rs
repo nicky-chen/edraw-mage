@@ -306,7 +306,7 @@ fn commit_change_record(
     {
         editor
             .history
-            .commit_arrangement(change, kind, count, &editor.selection);
+            .commit_arrangement(change, merge_key, kind, count, &editor.selection);
     } else {
         editor.history.commit_as(change, merge_key, kind, count);
     }
@@ -740,6 +740,10 @@ fn scene_frame(
             .collect();
         locked_layers.dedup();
         Some(SelectionBox {
+            move_pointer: match &editor.gesture {
+                Some(Gesture::Move { limits, anchor, .. }) => limits.map(|b| b.translate(*anchor)),
+                _ => None,
+            },
             layer_targets: editor
                 .gesture
                 .is_none()

@@ -90,7 +90,7 @@ import { allowsStyle, canEditText, clipboardCaps, editableImages, selectionCaps 
 import { tableSize } from "@/lib/tableSizes";
 import { parseLastUsedStyle } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
-import { arrangeShortcut, canArrange, resolveArrangeCommand } from "@/lib/arrangeCommands";
+import { arrangeShortcut, canArrange, movementTarget, resolveArrangeCommand } from "@/lib/arrangeCommands";
 import type { QuickStyleCatalog } from "@/lib/types/bindings/QuickStyleCatalog";
 import {
   clipboardExport,
@@ -765,14 +765,15 @@ export function EditorView({
   // 所有入口共享当前视图的毫米值。页面尺寸和实际可用范围由引擎解析。
   const arrange = useCallback<EditorActions["arrange"]>((action) => {
     if (view.margins && (action.kind === "align" || action.kind === "distribute") && action.target === "page") {
-      const { left, right, top, bottom } = view.gridNumbers;
-      action = { ...action, target: { page_margins_mm: { left, right, top, bottom } } };
+      action = { ...action, target: movementTarget(view) ?? "page" };
+    } else if (action.kind === "nudge" || action.kind === "set_center") {
+      action = { ...action, target: movementTarget(view, scene?.page.auto_expand) };
     }
     void applyArrangement(
       action.kind === "boolean" && keepOriginals ? { keep_originals: true, ...action } : action,
       zoom,
     );
-  }, [view.margins, view.gridNumbers, applyArrangement, keepOriginals, zoom]);
+  }, [view, scene?.page.auto_expand, applyArrangement, keepOriginals, zoom]);
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
   // 回车 / F2 进入文字编辑（输入框里不拦截）；排列类快捷键（层级、锁定、旋转、对齐 / 等间距、翻转）
   // 要选中了元素才响应
@@ -939,7 +940,7 @@ export function EditorView({
       } else if (nudge) {
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;
-        void session.arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step }, zoom);
+        arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step });
       } else if (
         (event.key === "Enter" || event.key === "F2") &&
         !mod &&

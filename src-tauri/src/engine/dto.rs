@@ -449,6 +449,10 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub locked_layers: Option<Vec<Option<String>>>,
+    // 平移预览可使用的指针坐标范围，文档单位。起手时由实际参与移动的图形决定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub move_pointer: Option<Bounds>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。
@@ -524,7 +528,11 @@ pub struct MarqueeRequest {
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export, export_to = "../../src/lib/types/bindings/GestureKind.ts")]
 pub enum GestureKind {
-    Move,
+    Move {
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<ArrangeTarget>,
+    },
     Resize {
         handle: Handle,
     },
@@ -705,6 +713,9 @@ pub enum ArrangeAction {
     Nudge {
         dx: f64,
         dy: f64,
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<ArrangeTarget>,
     },
     /// 调整层级。
     Reorder {
@@ -780,6 +791,9 @@ pub enum ArrangeAction {
         #[serde(default)]
         #[ts(optional)]
         y: Option<f64>,
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<ArrangeTarget>,
     },
     /// 设置位置：选区包围盒的左上角落到页面坐标 (x, y)；没给的维度不动。
     SetPosition {
@@ -938,6 +952,17 @@ pub enum ArrangeTarget {
         top: f64,
         bottom: f64,
     },
+}
+
+#[cfg(test)]
+impl ArrangeAction {
+    pub(crate) fn nudge(dx: f64, dy: f64) -> Self {
+        Self::Nudge {
+            dx,
+            dy,
+            target: None,
+        }
+    }
 }
 
 /// `arrange` 入参。

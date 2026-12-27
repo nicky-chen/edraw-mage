@@ -581,8 +581,10 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
         let editor = editor_of_mut(state)?;
         let point = Point::new(req.x, req.y);
         let gesture = match req.kind {
-            GestureKind::Move => {
+            GestureKind::Move { target } => {
                 let page = active_page(editor)?;
+                let frame =
+                    super::arrange::arrangement_page_bounds(page, target.unwrap_or_default())?;
                 let copy = req.copy.unwrap_or(false);
                 // 只选线时独立平移，图线混选时保留绑定。
                 let originals = movable_for_a_drag(page, editor);
@@ -627,7 +629,9 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         );
                     }
                     let bounds = union_bounds(&presented(active_page(editor)?, &originals));
+                    let limits = frame.and_then(|area| ops::movement_limits(&originals, area));
                     bounds.map(|bounds| Gesture::Move {
+                        limits,
                         containers,
                         anchor: point,
                         originals,
@@ -1083,7 +1087,7 @@ pub fn handle_scene_interaction(
             if r.copy.unwrap_or(false)
                 || !matches!(
                     r.kind,
-                    GestureKind::Move
+                    GestureKind::Move { .. }
                         | GestureKind::Rotate
                         | GestureKind::Resize { .. }
                         | GestureKind::Marquee { .. }
@@ -1266,7 +1270,9 @@ pub(crate) fn finish_gesture(editor: &mut Editor) -> bool {
         return false;
     };
     let old_size = page.size;
-    let recorded = editor.history.end_gesture(page, index);
+    let recorded = editor
+        .history
+        .end_gesture_with_selection(page, index, &editor.selection);
     if old_size != page.size {
         *editor.graph.get_mut() = Default::default();
     }
@@ -1986,6 +1992,7 @@ fn apply_gesture_geometry(
             anchor,
             originals,
             bounds,
+            limits,
             ..
         } => {
             let mut delta = point.sub(anchor);
@@ -2061,7 +2068,8 @@ fn apply_gesture_geometry(
                     free_y && (!modifiers.shift || delta.y != 0.),
                 ],
             );
-            let final_delta = delta.add(snap_result.delta);
+            let requested = delta.add(snap_result.delta);
+            let final_delta = ops::limit_translation(requested, limits);
             for (index, original) in originals.iter().enumerate() {
                 // 吸附修正按整个选区算，各单元只吃自己没被锁的那一分量
                 let step = Point::new(
@@ -2070,7 +2078,12 @@ fn apply_gesture_geometry(
                 );
                 store_element(editor, ops::move_element(original, step.x, step.y));
             }
-            editor.guides = snap_result.guides;
+            // 边界优先于磁吸，不能保留已经不在落点上的对齐提示。
+            editor.guides = if requested == final_delta {
+                snap_result.guides
+            } else {
+                Vec::new()
+            };
             editor.dirty = true;
         }
         Gesture::Resize {
@@ -2779,6 +2792,44 @@ mod tests {
     }
 
     #[test]
+    fn movement_limits_match_pointer_preview_cancel_and_copy() {
+        let mut state = EngineState::in_memory();
+        let initial = doc_with_rect(&mut state);
+        let req = GestureBeginRequest {
+            kind: GestureKind::Move {
+                target: Some(crate::engine::dto::ArrangeTarget::Page),
+            },
+            x: 120.,
+            y: 110.,
+            zoom: 1.,
+            copy: None,
+        };
+        let started = handle_gesture_begin(&mut state, req.clone()).unwrap();
+        let limits = started.selection.unwrap().move_pointer.unwrap();
+        assert_eq!((limits.min_x, limits.min_y), (20., 10.));
+        let outside = at(-400., -300.);
+        let preview = handle_gesture_update(&mut state, outside.clone()).unwrap();
+        assert_eq!((preview.items[0].x, preview.items[0].y), (0., 0.));
+        let restored = handle_gesture_cancel(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(restored.items, initial.items);
+        assert_eq!(restored.history, initial.history);
+        handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                copy: Some(true),
+                ..req
+            },
+        )
+        .unwrap();
+        let copied = handle_gesture_end(&mut state, outside).unwrap();
+        assert_eq!(copied.items[0], initial.items[0]);
+        assert_eq!((copied.items[1].x, copied.items[1].y), (0., 0.));
+        assert_eq!(copied.page.width, initial.page.width);
+        let undone = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undone.items, initial.items);
+    }
+
+    #[test]
     fn cancelling_a_move_gesture_restores_the_page_and_records_nothing() {
         let mut state = EngineState::in_memory();
         doc_with_rect(&mut state);
@@ -2788,7 +2839,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 120.0,
                 y: 110.0,
                 zoom: 1.0,
@@ -2975,7 +3026,7 @@ mod tests {
             request(
                 scene.scene_key.clone().unwrap(),
                 InteractionAction::Begin(GestureBeginRequest {
-                    kind: GestureKind::Move,
+                    kind: GestureKind::Move { target: None },
                     x: 150.,
                     y: 125.,
                     zoom: 1.,
@@ -3047,7 +3098,7 @@ mod tests {
         assert_eq!(zoom.content_bounds, scene.content_bounds);
         let start = |copy| {
             request(InteractionAction::Begin(GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 280.,
                 y: 120.,
                 zoom: 1.,
@@ -3125,7 +3176,7 @@ mod tests {
         let line = doc_with_a_line(&mut state);
         let id = page(&state).elements[0].base().id.clone();
         select_only(&mut state, &id);
-        begin(&mut state, GestureKind::Move, 150., 125.);
+        begin(&mut state, GestureKind::Move { target: None }, 150., 125.);
         let base = scene_snapshot(&state, 1.).unwrap();
         for (x, y) in [(180., 180.), (30., 20.), (150., 125.)] {
             let frame = verify_frame(&mut state, &base, x, y);
@@ -3140,7 +3191,7 @@ mod tests {
         assert!(handle_gesture_frame(&mut state, old.clone())
             .unwrap()
             .is_none());
-        begin(&mut state, GestureKind::Move, 150., 125.);
+        begin(&mut state, GestureKind::Move { target: None }, 150., 125.);
         let next = scene_snapshot(&state, 1.).unwrap();
         assert!(handle_gesture_frame(&mut state, old).unwrap().is_none());
         assert_eq!(next, scene_snapshot(&state, 1.).unwrap());
@@ -3155,7 +3206,7 @@ mod tests {
         let base = handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 110.,
                 y: 125.,
                 zoom: 1.,
@@ -3208,7 +3259,7 @@ mod tests {
             c.avoid = true;
         }
         select_only(&mut state, "obstacle");
-        begin(&mut state, GestureKind::Move, 150., 305.);
+        begin(&mut state, GestureKind::Move { target: None }, 150., 305.);
         let base = scene_snapshot(&state, 1.).unwrap();
         let frame = verify_frame(&mut state, &base, 250., 125.);
         assert!(frame.items.iter().any(|i| i.id == line));
@@ -3886,7 +3937,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -3976,7 +4027,7 @@ mod tests {
             handle_gesture_begin(
                 &mut state,
                 GestureBeginRequest {
-                    kind: GestureKind::Move,
+                    kind: GestureKind::Move { target: None },
                     x: 150.,
                     y: 125.,
                     zoom: 1.,
@@ -4063,7 +4114,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 200.0,
                 y: 25.0,
                 zoom: 1.0,
@@ -4444,7 +4495,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -4480,7 +4531,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -4522,7 +4573,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -4533,7 +4584,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -4859,7 +4910,7 @@ mod tests {
         doc_with_rect(&mut state);
         let id = only_element(&state).base().id.clone();
         select_only(&mut state, &id);
-        begin(&mut state, GestureKind::Move, 120.0, 110.0);
+        begin(&mut state, GestureKind::Move { target: None }, 120.0, 110.0);
         // 位移 (50,30)：横着走
         handle_gesture_update(&mut state, with_modifiers(170.0, 140.0, true, None, None))
             .expect("手势帧");
@@ -4882,7 +4933,7 @@ mod tests {
         put_rect(&mut state, 0.0, 0.0, 100.0, 50.0);
         let moving = put_rect(&mut state, 150.0, 0.0, 100.0, 50.0);
         select_only(&mut state, &moving);
-        begin(&mut state, GestureKind::Move, 200.0, 25.0);
+        begin(&mut state, GestureKind::Move { target: None }, 200.0, 25.0);
         // 拖到 x = 106（差 6 < 容差 8）：默认吸附——中心线对到静止矩形的右边，矩形落在 x = 50
         handle_gesture_update(&mut state, at(106.0, 25.0)).expect("手势帧");
         assert_geometry(&state, &moving, 50.0, 0.0, 100.0, 50.0);
@@ -5092,7 +5143,7 @@ mod tests {
             },
         )
         .unwrap();
-        begin(&mut state, GestureKind::Move, 260., 195.);
+        begin(&mut state, GestureKind::Move { target: None }, 260., 195.);
         let moved = handle_gesture_end(&mut state, at(280., 225.)).unwrap();
         assert_eq!(
             moved.items[2].segments.as_ref().unwrap()[2].start,
@@ -5143,12 +5194,12 @@ mod tests {
         let a = put_rect(&mut state, 100., 250., 100., 50.);
         let b = put_rect(&mut state, 300., 250., 100., 50.);
         select_only(&mut state, &id);
-        begin(&mut state, GestureKind::Move, 250., 125.);
+        begin(&mut state, GestureKind::Move { target: None }, 250., 125.);
         let moved = handle_gesture_end(&mut state, at(280., 185.)).unwrap();
         let item = moved.items.iter().find(|e| e.id == id).unwrap();
         assert_eq!(item.ends, [Point::new(230., 185.), Point::new(330., 185.)]);
         assert_eq!(moved.selection.unwrap().bound_ends.unwrap(), [false, false]);
-        begin(&mut state, GestureKind::Move, 280., 185.);
+        begin(&mut state, GestureKind::Move { target: None }, 280., 185.);
         handle_gesture_end(&mut state, at(252., 273.)).unwrap();
         let free = connector_element_of(&state, &id);
         assert_eq!(
@@ -5163,7 +5214,7 @@ mod tests {
                 point: Point::new(302., 273.)
             }
         );
-        begin(&mut state, GestureKind::Move, 252., 273.);
+        begin(&mut state, GestureKind::Move { target: None }, 252., 273.);
         let exact = handle_gesture_end(&mut state, at(250., 275.)).unwrap();
         assert_eq!(exact.selection.unwrap().bound_ends.unwrap(), [false, false]);
         for (start_side, x) in [(true, 200.), (false, 300.)] {
@@ -5196,7 +5247,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 120.0,
                 y: 110.0,
                 zoom: 1.0,
@@ -5239,7 +5290,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 150.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -6348,7 +6399,7 @@ mod tests {
                 (140.0, 120.0),
             ],
         );
-        begin(&mut state, GestureKind::Move, 110.0, 100.0);
+        begin(&mut state, GestureKind::Move { target: None }, 110.0, 100.0);
         handle_gesture_end(
             &mut state,
             with_modifiers(150.0, 130.0, false, None, Some(false)),
@@ -6411,7 +6462,7 @@ mod tests {
             .push(Element::Connector(connector));
         select_only(&mut state, &id);
         // 只选自由曲线时两端与采样点一起走。
-        begin(&mut state, GestureKind::Move, 300.0, 220.0);
+        begin(&mut state, GestureKind::Move { target: None }, 300.0, 220.0);
         handle_gesture_end(
             &mut state,
             with_modifiers(310.0, 225.0, false, None, Some(false)),

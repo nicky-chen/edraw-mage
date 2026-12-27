@@ -220,6 +220,20 @@ try {
       await p.keyboard.press("Escape");
       await undo(single);
     }
+    // 位置框输入超出纸面时，回显实际中心。左右和上下边距各不相同。
+    for (const [name, axis, value, expected] of [
+      ["X", "x", 0, padding.left * mm + initial.width / 2],
+      ["X", "x", 9999, doc.page.width - padding.right * mm - initial.width / 2],
+      ["Y", "y", 0, padding.top * mm + initial.height / 2],
+      ["Y", "y", 9999, doc.page.height - padding.bottom * mm - initial.height / 2],
+    ]) {
+      const menu = await sizePanel();
+      const scene = await set(menu, name, value);
+      near(scene.selection.geometry.center[axis], expected);
+      assert(Math.abs(Number(await input(menu, name).inputValue()) - expected) < 0.006);
+      await p.keyboard.press("Escape");
+      await undo(single);
+    }
     for (const linked of [false, true]) {
       for (const [name, axis, value] of [["宽度", "width", 145], ["高度", "height", 90]]) {
         const menu = await sizePanel();

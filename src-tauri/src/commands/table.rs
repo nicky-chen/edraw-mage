@@ -792,7 +792,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 60.,
                 y: 50.,
                 zoom: 1.,
@@ -830,7 +830,7 @@ mod tests {
             &mut state,
             crate::engine::dto::ArrangeRequest {
                 zoom: 1.,
-                action: crate::engine::dto::ArrangeAction::Nudge { dx: 10., dy: 3. },
+                action: crate::engine::dto::ArrangeAction::nudge(10., 3.),
             },
         )
         .unwrap();

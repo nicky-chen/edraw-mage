@@ -220,7 +220,7 @@ fn gesture(state: &mut EngineState, kind: GestureKind, from: Point, to: Point) -
 }
 
 fn move_to(state: &mut EngineState, from: Point, to: Point) -> SceneDto {
-    gesture(state, GestureKind::Move, from, to)
+    gesture(state, GestureKind::Move { target: None }, from, to)
 }
 
 fn pick(state: &mut EngineState, x: f64, y: f64) -> SceneDto {
@@ -868,7 +868,7 @@ fn position_locks_apply_to_nudge_align_distribute_and_the_position_fields() {
     select(&mut state, &[&a, &b]);
 
     // 方向键微调：a 只吃竖直分量、b 只吃水平分量
-    arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 7.0 });
+    arrange(&mut state, ArrangeAction::nudge(10.0, 7.0));
     assert!(geometry_is(&state, &a, 100.0, 107.0, 100.0, 50.0));
     assert!(geometry_is(&state, &b, 310.0, 200.0, 100.0, 50.0));
 
@@ -1039,19 +1039,19 @@ fn locked_endpoints_cannot_be_dragged_or_reconnected_and_stay_put_when_the_line_
     assert_eq!((start.x, start.y), (100.0, 100.0), "整条线挪动时起点不动");
     assert_eq!((end.x, end.y), (390.0, 180.0), "终点跟着走");
     // 方向键微调同理
-    arrange(&mut state, ArrangeAction::Nudge { dx: 5.0, dy: 5.0 });
+    arrange(&mut state, ArrangeAction::nudge(5.0, 5.0));
     let (start, end) = ends_of(&state, &c);
     assert_eq!((start.x, start.y), (100.0, 100.0));
     assert_eq!((end.x, end.y), (395.0, 185.0));
     // 对照：终点锁了之后终点也留下；都没锁时整条线一起走
     protect(&mut state, ProtectionAspect::End, true);
-    arrange(&mut state, ArrangeAction::Nudge { dx: 1.0, dy: 1.0 });
+    arrange(&mut state, ArrangeAction::nudge(1.0, 1.0));
     let (start, end) = ends_of(&state, &c);
     assert_eq!((start.x, start.y), (100.0, 100.0));
     assert_eq!((end.x, end.y), (395.0, 185.0), "终点也锁着");
     protect(&mut state, ProtectionAspect::Start, false);
     protect(&mut state, ProtectionAspect::End, false);
-    arrange(&mut state, ArrangeAction::Nudge { dx: 2.0, dy: 0.0 });
+    arrange(&mut state, ArrangeAction::nudge(2.0, 0.0));
     let (start, end) = ends_of(&state, &c);
     assert_eq!((start.x, start.y), (102.0, 100.0), "都没锁：整条线一起走");
     assert_eq!((end.x, end.y), (397.0, 185.0));
@@ -1814,7 +1814,7 @@ fn a_group_is_a_unit_no_member_moves_on_a_protected_axis() {
     assert!(base(&state, &a).group_id.is_some());
 
     // 整组都不能横着动（a 被 b 带住），竖着照常
-    arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 7.0 });
+    arrange(&mut state, ArrangeAction::nudge(10.0, 7.0));
     assert!(
         geometry_is(&state, &a, 100.0, 107.0, 100.0, 50.0),
         "a 被 b 带住：只竖着动"
@@ -1868,7 +1868,7 @@ fn a_group_is_a_unit_no_member_moves_on_a_protected_axis() {
     select(&mut state, &[&a, &b]);
     arrange(&mut state, ArrangeAction::Ungroup);
     assert!(base(&state, &a).group_id.is_none());
-    arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 0.0 });
+    arrange(&mut state, ArrangeAction::nudge(10.0, 0.0));
     assert!(
         geometry_is(&state, &a, 110.0, 137.0, 100.0, 100.0),
         "a 横着动了"

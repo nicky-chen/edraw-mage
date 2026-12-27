@@ -517,7 +517,8 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             matches!(&req.action, ArrangeAction::Table { action, .. } if action.refits_text());
         let preserve_selection = matches!(
             req.action,
-            ArrangeAction::MakeSame { .. }
+            ArrangeAction::Nudge { .. }
+                | ArrangeAction::MakeSame { .. }
                 | ArrangeAction::SetSize { .. }
                 | ArrangeAction::SetCenter { .. }
                 | ArrangeAction::SetRotation { .. }
@@ -734,7 +735,10 @@ pub(super) fn can_match_symbol(page: &Page, element: &Element) -> bool {
 }
 
 /// 选区对齐返回 None，不受页面边距影响。
-fn arrangement_page_bounds(page: &Page, target: ArrangeTarget) -> AppResult<Option<Bounds>> {
+pub(super) fn arrangement_page_bounds(
+    page: &Page,
+    target: ArrangeTarget,
+) -> AppResult<Option<Bounds>> {
     let (left, right, top, bottom) = match target {
         ArrangeTarget::Selection => return Ok(None),
         ArrangeTarget::Page => (0., 0., 0., 0.),
@@ -985,7 +989,10 @@ fn plan_arrange(
         ArrangeAction::AutoLayout { ref plan } => {
             crate::engine::layout::arrange(page, &selected, plan)?
         }
-        ArrangeAction::Nudge { dx, dy } => {
+        ArrangeAction::Nudge { dx, dy, target } => {
+            let limits = arrangement_page_bounds(page, target.unwrap_or_default())?
+                .and_then(|area| ops::movement_limits(&movable, area));
+            let Point { x: dx, y: dy } = ops::limit_translation(Point::new(dx, dy), limits);
             // 仅选连接线时方向键精确平移，微调距离通常小于吸附半径，不自动吸回。
             let only_wires = movable.iter().all(|e| matches!(e, Element::Connector(_)));
             // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）
@@ -1240,7 +1247,7 @@ fn plan_arrange(
             height,
             keep_ratio,
         } => ops::resize_elements(page, &movable_ids, width, height, keep_ratio)?,
-        ArrangeAction::SetPosition { x, y } | ArrangeAction::SetCenter { x, y } => {
+        ArrangeAction::SetPosition { x, y } | ArrangeAction::SetCenter { x, y, .. } => {
             for value in [x, y].into_iter().flatten() {
                 if !value.is_finite() {
                     return Err(AppError::InvalidInput("位置必须是有限数字".to_string()));
@@ -1252,6 +1259,13 @@ fn plan_arrange(
                 x,
                 y,
                 matches!(action, ArrangeAction::SetCenter { .. }),
+                match action {
+                    ArrangeAction::SetCenter {
+                        target: Some(target),
+                        ..
+                    } => arrangement_page_bounds(page, target)?,
+                    _ => None,
+                },
                 arrange_reference(editor, &movable)
                     .map(|e| element_center(&crate::engine::render::presented_base(page, e))),
             )
@@ -2877,8 +2891,8 @@ mod tests {
         select(&mut state, &[0]);
         arrange(&mut state, ArrangeAction::Lock);
         select(&mut state, &[1]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 5.0 });
-        arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 5.0 });
+        arrange(&mut state, ArrangeAction::nudge(10.0, 5.0));
+        arrange(&mut state, ArrangeAction::nudge(10.0, 5.0));
         let items = snapshot(&state);
         assert_eq!((items[0].x, items[0].y), (10.0, 10.0), "锁定的不动");
         assert_eq!((items[1].x, items[1].y), (80.0, 20.0));
@@ -2887,7 +2901,7 @@ mod tests {
         assert_eq!(snapshot(&state)[1].x, 60.0);
         // 空选区上按方向键不报错
         select(&mut state, &[]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 1.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(1.0, 0.0));
     }
 
     #[test]
@@ -3106,7 +3120,7 @@ mod tests {
     fn align_and_distribute_touch_only_movable_elements() {
         let mut state = state_with_rects(3);
         select(&mut state, &[1]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 15.0, dy: 20.0 });
+        arrange(&mut state, ArrangeAction::nudge(15.0, 20.0));
         handle_selection_all(&mut state, SceneRequest { zoom: 1.0 }).expect("全选");
         arrange(
             &mut state,
@@ -3158,7 +3172,14 @@ mod tests {
     }
 
     fn nudge(state: &mut EngineState, dx: f64, dy: f64) {
-        arrange(state, ArrangeAction::Nudge { dx, dy });
+        arrange(
+            state,
+            ArrangeAction::Nudge {
+                dx,
+                dy,
+                target: None,
+            },
+        );
     }
 
     #[test]
@@ -3657,7 +3678,7 @@ mod tests {
         // 第一页上微调，切到第二页接着微调：换页后的微调是另一步，不能并进上一步、更不能丢
         page(&mut state, PageAction::Switch { index: 0 });
         select(&mut state, &[0]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(10.0, 0.0));
         page(&mut state, PageAction::Switch { index: 1 });
         state.editor.as_mut().expect("编辑器").selection =
             vec![
@@ -3666,8 +3687,8 @@ mod tests {
                     .id
                     .clone(),
             ];
-        arrange(&mut state, ArrangeAction::Nudge { dx: 5.0, dy: 0.0 });
-        arrange(&mut state, ArrangeAction::Nudge { dx: 5.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(5.0, 0.0));
+        arrange(&mut state, ArrangeAction::nudge(5.0, 0.0));
 
         let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(
@@ -4338,6 +4359,7 @@ mod tests {
             let moved = arrange(
                 &mut state,
                 ArrangeAction::SetCenter {
+                    target: None,
                     x: Some(200.),
                     y: None,
                 },
@@ -4634,7 +4656,7 @@ mod tests {
         let connector = snapshot(&state)[2].id.clone();
         state.editor.as_mut().expect("编辑器").selection = vec![connector];
         let depth = state.editor.as_ref().expect("编辑器").history.depth();
-        arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 5.0 });
+        arrange(&mut state, ArrangeAction::nudge(10.0, 5.0));
         assert_eq!(
             state.editor.as_ref().expect("编辑器").history.depth(),
             depth + 1,
@@ -5212,7 +5234,7 @@ mod tests {
         ] {
             // 每次都先把中间那个挪歪（上一次分布已经把它放回原处）
             select(&mut state, &[1]);
-            arrange(&mut state, ArrangeAction::Nudge { dx: 8.0, dy: 0.0 });
+            arrange(&mut state, ArrangeAction::nudge(8.0, 0.0));
             select(&mut state, &[0, 1, 2]);
             arrange(
                 &mut state,
@@ -5305,6 +5327,7 @@ mod tests {
         let moved = arrange(
             &mut state,
             ArrangeAction::SetCenter {
+                target: None,
                 x: Some(350.),
                 y: None,
             },

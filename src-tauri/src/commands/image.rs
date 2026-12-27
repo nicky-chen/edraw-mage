@@ -1127,7 +1127,7 @@ mod tests {
         let (id, _) = one_image(&state);
 
         // 移动
-        begin(&mut state, GestureKind::Move, 200.0, 150.0);
+        begin(&mut state, GestureKind::Move { target: None }, 200.0, 150.0);
         handle_gesture_update(&mut state, at(260.0, 190.0)).expect("手势帧");
         assert_geometry(&state, &id, 110.0, 77.5, 300.0, 225.0);
         handle_gesture_end(&mut state, at(260.0, 190.0)).expect("收尾");
@@ -1199,7 +1199,7 @@ mod tests {
         // 锁定后选择集收起；点一下重新选中它（用来解锁）
         assert_eq!(pick(&mut state, 200.0, 150.0), [id.as_str()]);
         let depth = editor(&state).history.depth();
-        begin(&mut state, GestureKind::Move, 200.0, 150.0);
+        begin(&mut state, GestureKind::Move { target: None }, 200.0, 150.0);
         handle_gesture_end(&mut state, at(300.0, 300.0)).expect("收尾");
         assert_geometry(&state, &id, 50.0, 37.5, 300.0, 225.0);
         assert_eq!(
@@ -1454,7 +1454,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Move,
+                kind: GestureKind::Move { target: None },
                 x: 200.0,
                 y: 150.0,
                 zoom: 1.0,

@@ -21,7 +21,7 @@ use crate::store::{EngineState, SharedState};
 /// 是新拉一条线还是改接端点，只有发起手势的命令知道。框选不入历史，种类给不上。
 pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
     match &req.kind {
-        GestureKind::Move => {
+        GestureKind::Move { .. } => {
             if req.copy.unwrap_or(false) {
                 HistoryKind::Duplicate
             } else {
@@ -544,10 +544,10 @@ mod tests {
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
 
         select(&mut state, &[&a]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 1.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(1.0, 0.0));
         assert_eq!(last_step(&mut state), (Move, 1), "方向键微调是移动");
         // 连续微调并成一步：列表里只有一行
-        arrange(&mut state, ArrangeAction::Nudge { dx: 1.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(1.0, 0.0));
         let count = rows(&mut state).0.len();
         assert_eq!(last_step(&mut state), (Move, 1));
         assert_eq!(rows(&mut state).0.len(), count);
@@ -826,7 +826,13 @@ mod tests {
         let depth = rows(&mut state).0.len();
 
         // 拖动：中间各帧不落历史，松开落一行
-        begin(&mut state, GestureKind::Move, 120.0, 110.0, None);
+        begin(
+            &mut state,
+            GestureKind::Move { target: None },
+            120.0,
+            110.0,
+            None,
+        );
         for x in [130.0, 140.0, 150.0] {
             handle_gesture_update(&mut state, at(x, 110.0)).expect("手势帧");
         }
@@ -838,7 +844,7 @@ mod tests {
         // 按住 Ctrl / Cmd 拖：落成的是再制，不是插入
         gesture(
             &mut state,
-            GestureKind::Move,
+            GestureKind::Move { target: None },
             &[(120.0, 110.0), (130.0, 110.0), (170.0, 140.0)],
             Some(true),
         );
@@ -911,7 +917,7 @@ mod tests {
         insert_rect(&mut state, 10.0, 10.0);
         let id = insert_rect(&mut state, 300.0, 10.0);
         select(&mut state, &[&id]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 5.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(5.0, 0.0));
         commit_text(&mut state, &id, "说明");
         assert_eq!(
             rows(&mut state),
@@ -964,7 +970,7 @@ mod tests {
         let id = insert_rect(&mut state, 100.0, 100.0);
         gesture(
             &mut state,
-            GestureKind::Move,
+            GestureKind::Move { target: None },
             &[(120.0, 110.0), (170.0, 160.0)],
             None,
         );
@@ -1085,7 +1091,7 @@ mod tests {
         assert!(scene(&mut state).page.width > width, "页面确实撑大了");
 
         select(&mut state, &[&id]);
-        arrange(&mut state, ArrangeAction::Nudge { dx: 30.0, dy: 0.0 });
+        arrange(&mut state, ArrangeAction::nudge(30.0, 0.0));
         assert_eq!(last_step(&mut state), (HistoryKind::Move, 1));
 
         // 撤销这两步：页面尺寸跟着回去

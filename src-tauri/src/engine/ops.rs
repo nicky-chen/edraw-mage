@@ -1732,6 +1732,45 @@ pub fn resize_elements(
     update_elements(page, &updated)
 }
 
+/// 各轴只考虑在该轴上会动的图形。纯线平移不受限制；混选时线的绕路不挤占图形的移动范围。
+/// 老图中已经越界的对象允许向内退，不能再向外推，也不会因为按下鼠标突然跳位。
+pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
+    let allow_x = unit_permissions(elements, ProtectionAspect::X);
+    let allow_y = unit_permissions(elements, ProtectionAspect::Y);
+    let mut x: Option<Bounds> = None;
+    let mut y: Option<Bounds> = None;
+    let mut has_box = false;
+    for (index, element) in elements.iter().enumerate() {
+        if matches!(element, Element::Connector(_)) {
+            continue;
+        }
+        has_box = true;
+        let b = element_bounds(element.base());
+        if allow_x(index) {
+            x = Some(x.map_or(b, |value| value.union(b)));
+        }
+        if allow_y(index) {
+            y = Some(y.map_or(b, |value| value.union(b)));
+        }
+    }
+    has_box.then(|| Bounds {
+        min_x: x.map_or(0., |b| (area.min_x - b.min_x).min(0.)),
+        max_x: x.map_or(0., |b| (area.max_x - b.max_x).max(0.)),
+        min_y: y.map_or(0., |b| (area.min_y - b.min_y).min(0.)),
+        max_y: y.map_or(0., |b| (area.max_y - b.max_y).max(0.)),
+    })
+}
+
+pub fn limit_translation(delta: Point, limits: Option<Bounds>) -> Point {
+    match limits {
+        None => delta,
+        Some(b) => Point::new(
+            delta.x.clamp(b.min_x, b.max_x),
+            delta.y.clamp(b.min_y, b.max_y),
+        ),
+    }
+}
+
 /// 设置位置：将主图形中心、选区中心或包围盒左上角移到页面坐标 `(x, y)`；没给的维度不动
 /// （整体平移，成员的相对位置不变）。`ids` 在页面上没有元素时空变更。
 ///
@@ -1743,6 +1782,7 @@ pub fn position_elements(
     x: Option<f64>,
     y: Option<f64>,
     centered: bool,
+    frame: Option<Bounds>,
     reference_center: Option<Point>,
 ) -> ChangeSet {
     if x.is_none() && y.is_none() {
@@ -1775,6 +1815,10 @@ pub fn position_elements(
         .cloned()
         .collect();
     let selected = super::containers::with_contents(page, selected);
+    let Point { x: dx, y: dy } = limit_translation(
+        Point::new(dx, dy),
+        frame.and_then(|area| movement_limits(&selected, area)),
+    );
     let allow_x = unit_permissions(&selected, ProtectionAspect::X);
     let allow_y = unit_permissions(&selected, ProtectionAspect::Y);
     let moved: Vec<Element> = selected
@@ -3375,6 +3419,54 @@ mod tests {
             .iter()
             .map(|element| element.base().group_id.as_deref())
             .collect()
+    }
+
+    #[test]
+    fn movement_limits_use_rotated_members_and_respect_axis_protection() {
+        let (mut doc, _) = doc_with(&["a", "b", "c"]);
+        group_members(&mut doc, &[&["a", "b"]]);
+        let items = &mut doc.pages[0].elements;
+        let frame = Bounds::from_rect(10., 10., 100., 100.);
+        let a = crate::engine::protection::base_mut(&mut items[0]);
+        a.x = 20.;
+        a.y = 30.;
+        a.width = 40.;
+        a.rotation = 90.;
+        let b = crate::engine::protection::base_mut(&mut items[1]);
+        b.x = 70.;
+        b.y = 50.;
+        let c = crate::engine::protection::base_mut(&mut items[2]);
+        c.x = 100.;
+        c.y = 95.;
+        c.protection.x = true;
+        let limits = movement_limits(items, frame);
+        assert_point(limit_translation(Point::new(200., 200.), limits), 30., 5.);
+        assert_point(
+            limit_translation(Point::new(-200., -200.), limits),
+            -25.,
+            -5.,
+        );
+        crate::engine::protection::base_mut(&mut items[1])
+            .protection
+            .x = true;
+        let locked = movement_limits(items, frame);
+        assert_point(limit_translation(Point::new(-20., 30.), locked), 0., 5.);
+    }
+
+    #[test]
+    fn movement_limits_allow_return_from_outside_and_leave_wires_free() {
+        let frame = Bounds::from_rect(10., 10., 100., 100.);
+        let wire = connector("l", "a", Point::new(200., 50.), Point::new(100., 20.));
+        assert_eq!(movement_limits(std::slice::from_ref(&wire), frame), None);
+        let shape = Element::Shape(ShapeElement::new(105., 0., 25., 50., ShapeKind::Rectangle));
+        let limits = movement_limits(&[shape, wire], frame);
+        assert_point(limit_translation(Point::new(10., -5.), limits), 0., 0.);
+        assert_point(limit_translation(Point::new(-2., 1.), limits), -2., 1.);
+        assert_point(
+            limit_translation(Point::new(-200., 200.), limits),
+            -95.,
+            60.,
+        );
     }
 
     #[test]

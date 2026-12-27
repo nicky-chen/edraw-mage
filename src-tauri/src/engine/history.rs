@@ -218,11 +218,12 @@ impl History {
     pub(crate) fn commit_arrangement(
         &mut self,
         change: ChangeSet,
+        merge_key: Option<String>,
         kind: HistoryKind,
         count: u32,
         ids: &[String],
     ) {
-        self.commit_with(change, None, Some((kind, count)), None, Some(ids));
+        self.commit_with(change, merge_key, Some((kind, count)), None, Some(ids));
     }
 
     /// 单步和多步操作均以刚移到另一侧栈顶的最后一步为准。
@@ -329,7 +330,10 @@ impl History {
         if theme.is_none() {
             if let (Some(key), Some(top)) = (&merge_key, self.undo.last_mut()) {
                 let within_window = now.saturating_sub(top.merged_at) <= MERGE_WINDOW_MS;
-                if within_window && top.merge_key.as_deref() == Some(key.as_str()) {
+                if within_window
+                    && top.merge_key.as_deref() == Some(key.as_str())
+                    && top.arrangement.as_deref() == arrangement
+                {
                     match top.change.merge(change) {
                         Ok(()) => {
                             top.merged_at = now;
@@ -443,7 +447,17 @@ impl History {
 
     /// 手势结束：与快照 diff 出一步入栈，返回是否落成了一步（原地按下不动、或拖回起点
     /// 都不算修改）。页面对不上（比如手势中页面被删）就丢弃。
+    #[cfg(test)]
     pub fn end_gesture(&mut self, page_after: &mut Page, page_index: usize) -> bool {
+        self.end_gesture_with_selection(page_after, page_index, &[])
+    }
+
+    pub(crate) fn end_gesture_with_selection(
+        &mut self,
+        page_after: &mut Page,
+        page_index: usize,
+        selection: &[String],
+    ) -> bool {
         let Some(gesture) = self.gesture.take() else {
             return false;
         };
@@ -524,7 +538,9 @@ impl History {
             merge_key: None,
             merged_at: self.now(),
             theme: None,
-            arrangement: None,
+            // 移动会重算相关连线的端口。撤销时不能把这些线也当成用户选中的对象。
+            arrangement: (kind == HistoryKind::Move && !selection.is_empty())
+                .then(|| selection.into()),
         });
         true
     }
@@ -566,7 +582,6 @@ impl History {
             self.undo.last()?
         };
         if entry.theme.is_some()
-            || entry.arrangement.is_some()
             || !entry.change.pages.is_empty()
             || entry.change.page_id.as_ref() != Some(&page.id)
         {
@@ -575,6 +590,13 @@ impl History {
         let [change] = entry.change.elements.as_slice() else {
             return None;
         };
+        if entry
+            .arrangement
+            .as_deref()
+            .is_some_and(|ids| ids != std::slice::from_ref(&change.id))
+        {
+            return None;
+        }
         let i = change.before_index?;
         if Some(i) != change.after_index || page.elements.get(i)?.base().id != change.id {
             return None;

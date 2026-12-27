@@ -366,6 +366,48 @@ try {
     await guides.waitFor({ state: "hidden" });
     assert.equal((await scene()).items.find((e) => e.id === id).x, x - 156);
     assert.equal(await preview.count(), 0);
+    // 显示页边距时，四向拖动的预览和提交都止于内框，撤销后恢复。
+    const margin = p.locator('[data-canvas="margins"]');
+    const frameBox = await margin.evaluate((el) => {
+      const { x, y, width, height } = el.getBBox();
+      return { x, y, width, height };
+    });
+    for (const [dx, dy] of [
+      [x - 4, 0],
+      [4 - x, 0],
+      [0, y - 4],
+      [0, 4 - y],
+    ]) {
+      await p.mouse.move(...(await xy(-120, 0)));
+      await p.mouse.down();
+      await p.mouse.move(...(await xy(dx, dy)));
+      const axis = dx ? "x" : "y";
+      const edge =
+        frameBox[axis] + (dx > 0 ? frameBox.width - 72 : dy > 0 ? frameBox.height - 44 : 0);
+      await p.waitForFunction(
+        ([axis, edge]) => {
+          const shape = document.querySelector("[data-move-preview] polygon");
+          return shape && Math.abs(shape.getBBox()[axis] - edge) < 0.001;
+        },
+        [axis, edge],
+      );
+      assert.equal(await paper.count(), 0);
+      const release = response("gesture_end");
+      await p.mouse.up();
+      const result = await (await release).json();
+      assert(Math.abs(result.items.find((e) => e.id === id)[axis] - edge) < 0.001);
+      assert.equal(result.page.width, doc.page.width);
+      assert.equal(result.page.height, doc.page.height);
+      const undo = response("undo");
+      await p.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+      await undo;
+      await preview.waitFor({ state: "detached" });
+    }
+    // 隐藏页边距后，自动扩展仍能从四个方向增大纸张。
+    await p.getByRole("tab", { name: "视图", exact: true }).click();
+    await p.getByRole("checkbox", { name: "页边距", exact: true }).uncheck();
+    await margin.waitFor({ state: "detached" });
+    await p.getByRole("tab", { name: "开始", exact: true }).click();
     // 每个方向都压过纸边，原图中心的屏幕位置不随新的纸张尺寸改变。
     for (const [dx, dy] of [[x - 4, 0], [4 - x, 0], [0, y - 4], [0, 4 - y]]) {
       const anchor = await xy(120, 0);

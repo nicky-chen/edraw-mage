@@ -1,7 +1,19 @@
 import { arrangeCaps, canReorder, movableUnits, selectionCaps, type ArrangeCaps } from "./selectionCaps";
 import { matchesShortcut, type ShortcutEvent, type ShortcutId } from "./styleOptions";
+import type { ViewSettings } from "./editorActions";
+import type { ArrangeTarget } from "./types/bindings/ArrangeTarget";
 import type { ArrangeAction } from "./types/bindings/ArrangeAction";
 import type { SceneDto } from "./types/bindings/SceneDto";
+
+/** 所有移动入口传同一份页边距。隐藏边距时固定纸张以纸边为界，自动扩展页保留向外拖动。 */
+export function movementTarget(
+  view: Pick<ViewSettings, "margins" | "gridNumbers">,
+  autoExpand = false,
+): ArrangeTarget | undefined {
+  if (!view.margins) return autoExpand ? undefined : "page";
+  const { left, right, top, bottom } = view.gridNumbers;
+  return { page_margins_mm: { left, right, top, bottom } };
+}
 
 /** 一个组合与一个散图一样，只有页面可作为参照。 */
 export function alignmentTarget(caps: ArrangeCaps) {
