@@ -287,6 +287,7 @@ fn commit_change_record(
     crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
+    let moved = (kind == HistoryKind::LayerMove).then(|| crate::engine::layers::moved_ids(&change));
     // 重映射端口会同时改写连接线，换形数量只统计换掉的图形。
     let count = if kind == HistoryKind::ArrangeReplaceShape {
         change
@@ -294,8 +295,8 @@ fn commit_change_record(
             .iter()
             .filter(|c| matches!(c.after, Some(Element::Shape(_))) && c.before != c.after)
             .count() as u32
-    } else if kind == HistoryKind::LayerMove {
-        crate::engine::layers::moved_count(&change)
+    } else if let Some(ids) = &moved {
+        ids.len() as u32
     } else {
         history_count(&change)
     };
@@ -333,7 +334,7 @@ fn commit_change_record(
         editor
             .history
             .commit_arrangement(change, merge_key, kind, count, &editor.selection);
-    } else if let Some(ids) = expanded_ids {
+    } else if let Some(ids) = moved.or(expanded_ids) {
         editor
             .history
             .commit_arrangement(change, merge_key, kind, count, &ids);

@@ -734,6 +734,47 @@ mod tests {
     }
 
     #[test]
+    fn mixed_layer_move_preserves_stacking_and_history_reselects_only_transferred_items() {
+        let mut state = state();
+        let moving = rect(&mut state, 0);
+        let target = layer(&mut state, "目标");
+        let staying = rect(&mut state, 1);
+        let cover = rect(&mut state, 2);
+        let before = order(&state);
+        select(&mut state, &[&moving, &staying]);
+        move_to(&mut state, &[&moving, &staying], Some(&target));
+        let after = order(&state);
+        assert_eq!(after, [staying.clone(), cover.clone(), moving.clone()]);
+        let scene = scene_snapshot(&state, ZOOM).unwrap();
+        assert_eq!(scene.history.unwrap().undo[0].count, 1);
+        select(&mut state, &[&cover]);
+        handle_undo(&mut state, scene_req()).unwrap();
+        assert_eq!(order(&state), before);
+        assert_eq!(selection(&state), std::slice::from_ref(&moving));
+        select(&mut state, &[]);
+        handle_redo(&mut state, scene_req()).unwrap();
+        assert_eq!(order(&state), after);
+        assert_eq!(selection(&state), [moving]);
+        let mut reopened = EngineState::new(state.db);
+        handle_doc_restore(&mut reopened).unwrap().unwrap();
+        assert_eq!(order(&reopened), after);
+    }
+
+    #[test]
+    fn mixed_layer_move_to_hidden_layer_reselects_only_on_undo() {
+        let mut state = state();
+        let id = rect(&mut state, 0);
+        let target = layer(&mut state, "隐藏");
+        set(&mut state, Some(&target), Some(false), None, None);
+        move_to(&mut state, &[&id], Some(&target));
+        assert!(selection(&state).is_empty());
+        handle_undo(&mut state, scene_req()).unwrap();
+        assert_eq!(selection(&state), [id]);
+        handle_redo(&mut state, scene_req()).unwrap();
+        assert!(selection(&state).is_empty());
+    }
+
+    #[test]
     fn stale_layer_move_keeps_selection_and_history() {
         for (visible, locked) in [(true, true), (false, false)] {
             let mut state = state();

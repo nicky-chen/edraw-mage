@@ -591,12 +591,16 @@ pub fn move_elements(
         .iter()
         .filter(|e| wanted.contains(&e.base().id))
         .collect();
-    let moving = movable_for_layer(page, &selected);
     let target_rank = rank_of(page, to);
-    if moving.iter().all(|e| rank(page, e) == target_rank) {
+    // 先按完整组合判断权限，再排除已经在目标层的对象。留在原层的成员不应被意外置顶。
+    let moving: HashSet<_> = movable_for_layer(page, &selected)
+        .into_iter()
+        .filter(|e| rank(page, e) != target_rank)
+        .map(|e| e.base().id.clone())
+        .collect();
+    if moving.is_empty() {
         return Ok(ChangeSet::default());
     }
-    let moving = moving.iter().map(|e| e.base().id.clone()).collect();
     edit_page(doc, page_id, |page| reflow_moved(page, &moving, to))
 }
 
@@ -632,13 +636,13 @@ fn release_split_members(page: &mut Page, moving: &HashSet<String>) {
     }
 }
 
-/// 脱离跨层容器的留守成员不计入转移数量。
-pub(crate) fn moved_count(change: &ChangeSet) -> u32 {
+/// 按绘制顺序记录实际换层的对象，供历史计数和撤销重选共用。解除容器归属的留守成员不参与。
+pub(crate) fn moved_ids(change: &ChangeSet) -> Vec<String> {
     change
         .pages
         .iter()
         .filter_map(|c| Some((c.before.as_ref()?, c.after.as_ref()?)))
-        .map(|(before, after)| {
+        .flat_map(|(before, after)| {
             let old: std::collections::HashMap<_, _> = before
                 .elements
                 .iter()
@@ -647,13 +651,13 @@ pub(crate) fn moved_count(change: &ChangeSet) -> u32 {
             after
                 .elements
                 .iter()
-                .filter(|e| {
+                .filter(move |e| {
                     old.get(&e.base().id)
                         .is_some_and(|layer| **layer != e.base().layer_id)
                 })
-                .count() as u32
+                .map(|e| e.base().id.clone())
         })
-        .sum()
+        .collect()
 }
 
 /// 把 `moving` 里的元素归到 `to` 这一层，页面重新按层分段：每一层先留原来的元素，再放挪进来的
@@ -1230,7 +1234,7 @@ mod tests {
         ] {
             let ids: Vec<_> = ids.into_iter().map(String::from).collect();
             let change = move_elements(&doc, "p1", &ids, Some("target"), true).unwrap();
-            assert_eq!(moved_count(&change) as usize, ids.len());
+            assert_eq!(moved_ids(&change), ids);
             undo_roundtrip(&doc, &change);
             let mut moved = doc.clone();
             change.apply(&mut moved).unwrap();
