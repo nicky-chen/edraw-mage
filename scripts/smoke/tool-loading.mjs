@@ -81,7 +81,12 @@ try {
       const chart = async () => {
         await button("图表更多选项").click();
         await p.getByRole("menuitem", { name: "Apache ECharts图表", exact: true }).click();
-        await p.waitForFunction(() => document.querySelectorAll("[role=dialog] img").length === 22);
+        // 22 种常规图和 6 种专用图都必须渲染成功，不能在部分缩略图加载时提前关闭。
+        const samples = p.getByRole("dialog", { name: "Apache ECharts图表", exact: true })
+          .getByRole("button").filter({ has: p.locator("img") });
+        await samples.nth(27).waitFor();
+        assert.equal(await samples.count(), 28);
+        await samples.locator("img").evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
       };
       await measure("chart", chart);
       await close();
