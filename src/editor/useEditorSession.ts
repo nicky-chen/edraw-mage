@@ -666,9 +666,9 @@ export function useEditorSession() {
    * 关的不是当前文档时为 null、场景不动。
    */
   const closeDoc = useCallback(
-    async (id: string, zoom: number): Promise<DocCloseResult | null> => {
+    async (id: string, zoom: number, successor?: string): Promise<DocCloseResult | null> => {
       try {
-        const result = await docClose({ id, zoom });
+        const result = await docClose({ id, zoom, ...(successor ? { successor_id: successor } : {}) });
         if (result.scene || sceneIdRef.current === id) adoptScene(result.scene, result.docs);
         else setDocs(result.docs);
         return result;

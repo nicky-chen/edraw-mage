@@ -7475,7 +7475,7 @@ function fakeDocEngine() {
         let scene: SceneDto | null = null;
         if (current === req.id) {
           const rest = open.filter((id) => id !== req.id);
-          const neighbour = rest[Math.max(0, position - 1)];
+          const neighbour = rest.find((id) => id === req.successor_id) ?? rest[Math.max(0, position - 1)];
           current = neighbour ?? null;
           scene = neighbour ? sceneOf(neighbour) : null;
         }
@@ -7574,6 +7574,12 @@ describe("多文档标签条", () => {
         "d1",
       ]),
     );
+    fireEvent.click(docTab(3));
+    await waitFor(() => expect(pageTabs()).toHaveLength(1));
+    fireEvent.click(closeOn(docTab(3)));
+    await waitFor(() => expect(docTabs()).toHaveLength(2));
+    expect(docTab(2)).toHaveAttribute("aria-selected", "true");
+    expect(pageTabs()).toHaveLength(3);
   });
 
   it("「+」新建一个文档：标签条多一个标签并切过去，默认标题按界面语言交给引擎", async () => {
@@ -7642,7 +7648,7 @@ describe("多文档标签条", () => {
 
     fireEvent.click(closeOn(docTab(3)));
     await waitFor(() =>
-      expect(mocks.docClose).toHaveBeenCalledWith({ id: "d3", zoom: expect.any(Number) }),
+      expect(mocks.docClose).toHaveBeenCalledWith({ id: "d3", successor_id: "d2", zoom: expect.any(Number) }),
     );
     await waitFor(() => expect(docTabs()).toHaveLength(2));
     expect(docTab(2)).toHaveAttribute("aria-selected", "true");
@@ -7747,10 +7753,10 @@ describe("多文档标签条", () => {
       );
       expect(mocks.docOpen).toHaveBeenCalledWith({ id: "d1", zoom: zoomed * ACTUAL_SIZE });
 
-      // 关当前文档时带的也是它记住的缩放；接棒的 d2 回到它自己的实际大小
+      // 关当前文档时按接棒的 d2 请求场景，不能沿用 d1 放大后的比例
       fireEvent.click(closeOn(docTab(1)));
       await waitFor(() =>
-        expect(mocks.docClose).toHaveBeenCalledWith({ id: "d1", zoom: zoomed * ACTUAL_SIZE }),
+        expect(mocks.docClose).toHaveBeenCalledWith({ id: "d1", successor_id: "d2", zoom: fitted * ACTUAL_SIZE }),
       );
       await waitFor(() =>
         expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),

@@ -7,4 +7,8 @@ export type DocCloseRequest = { id: string,
 /**
  * 关的是当前文档、后面还有别的开着时，引擎顺手切过去，按这个缩放下发场景。
  */
-zoom: number, };
+zoom: number, 
+/**
+ * 关闭当前标签后优先切换到的相邻标签。已关闭或未提供时按打开顺序选取。
+ */
+successor_id?: string, };

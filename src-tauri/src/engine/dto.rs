@@ -1546,6 +1546,10 @@ pub struct DocCloseRequest {
     pub id: String,
     /// 关的是当前文档、后面还有别的开着时，引擎顺手切过去，按这个缩放下发场景。
     pub zoom: f64,
+    /// 关闭当前标签后优先切换到的相邻标签。已关闭或未提供时按打开顺序选取。
+    #[serde(default)]
+    #[ts(optional)]
+    pub successor_id: Option<String>,
 }
 
 /// `doc_close` 的返回：最新的文档列表 + 关完之后当前文档的场景（一个都没开着时为 `None`）。

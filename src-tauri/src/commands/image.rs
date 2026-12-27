@@ -1774,6 +1774,7 @@ mod tests {
             DocCloseRequest {
                 id: original.doc.id,
                 zoom: 1.0,
+                successor_id: None,
             },
         )
         .unwrap();

@@ -89,7 +89,7 @@ pub fn handle_doc_open(state: &mut EngineState, req: DocOpenRequest) -> AppResul
 
 /// 收起一个文档的标签。新建的空白文档仅在从未编辑时才直接删掉（库里不留一串空文档）；
 /// 其余只是收起标签，内容还在库里，能从「打开」里找回来。
-/// 关的是当前文档时引擎顺手切到标签条上它前面那一个（它排最前就是后面那一个），
+/// 关当前文档优先切到界面指定的相邻标签，缺省按打开顺序取前一个（首项取后一个），
 /// 一个都不剩就没有当前文档了（`scene` 为 `None`，前端回首页）；关的不是当前文档时 `scene` 为 `None`、现场不动。
 pub fn handle_doc_close(
     state: &mut EngineState,
@@ -101,32 +101,39 @@ pub fn handle_doc_close(
         .into_iter()
         .filter(|doc| doc.open)
         .collect();
-    let position = open.iter().position(|doc| doc.id == req.id);
+    let active = state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.doc.id == req.id);
+    // 先读接棒文档，读取失败时不改变原有标签和编辑历史。不能借关闭命令重新打开其他文档。
+    let next = if active {
+        let neighbour = open
+            .iter()
+            .position(|doc| doc.id == req.id)
+            .and_then(|index| {
+                open.remove(index);
+                open.iter()
+                    .find(|doc| Some(&doc.id) == req.successor_id.as_ref())
+                    .or_else(|| open.get(index.saturating_sub(1)))
+            });
+        neighbour
+            .map(|meta| {
+                state
+                    .db
+                    .load_document(&meta.id)?
+                    .ok_or_else(|| missing(&meta.id))
+            })
+            .transpose()?
+    } else {
+        None
+    };
     if state.db.blank_document_is_untouched(&req.id)? {
         state.db.delete_document(&req.id)?;
     } else {
         state.db.set_document_open(&req.id, false)?;
     }
-    let scene = if state
-        .editor
-        .as_ref()
-        .is_some_and(|editor| editor.doc.id == req.id)
-    {
-        let neighbour = position.and_then(|index| {
-            open.remove(index);
-            open.get(index.saturating_sub(1)).cloned()
-        });
-        let next = match neighbour {
-            Some(meta) => Some(new_editor(
-                state,
-                state
-                    .db
-                    .load_document(&meta.id)?
-                    .ok_or_else(|| missing(&meta.id))?,
-            )),
-            None => None,
-        };
-        state.switch_editor(next);
+    let scene = if active {
+        state.switch_editor(next.map(|doc| new_editor(state, doc)));
         state
             .editor
             .as_ref()
@@ -622,6 +629,37 @@ mod tests {
     }
 
     #[test]
+    fn closing_uses_the_visible_neighbour_only_if_it_is_still_open() {
+        let mut state = EngineState::in_memory();
+        let a = blank(&mut state, "甲");
+        let b = blank(&mut state, "乙");
+        let c = blank(&mut state, "丙");
+        draw_something(&mut state);
+        let close_to = |state: &mut EngineState, id: &str, next: &str| {
+            handle_doc_close(
+                state,
+                DocCloseRequest {
+                    id: id.to_string(),
+                    zoom: 1.5,
+                    successor_id: Some(next.to_string()),
+                },
+            )
+            .unwrap()
+        };
+        // 标签重排为丙、甲、乙，关闭丙应到甲，保留数据库的打开顺序。
+        let closed = close_to(&mut state, &c.doc.id, &a.doc.id);
+        assert_eq!(closed.scene.unwrap().doc.id, a.doc.id);
+        assert_eq!(
+            titles(&closed.docs),
+            [("甲", true), ("乙", true), ("丙", false)]
+        );
+        // 迟到的相邻标签提示不能把已收起的丙打开。
+        let closed = close_to(&mut state, &a.doc.id, &c.doc.id);
+        assert_eq!(closed.scene.unwrap().doc.id, b.doc.id);
+        assert_eq!(titles(&closed.docs), [("乙", true), ("丙", false)]);
+    }
+
+    #[test]
     fn closing_a_tab_that_is_not_active_leaves_the_editor_alone() {
         let mut state = EngineState::in_memory();
         let a = blank(&mut state, "甲");
@@ -638,6 +676,7 @@ mod tests {
             DocCloseRequest {
                 id: "no-such-doc".to_string(),
                 zoom: 1.0,
+                successor_id: None,
             },
         )
         .expect_err("unknown doc");
@@ -748,6 +787,7 @@ mod tests {
             DocCloseRequest {
                 id: id.to_string(),
                 zoom: 1.0,
+                successor_id: None,
             },
         )
         .expect("close")

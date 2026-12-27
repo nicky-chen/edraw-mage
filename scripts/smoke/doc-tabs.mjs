@@ -122,7 +122,31 @@ try {
     await (await openTabs(url, [order[0], order[2]])).p.close();
     await call("doc_open", { id: order[1], zoom: 1 });
     await (await openTabs(url, order)).p.close();
-    console.log("拖动排序、同库重启、部分标签关闭与重开顺序通过");
+    const { p, tabs } = await openTabs(url, order);
+    const activate = async (index) => {
+      await tabs.nth(index).click();
+      await p.locator('[data-doc-strip] [aria-selected="true"][data-doc-id="' + order[index] + '"]').waitFor();
+      await p.locator("[data-canvas-viewport]").waitFor();
+    };
+    // 视觉次序是 C A B。关闭首项 C 应切到 A，按打开次序计算会错误切到 B。
+    await activate(1);
+    const zoom = p.waitForRequest((r) => r.url().endsWith("/ipc/scene_get") ||
+      (r.url().endsWith("/ipc/scene_interaction") && r.postDataJSON().req.action.kind === "zoom"));
+    await p.getByRole("button", { name: "放大", exact: true }).click();
+    const req = (await zoom).postDataJSON().req;
+    const expectedZoom = req.zoom ?? req.action.request.zoom;
+    await activate(0);
+    const closing = p.waitForResponse((r) => r.url().endsWith("/ipc/doc_close"));
+    await tabs.first().getByRole("button").click();
+    const response = await closing;
+    const next = (await response.json()).scene;
+    assert.equal(next.doc.title, "A");
+    assert.equal(response.request().postDataJSON().req.zoom, expectedZoom);
+    await p.locator('[data-doc-strip] [aria-selected="true"][data-doc-id="' + order[1] + '"]').waitFor();
+    assert.equal((await call("scene_get", { zoom: 1 })).doc.id, order[1]);
+    assert.equal(await tabs.count(), 2);
+    await p.close();
+    console.log("拖动排序、同库重启、关闭与重开顺序、相邻标签及其缩放通过");
   });
 } finally {
   await browser.close();

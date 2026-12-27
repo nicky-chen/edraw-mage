@@ -470,6 +470,7 @@ mod tests {
             crate::engine::dto::DocCloseRequest {
                 id: id.clone(),
                 zoom: 1.0,
+                successor_id: None,
             },
         )
         .expect("关闭");

@@ -211,10 +211,15 @@ export default function App() {
     setView("editor");
   }, () => setOpenDialogOpen("recover"));
   const finishClose = useCallback(
-    async (id: string) => {
+    async (id: string, closed?: ReadonlySet<string>) => {
       navSeq.current += 1;
       const inEditor = view === "editor" && currentId === id;
-      const result = await session.closeDoc(id, docViews.current[id]?.zoom ?? 1);
+      // 批量关闭先处理后台文档，最后选接棒标签时跳过已收起的项。
+      const visible = closed ? orderedTabs.filter((doc) => !closed.has(doc.id)) : orderedTabs;
+      const index = currentId === id ? visible.findIndex((doc) => doc.id === id) : -1;
+      const successor = index < 0 ? undefined : visible[index === 0 ? 1 : index - 1]?.id;
+      const zoom = docViews.current[successor ?? id]?.zoom ?? 1;
+      const result = await session.closeDoc(id, zoom, successor);
       // 引擎拒收（找不到这份文档等）：错误进会话的横幅，界面不动
       if (!result) return false;
       // 标签收起了，这份文档的视口不再记着：再打开它时重新整页适配
@@ -232,7 +237,7 @@ export default function App() {
       }
       return true;
     },
-    [view, currentId, session],
+    [view, currentId, orderedTabs, session],
   );
 
   const closeTab = useCallback(
@@ -247,14 +252,17 @@ export default function App() {
 
   // 先关后台标签，最后才切换编辑器。每一份关联工程都走原来的保存确认，取消即停止。
   const closeTabs = (ids: string[]) => {
+    const closed = new Set<string>();
     const queue = ids.filter((id) => id !== currentId);
     if (currentId && ids.includes(currentId)) queue.push(currentId);
     const next = () => {
       const id = queue.shift();
       if (!id) return;
       void beforeClose(id, orderedTabs.find((d) => d.id === id)?.title ?? "", () => {
-        void finishClose(id).then((ok) => {
-          if (ok) next();
+        void finishClose(id, closed).then((ok) => {
+          if (!ok) return;
+          closed.add(id);
+          next();
         });
       });
     };
