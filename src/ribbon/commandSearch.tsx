@@ -49,6 +49,7 @@ export interface CommandEntry {
   available?: (actions: EditorActions, files?: CommandContext["files"]) => boolean;
   checked?: (actions: EditorActions) => CheckState;
   shortcut?: string;
+  showShortcut?: (actions: EditorActions) => boolean;
   openControl?: boolean;
   /** 需要二次选择时由功能区打开原控件，其他命令直接执行。 */
   run?: (ctx: CommandContext) => void;
@@ -280,6 +281,9 @@ const COMMANDS: CommandEntry[] = [
     groupKey: "ribbon.groups.arrange",
     labelKey: "ribbon.menu." + label,
     shortcut: shortcut && shortcutLabel(shortcut, isMacPlatform()),
+    showShortcut: shortcut === "toggleLock"
+      ? ({ scene }) => selectionCaps(scene).allLocked === (action.kind === "unlock")
+      : undefined,
     available: ({ scene }) => canArrange(scene, resolveArrangeCommand(scene, action)),
     run: ({ actions }) => actions.arrange(resolveArrangeCommand(actions.scene, action)),
   })),
@@ -1043,7 +1047,7 @@ function SearchResults({
         >
           <span className="min-w-0 flex-1 truncate py-1">{entry.label ?? t(entry.labelKey)}</span>
           {entry.checked && <CommandCheck state={entry.checked(actions)} />}
-          {entry.shortcut && <kbd className="text-muted-foreground">{entry.shortcut}</kbd>}
+          {entry.shortcut && (entry.showShortcut?.(actions) ?? true) && <kbd className="text-muted-foreground">{entry.shortcut}</kbd>}
           <span className="shrink-0 text-muted-foreground">
             {[...new Set([t(`tabs.${entry.tab}`), t(entry.groupKey)])].join(" · ")}
           </span>

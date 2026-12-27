@@ -611,6 +611,7 @@ describe("功能区顶部 · 命令搜索", () => {
       const list = await screen.findByRole("listbox");
       const row = within(list).getAllByRole("option")[0];
       expect(row).toHaveTextContent(label);
+      if (label === "解除锁定") expect(row.querySelector("kbd")).toBeNull();
       if (mixed) expect(within(row).getByRole("img", {name: "多种值"})).toBeInTheDocument();
       fireEvent.click(row);
     };

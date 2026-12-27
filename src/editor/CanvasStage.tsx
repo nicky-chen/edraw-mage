@@ -898,7 +898,7 @@ const contextElementId = (target: EventTarget | null): string | null => {
  *  菜单作用于当前的选择集，不重新拾取。 */
 const onSelectionDecoration = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest("[data-selection-border], [data-fold], [data-handle], [data-endpoint], [data-waypoint]") !== null;
+  target.closest("[data-selection-border], [data-fold], [data-handle], [data-endpoint], [data-protected-end], [data-waypoint]") !== null;
 
 /** 最近一次右键按下（见 `rightPress`）。 */
 interface RightPress {
@@ -1452,7 +1452,7 @@ export function CanvasStage({
   const quickTarget = connecting ? focus : directPick ? undefined : hoveredItem;
   const quickMetrics = quickAddMetrics(quickTarget?.id === focusId ? 1 : zoom / ACTUAL_SIZE);
   // 选中对象的胶点已在场景内。悬停只取当前目标，旧请求晚到不能覆盖新目标。
-  const glueOwner = view.quickLink && !directPick && !editing && !connecting && !scene?.gesture_token &&
+  const glueOwner = view.quickLink && !hoveredItem?.locked && !hoveredItem?.protection?.connect && !directPick && !editing && !connecting && !scene?.gesture_token &&
     !frameTool && !pathTool && tool !== "ports" && hovered !== focusId ? hovered : null;
   const original = moveBase && session.inGesture() && scene?.page.id === moveBase.page.id &&
     (!moveBase.gesture_token || scene.gesture_token === moveBase.gesture_token) ? moveBase : null;
@@ -1972,6 +1972,8 @@ export function CanvasStage({
     pressInSelection.current = null;
     lastPointer.current = { x: point.x, y: point.y, mods: modsOf(sample) };
     const seq = ++pressSeq.current;
+    // 双击也要认得这次按下，但不能穿透到线身平移或底下的节点。
+    if (tool === "select" && target.closest("[data-protected-end]")) return;
     const pending = (gesture: GestureKind, selection: string[] = [], copy = false, item?: RenderItem) => {
       const mapped = item?.link_click && item.link && !item.locked && !item.protection?.select &&
         gesture.kind === "move" && tool === "select" && epoch === clickEpoch.current &&
@@ -2102,12 +2104,13 @@ export function CanvasStage({
     // 文本框 / 连接线 / 空白处不动——工具是「开着用」的，点空白不退出（Esc 退出）
     if (tool === "ports") {
       const id = hitId;
+      const owner = id ? sceneItem(scene.items, id) : undefined;
       const decision = portPressDecision(
         {
           portElement: dataAttr(target, "data-port-element"),
           portIndex: dataPortIndex(target),
           elementId: id,
-          itemKind: id ? scene?.items.find((item) => item.id === id)?.kind : undefined,
+          itemKind: owner?.locked || owner?.layer_locked ? undefined : owner?.kind,
         },
         event.altKey,
       );
@@ -2554,7 +2557,7 @@ export function CanvasStage({
     if (
       target instanceof Element &&
       target.closest(
-        "[data-fold], [data-handle], [data-glue], [data-quick-add], [data-endpoint], [data-waypoint]",
+        "[data-fold], [data-handle], [data-glue], [data-quick-add], [data-endpoint], [data-protected-end], [data-waypoint]",
       )
     )
       return;

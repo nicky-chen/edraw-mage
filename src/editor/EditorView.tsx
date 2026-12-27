@@ -11,6 +11,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { ProjectContext } from "@/components/Projects";
 import { RailDialog, readRails, saveRails, type RailSide } from "./RailDialog";
 import { StructureProvider, TimelineDirection, TimelineEvents } from "./StructureTools";
+import { LockedSelectionToolbar } from "./SelectionToolbar";
 import { FormatToolbar } from "./FormatToolbar";
 import { ToolbarViewport, type ToolbarPlacement } from "./ToolbarFrame";
 import { readFlowOptions } from "@/lib/flowOptions";
@@ -2179,6 +2180,11 @@ export function EditorView({
                 {t("diagram.dividerPick")}
               </div>
             )}
+            {caps.allLocked ? (
+              view.actionButton && !scene?.gesture_token && !editingId && tool === "select" && (
+                <LockedSelectionToolbar bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} />
+              )
+            ) : <>
             {scene&&selectionCount>1&&!scene.gesture_token&&!editingId&&!selectionFocus?.table_cell&&!scene.selection?.timeline&&!scene.selection?.smart?.rule&&tool==="select"&&
               <SelectionFilter bar={selectionBar} updateBar={setSelectionBar} dockBelow={dockBelow} scene={scene} edit={setEditingId} subtract={kind=>void runSceneCommand(()=>selectByKind({kinds:[kind],subtract:true,nested:nestedPick,zoom}))}/>}
             {scene && selectionCount === 1 && selectionFocus &&
@@ -2250,6 +2256,7 @@ export function EditorView({
             {selectedChart && selectionFocus && !scene?.gesture_token && !editingId && tool==="select" && !chart && !selectionFocus.protection?.select && !selectionFocus.protection?.style && (
               <ChartVariantTools key={selectionFocus.id} spec={selectedChart} open={(spec,setting)=>setChart({id:selectionFocus.id,spec,setting})} />
             )}
+            </>}
             {symbolSheetOpen&&scene&&(
               <SymbolData items={scene.items} key={scene.page.id+selectionFocus?.id}
                 item={scene.selection?.ids.length===1&&selectionFocus?.kind==="shape"?selectionFocus:undefined}

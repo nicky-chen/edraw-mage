@@ -1913,6 +1913,7 @@
     "removeFailed": "无法删除。请检查图形和连接线保护，或重新选择目标图层。",
     "moveBlocked": "请先显示并解锁目标图层",
     "cannotRemoveDefault": "默认图层不能删除",
+    "openPanel": "打开图层面板",
     "pinPanel": "固定图层面板",
     "count": "图形：{{count}}",
     "printLayer": "打印图层「{{name}}」",

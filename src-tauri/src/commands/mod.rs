@@ -433,8 +433,27 @@ fn expand_groups_where(
         .collect()
 }
 
-/// 唯一选中元素的胶点（形状四边中点 / 文本框四边中点）或拐点（连接线）。
+/// 显示胶点、开始拉线和吸附新端点共用同一条件。已有绑定仍由端口表解析。
+fn accepts_new_connection(page: &Page, element: &Element) -> bool {
+    !matches!(element, Element::Connector(_))
+        && crate::engine::layers::allows_edit(page, element)
+        && !element.base().protects(ProtectionAspect::Connect)
+}
+
+fn connection_points(page: &Page, element: &Element) -> Vec<crate::engine::geom::Point> {
+    if !accepts_new_connection(page, element) {
+        return Vec::new();
+    }
+    let table = match element {
+        Element::Shape(shape) => port_geometry::PortTable::of(shape),
+        _ => port_geometry::PortTable::from(ShapeKind::Rectangle),
+    };
+    port_geometry::glue_points(element.base(), table)
+}
+
+/// 唯一选中元素的胶点或拐点。「阻止连接」不影响已有连线的拐点编辑。
 fn focus_decorations(
+    page: &Page,
     selected: &[&Element],
 ) -> (
     Vec<crate::engine::geom::Point>,
@@ -443,33 +462,17 @@ fn focus_decorations(
     let [element] = selected else {
         return (Vec::new(), Vec::new());
     };
-    // 「阻止连接」的元素不显示胶点：不能从它身上拉出新连接线（已有的连接线照常）
-    if element.base().protection.connect {
-        return (Vec::new(), Vec::new());
-    }
-    match element {
-        Element::Shape(shape) => (
-            port_geometry::glue_points(element.base(), port_geometry::PortTable::of(shape)),
-            Vec::new(),
-        ),
-        Element::Text(_) => (
-            port_geometry::glue_points(element.base(), ShapeKind::Rectangle),
-            Vec::new(),
-        ),
-        // 自由曲线的「拐点」是采样点：手柄画在采样点上，拖着改线形
-        Element::Connector(connector) => (
-            Vec::new(),
-            if connector.connector == crate::engine::model::ConnectorKind::Freehand {
-                connector.samples.clone()
-            } else {
-                connector.waypoints.clone()
-            },
-        ),
-        Element::Image(_) => (
-            port_geometry::glue_points(element.base(), ShapeKind::Rectangle),
-            Vec::new(),
-        ),
-    }
+    let Element::Connector(connector) = element else {
+        return (connection_points(page, element), Vec::new());
+    };
+    let points = if crate::engine::layers::is_locked(page, element) {
+        Vec::new()
+    } else if connector.connector == crate::engine::model::ConnectorKind::Freehand {
+        connector.samples.clone()
+    } else {
+        connector.waypoints.clone()
+    };
+    (Vec::new(), points)
 }
 
 /// 只有需要文档时间的日期字段才读库，一批页面共用同一时间点。
@@ -918,7 +921,7 @@ fn scene_frame(
         _ => None,
     };
     // 连接线手势期间：吸附目标元素的胶点（前端画 ✕ 标记）优先于选中元素的装饰
-    let (mut glue_points, waypoints) = focus_decorations(&selected);
+    let (mut glue_points, waypoints) = focus_decorations(page, &selected);
     if matches!(
         editor.gesture,
         Some(Gesture::Connect { .. } | Gesture::Endpoint { .. })
@@ -982,7 +985,9 @@ fn custom_port_dots(page: &Page) -> Vec<CustomPortDot> {
     page.elements
         .iter()
         .filter_map(|element| match element {
-            Element::Shape(shape) if !crate::engine::layers::is_hidden(page, element) => {
+            Element::Shape(shape)
+                if crate::engine::layers::allows_edit(page, element) && !shape.base.locked =>
+            {
                 Some(shape)
             }
             _ => None,

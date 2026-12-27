@@ -264,6 +264,7 @@ export function ConnectorHandles({
   zoom: number;
 }) {
   const sample = item.connector_kind === "freehand";
+  const locked = item.locked || item.layer_locked;
   return (
     <g aria-hidden="true">
       {item.path && (
@@ -279,7 +280,7 @@ export function ConnectorHandles({
           vectorEffect="non-scaling-stroke"
         />
       )}
-      {!item.locked && item.segments?.map(({midpoint, horizontal, length, offset}, index) => {
+      {!locked && item.segments?.map(({midpoint, horizontal, length, offset}, index) => {
         const compact = length * zoom < 18;
         if (compact && hover) return null;
         return (
@@ -298,7 +299,7 @@ export function ConnectorHandles({
           </g>
         );
       })}
-      {!item.locked && item.segments?.map(({start}, index) => index > 0 && (
+      {!locked && item.segments?.map(({start}, index) => index > 0 && (
         <g key={`corner${index}`} data-route-owner={item.id} data-route-index={index} data-route-corner=""
           transform={`translate(${start.x} ${start.y}) scale(${1 / zoom})`}
           className="group cursor-move">
@@ -307,7 +308,7 @@ export function ConnectorHandles({
             className="fill-canvas-paper stroke-canvas-selection group-hover:fill-canvas-selection" />
         </g>
       ))}
-      {!hover && item.connector_kind === "bezier" &&
+      {!locked && !hover && item.connector_kind === "bezier" &&
         item.ends.map((end, index) => {
           const handle = waypoints[index];
           return (
@@ -325,7 +326,7 @@ export function ConnectorHandles({
             )
           );
         })}
-      {midpoint && (
+      {!locked && midpoint && (
         <g
           data-element-id={item.id}
           data-bend-handle=""
@@ -340,6 +341,15 @@ export function ConnectorHandles({
         </g>
       )}
       {!hover && item.ends.map((end, index) => (
+        locked || (index === 0 ? item.protection?.start : item.protection?.end) ? (
+          <g key={`end${index}`} data-protected-end={index} data-element-id={item.id}
+            transform={`translate(${end.x} ${end.y}) scale(${1 / zoom})`}
+            className="cursor-not-allowed text-muted-foreground">
+            <circle r={ENDPOINT_RADIUS} className="fill-canvas-paper stroke-current" />
+            <path d="M-1.5 0 V-1.5 a1.5 1.5 0 0 1 3 0 V0" stroke="currentColor" fill="none" />
+            <rect x={-2.5} y={-0.5} width={5} height={3.5} rx={0.75} fill="currentColor" />
+          </g>
+        ) :
         <g
           key={`end${index}`}
           data-endpoint={index}
@@ -356,7 +366,7 @@ export function ConnectorHandles({
           )}
         </g>
       ))}
-      {!item.segments && waypoints.map((point, index) => (
+      {!locked && !item.segments && waypoints.map((point, index) => (
         <circle
           key={`way${index}`}
           data-waypoint={index}

@@ -152,7 +152,7 @@ export function buildElementMenu({
   const caps = selectionCaps(scene);
   const grouping = arrangeCaps(caps);
   const chosen = caps.items;
-  const locked = selection.all_locked === true;
+  const locked = selection.all_locked ?? caps.allLocked;
   const clipboard = clipboardCaps(scene);
   const only = ids.length === 1 ? chosen[0] : undefined;
   const allOf = (...kinds: ElementKindTag[]) =>
@@ -448,25 +448,24 @@ export function buildElementMenu({
     menuSeparator,
     // 唯一选中且是图形：换成别的形状（位置与尺寸不变）
     only?.kind === "shape" && replaceShape,
-    locked
-      ? {
-          kind: "item",
-          id: "unlock",
-          label: t("ribbon.menu.unlock"),
-          icon: "lock",
-          shortcut: arrangeKeys("toggleLock", mod === "⌘"),
-          disabled: !grouping.lock,
-          onPick: () => actions.arrange({ kind: "unlock" }),
-        }
-      : {
-          kind: "item",
-          id: "lock",
-          label: t("ribbon.menu.lock"),
-          icon: "lock",
-          shortcut: arrangeKeys("toggleLock", mod === "⌘"),
-          disabled: !grouping.lock,
-          onPick: () => actions.arrange({ kind: "lock" }),
-        },
+    !locked && {
+      kind: "item",
+      id: "lock",
+      label: t("ribbon.menu.lock"),
+      icon: "lock",
+      shortcut: arrangeKeys("toggleLock", mod === "⌘"),
+      disabled: !grouping.lock,
+      onPick: () => actions.arrange({ kind: "lock" }),
+    },
+    (locked || canArrange(scene, { kind: "unlock" })) && {
+      kind: "item",
+      id: "unlock",
+      label: t("ribbon.menu.unlock"),
+      icon: "unlock",
+      shortcut: locked ? arrangeKeys("toggleLock", mod === "⌘") : undefined,
+      disabled: !grouping.lock,
+      onPick: () => actions.arrange({ kind: "unlock" }),
+    },
     menuSeparator,
     only && {
       kind: "item",

@@ -1905,6 +1905,7 @@
     "removeFailed": "無法刪除。請檢查圖形和連接線保護，或重新選擇目標圖層。",
     "moveBlocked": "請先顯示並解鎖目標圖層",
     "cannotRemoveDefault": "預設圖層不能刪除",
+    "openPanel": "開啟圖層面板",
     "pinPanel": "固定圖層面板",
     "count": "圖形：{{count}}",
     "printLayer": "列印圖層「{{name}}」",

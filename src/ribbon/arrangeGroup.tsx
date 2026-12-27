@@ -745,7 +745,7 @@ export function ArrangeGroup() {
         {menus.align}
         {menus.size}
         <SplitMenu
-          icon="lock"
+          icon={caps.locked ? "unlock" : "lock"}
           pinTitle={t("ribbon.protection.title")}
           popupClassName="!min-w-size-popup py-1 text-menu"
           label={caps.locked ? m("unlock") : b("lock")}
@@ -756,7 +756,7 @@ export function ArrangeGroup() {
           items={[
             {
               label: m("lock"),
-              shortcut: key("toggleLock"),
+              shortcut: caps.locked ? undefined : key("toggleLock"),
               iconNode: <Glyph name="lock" />,
               active: caps.locked,
               disabled: caps.locked,
@@ -764,7 +764,7 @@ export function ArrangeGroup() {
             },
             {
               label: m("unlock"),
-              shortcut: key("toggleLock"),
+              shortcut: caps.locked ? key("toggleLock") : undefined,
               iconNode: <Glyph name="unlock" />,
               disabled: !anyLocked,
               onPick: () => arrange({ kind: "unlock" }),

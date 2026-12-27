@@ -1446,6 +1446,11 @@ fn protected_delete_survives_delete_and_cut_but_can_be_copied() {
 
 #[test]
 fn protected_connect_has_no_glue_points_and_pulls_no_new_line() {
+    check_new_connections(false);
+    check_new_connections(true);
+}
+
+fn check_new_connections(lock: bool) {
     let mut state = doc();
     let a = rect(&mut state, 0.0, 0.0, 100.0, 50.0);
     // 已经钉在它上面的一条连接线（下边胶点 → 自由端）：之后它设了「阻止连接」，这条线照常
@@ -1463,7 +1468,11 @@ fn protected_connect_has_no_glue_points_and_pulls_no_new_line() {
         4
     );
     assert_eq!(scene(&state).glue_points.len(), 4);
-    protect(&mut state, ProtectionAspect::Connect, true);
+    if lock {
+        arrange(&mut state, ArrangeAction::Lock);
+    } else {
+        protect(&mut state, ProtectionAspect::Connect, true);
+    }
     assert!(
         handle_glue_points(&mut state, ElementIdRequest { id: a.clone() })
             .expect("胶点")
@@ -1540,6 +1549,10 @@ fn protected_connect_has_no_glue_points_and_pulls_no_new_line() {
 
     // 已有的连接线照常：还钉在它上面，图形挪动时线跟着走
     select(&mut state, &[&a]);
+    if lock {
+        let unlocked = arrange(&mut state, ArrangeAction::Unlock);
+        assert_eq!(unlocked.glue_points.len(), 4);
+    }
     move_to(&mut state, Point::new(50.0, 25.0), Point::new(90.0, 65.0));
     let (start, _) = ends_of(&state, &existing);
     assert!(

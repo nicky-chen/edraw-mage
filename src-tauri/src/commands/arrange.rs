@@ -2053,16 +2053,14 @@ fn connected_change(
 ) -> AppResult<(ops::ChangeSet, String)> {
     let zoom = req.zoom;
     let page = active_page(editor)?;
-    let Some(Element::Shape(source)) = ports::find_element(page, &req.source) else {
+    let Some(element @ Element::Shape(source)) = ports::find_element(page, &req.source) else {
         return Err(AppError::NotFound(format!(
             "元素 {} 不存在或不是图形",
             req.source
         )));
     };
     // 「阻止连接」：不能从它身上拉出新连接线（界面上不显示它的「+」，这里是给程序调用的兜底）
-    if source.base.protects(ProtectionAspect::Connect)
-        || layers::layer_locked(page, source.base.layer_id.as_deref())
-    {
+    if !super::accepts_new_connection(page, element) {
         return Err(AppError::InvalidInput(
             "这个图形设置了「阻止连接」，不能从它拉出连接线".to_string(),
         ));

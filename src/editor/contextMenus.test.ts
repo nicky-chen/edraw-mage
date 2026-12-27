@@ -335,6 +335,17 @@ describe("buildElementMenu · 出项", () => {
     expect(byId(menu, "delete").disabled).toBe(true);
   });
 
+  it("混选时两种锁定操作都可用，快捷键只对应加锁，不能解除图层锁", () => {
+    const locked = item("b", "shape", { locked: true });
+    const layer = item("c", "shape", { locked: true, layer_locked: true });
+    const mixed = elementMenu([rect, locked, layer], { ids: ["a", "b", "c"] });
+    expect(byId(mixed, "lock")).toMatchObject({ disabled: false, shortcut: "⌘L" });
+    expect(byId(mixed, "unlock")).toMatchObject({ disabled: false, shortcut: undefined, icon: "unlock" });
+    expect(idsOf(elementMenu([rect, layer], { ids: ["a", "c"] }))).not.toContain("unlock");
+    const single = elementMenu([layer], { ids: ["c"], all_locked: true });
+    expect(byId(single, "unlock").disabled).toBe(true);
+  });
+
   it("全部锁定：剪切 / 复制 / 删除 / 排列各项禁用，「解除锁定」可用", () => {
     const menu = elementMenu([rect, item("b", "shape"), item("c", "text")], {
       ids: ["a", "b", "c"],

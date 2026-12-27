@@ -1905,6 +1905,7 @@
     "removeFailed": "Cannot delete this layer. Check shape and connector protection or choose another destination.",
     "moveBlocked": "Show and unlock the destination layer first",
     "cannotRemoveDefault": "The default layer can’t be deleted",
+    "openPanel": "Open layers panel",
     "pinPanel": "Pin layers panel",
     "count": "Shapes: {{count}}",
     "printLayer": "Print layer “{{name}}”",

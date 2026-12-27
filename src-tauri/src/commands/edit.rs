@@ -722,7 +722,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         }
                         // 保护清单的「阻止连接」：不能从它身上拉出新连接线——没有手势
                         // （它的胶点本来就不显示）
-                        Some(source) if source.base().protection.connect => {
+                        Some(source) if !super::accepts_new_connection(page, source) => {
                             editor.gesture = None;
                             return Ok(());
                         }
@@ -1709,12 +1709,7 @@ pub(crate) fn connection_target(
         // 「阻止连接」的元素不接新线：端点拖过去不吸它（已有的连接线照常）。这里只看几何，
         // 不看「阻止选中 / 边缘拾取」——那两项管的是选中，不是连线
         element.base().id != dragging
-            && !layers::is_hidden(page, element)
-            && !element.base().protection.connect
-            && matches!(
-                element,
-                Element::Shape(_) | Element::Text(_) | Element::Image(_)
-            )
+            && super::accepts_new_connection(page, element)
             && hit_element_geometry(page, element, point, zoom)
     });
     let Some(element) = target else {
@@ -2632,16 +2627,7 @@ pub fn handle_glue_points(state: &mut EngineState, req: ElementIdRequest) -> App
         .iter()
         .find(|element| element.base().id == req.id)
         .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
-    // 「阻止连接」的元素不显示胶点：不能从它身上拉出新连接线
-    if element.base().protection.connect {
-        return Ok(Vec::new());
-    }
-    Ok(match element {
-        Element::Shape(shape) => ports::glue_points(element.base(), PortTable::of(shape)),
-        Element::Text(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),
-        Element::Connector(_) => Vec::new(),
-        Element::Image(_) => ports::glue_points(element.base(), ShapeKind::Rectangle),
-    })
+    Ok(super::connection_points(page, element))
 }
 
 #[tauri::command]

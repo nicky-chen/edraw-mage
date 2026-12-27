@@ -7,6 +7,8 @@ import {
   AlignStartVertical,
   ChevronDown,
   Group,
+  Layers,
+  LockOpen,
   MousePointer2,
   PencilLine,
   Settings2,
@@ -22,7 +24,7 @@ import { useEditorActions, strokePatch, styleChange, type ElementKind } from "@/
 import { allowsStyle, arrangeCaps, selectionCaps } from "@/lib/selectionCaps";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { useSelectionFlow } from "./StructureTools";
-import { ToolbarFrame, type ToolbarPlacement } from "./ToolbarFrame";
+import { ToolbarFrame, type ToolbarPlacement, type ToolbarProps } from "./ToolbarFrame";
 
 type ToolProps = {
   compact: boolean;
@@ -87,6 +89,23 @@ function AlignTrigger({ label, iconOnly, disabled, open, toggle }: RibbonMenuTri
       expanded={open}
       run={toggle}
     />
+  );
+}
+
+export function LockedSelectionToolbar(props: ToolbarProps) {
+  const { t } = useTranslation();
+  const actions = useEditorActions();
+  const unlock = arrangeCaps(selectionCaps(actions.scene)).lock;
+  const label = t(unlock ? "ribbon.menu.unlock" : "layer.openPanel");
+  return (
+    <ToolbarFrame {...props} label={label}>
+      <Tool
+        compact={props.bar.compact}
+        icon={unlock ? LockOpen : Layers}
+        label={label}
+        run={unlock ? () => actions.arrange({ kind: "unlock" }) : actions.openLayers}
+      />
+    </ToolbarFrame>
   );
 }
 

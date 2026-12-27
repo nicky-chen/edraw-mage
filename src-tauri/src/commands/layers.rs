@@ -737,6 +737,11 @@ mod tests {
         assert!(!selection_box.resizable && !selection_box.rotatable && selection_box.all_locked);
         let item = scene.items.iter().find(|item| item.id == l1).unwrap();
         assert!(item.locked && item.layer_locked == Some(true));
+        assert!(scene.glue_points.is_empty() && selection_box.link_handles.is_none());
+        assert!(matches!(
+            super::super::edit::connection_target(page(&state), "", centre, ZOOM).0,
+            crate::engine::model::Endpoint::Free { .. }
+        ));
         // 微调、删除都不动它
         arrange(&mut state, ArrangeAction::Nudge { dx: 10.0, dy: 0.0 });
         assert_eq!(x_of(&state, &l1), x);
