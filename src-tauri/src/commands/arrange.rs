@@ -521,6 +521,10 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 | ArrangeAction::SetSize { .. }
                 | ArrangeAction::SetCenter { .. }
                 | ArrangeAction::SetRotation { .. }
+                | ArrangeAction::Lock
+                | ArrangeAction::Unlock
+                | ArrangeAction::SetProtection { .. }
+                | ArrangeAction::ClearProtection
         );
         let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
         if fit_cells {

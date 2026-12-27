@@ -12,8 +12,8 @@ use super::arrange::{
 use super::doc::handle_doc_new;
 use super::edit::{
     handle_element_delete, handle_element_insert, handle_gesture_begin, handle_gesture_end,
-    handle_gesture_update, handle_glue_points, handle_selection_marquee, handle_selection_pick,
-    handle_selection_set, handle_text_insert, handle_undo,
+    handle_gesture_update, handle_glue_points, handle_redo, handle_selection_marquee,
+    handle_selection_pick, handle_selection_set, handle_text_insert, handle_undo,
 };
 use super::style::{
     handle_element_style_set, handle_style_copy, handle_text_commit, handle_text_style_set,
@@ -1988,4 +1988,38 @@ fn format_brush_changes_connector_kind_using_the_target_route() {
     };
     assert!(straight.samples.is_empty() && straight.waypoints.is_empty());
     assert_eq!(ends_of(&state, &a), endpoints);
+}
+
+#[test]
+fn mixed_locks_and_protections_restore_the_whole_selection_in_order() {
+    for action in [
+        ArrangeAction::Lock,
+        ArrangeAction::Unlock,
+        ArrangeAction::SetProtection {
+            aspect: ProtectionAspect::Width,
+            on: Some(true),
+        },
+        ArrangeAction::ClearProtection,
+    ] {
+        let mut state = doc();
+        let a = rect(&mut state, 20., 20., 80., 50.);
+        let b = rect(&mut state, 120., 20., 80., 50.);
+        let c = rect(&mut state, 220., 20., 80., 50.);
+        protect(&mut state, ProtectionAspect::Width, true);
+        arrange(&mut state, ArrangeAction::Lock);
+        // 点选次序和页面顺序不同，主选项也不是本次唯一改动的元素。
+        let ids = vec![c, b, a];
+        state.editor.as_mut().unwrap().selection = ids.clone();
+        let before = scene(&state);
+        let after = arrange(&mut state, action);
+        assert_ne!(before.items, after.items);
+        select(&mut state, &[]);
+        let undone = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undone.items, before.items);
+        assert_eq!(state.editor.as_ref().unwrap().selection, ids);
+        select(&mut state, &[]);
+        let redone = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(redone.items, after.items);
+        assert_eq!(state.editor.as_ref().unwrap().selection, ids);
+    }
 }
