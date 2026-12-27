@@ -107,6 +107,18 @@ export const sceneOf = (items: RenderItem[], ids: string[] = items.map((item) =>
   }) as unknown as SceneDto;
 
 describe("selectionCaps · 选择集里有什么", () => {
+  it("绑定线不能单独带动受保护的选区旋转，仍允许可写图形输入绝对角度", () => {
+    const scene = sceneOf([shape({ id: "a" }), connector()]);
+    scene.selection!.rotatable = false;
+    expect(arrangeCaps(selectionCaps(scene))).toMatchObject({ rotate: false, rotation: true });
+    const blocked = sceneOf([
+      shape({ id: "a", protection: { rotation: true } as RenderItem["protection"] }),
+      connector(),
+    ]);
+    blocked.selection!.rotatable = false;
+    expect(arrangeCaps(selectionCaps(blocked))).toMatchObject({ rotate: false, rotation: false });
+  });
+
   it("成员锁住横轴时，位置和排列共用限制，不改容器自身保护与旋转", () => {
     const scene = sceneOf([shape({ id: "outer", shape: "container" })]);
     scene.selection!.container_locks = [["outer", true, false]];

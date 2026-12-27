@@ -1914,6 +1914,51 @@ pub(super) fn movement_axes(elements: &[Element]) -> Vec<[bool; 2]> {
     axes
 }
 
+/// 两端都绑定时，手工路线只跟随两端共同参与的变换。
+fn bound_nodes(element: &Element) -> Option<(&str, &str)> {
+    let Element::Connector(line) = element else {
+        return None;
+    };
+    match (&line.start, &line.end) {
+        (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) => {
+            Some((a, b))
+        }
+        _ => None,
+    }
+}
+
+/// 起拖时一次筛出能整体变换的路线。只改变一端时仍由端口解析该端，
+/// 另一端和中间的手工折点留在原位。纯线选区和带自由端的路线延续独立编辑。
+pub(crate) fn route_filter(
+    elements: &[Element],
+    participates: &dyn Fn(usize) -> bool,
+) -> impl Fn(&Element) -> bool {
+    let mut nodes = HashSet::new();
+    if elements.iter().any(|e| bound_nodes(e).is_some()) {
+        for (i, element) in elements.iter().enumerate() {
+            if !matches!(element, Element::Connector(_)) && participates(i) {
+                nodes.insert(element.base().id.clone());
+            }
+        }
+    }
+    move |element| bound_nodes(element).is_none_or(|(a, b)| nodes.contains(a) && nodes.contains(b))
+}
+
+/// 旋转手柄与排列命令使用相同的整组保护和连线范围。判断纯线时要看
+/// 完整选区，不能先剔除锁定图形，否则只剩线时会错误转动固定路线。
+pub(crate) fn rotation_members(
+    elements: &[Element],
+    has_boxes: bool,
+) -> impl Iterator<Item = &Element> {
+    let rotates = unit_permissions(elements, ProtectionAspect::Rotation);
+    let follows = route_filter(elements, &rotates);
+    elements
+        .iter()
+        .enumerate()
+        .filter(move |(i, e)| rotates(*i) && (!has_boxes || follows(e)))
+        .map(|(_, e)| e)
+}
+
 /// 拖动、方向键和位置输入共用同一套平移许可。图线混选时，绑定两端的手工
 /// 路线只沿两个节点共同移动的轴平移。只有一端被拖动时由端点解析更新该端，
 /// 不能把整条线的拐点、控制点或采样点也一起拉走。纯线选择仍允许独立脱开。
@@ -1935,9 +1980,7 @@ pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
         let Element::Connector(line) = element else {
             continue;
         };
-        let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
-            (&line.start, &line.end)
-        else {
+        let Some((a, b)) = bound_nodes(element) else {
             continue;
         };
         // 自动线完全由节点决定，不更新占位框或增加历史数量。
@@ -1946,7 +1989,7 @@ pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
             continue;
         }
         for id in [a, b] {
-            let node = nodes.get(id.as_str()).copied().unwrap_or_default();
+            let node = nodes.get(id).copied().unwrap_or_default();
             allowed[0] &= node[0];
             allowed[1] &= node[1];
         }

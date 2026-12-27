@@ -97,6 +97,37 @@ try {
       await undoRedo(s);
     };
     assert.deepEqual(original.selection.ids, [other, line]);
+    const transform = async (handle) => {
+      const h = await p.locator('[data-handle="' + handle + '"]').boundingBox();
+      const from = [Math.round(h.x + h.width / 2), Math.round(h.y + h.height / 2)];
+      await p.mouse.move(...from);
+      await p.mouse.down();
+      const dest = [from[0] + 42, from[1] + 24];
+      const target = await sheet.evaluate((el, xy) => {
+        const pt = new DOMPoint(...xy).matrixTransform(el.getScreenCTM().inverse());
+        return [pt.x, pt.y];
+      }, dest);
+      const frame = p.waitForResponse((r) => {
+        if (!r.url().endsWith("/ipc/gesture_frame")) return false;
+        const { point } = r.request().postDataJSON().req;
+        return Math.hypot(point.x - target[0], point.y - target[1]) * point.zoom < 1;
+      });
+      await p.mouse.move(...dest, { steps: 8 });
+      assert((await frame).ok());
+      const last = await run("scene_get");
+      const result = await act("gesture_end", () => p.mouse.up());
+      assert.deepEqual(result.items, last.items, "松手时不能对预览结果再次变换");
+      assert.equal(result.history.undo.length, original.history.undo.length + 1);
+      await checkFlow(result);
+      await undoRedo(result);
+      return result;
+    };
+    for (const handle of ["se", "rotate"]) {
+      const changed = await transform(handle);
+      assert.deepEqual(item(changed, line), wire, "无关图形不能带走固定线上的采样点");
+      assert.notDeepEqual(item(changed, other), item(original, other));
+      assert.equal(changed.history.undo[0].count, 1);
+    }
     const [x, y] = await sheet.evaluate((el) => {
       const pt = new DOMPoint(400, 403).matrixTransform(el.getScreenCTM());
       return [pt.x, pt.y];
@@ -172,32 +203,7 @@ try {
     await undoRedo(down);
     // 同一条线随多个手势帧缩放。松手不再把最后一帧的倍率乘第二遍。
     await key("selection_all", mod + "+a");
-    const stretch = async (handle) => {
-      const h = await p.locator('[data-handle="' + handle + '"]').boundingBox();
-      const from = [Math.round(h.x + h.width / 2), Math.round(h.y + h.height / 2)];
-      await p.mouse.move(...from);
-      await p.mouse.down();
-      const dest = [from[0] + 42, from[1] + 24];
-      const target = await sheet.evaluate((el, xy) => {
-        const pt = new DOMPoint(...xy).matrixTransform(el.getScreenCTM().inverse());
-        return [pt.x, pt.y];
-      }, dest);
-      const frame = p.waitForResponse((r) => {
-        if (!r.url().endsWith("/ipc/gesture_frame")) return false;
-        const { point } = r.request().postDataJSON().req;
-        return Math.hypot(point.x - target[0], point.y - target[1]) * point.zoom < 1;
-      });
-      await p.mouse.move(...dest, { steps: 8 });
-      assert((await frame).ok());
-      const last = await run("scene_get");
-      const result = await act("gesture_end", () => p.mouse.up());
-      assert.deepEqual(result.items, last.items, "松手时不能对预览结果再次变换");
-      assert.equal(result.history.undo.length, original.history.undo.length + 1);
-      await checkFlow(result);
-      await undoRedo(result);
-      return result;
-    };
-    const resized = await stretch("se");
+    const resized = await transform("se");
     assert(item(resized, line).width > wire.width);
     assert.deepEqual(errors, []);
     await p.close();

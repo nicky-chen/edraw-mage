@@ -47,7 +47,7 @@ use crate::engine::history_kind::{history_count, HistoryKind};
 use crate::engine::model::{Document, Element, Page, ShapeKind};
 use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
 use crate::engine::ports as port_geometry;
-use crate::engine::protection::{unit_permissions, ProtectionAspect};
+use crate::engine::protection::ProtectionAspect;
 use crate::engine::render::{presented_base, render_preview};
 use crate::engine::text::TextMeasurer;
 use crate::error::{AppError, AppResult};
@@ -680,7 +680,12 @@ fn scene_frame(
         // 旋转手柄：选区里没有一个单元转得了时不画（整组操作的口径，与排列、旋转手势一致：
         // 组里任一成员锁了旋转，整组都算转不了）
         let rotatable = !partial_grid
-            && (0..movable.len()).any(unit_permissions(&movable, ProtectionAspect::Rotation));
+            && ops::rotation_members(
+                &movable,
+                selected.iter().any(|e| !matches!(e, Element::Connector(_))),
+            )
+            .next()
+            .is_some();
         let (can_raise, can_lower) = if flat && selected.len() == 1 {
             let slot = graph.get(&selected[0].base().id).unwrap().0;
             (slot + 1 < page.elements.len(), slot > 0)

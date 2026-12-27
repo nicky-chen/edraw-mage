@@ -37,7 +37,7 @@ use crate::engine::model::{
 };
 use crate::engine::ops;
 use crate::engine::ports::{self, PortTable};
-use crate::engine::protection::{locked_ends, unit_permissions, ProtectionAspect};
+use crate::engine::protection::{locked_ends, ProtectionAspect};
 use crate::engine::shapes::Geometry;
 use crate::engine::snap;
 use crate::engine::{freehand, render, routing};
@@ -652,7 +652,9 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 let page = active_page(editor)?;
                 // 选了多个时整组缩放：形状与文本改几何，连接线的自由端点与拐点跟着映射走；
                 // 只选了连接线（没有形状 / 文本）就没有可拖的缩放手柄
-                let originals = movable_selected(page, editor);
+                let mut originals = movable_selected(page, editor);
+                let follows = ops::route_filter(&originals, &|_| true);
+                originals.retain(follows);
                 let frame = selected_bases(page, editor);
                 let limits = if crate::engine::table::partial_grid(page, originals.iter()) {
                     None
@@ -687,12 +689,12 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 let movable = movable_selected(page, editor);
                 // 保护清单：旋转被锁的单元不跟着转（整组操作的口径），一个都转不了就没有手势；
                 // 旋转中心照旧按全部可动元素的包围盒算
-                let rotates = unit_permissions(&movable, ProtectionAspect::Rotation);
-                let originals: Vec<Element> = movable
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| rotates(*index))
-                    .map(|(_, element)| element.clone())
+                let selected: std::collections::HashSet<_> = editor.selection.iter().collect();
+                let has_boxes = page.elements.iter().any(|e| {
+                    !matches!(e, Element::Connector(_)) && selected.contains(&e.base().id)
+                });
+                let originals: Vec<Element> = ops::rotation_members(&movable, has_boxes)
+                    .cloned()
                     .collect();
                 let center = union_bounds(&presented(page, &movable)).map(|bounds| bounds.center());
                 match center {
@@ -4739,6 +4741,95 @@ mod tests {
         assert_eq!(page(&state).elements, original);
         handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert_eq!(page(&state).elements, preview);
+    }
+
+    #[test]
+    fn locked_box_does_not_turn_a_mixed_selection_into_independent_wires() {
+        let mut state = EngineState::in_memory();
+        let line = doc_with_a_line(&mut state);
+        set_waypoints(&mut state, &line, &[(240., 170.)]);
+        let other = put_rect(&mut state, 220., 250., 100., 50.);
+        crate::engine::protection::base_mut(page_mut(&mut state).elements.last_mut().unwrap())
+            .locked = true;
+        let scene = handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![line.clone(), other],
+                nested: None,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        assert!(!scene.selection.unwrap().rotatable);
+        begin(&mut state, GestureKind::Rotate, 320., 300.);
+        handle_gesture_end(&mut state, at(350., 340.)).unwrap();
+        assert_eq!(waypoints_of(&state, &line), [(240., 170.)]);
+        select_only(&mut state, &line);
+        assert!(
+            scene_snapshot(&state, 1.)
+                .unwrap()
+                .selection
+                .unwrap()
+                .rotatable
+        );
+    }
+
+    #[test]
+    fn mixed_transforms_only_take_waypoints_when_both_bound_nodes_participate() {
+        for selected_nodes in 0..=2 {
+            let mut state = EngineState::in_memory();
+            let line = doc_with_a_line(&mut state);
+            set_waypoints(&mut state, &line, &[(240., 170.)]);
+            let mut ids = vec![line.clone(), put_rect(&mut state, 220., 250., 100., 50.)];
+            ids.extend(
+                page(&state)
+                    .elements
+                    .iter()
+                    .take(selected_nodes)
+                    .map(|e| e.base().id.clone()),
+            );
+            handle_selection_set(
+                &mut state,
+                SelectionSetRequest {
+                    ids,
+                    zoom: 1.,
+                    nested: None,
+                },
+            )
+            .unwrap();
+            let original = page(&state).elements.clone();
+            for kind in [
+                GestureKind::Resize { handle: Handle::Se },
+                GestureKind::Rotate,
+            ] {
+                begin(&mut state, kind, 320., 300.);
+                handle_gesture_end(&mut state, at(350., 340.)).unwrap();
+                assert_eq!(
+                    waypoints_of(&state, &line) != [(240., 170.)],
+                    selected_nodes == 2
+                );
+                handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+                assert_eq!(page(&state).elements, original);
+            }
+            if selected_nodes == 2 {
+                crate::engine::protection::base_mut(&mut page_mut(&mut state).elements[0])
+                    .protection
+                    .rotation = true;
+            }
+            crate::commands::arrange::handle_arrange(
+                &mut state,
+                crate::engine::dto::ArrangeRequest {
+                    action: crate::engine::dto::ArrangeAction::Rotate { degrees: 90. },
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                waypoints_of(&state, &line),
+                [(240., 170.)],
+                "缺少一端或其中一端锁了旋转"
+            );
+        }
     }
 
     #[test]

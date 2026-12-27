@@ -38,7 +38,7 @@ use crate::engine::model::{
 };
 use crate::engine::ops;
 use crate::engine::ports;
-use crate::engine::protection::{base_mut, unit_permissions, Protection, ProtectionAspect};
+use crate::engine::protection::{base_mut, Protection, ProtectionAspect};
 use crate::engine::render;
 use crate::engine::shapes::Geometry;
 use crate::engine::stencil;
@@ -1055,13 +1055,12 @@ fn plan_arrange(
                     .collect::<Vec<_>>(),
             )
             .map(|bounds| bounds.center());
-            let rotates = unit_permissions(&movable, ProtectionAspect::Rotation);
+            let has_boxes = page.elements.iter().any(|e| {
+                !matches!(e, Element::Connector(_)) && all_ids.contains(e.base().id.as_str())
+            });
             let rotated: Vec<Element> = match center {
-                Some(center) => movable
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| rotates(*index))
-                    .map(|(_, element)| ops::rotate_element(element, center, degrees))
+                Some(center) => ops::rotation_members(&movable, has_boxes)
+                    .map(|element| ops::rotate_element(element, center, degrees))
                     .collect(),
                 None => Vec::new(),
             };

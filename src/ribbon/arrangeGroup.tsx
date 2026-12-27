@@ -717,7 +717,7 @@ export function ArrangeGroup() {
           label={b("rotate")}
           pinTitle={b("rotate")}
           description={h("rotate")}
-          disabled={!caps.rotate}
+          disabled={!caps.rotate && !caps.rotation}
           popupClassName="!w-rotate-popup py-1"
         >
           <div className="flex h-12 items-center justify-between px-2.5 pb-1 text-menu">
@@ -726,7 +726,7 @@ export function ArrangeGroup() {
               <TransformButton
                 key={id}
                 name={id}
-                disabled={movableUnits(sel, "rotation") === 0}
+                disabled={!caps.rotate || movableUnits(sel, "rotation") === 0}
                 run={() =>
                   arrange({
                     kind: "rotate",

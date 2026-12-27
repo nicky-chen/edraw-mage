@@ -38,6 +38,8 @@ export interface SelectionCaps {
   containerLocks?: NonNullable<SceneDto["selection"]>["container_locks"];
   arrangeReference?: RenderItem;
   canReplaceShape?: boolean;
+  /** 整体旋转由引擎判断组保护和连线绑定，绝对角度仍按图形判断。 */
+  rotatable?: boolean;
   /** 选中的里有成组的元素（选择集总是扩成整组）。 */
   hasGroup: boolean;
   groupActions?: NonNullable<SceneDto["selection"]>["group_actions"];
@@ -90,6 +92,7 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
       ? sceneItem(scene.items, scene.selection.arrange_reference)
       : undefined,
     canReplaceShape: scene?.selection?.can_replace_shape,
+    rotatable: scene?.selection?.rotatable,
     hasGroup: groups.size > 0,
     groupActions: scene?.selection?.group_actions,
     allLocked: items.length > 0 && movableCount === 0,
@@ -300,7 +303,7 @@ export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
     group: caps.groupActions?.[0] ?? caps.unitCount >= 2,
     grouped: caps.groupActions?.[1] ?? caps.hasGroup,
     flip: caps.items.some((item) => (item.kind === "shape" || item.kind === "image") && !item.locked && !item.layer_locked),
-    rotate: caps.items.some((item) => !item.locked && !item.layer_locked && !item.protection?.rotation),
+    rotate: caps.rotatable ?? movableUnits(caps, "rotation") > 0,
     align: movable,
     alignToSelection: movable && (caps.arrangeCount ?? caps.unitCount) >= 2,
     distribute: movable && (caps.arrangeCount ?? caps.unitCount) >= 3,
