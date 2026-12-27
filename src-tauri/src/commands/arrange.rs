@@ -870,11 +870,32 @@ fn plan_arrange(
             .cloned()
             .collect()
     };
+    let layout = matches!(
+        action,
+        ArrangeAction::Align { .. }
+            | ArrangeAction::Distribute { .. }
+            | ArrangeAction::SetGap { .. }
+    );
+    let position = matches!(
+        action,
+        ArrangeAction::SetPosition { .. } | ArrangeAction::SetCenter { .. }
+    );
+    let translate = layout || position || matches!(action, ArrangeAction::Nudge { .. });
+    let wires_only = translate && !ops::selection_has_boxes(page, &all_ids);
+    if translate
+        && !wires_only
+        && (layout || movable.iter().all(|e| matches!(e, Element::Connector(_))))
+    {
+        // 混选时，双端绑定的线不能独自占一个排列位置。容器和组内路线仍随所属单元，
+        // 其他手工路线待节点落位后由 follow_arranged_routes 按实际位移补齐。
+        movable
+            .retain(|e| (layout && e.base().group_id.is_some()) || ops::bound_nodes(e).is_none());
+    }
     let movable_ids: Vec<&str> = movable
         .iter()
         .map(|element| element.base().id.as_str())
         .collect();
-    let change = match action {
+    let mut change = match action {
         ArrangeAction::Precision { at, data } => crate::engine::precision::plan(page, at, data)?,
         ArrangeAction::SmartInsert {
             at,
@@ -1053,7 +1074,6 @@ fn plan_arrange(
             let Point { x: dx, y: dy } =
                 ops::MovementLimits::constrain(Point::new(dx, dy), limits.as_ref());
             // 仅选连接线时方向键精确平移，微调距离通常小于吸附半径，不自动吸回。
-            let only_wires = movable.iter().all(|e| matches!(e, Element::Connector(_)));
             // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）
             let nudged: Vec<Element> = movable
                 .iter()
@@ -1061,7 +1081,7 @@ fn plan_arrange(
                 .filter_map(|(element, [x, y])| {
                     let (dx, dy) = (if x { dx } else { 0.0 }, if y { dy } else { 0.0 });
                     (dx != 0.0 || dy != 0.0).then(|| {
-                        if only_wires {
+                        if wires_only {
                             translate_wire(page, element, Point::new(dx, dy))
                         } else {
                             ops::move_element(element, dx, dy)
@@ -1108,9 +1128,7 @@ fn plan_arrange(
                     .collect::<Vec<_>>(),
             )
             .map(|bounds| bounds.center());
-            let has_boxes = page.elements.iter().any(|e| {
-                !matches!(e, Element::Connector(_)) && all_ids.contains(e.base().id.as_str())
-            });
+            let has_boxes = ops::selection_has_boxes(page, &all_ids);
             ops::include_manual_routes(page, &mut movable);
             let rotated: Vec<Element> = match center {
                 Some(center) => ops::rotation_members(&movable, has_boxes)
@@ -1378,6 +1396,20 @@ fn plan_arrange(
             ops::update_elements(page, &updated)?
         }
     };
+    if wires_only && (layout || position) {
+        // 排列单元的位移以呈现框为准，绑定线的占位框本身不参与绘制。
+        // 从原始路线应用一次同样的位移，避免重算端口或把折点移动两次。
+        for entry in &mut change.elements {
+            if let (Some(before), Some(after)) = (&entry.before, &mut entry.after) {
+                let delta = Point::new(
+                    after.base().x - before.base().x,
+                    after.base().y - before.base().y,
+                );
+                *after = translate_wire(page, before, delta);
+            }
+        }
+        change.elements.retain(|c| c.before != c.after);
+    }
     // 连续微调并成一步撤销：合并键带上页面与选择集——换页或换选择集之后的微调是另一步，
     // 不能并到不相关的那一步里（并不进去还会把修改丢掉）
     let merge_key = match (&action, &change.page_id) {
@@ -5018,6 +5050,153 @@ mod tests {
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(order(&state), before);
         assert!(snapshot(&state).iter().all(|base| base.group_id.is_none()));
+    }
+
+    #[test]
+    fn align_bound_wires_moves_actual_ends_and_undo_restores_glue() {
+        let mut state = state_with_rects(5);
+        for x in [50., 100., 200.] {
+            handle_connector_insert(
+                &mut state,
+                ConnectorInsertRequest {
+                    start: Point::new(x, 30.),
+                    end: Point::new(x + 10., 30.),
+                    connector: ConnectorKind::Straight,
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+        }
+        let original = state.editor.as_ref().unwrap().doc.pages[0].elements.clone();
+        for (action, x, y) in [
+            (
+                ArrangeAction::Align {
+                    alignment: ops::Alignment::Left,
+                    target: ArrangeTarget::Page,
+                },
+                0.,
+                30.,
+            ),
+            (
+                ArrangeAction::Align {
+                    alignment: ops::Alignment::Top,
+                    target: ArrangeTarget::Page,
+                },
+                100.,
+                0.,
+            ),
+            (
+                ArrangeAction::Distribute {
+                    axis: ops::DistributeAxis::Horizontal,
+                    basis: None,
+                    target: ArrangeTarget::Selection,
+                },
+                125.,
+                30.,
+            ),
+            (
+                ArrangeAction::SetGap {
+                    axis: ops::DistributeAxis::Horizontal,
+                    gap: 20.,
+                    target: None,
+                },
+                80.,
+                30.,
+            ),
+            (
+                ArrangeAction::SetCenter {
+                    x: Some(200.),
+                    y: None,
+                    target: None,
+                },
+                170.,
+                30.,
+            ),
+            (
+                ArrangeAction::SetPosition {
+                    x: None,
+                    y: Some(75.),
+                },
+                100.,
+                75.,
+            ),
+        ] {
+            select(&mut state, &[5, 6, 7]);
+            let depth = state.editor.as_ref().unwrap().history.depth();
+            let scene = arrange(&mut state, action);
+            assert_eq!(
+                scene.items[6].ends,
+                [Point::new(x, y), Point::new(x + 10., y)]
+            );
+            let c = connector_at(&state, 6);
+            assert!(matches!(
+                (c.start, c.end),
+                (Endpoint::Free { .. }, Endpoint::Free { .. })
+            ));
+            assert_eq!(state.editor.as_ref().unwrap().history.depth(), depth + 1);
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(
+                state.editor.as_ref().unwrap().doc.pages[0].elements,
+                original
+            );
+        }
+    }
+
+    #[test]
+    fn align_wire_respects_mixed_selection_and_protected_ends() {
+        let mut state = state_with_rects(3);
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(50., 30.),
+                end: Point::new(60., 30.),
+                connector: ConnectorKind::Straight,
+                zoom: 1.,
+            },
+        )
+        .unwrap();
+        let left = || ArrangeAction::Align {
+            alignment: ops::Alignment::Left,
+            target: ArrangeTarget::Page,
+        };
+        let line = connector_at(&state, 3);
+        assert!(matches!(
+            (&line.start, &line.end),
+            (Endpoint::Port { .. }, Endpoint::Port { .. })
+        ));
+        select(&mut state, &[2, 3]);
+        let moved = arrange(&mut state, left());
+        assert_eq!(moved.items[2].x, 0.);
+        assert_eq!(connector_at(&state, 3), line);
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        base_mut(&mut page.elements[2]).locked = true;
+        let depth = state.editor.as_ref().unwrap().history.depth();
+        for action in [left(), ArrangeAction::nudge(10., 10.)] {
+            select(&mut state, &[2, 3]);
+            arrange(&mut state, action);
+            assert_eq!(connector_at(&state, 3), line);
+            assert_eq!(state.editor.as_ref().unwrap().history.depth(), depth);
+        }
+        select(&mut state, &[3]);
+        let protection = |aspect, on| ArrangeAction::SetProtection {
+            aspect,
+            on: Some(on),
+        };
+        arrange(&mut state, protection(ProtectionAspect::Start, true));
+        arrange(&mut state, protection(ProtectionAspect::End, true));
+        let depth = state.editor.as_ref().unwrap().history.depth();
+        arrange(&mut state, left());
+        assert_eq!(state.editor.as_ref().unwrap().history.depth(), depth);
+        arrange(&mut state, protection(ProtectionAspect::End, false));
+        arrange(&mut state, left());
+        let moved = connector_at(&state, 3);
+        assert_eq!(moved.start, line.start);
+        assert_eq!(
+            moved.end,
+            Endpoint::Free {
+                point: Point::new(10., 30.)
+            }
+        );
     }
 
     #[test]

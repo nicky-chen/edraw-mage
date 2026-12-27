@@ -604,7 +604,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     super::arrange::arrangement_page_bounds(page, target.unwrap_or_default())?;
                 let copy = req.copy.unwrap_or(false);
                 // 只选线时独立平移，图线混选时保留绑定。
-                let (originals, axes) = movable_for_a_drag(page, editor);
+                let (originals, axes, wires_only) = movable_for_a_drag(page, editor, copy);
                 let mut containers = if copy {
                     None
                 } else {
@@ -661,6 +661,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         None => ops::preview_pointer(point, None, &axes),
                     };
                     bounds.map(|bounds| Gesture::Move {
+                        wires_only,
                         preview_pointer,
                         limits,
                         containers,
@@ -716,10 +717,8 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 let mut movable = movable_selected(page, editor);
                 // 保护清单：旋转被锁的单元不跟着转（整组操作的口径），一个都转不了就没有手势；
                 // 旋转中心照旧按全部可动元素的包围盒算
-                let selected: std::collections::HashSet<_> = editor.selection.iter().collect();
-                let has_boxes = page.elements.iter().any(|e| {
-                    !matches!(e, Element::Connector(_)) && selected.contains(&e.base().id)
-                });
+                let selected = editor.selection.iter().map(String::as_str).collect();
+                let has_boxes = ops::selection_has_boxes(page, &selected);
                 let center = union_bounds(&presented(page, &movable)).map(|bounds| bounds.center());
                 ops::include_manual_routes(page, &mut movable);
                 let originals: Vec<Element> = ops::rotation_members(&movable, has_boxes)
@@ -1615,21 +1614,36 @@ pub(crate) fn moving_selection(page: &Page, editor: &Editor) -> Vec<Element> {
     crate::engine::table::movement(page, movable)
 }
 
-fn movable_for_a_drag(page: &Page, editor: &Editor) -> (Vec<Element>, Vec<[bool; 2]>) {
-    let movable = moving_selection(page, editor);
-    let axes = ops::translation_axes(&movable);
+fn movable_for_a_drag(
+    page: &Page,
+    editor: &Editor,
+    copy: bool,
+) -> (Vec<Element>, Vec<[bool; 2]>, bool) {
+    let mut movable = moving_selection(page, editor);
     if movable.iter().all(|e| matches!(e, Element::Connector(_))) {
-        return (movable, axes);
+        // 拖动复制只移动新副本。普通拖动要保留混选中被锁定图形的约束。
+        let wires_only = copy
+            || !ops::selection_has_boxes(
+                page,
+                &editor.selection.iter().map(String::as_str).collect(),
+            );
+        if !wires_only {
+            movable.retain(|e| ops::bound_nodes(e).is_none());
+        }
+        let axes = ops::translation_axes(&movable);
+        return (movable, axes, wires_only);
     }
+    let axes = ops::translation_axes(&movable);
     // 不把静止的连线计进拖动吸附框。成组成员仍参与组内保护判断。
-    movable
+    let (movable, axes) = movable
         .into_iter()
         .zip(axes)
         .filter(|(e, allowed)| {
             *allowed != [false; 2]
                 || !matches!(e, Element::Connector(c) if c.base.group_id.is_none())
         })
-        .unzip()
+        .unzip();
+    (movable, axes, false)
 }
 
 /// 连接线上「拖拐点」手势作用的那一列点：自由曲线是采样点，其余线型是拐点。
@@ -2083,6 +2097,7 @@ fn apply_gesture_geometry(
         Gesture::Move {
             anchor,
             originals,
+            wires_only,
             axes,
             bounds,
             limits,
@@ -2110,10 +2125,7 @@ fn apply_gesture_geometry(
                 if free_y { delta.y } else { 0.0 },
             );
             // 整线平移不吸附。混合选择继续让端口跟随图形。
-            if originals
-                .iter()
-                .all(|element| matches!(element, Element::Connector(_)))
-            {
+            if wires_only {
                 editor.guides.clear();
                 editor.snap_glue.clear();
                 for (original, [x, y]) in originals.iter().zip(axes) {
@@ -5183,6 +5195,14 @@ mod tests {
         )
         .unwrap();
         assert!(!scene.selection.unwrap().rotatable);
+        let editor = state.editor.as_ref().unwrap();
+        let before = editor.doc.pages[0].elements.clone();
+        let depth = editor.history.depth();
+        begin(&mut state, GestureKind::Move { target: None }, 240., 170.);
+        handle_gesture_end(&mut state, at(290., 200.)).unwrap();
+        let editor = state.editor.as_ref().unwrap();
+        assert_eq!(editor.history.depth(), depth);
+        assert_eq!(editor.doc.pages[0].elements, before);
         begin(&mut state, GestureKind::Rotate { target: None }, 320., 300.);
         handle_gesture_end(&mut state, at(350., 340.)).unwrap();
         assert_eq!(waypoints_of(&state, &line), [(240., 170.)]);

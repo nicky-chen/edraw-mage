@@ -98,6 +98,15 @@ try {
       await undoRedo(s);
     };
     assert.deepEqual(original.selection.ids, [other, line]);
+    // 排列无关节点时，已绑定的手工线不能单独占位或移动采样点。
+    await p.locator('[data-ribbon-tab="home"]').getByRole("button", { name: "对齐", exact: true }).click();
+    const alignment = p.getByRole("menu", { name: "对齐", exact: true });
+    await alignment.getByRole("checkbox", { name: "相对页面" }).check();
+    const right = await act("arrange", () =>
+      alignment.getByRole("menuitem", { name: "右对齐", exact: true }).click(),
+    );
+    assert.equal(right.history.undo[0].count, 1);
+    await unchangedWire(right);
     const transform = async (handle) => {
       const h = await p.locator('[data-handle="' + handle + '"]').boundingBox();
       const from = [Math.round(h.x + h.width / 2), Math.round(h.y + h.height / 2)];
@@ -349,6 +358,38 @@ try {
       await viewport.focus();
       return act(cmd, () => p.keyboard.press(mod + "+" + code));
     };
+    // 四类线均钉在原图形上。独立排列应移动真实路线，并保持流向、端口切向及转角。
+    const home = p.locator('[data-ribbon-tab="home"]');
+    await home.getByRole("button", { name: "对齐", exact: true }).click();
+    const align = p.getByRole("menu", { name: "对齐", exact: true });
+    await align.getByRole("checkbox", { name: "相对页面" }).check();
+    const aligned = await act("arrange", () =>
+      align.getByRole("menuitem", { name: "左对齐", exact: true }).click(),
+    );
+    assert.equal(aligned.history.undo.length, source.history.undo.length + 1);
+    const nodes = (scene) => scene.items.filter((item) => !ids.includes(item.id));
+    assert.deepEqual(nodes(aligned), nodes(source));
+    for (const wire of wires) {
+      const moved = aligned.items.find((item) => item.id === wire.id);
+      assert(Math.abs(moved.x - 72 / 2.54) < 1e-5, wire.connector_kind);
+      assert(Math.abs(moved.y - wire.y) < 1e-5);
+      assert.equal(moved.path, wire.path, wire.connector_kind);
+      const flow = p.locator('[data-flow-line="' + wire.id + '"]');
+      await p.waitForFunction(
+        ({ id, x, y }) =>
+          document.querySelector('[data-flow-line="' + id + '"]')?.getAttribute("transform") ===
+          "translate(" + x + " " + y + ")",
+        { id: wire.id, x: moved.x, y: moved.y },
+      );
+      assert.equal(await flow.count(), 1);
+      assert.equal(
+        await flow.locator("animateMotion").getAttribute("path"),
+        moved.path.slice(0, moved.flow_path_end),
+      );
+    }
+    assert.deepEqual((await key("undo", "z")).items, source.items);
+    assert.deepEqual((await key("redo", "Shift+z")).items, aligned.items);
+    assert.deepEqual((await key("undo", "z")).items, source.items);
     await key("clipboard", "c");
     await p.waitForFunction(() => !!window.savedWire);
     await act("page", () => p.getByRole("button", { name: "新建页面", exact: true }).click());
@@ -370,7 +411,7 @@ try {
     await run("doc_close", { id: doc.id });
     const { scene } = await run("doc_open", { id: doc.id });
     assert.deepEqual(scene.items, pasted.items);
-    console.log("四类连接线单独跨页粘贴保留端点、线型、路径与流向，撤销重做及重开通过");
+    console.log("四类连接线单独对齐、跨页粘贴保留端点、线型、路径与流向，撤销重做及重开通过");
   });
 } finally {
   await browser.close();

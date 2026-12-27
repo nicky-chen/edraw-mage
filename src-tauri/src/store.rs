@@ -100,6 +100,8 @@ pub enum Gesture {
     Move {
         anchor: Point,
         originals: Vec<Element>,
+        // 起手时的完整选择集只有连接线，才允许独立移动并脱开端点。
+        wires_only: bool,
         // 与 originals 一一对应。起手时确定，逐帧不重建端点和组的索引。
         axes: Vec<[bool; 2]>,
         bounds: Bounds,

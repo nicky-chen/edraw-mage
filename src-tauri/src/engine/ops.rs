@@ -1996,8 +1996,15 @@ pub(super) fn movement_axes(elements: &[Element]) -> Vec<[bool; 2]> {
     axes
 }
 
+/// 锁定图形仍是选区的一部分，过滤后只剩连接线也不能擅自脱开端点。
+pub(crate) fn selection_has_boxes(page: &Page, ids: &HashSet<&str>) -> bool {
+    page.elements
+        .iter()
+        .any(|e| !matches!(e, Element::Connector(_)) && ids.contains(e.base().id.as_str()))
+}
+
 /// 两端都绑定时，手工路线只跟随两端共同参与的变换。
-fn bound_nodes(element: &Element) -> Option<(&str, &str)> {
+pub(crate) fn bound_nodes(element: &Element) -> Option<(&str, &str)> {
     let Element::Connector(line) = element else {
         return None;
     };
