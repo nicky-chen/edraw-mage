@@ -74,6 +74,13 @@ fn fit_at(wanted: Bounds, area: Bounds, factor: f64) -> Bounds {
     )
 }
 
+/// 指定放置范围时保留点击位置，不参与图库的级联避让。手动拖绘不传范围。
+pub(crate) fn drawn_shape(page: &Page, wanted: Bounds, within: Option<Bounds>) -> Bounds {
+    within
+        .and_then(|area| on_paper(page, area))
+        .map_or(wanted, |area| fit_at(wanted, area, 1.))
+}
+
 /// 文本框不参与图库避让。固定页只把越界部分移回纸内，不改变正常落点。
 pub(crate) fn place_text(page: &Page, base: &mut super::model::ElementBase) {
     if !page.auto_expand {

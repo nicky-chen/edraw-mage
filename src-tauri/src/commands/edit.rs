@@ -65,14 +65,15 @@ pub(super) fn shape_at_insert_position(
     req: &InsertShapeRequest,
 ) -> AppResult<(ShapeElement, Option<Bounds>)> {
     let (rect, target, owner) = if req.exact.unwrap_or(false) {
+        let wanted = drawn_rect(
+            req.x,
+            req.y,
+            req.width,
+            req.height,
+            req.square.unwrap_or(false),
+        );
         (
-            drawn_rect(
-                req.x,
-                req.y,
-                req.width,
-                req.height,
-                req.square.unwrap_or(false),
-            ),
+            crate::engine::placement::drawn_shape(page, wanted, req.within),
             None,
             None,
         )
@@ -6211,6 +6212,40 @@ mod tests {
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(page(&state).elements.len(), 1);
         assert_geometry(&state, &first, 100.0, 100.0, 100.0, 50.0);
+    }
+
+    #[test]
+    fn drawing_click_fits_fixed_paper_without_cascade_or_changing_free_drags() {
+        let mut state = empty_doc();
+        state.editor.as_mut().unwrap().doc.pages[0].auto_expand = false;
+        let size = page(&state).size;
+        let mut request = InsertShapeRequest {
+            shape: ShapeKind::Ellipse,
+            x: size.width - 4.,
+            y: -12.,
+            width: 160.,
+            height: 100.,
+            zoom: 1.,
+            within: Some(Bounds::from_rect(0., 0., size.width, size.height)),
+            stencil: None,
+            exact: Some(true),
+            square: None,
+        };
+        for _ in 0..2 {
+            let scene = handle_element_insert(&mut state, request.clone()).unwrap();
+            let id = &scene.selection.unwrap().ids[0];
+            assert_geometry(&state, id, size.width - 160., 0., 160., 100.);
+        }
+        request.within = None;
+        let scene = handle_element_insert(&mut state, request).unwrap();
+        assert_geometry(
+            &state,
+            &scene.selection.unwrap().ids[0],
+            size.width - 4.,
+            -12.,
+            160.,
+            100.,
+        );
     }
 
     #[test]

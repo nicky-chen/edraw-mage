@@ -1592,6 +1592,7 @@ export function CanvasStage({
     width: number,
     height: number,
     square: boolean,
+    within: Bounds | null = null,
   ) => {
     try {
       await insertShape({
@@ -1601,7 +1602,7 @@ export function CanvasStage({
         width,
         height,
         zoom,
-        within: null,
+        within,
         stencil: null,
         exact: true,
         square,
@@ -1655,7 +1656,14 @@ export function CanvasStage({
       const commit = () => {
         placement.current = null;
         placed();
-        void drawShape(shape, drawing.press.x - width / 2, drawing.press.y - height / 2, width, height, false);
+        // 单击给出纸面范围，拖绘仍保留用户指定的两个角。
+        const within = scene && !scene.page.auto_expand
+          ? { min_x: 0, min_y: 0, max_x: scene.page.width, max_y: scene.page.height }
+          : null;
+        void drawShape(
+          shape, drawing.press.x - width / 2, drawing.press.y - height / 2,
+          width, height, false, within,
+        );
       };
       if (shape === "pentagon" || shape === "star5" || shape === "spiral") {
         placement.current = {

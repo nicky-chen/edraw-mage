@@ -257,6 +257,21 @@ pub fn plan(page: &Page, at: Point, data: PrecisionDraw) -> AppResult<ops::Chang
         return Err(invalid());
     }
     let mut e = data.element(at)?;
+    if !page.auto_expand {
+        // 精确尺寸不可缩放。按旋转后的外框或直线的实际端点平移，预览和落图共用。
+        let paper = Bounds::from_rect(0., 0., page.size.width, page.size.height);
+        let bounds = match &e {
+            Element::Connector(line) => super::render::connector_bounds(page, line),
+            _ => super::geom::element_bounds(e.base()),
+        };
+        let shift =
+            ops::transform_shift(paper, bounds, paper, std::iter::once(&e)).ok_or_else(|| {
+                AppError::InvalidInput("绘图尺寸超出固定纸张，请减小尺寸或开启自动扩展".into())
+            })?;
+        if shift != Point::ZERO {
+            e = ops::translate_element(&e, shift.x, shift.y);
+        }
+    }
     layers::assign_target(page, &mut e);
     Ok(ops::insert_elements(page, &[e]))
 }
@@ -280,6 +295,50 @@ mod tests {
             quarters: None,
         }
     }
+    #[test]
+    fn fixed_sheet_keeps_exact_geometry_inside_or_rejects_oversize() {
+        use super::super::{geom::element_bounds, model::PageSize, render::connector_bounds};
+        use PrecisionTool::*;
+        let mut page = Page::new(
+            "精确绘图",
+            PageSize {
+                width: 300.,
+                height: 200.,
+            },
+        );
+        page.auto_expand = false;
+        let paper = Bounds::from_rect(0., 0., 300., 200.).expand(1e-8);
+        for tool in [
+            Rectangle,
+            RoundedRectangle,
+            Ellipse,
+            Pentagon,
+            Star5,
+            Line,
+            QuarterArc,
+            Spiral,
+        ] {
+            let data = sample(tool);
+            let bounds = |e: &Element| match e {
+                Element::Connector(line) => connector_bounds(&page, line),
+                _ => element_bounds(e.base()),
+            };
+            for at in [Point::new(1., 199.), Point::new(299., 1.)] {
+                let orig = bounds(&data.element(at).unwrap());
+                let plan = plan(&page, at, data).unwrap();
+                let actual = bounds(plan.elements[0].after.as_ref().unwrap());
+                assert!(paper.contains(actual), "{tool:?} {actual:?}");
+                assert!((orig.width() - actual.width()).abs() < 1e-8);
+                assert!((orig.height() - actual.height()).abs() < 1e-8);
+            }
+        }
+        let mut rect = sample(Rectangle);
+        rect.width = 600.;
+        assert!(plan(&page, Point::ZERO, rect).is_err());
+        page.auto_expand = true;
+        assert!(plan(&page, Point::ZERO, rect).is_ok());
+    }
+
     #[test]
     fn star_depth_and_spiral_quarters() {
         let center = Point::new(120., 120.);

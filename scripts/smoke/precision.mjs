@@ -192,6 +192,71 @@ try {
       "八项精确绘图、画布定位、取消、比例、分段、键盘、非法半径、选区、角度、路径、撤销重做和 SVG 通过",
     );
   }
+  await withBridge(":memory:", async (call, url) => {
+    if (process.env.EM_NATIVE !== "1") await useSvgFixture(call);
+    const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+    const { doc, page } = await run("doc_new", { title: "纸边绘图" });
+    await run("page", { action: { kind: "set_auto_expand", enabled: false } });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 2200, height: 1440 } });
+    p.setDefaultTimeout(10000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.id + '"]').click();
+    await p.getByRole("tab", { name: "符号", exact: true }).click();
+    const tools = p.locator("[data-symbol-tools] button");
+    const sheet = p.locator("[data-canvas=page]");
+    const viewport = p.locator("[data-canvas-viewport]");
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    const fire = async (cmd, fn) => {
+      const [r] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        fn(),
+      ]);
+      assert(r.ok(), await r.text());
+      return r.json();
+    };
+    const dialog = p.getByRole("dialog").last();
+    const insert = dialog.getByRole("button", { name: "插入", exact: true });
+    await tools.first().press("Enter");
+    await dialog.getByRole("spinbutton").first().fill("2000");
+    await dialog.getByRole("alert").waitFor();
+    assert(await insert.isDisabled());
+    await p.keyboard.press("Escape");
+    assert.equal((await run("scene_get")).items.length, 0);
+    let last;
+    for (const [precise, indexes] of [[false, [0, 1, 2, 4, 5, 6, 7]], [true, [1, 2, 7]]]) {
+      for (const i of indexes) {
+        await tools.nth(i).click();
+        const at = await sheet.evaluate((el, xy) => {
+          const pt = new DOMPoint(...xy).matrixTransform(el.getScreenCTM());
+          return [pt.x, pt.y];
+        }, [i % 2 ? page.width - 6 : 6, i % 3 ? page.height - 6 : 6]);
+        if (precise) {
+          await p.mouse.dblclick(...at);
+          last = await fire("arrange", () => insert.click());
+          await dialog.waitFor({ state: "hidden" });
+        } else {
+          last = await fire("element_insert", () => p.mouse.click(...at));
+        }
+        const item = last.items.at(-1);
+        assert(item.x >= -1e-6 && item.y >= -1e-6);
+        assert(item.x + item.width <= page.width + 1e-6);
+        assert(item.y + item.height <= page.height + 1e-6);
+        await viewport.focus();
+        const back = await fire("undo", () => p.keyboard.press(mod + "+z"));
+        assert.deepEqual(back.items, last.items.slice(0, -1));
+        const forward = await fire("redo", () => p.keyboard.press(mod + "+Shift+z"));
+        assert.deepEqual(forward.items, last.items);
+      }
+    }
+    assert.equal(last.items.length, 10);
+    assert.deepEqual(errors, []);
+    await p.close();
+    await run("doc_close", { id: doc.id });
+    assert.deepEqual((await run("doc_open", { id: doc.id })).scene.items, last.items);
+    console.log("纸边单击七种图形、双击精确绘图、超限禁用、撤销重做和重开通过");
+  });
 } finally {
   await browser.close();
 }

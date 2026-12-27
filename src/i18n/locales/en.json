@@ -2562,7 +2562,7 @@
     "y": "Vertical radius",
     "clockwise": "Clockwise",
     "closed": "Close as sector",
-    "invalid": "Check the dimensions, radii and counts.",
+    "invalid": "Check dimensions, radii and counts. With auto-expand off, the drawing must fit on the page.",
     "note": "Sizes are in points and angles in degrees. Insert at the center of the view.",
     "relative": "Use relative inset",
     "inset": "Inset depth (%)",
