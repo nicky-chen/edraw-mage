@@ -593,7 +593,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 let mut containers = if copy {
                     None
                 } else {
-                    crate::engine::containers::DropPlan::build(page, &originals)
+                    crate::engine::containers::DropPlan::build(page, &originals, false)
                 };
                 if originals.is_empty() && !copy {
                     None
@@ -631,6 +631,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         containers = crate::engine::containers::DropPlan::build(
                             active_page(editor)?,
                             &originals,
+                            true,
                         );
                     }
                     let bounds =

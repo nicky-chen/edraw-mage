@@ -96,6 +96,28 @@ try {
     assert(first.selection.can_detach);
     assert.equal(first.items.at(-1).id, node);
     assert.equal(first.history.undo.length, before.history.undo.length + 1);
+    // 在同一容器内拖出副本，提示、取消、落位和撤销都只作用在副本。
+    const copyInside = async (cancel) => {
+      await p.keyboard.down(mod);
+      try {
+        return await move(a, [-104, 85], "enter", cancel);
+      } finally {
+        await p.keyboard.up(mod);
+      }
+    };
+    const aborted = await copyInside(true);
+    assert.deepEqual(aborted.items, first.items);
+    assert.deepEqual(aborted.history, first.history);
+    const copied = await copyInside(false);
+    assert(copied.selection.can_detach);
+    assert.notEqual(copied.selection.ids[0], node);
+    assert.deepEqual(item(copied, node), item(first, node));
+    assert.equal(copied.history.undo.length, first.history.undo.length + 1);
+    assert.deepEqual((await key(mod + "+z", "undo")).items, first.items);
+    const again = await key(mod + "+Shift+z", "redo");
+    assert.deepEqual(again.items, copied.items);
+    assert(again.selection.can_detach);
+    assert.deepEqual((await key(mod + "+z", "undo")).items, first.items);
     assert.deepEqual((await key(mod + "+z", "undo")).items, before.items);
     const redone = await key(mod + "+Shift+z", "redo");
     assert.deepEqual(redone.items, first.items);

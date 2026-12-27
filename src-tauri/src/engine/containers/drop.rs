@@ -30,7 +30,8 @@ pub(crate) fn automatic(page: &Page, e: &Element) -> bool {
 #[derive(Debug)]
 struct Root {
     index: usize,
-    start: Bounds,
+    // 拖出的副本是新成员，不继承原件“在框内微调”的起点。
+    start: Option<Bounds>,
     parent: Option<usize>,
 }
 #[derive(Debug)]
@@ -46,7 +47,7 @@ struct Change {
 }
 
 impl DropPlan {
-    pub(crate) fn build(page: &Page, originals: &[Element]) -> Option<Arc<Self>> {
+    pub(crate) fn build(page: &Page, originals: &[Element], copy: bool) -> Option<Arc<Self>> {
         if !originals.iter().any(|e| eligible(page, e))
             || !page.elements.iter().any(|e| automatic(page, e))
         {
@@ -114,7 +115,7 @@ impl DropPlan {
                 };
                 Some(Root {
                     index: *indices.get(b.id.as_str())?,
-                    start: element_bounds(b),
+                    start: (!copy).then(|| element_bounds(b)),
                     parent,
                 })
             })
@@ -126,7 +127,7 @@ impl DropPlan {
         self.roots.iter().filter_map(|root| {
             let e = page.elements.get(root.index)?;
             let rect = element_bounds(e.base());
-            if rect == root.start {
+            if root.start == Some(rect) {
                 return None;
             }
             let target = self.targets.iter().copied().find(|&i| {
@@ -141,7 +142,7 @@ impl DropPlan {
                 let area = body(dest.base());
                 // 显式脱离后在原框内微调不重新接管。跨出子框进入祖先则允许转移。
                 let entering = match root.parent {
-                    None => !area.contains(root.start),
+                    None => root.start.is_none_or(|start| !area.contains(start)),
                     Some(old) => {
                         let outer = element_bounds(page.elements[old].base());
                         // 压住子框边缘仍是内部微调，只有离开子框或进入更深一层才换父级。

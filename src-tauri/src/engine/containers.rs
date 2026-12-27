@@ -578,7 +578,7 @@ mod tests {
             .position(|e| e.base().id == id)
             .unwrap();
         let original = vec![page.elements[index].clone()];
-        let plan = DropPlan::build(page, &original);
+        let plan = DropPlan::build(page, &original, false);
         let b = base_mut(&mut page.elements[index]);
         b.x = x;
         b.y = y;
@@ -634,6 +634,34 @@ mod tests {
     }
 
     #[test]
+    fn drag_copy_inside_a_frame_is_a_new_drop_even_when_the_original_started_inside() {
+        let mut page = auto_page();
+        base_mut(&mut page.elements[2]).container_id = Some("inner".into());
+        let copies = ops::clone_elements(&page, &page.elements[2..3], 0., 0.);
+        assert!(copies[0].base().container_id.is_none());
+        page.elements.extend(copies.clone());
+        let plan = DropPlan::build(&page, &copies, true).unwrap();
+        let original = page.elements[2].clone();
+        let inner = body(page.elements[1].base());
+        let outer = body(page.elements[0].base());
+        for (x, target) in [
+            (218., Some(inner)),
+            (325., Some(outer)),
+            (450., None),
+            (160., Some(inner)),
+        ] {
+            base_mut(page.elements.last_mut().unwrap()).x = x;
+            assert_eq!(plan.hints(&page), target.map(|area| vec![(area, false)]));
+        }
+        assert!(plan.settle(&mut page, &copies));
+        assert_eq!(
+            page.elements.last().unwrap().base().container_id.as_deref(),
+            Some("inner")
+        );
+        assert_eq!(page.elements[2], original);
+    }
+
+    #[test]
     fn library_drop_uses_innermost_frame_and_respects_legacy_and_click_insert() {
         use crate::engine::{geom::Bounds, placement::place};
         let mut page = auto_page();
@@ -657,7 +685,7 @@ mod tests {
         base_mut(&mut page.elements[1]).container_id = Some("outer".into());
         base_mut(&mut page.elements[2]).container_id = Some("inner".into());
         let originals = with_contents(&page, vec![page.elements[1].clone()]);
-        let plan = DropPlan::build(&page, &originals).unwrap();
+        let plan = DropPlan::build(&page, &originals, false).unwrap();
         for e in &mut page.elements[1..3] {
             base_mut(e).x += 400.;
         }
