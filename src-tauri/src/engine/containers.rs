@@ -693,6 +693,40 @@ mod tests {
     }
 
     #[test]
+    fn entering_a_later_frame_raises_only_the_new_subtree_not_other_dragged_items() {
+        let mut page = auto_page();
+        // 先插入的子框与内容从外面一起拖入；同行的 peer 仍应被 outside 遮住。
+        page.elements.rotate_left(1);
+        let peer = base_mut(&mut page.elements[2]);
+        peer.x = 390.;
+        peer.y = 390.;
+        base_mut(&mut page.elements[1]).container_id = Some("inner".into());
+        for e in &mut page.elements[..3] {
+            base_mut(e).x += 500.;
+        }
+        let originals = with_contents(
+            &page,
+            vec![page.elements[0].clone(), page.elements[2].clone()],
+        );
+        let plan = DropPlan::build(&page, &originals, false).unwrap();
+        for e in &mut page.elements[..3] {
+            base_mut(e).x -= 500.;
+        }
+        assert!(plan.settle(&mut page, &originals));
+        let order: Vec<_> = page.elements.iter().map(|e| e.base().id.as_str()).collect();
+        assert_eq!(order, ["peer", "outside", "outer", "inner", "node"]);
+        assert_eq!(
+            page.elements[3].base().container_id.as_deref(),
+            Some("outer")
+        );
+        assert_eq!(
+            page.elements[4].base().container_id.as_deref(),
+            Some("inner")
+        );
+        assert!(page.elements[0].base().container_id.is_none());
+    }
+
+    #[test]
     fn moving_a_bound_frame_never_adopts_its_own_children() {
         let mut page = auto_page();
         base_mut(&mut page.elements[1]).container_id = Some("outer".into());

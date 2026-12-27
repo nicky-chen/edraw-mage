@@ -182,17 +182,25 @@ impl DropPlan {
         if changes.is_empty() {
             return false;
         }
-        let mut raise = false;
+        let mut raise = Vec::new();
         for change in changes {
             let id = change.parent.map(|i| {
-                raise |= i > change.index;
+                if i > change.index {
+                    raise.push(page.elements[change.index].clone());
+                }
                 page.elements[i].base().id.clone()
             });
             base_mut(&mut page.elements[change.index]).container_id = id;
         }
-        // 容器比成员晚插入时会盖住新成员。整批移到各自图层顶部，保留子树内部次序。
-        if raise {
-            let moved: HashSet<_> = originals.iter().map(|e| e.base().id.as_str()).collect();
+        // 只抬高被新父框遮住的根及其随动内容，框外一起拖动的图形维持原叠放顺序。
+        if !raise.is_empty() {
+            let subtree = super::with_contents(page, raise);
+            let raised: HashSet<_> = subtree.iter().map(|e| e.base().id.as_str()).collect();
+            let moved: HashSet<_> = originals
+                .iter()
+                .map(|e| e.base().id.as_str())
+                .filter(|id| raised.contains(id))
+                .collect();
             page.elements
                 .sort_by_key(|e| moved.contains(e.base().id.as_str()));
             layers::sort_by_layer(page);
