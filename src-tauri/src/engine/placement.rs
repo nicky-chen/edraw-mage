@@ -18,6 +18,18 @@ pub fn place(
             return (rect, Some(body), owner);
         }
     }
+    // 固定页先把首选位置移回纸内，再约束级联搜索。这样满页退回零偏移时也不会出界。
+    let (wanted, within) = if page.auto_expand {
+        (wanted, within)
+    } else {
+        let paper = Bounds::from_rect(0., 0., page.size.width, page.size.height);
+        let fitted = fit_at(wanted, paper, 1.);
+        let limit = within
+            .and_then(|view| on_paper(page, view))
+            .filter(|v| v.width() >= fitted.width() && v.height() >= fitted.height())
+            .unwrap_or(paper);
+        (fit_at(fitted, limit, 1.), Some(limit))
+    };
     let obstacles: Vec<_> = page
         .elements
         .iter()
@@ -28,6 +40,37 @@ pub fn place(
         wanted.translate(cascade_offset(wanted, &obstacles, 20., 8., 60, within)),
         None,
         None,
+    )
+}
+
+/// 旧图的容器或当前可视区可能跨出纸边。交集为空时不反向构造矩形。
+fn on_paper(page: &Page, mut area: Bounds) -> Option<Bounds> {
+    if !page.auto_expand {
+        area.min_x = area.min_x.max(0.);
+        area.min_y = area.min_y.max(0.);
+        area.max_x = area.max_x.min(page.size.width);
+        area.max_y = area.max_y.min(page.size.height);
+    }
+    (area.width() > 0. && area.height() > 0.).then_some(area)
+}
+
+/// 尽量保留尺寸和指针中心，只有整块区域都放不下时才等比缩小。
+fn fit_at(wanted: Bounds, area: Bounds, factor: f64) -> Bounds {
+    if factor == 1. && area.contains(wanted) {
+        return wanted;
+    }
+    let scale = (area.width() / wanted.width())
+        .min(area.height() / wanted.height())
+        .min(1.)
+        * factor;
+    let w = (wanted.width() * scale).min(area.width());
+    let h = (wanted.height() * scale).min(area.height());
+    let pointer = wanted.center();
+    Bounds::from_rect(
+        (pointer.x - w / 2.).min(area.max_x - w).max(area.min_x),
+        (pointer.y - h / 2.).min(area.max_y - h).max(area.min_y),
+        w,
+        h,
     )
 }
 
@@ -112,7 +155,7 @@ fn in_container(page: &Page, wanted: Bounds) -> Option<(Bounds, Bounds, Option<S
         })?;
     let owner = containers::automatic(page, frame).then(|| frame.base().id.clone());
     let outer = element_bounds(frame.base());
-    let body = containers::body(frame.base());
+    let body = on_paper(page, containers::body(frame.base()))?;
     if body.width() < 1. || body.height() < 1. {
         return None;
     }
@@ -126,29 +169,15 @@ fn in_container(page: &Page, wanted: Bounds) -> Option<(Bounds, Bounds, Option<S
         .filter(|b| !b.contains(outer) && b.intersects(area))
         .collect();
     occupied.sort_by(|a, b| a.min_x.total_cmp(&b.min_x));
-    let fit = (area.width() / wanted.width())
-        .min(area.height() / wanted.height())
-        .min(1.);
     let pointer = wanted.center();
-    let rect_at = |scale: f64| {
-        let w = wanted.width() * scale;
-        let h = wanted.height() * scale;
-        // 先限右下再限左上，避免贴边时浮点误差导致 clamp 上下界倒置。
-        Bounds::from_rect(
-            (pointer.x - w / 2.).min(area.max_x - w).max(area.min_x),
-            (pointer.y - h / 2.).min(area.max_y - h).max(area.min_y),
-            w,
-            h,
-        )
-    };
     for factor in [1., 0.9, 0.8, 0.7, 0.6] {
-        let rect = rect_at(fit * factor);
+        let rect = fit_at(wanted, area, factor);
         if let Some(free) = nearest_slot(area, rect, &occupied, pointer) {
             return Some((free, body, owner));
         }
     }
     // 满框时允许明确叠放，仍保证预览与松手的位置一致。
-    Some((rect_at(fit), body, owner))
+    Some((fit_at(wanted, area, 1.), body, owner))
 }
 
 /// 最近空位的纵坐标要么是指针所在行，要么紧邻一个障碍的上/下沿。
@@ -221,6 +250,57 @@ mod tests {
             ShapeKind::Container,
         )));
         page
+    }
+
+    #[test]
+    fn fixed_drop_clamps_all_edges_and_cascades_inward() {
+        let mut page = fixture();
+        page.elements.clear();
+        page.auto_expand = false;
+        let paper = Bounds::from_rect(0., 0., 780., 470.);
+        for (x, y) in [(-75., -45.), (695., -45.), (-75., 415.), (695., 415.)] {
+            let wanted = Bounds::from_rect(x, y, 160., 100.);
+            let first = place(&page, wanted, None).0;
+            assert!(paper.contains(first));
+            assert_eq!((first.width(), first.height()), (160., 100.));
+            page.elements.push(Element::Shape(ShapeElement::new(
+                first.min_x,
+                first.min_y,
+                160.,
+                100.,
+                ShapeKind::Rectangle,
+            )));
+            let second = place(&page, wanted, None).0;
+            assert!(paper.contains(second) && !first.intersects(second));
+            page.elements.clear();
+        }
+        let wanted = Bounds::from_rect(735., 435., 160., 100.);
+        let view = Bounds::from_rect(730., 400., 220., 200.);
+        assert!(paper.contains(place(&page, wanted, Some(view)).0));
+        let large = place(&page, Bounds::from_rect(-560., -100., 1600., 800.), None).0;
+        assert!(paper.contains(large));
+        assert_eq!((large.width(), large.height()), (780., 390.));
+        page.auto_expand = true;
+        assert_eq!(place(&page, wanted, None).0, wanted);
+    }
+
+    #[test]
+    fn fixed_drop_fits_inside_visible_part_of_an_overflowing_container() {
+        let mut page = fixture();
+        page.auto_expand = false;
+        page.size.width = 300.;
+        page.size.height = 260.;
+        let Element::Shape(frame) = &mut page.elements[0] else {
+            unreachable!()
+        };
+        frame.auto_members = Some(true);
+        let id = frame.base.id.clone();
+        let (rect, body, owner) = place(&page, Bounds::from_rect(174., 185., 240., 140.), None);
+        let body = body.unwrap();
+        assert_eq!(owner, Some(id));
+        assert_eq!((body.max_x, body.max_y), (300., 260.));
+        assert!(body.contains(rect));
+        assert!((rect.width() / rect.height() - 240. / 140.).abs() < 1e-8);
     }
 
     #[test]

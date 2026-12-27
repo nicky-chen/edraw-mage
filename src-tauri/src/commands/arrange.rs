@@ -4764,10 +4764,29 @@ mod tests {
             (920.0, 640.0)
         );
 
-        // 关掉时：内容伸出页面，页面不变
+        // 关闭扩展时，图库拖放向纸内修正，绘图工具仍能按明确坐标画到页外。
         let mut state = state_with_rects(0);
         page(&mut state, PageAction::SetAutoExpand { enabled: false });
         insert_rect(&mut state, 800.0, 560.0, 100.0, 60.0);
+        assert_xy(&snapshot(&state)[0], 742., 535.);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 800.,
+                y: 560.,
+                width: 100.,
+                height: 60.,
+                zoom: 1.,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: None,
+            },
+        )
+        .unwrap();
+        assert_xy(&snapshot(&state)[0], 800., 560.);
         let size = state.editor.as_ref().expect("编辑器").doc.pages[0].size;
         assert_eq!((size.width, size.height), (842.0, 595.0));
 

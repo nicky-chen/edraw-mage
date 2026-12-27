@@ -142,18 +142,28 @@ try {
     await clear();
     await p.getByRole("searchbox", { name: "搜索符号" }).fill("圆角矩形");
     const tile = p.getByRole("button", { name: "圆角矩形", exact: true }).first();
-    const dropTile = async (drop, container = false) => {
+    const dropTile = async (drop, container = false, checkPreview = false) => {
       await tile.scrollIntoViewIfNeeded();
       const box = await tile.boundingBox();
       await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await p.mouse.down();
-      await p.mouse.move(...drop, { steps: 14 });
+      await p.mouse.move(...drop, { steps: checkPreview ? 1 : 14 });
       await p.mouse.move(...drop);
       const overlay = p.locator("[data-canvas=library-drop]");
       await (container ? overlay.locator("rect[stroke-dasharray]").first() : overlay).waitFor({
         state: "attached",
       });
-      return fire("element_insert", () => p.mouse.up());
+      const preview = checkPreview
+        ? await overlay.locator("path").first().getAttribute("transform")
+        : null;
+      const result = await fire("element_insert", () => p.mouse.up());
+      await overlay.waitFor({ state: "detached" });
+      if (checkPreview) {
+        const shape = item(result, result.selection.ids[0]);
+        const match = preview?.match(/translate\(([-.\d]+) ([-.\d]+)\)/);
+        assert(match && Math.hypot(Number(match[1]) - shape.x, Number(match[2]) - shape.y) < 0.02);
+      }
+      return result;
     };
     const inserted = await dropTile(await point(...b), true);
     assert(inserted.selection.can_detach);
@@ -171,10 +181,56 @@ try {
     assert.deepEqual(redoneDrop.items, expanded.items);
     assert.deepEqual(redoneDrop.selection?.ids, expanded.selection.ids);
     assert.deepEqual((await key(mod + "+z", "undo")).items, inserted.items);
-    assert.deepEqual(errors, []);
-    await p.close();
+
+    // 关闭自动扩展后，拖向纸角以及继续在同一处拖入，预览、落点和重做都要留在纸内。
+    await p.getByRole("tab", { name: "视图", exact: true }).click();
+    const auto = p.getByRole("checkbox", { name: "自动扩展", exact: true });
+    assert(await auto.isChecked());
+    const fixed = await fire("page", () => auto.click());
+    await p.getByRole("checkbox", { name: "自动扩展", exact: true, checked: false }).waitFor();
+    const atCorner = async () => {
+      const result = await dropTile(await point(x - 5, y - 5), false, true);
+      assert.equal(result.page.width, fixed.page.width);
+      assert.equal(result.page.height, fixed.page.height);
+      const shape = item(result, result.selection.ids[0]);
+      assert(shape.x >= 0 && shape.y >= 0);
+      assert(shape.x + shape.width <= fixed.page.width + 1e-6);
+      assert(shape.y + shape.height <= fixed.page.height + 1e-6);
+      await p.locator("[data-canvas-viewport]").focus();
+      return result;
+    };
+    const corner = await atCorner();
+    const repeat = await atCorner();
+    const firstBox = item(corner, corner.selection.ids[0]);
+    const nextBox = item(repeat, repeat.selection.ids[0]);
+    assert(nextBox.x + nextBox.width <= firstBox.x || nextBox.y + nextBox.height <= firstBox.y);
+    assert.equal(repeat.history.undo.length, fixed.history.undo.length + 2);
+    assert.deepEqual((await key(mod + "+z", "undo")).items, corner.items);
+    assert.deepEqual((await key(mod + "+Shift+z", "redo")).items, repeat.items);
+    assert.deepEqual((await key(mod + "+z", "undo")).items, corner.items);
+    assert.deepEqual((await key(mod + "+z", "undo")).items, fixed.items);
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20"/></svg>';
+    // 从文件拖入同样受固定纸面约束，保留 96 DPI 下的原始宽高。
+    const cornerPoint = await point(-x + 3, -y + 3);
+    const viewport = p.locator("[data-canvas-viewport]");
+    const fileDrop = await fire("image_insert", () =>
+      viewport.evaluate((el, { svg, xy: [clientX, clientY] }) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File([svg], "corner.svg", { type: "image/svg+xml" }));
+        for (const type of ["dragover", "drop"]) {
+          el.dispatchEvent(new DragEvent(type, {
+            bubbles: true, cancelable: true, dataTransfer, clientX, clientY,
+          }));
+        }
+      }, { svg, xy: cornerPoint }),
+    );
+    const photo = item(fileDrop, fileDrop.selection.ids[0]);
+    assert.deepEqual([photo.kind, photo.x, photo.y, photo.width, photo.height], ["image", 0, 0, 22.5, 15]);
+    await viewport.focus();
+    assert.deepEqual((await key(mod + "+z", "undo")).items, fixed.items);
+    assert.deepEqual(errors, []);
+    await p.close();
     const image = await call("image_insert", {
       x: x + 155,
       y: y + 91,
