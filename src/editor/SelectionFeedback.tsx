@@ -1,4 +1,5 @@
 import { FlowPulse } from "@/components/FlowPulse";
+import { isFlowLine } from "@/lib/styleOptions";
 import { defaultFlow } from "@/lib/flowOptions";
 import documentColors from "@/lib/documentColors.json";
 import { useState } from "react";
@@ -40,7 +41,7 @@ export function usePageFlow(scene: SceneDto | null) {
 
 /** 文档内开启的线始终跟随当前渲染项。临时预览在下方排除这些线，避免叠加。 */
 export function ConnectorFlow({ scene, zoom }: { scene: SceneDto; zoom: number }) {
-  const ids = scene.items.filter(item => item.flow_animation && item.stroke_width > 0 && item.stroke_opacity > 0)
+  const ids = scene.items.filter(item => item.flow_animation && isFlowLine(item))
     .map(item => item.id);
   return ids.length ? <RelatedPaths scene={scene} zoom={zoom} idsOverride={ids} play persistent /> : null;
 }
@@ -74,39 +75,40 @@ export function RelatedPaths({
       .map((item) => item.id);
   if (!lines.length) return null;
   const ids = new Set(lines);
+  const visible = scene.items.filter(
+    (line): line is RenderItem & { path: string } =>
+      ids.has(line.id) && (persistent || !line.flow_animation) && isFlowLine(line),
+  );
+  if (!visible.length) return null;
   // 缩小页面时给短连线和箭头留出空间，极小比例下仍保留可见的亮点。
   const pulseScale = Math.min(1, Math.max(0.65, (1 + zoom / ACTUAL_SIZE) / 2));
   return (
     <g data-canvas="related-paths" pointerEvents="none" aria-hidden="true" fill="none">
-      {scene.items.map(
-        (line) =>
-          (persistent || !line.flow_animation) && ids.has(line.id) &&
-          line.path && (
-            <g key={line.id} data-flow-line={line.id} transform={itemTransform(line, true)}>
-              <path
-                className={play ? (options.color ? "flow-static" : "flow-static stroke-primary") : "stroke-primary"}
-                stroke={play ? options.color : undefined}
-                strokeOpacity={0.85}
-                d={line.path}
-                strokeDasharray={line.stroke_dasharray ?? undefined}
-                strokeWidth={line.stroke_width}
-              />
-              {play && (
-                <FlowPulse
-                  options={options}
-                  path={line.path}
-                  unit={pulseScale / zoom}
-                  width={Math.min(line.stroke_width, 1.25 * pulseScale / zoom)}
-                  reverse={
-                    !!line.begin_arrow &&
-                    line.begin_arrow !== "none" &&
-                    (!line.end_arrow || line.end_arrow === "none")
-                  }
-                />
-              )}
-            </g>
-          ),
-      )}
+      {visible.map((line) => (
+        <g key={line.id} data-flow-line={line.id} transform={itemTransform(line, true)}>
+          <path
+            className={play ? (options.color ? "flow-static" : "flow-static stroke-primary") : "stroke-primary"}
+            stroke={play ? options.color : undefined}
+            strokeOpacity={0.85}
+            d={line.path}
+            strokeDasharray={line.stroke_dasharray ?? undefined}
+            strokeWidth={line.stroke_width}
+          />
+          {play && (
+            <FlowPulse
+              options={options}
+              path={line.path}
+              unit={pulseScale / zoom}
+              width={Math.min(line.stroke_width, 1.25 * pulseScale / zoom)}
+              reverse={
+                !!line.begin_arrow &&
+                line.begin_arrow !== "none" &&
+                (!line.end_arrow || line.end_arrow === "none")
+              }
+            />
+          )}
+        </g>
+      ))}
     </g>
   );
 }

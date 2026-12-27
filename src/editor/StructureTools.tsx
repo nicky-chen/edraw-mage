@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Play, GitFork, Plus, Move, Radius, GripVertical } from "lucide-react";
+import { isFlowLine } from "@/lib/styleOptions";
 import { structurePreview } from "@/lib/ipc";
 import { useEditorActions } from "@/lib/editorActions";
 import type { Bounds } from "@/lib/types/bindings/Bounds";
@@ -107,14 +108,16 @@ export function StructureProvider({
 }
 
 /** 多选浮条沿用追踪层，换选区时自动停播，不切换整页播放偏好。 */
-export function useSelectionFlow() {
+export function useSelectionFlow(items: readonly RenderItem[]) {
   const { follow, trace } = useContext(Context);
   const { view, setView } = useEditorActions();
+  const playable = items.some(isFlowLine);
   return {
-    playing: !!follow || !!view.animateFlow,
-    toggle: (ids: string[]) => {
+    disabled: !playable,
+    playing: playable && (!!follow || !!view.animateFlow),
+    toggle: () => {
       if (view.animateFlow) setView({ animateFlow: false, highlightFlow: false });
-      else trace(follow ? undefined : { ids });
+      else trace(follow ? undefined : { ids: items.filter(isFlowLine).map((line) => line.id) });
     },
   };
 }
@@ -256,11 +259,12 @@ export function StructureTools({ item }: { item: RenderItem }) {
       {item.kind === "connector" && (
         <button
           type="button"
-          className={button}
+          className={button + " disabled:opacity-50 disabled:pointer-events-none"}
+          disabled={!isFlowLine(item)}
           onClick={() => trace(follow ? undefined : { ids: [item.id] })}
         >
           <Play size={13} />
-          {t(follow ? "structure.traceOff" : "structure.replay")}
+          {t(follow && isFlowLine(item) ? "structure.traceOff" : "structure.replay")}
         </button>
       )}
       {!!options.length && (

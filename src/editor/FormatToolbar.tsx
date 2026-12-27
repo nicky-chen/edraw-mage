@@ -121,7 +121,7 @@ export function FormatToolbar({
   const sketch = () => a.setStyle(styleChange({ stroke: strokePatch({ sketch: !item.sketch }) }));
   const shape = item.kind === "shape";
   const connector = item.kind === "connector";
-  const flow = useSelectionFlow();
+  const flow = useSelectionFlow([item]);
   const canFront = canArrange(a.scene, front);
   const canBack = canArrange(a.scene, back);
   const settings = () => (connector ? a.openStyleTab("line") : a.openPanel("style"));
@@ -211,8 +211,9 @@ export function FormatToolbar({
           <FormatButton
             glyph={Waypoints}
             label={t("interaction.play")}
+            disabled={flow.disabled}
             active={flow.playing}
-            run={() => flow.toggle([item.id])}
+            run={flow.toggle}
           />
         )}
         {connector && <FlowSettingsButton inline />}

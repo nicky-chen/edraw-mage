@@ -10,6 +10,61 @@ const native = process.env.EM_NATIVE === "1";
 const browser = await launchSmokeBrowser();
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 try {
+  // 隐藏描边后不留临时动效，撤销、重做时只恢复仍可见的线路。
+  await withBridge(":memory:", async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+    const { doc } = await run("doc_new", { title: "Flow visibility" });
+    const insert = async (y) => {
+      const scene = await run("connector_insert", {
+        start: { x: 150, y },
+        end: { x: 330, y },
+        connector: "straight",
+      });
+      return scene.selection.ids[0];
+    };
+    const fixed = await insert(180);
+    await run("element_style_set", { flow_animation: true });
+    await insert(230);
+    await run("element_style_set", { stroke: { width: 0 } });
+    const hidden = await insert(280);
+    const changed = await run("element_style_set", { stroke: { opacity: 0 } });
+    const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1454, height: 922 } });
+    page.setDefaultTimeout(5000);
+    await page.goto(url);
+    await page.locator('[data-doc-id="' + doc.id + '"]').click();
+    await page.getByRole("tab", { name: "视图", exact: true }).click();
+    const toggle = page.getByRole("checkbox", { name: "流向动效" });
+    await toggle.check();
+    const play = page.locator('[data-format-button][title="流向动效"]');
+    const paths = page.locator("[data-flow-line]");
+    const check = async (...ids) => {
+      await page.waitForFunction(
+        (n) => document.querySelectorAll("[data-flow-line]").length === n,
+        ids.length,
+      );
+      assert.deepEqual((await paths.evaluateAll((els) => els.map((el) => el.dataset.flowLine))).sort(), ids.sort());
+    };
+    await check(fixed);
+    assert(await play.isDisabled());
+    assert.equal(await play.getAttribute("aria-pressed"), "false");
+    await page.keyboard.press(mod + "+z");
+    await check(fixed, hidden);
+    assert(await play.isEnabled());
+    await page.keyboard.press(mod + "+Shift+z");
+    await check(fixed);
+    await page.locator("[data-canvas-viewport]").focus();
+    await page.keyboard.press("Escape");
+    await page.locator("[data-selection-tools]").waitFor({ state: "detached" });
+    await check(fixed);
+    await page.keyboard.press(mod + "+a");
+    await page.locator("[data-selection-tools]").waitFor();
+    await check(fixed);
+    const after = await run("scene_get");
+    assert.equal(after.selection.ids.length, 3);
+    assert.deepEqual(after.items, changed.items);
+    await page.close();
+  });
   await withBridge(join(root, "test.db"), async (call, url) => {
     if (!native) await useSvgFixture(call);
     const doc = await call("doc_new_from_template", {

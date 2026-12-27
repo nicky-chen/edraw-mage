@@ -159,6 +159,10 @@ export const isVisibleFill = (item: RenderItem) => item.fill !== null && item.fi
 export const hasVisibleStroke = (item: RenderItem) =>
   item.stroke_width > 0 && item.stroke_opacity > 0;
 
+/** 临时播放、文档动效与关联高亮都只沿可见的连接线绘制。 */
+export const isFlowLine = (item: RenderItem): item is RenderItem & { path: string } =>
+  item.kind === "connector" && !!item.path && hasVisibleStroke(item);
+
 /** 渲染项当前的填充（给面板与弹层回显、给「上次使用」记值）。图案 / 纹理时 `fill` 是背景色，
  *  前景色与样式在渲染项的 `pattern` 里。 */
 export function fillOf(item: RenderItem | null): Fill | null {

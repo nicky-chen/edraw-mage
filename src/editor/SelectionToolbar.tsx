@@ -125,8 +125,8 @@ export function SelectionToolbar({
   const { t } = useTranslation();
   const a = useEditorActions();
   const ai = useContext(AiContext);
-  const flow = useSelectionFlow();
   const caps = selectionCaps(scene);
+  const flow = useSelectionFlow(caps.items);
   const actions = arrangeCaps(caps);
   const selected = t("interaction.selected", { selected: caps.count, total: scene.items.length });
   const kinds = (["connector", "shape", "text", "image"] as const).filter(
@@ -232,11 +232,9 @@ export function SelectionToolbar({
         compact={bar.compact}
         icon={Waypoints}
         label={t("interaction.play")}
-        disabled={!caps.connectorCount}
+        disabled={flow.disabled}
         active={flow.playing}
-        run={() =>
-          flow.toggle(caps.items.filter((item) => item.kind === "connector").map((item) => item.id))
-        }
+        run={flow.toggle}
       />
       {caps.connectorCount > 0 && <FlowSettingsButton inline />}
       <Tool
