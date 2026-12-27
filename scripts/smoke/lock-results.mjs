@@ -171,9 +171,26 @@ try {
     assert.deepEqual((await pick(144)).selection.ids, [background.id]);
     await button(tools, "打开图层面板").click();
     assert.equal(await unlock.count(), 0);
+    const layerRow = p.locator("[data-locked-selection]");
+    assert.equal(await layerRow.getAttribute("aria-label"), "背景");
+    assert(
+      await button(layerRow, "解锁图层「背景」").evaluate((el) => document.activeElement === el),
+    );
+    const toDefault = button(p, "把选中的元素移到图层「默认图层」");
+    assert(await toDefault.isDisabled());
     const layerEdit = await act("layer_set", () => button(p, "解锁图层「背景」").click());
     assert(!layerEdit.items[3].layer_locked);
     assert(!layerEdit.items[3].locked);
+    assert.equal(await layerRow.count(), 0);
+    assert(await button(p, "把选中的元素移到图层「背景」").isDisabled());
+    const transferred = await act("layer_move_elements", () => toDefault.click());
+    assert.deepEqual(
+      transferred.page.layers.map((l) => l.count),
+      [4, 0],
+    );
+    assert(await toDefault.isDisabled());
+    const back = await key("undo", "z");
+    assert.deepEqual(back.page.layers, layerEdit.page.layers);
     assert.deepEqual(errors, []);
     console.log("图层锁仅通过图层面板解除");
     await p.close();

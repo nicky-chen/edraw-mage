@@ -1,4 +1,5 @@
 import { sceneItem } from "./sceneItems";
+import type { LayerSummary } from "./types/bindings/LayerSummary";
 import type {Reorder} from "@/lib/types/bindings/Reorder";
 import type { ProtectionAspect } from "@/lib/types/bindings/ProtectionAspect";
 import type { SameWhat } from "@/lib/types/bindings/SameWhat";
@@ -352,6 +353,13 @@ export function protectionState(items: RenderItem[]): Record<ProtectionAspect, C
 /** 选区里有没有任何一个元素开着任何一项保护（「取消所有保护」据此决定可不可点）。 */
 export function someProtection(items: RenderItem[]): boolean {
   return items.some((item) => item.protection != null && Object.values(item.protection).some(Boolean));
+}
+
+/** 可选的目标由引擎按整组计算。旧场景只检查选择集和目标层。 */
+export function canMoveToLayer(scene: SceneDto | null, layer: LayerSummary) {
+  const selection = scene?.selection;
+  return !!selection?.ids.length && !selection.all_locked && layer.visible && !layer.locked &&
+    (selection.layer_targets?.includes(layer.id) ?? true);
 }
 
 /** 使用引擎按组、按层计算的方向。旧场景没有方向字段时沿用原来的可用条件。 */

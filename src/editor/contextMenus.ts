@@ -1,5 +1,5 @@
 import { commandKeys } from "@/lib/shortcuts";
-import {pasteCaps, allowsStyle, canEditText, clipboardCaps, arrangeCaps, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
+import {pasteCaps, allowsStyle, canEditText, clipboardCaps, arrangeCaps, canMoveToLayer, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
 import type {AiTask} from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import { alignmentTarget, ALIGNMENTS, REORDERS, canArrange } from "@/lib/arrangeCommands";
@@ -436,12 +436,12 @@ export function buildElementMenu({
       kind: "submenu",
       id: "send-to-layer",
       label: t("menu.sendToLayer"),
-      disabled: !caps.movableCount,
+      disabled: !caps.movableCount || !scene.page.layers?.some(layer => canMoveToLayer(scene, layer)),
       items: [...(scene.page.layers ?? [])].reverse().map((layer): MenuItem => ({
         kind: "item",
         id: layer.id === null ? "layer-default" : "layer-id-" + layer.id,
         label: layer.id === null ? t("layer.defaultName") : layer.name,
-        disabled: layer.locked || !layer.visible,
+        disabled: !canMoveToLayer(scene, layer),
         onPick: () => actions.moveToLayer?.(layer.id, ids),
       })),
     },

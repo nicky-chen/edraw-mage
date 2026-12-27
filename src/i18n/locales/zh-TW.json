@@ -1903,6 +1903,7 @@
     "confirmTransfer": "轉移並刪層",
     "confirmDiscard": "刪除圖層和 {{count}} 個圖形",
     "removeFailed": "無法刪除。請檢查圖形和連接線保護，或重新選擇目標圖層。",
+    "noMove": "沒有可移入此圖層的選取圖形",
     "moveBlocked": "請先顯示並解鎖目標圖層",
     "cannotRemoveDefault": "預設圖層不能刪除",
     "openPanel": "開啟圖層面板",

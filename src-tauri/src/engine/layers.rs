@@ -521,6 +521,51 @@ fn group_of(element: &Element) -> Option<&str> {
     element.base().group_id.as_deref()
 }
 
+/// 层面板、右键菜单和实际转移使用同一批对象。组内有一个成员不能移动就跳过整组。
+fn movable_for_layer<'a>(page: &'a Page, selected: &[&'a Element]) -> Vec<&'a Element> {
+    let movable = |e: &Element| !is_hidden(page, e) && !is_locked(page, e);
+    let mut groups: HashSet<_> = selected.iter().filter_map(|e| group_of(e)).collect();
+    let mut moving: Vec<_> = selected
+        .iter()
+        .copied()
+        .filter(|e| group_of(e).is_none() && movable(e))
+        .collect();
+    if !groups.is_empty() {
+        for e in &page.elements {
+            if let Some(group) = group_of(e) {
+                if groups.contains(group) && !movable(e) {
+                    groups.remove(group);
+                }
+            }
+        }
+        moving.extend(
+            page.elements
+                .iter()
+                .filter(|e| group_of(e).is_some_and(|g| groups.contains(g))),
+        );
+    }
+    moving
+}
+
+/// 只列出实际会改变归属的可用目标。默认层用 None 表示。
+pub fn move_targets(page: &Page, selected: &[&Element]) -> Vec<Option<String>> {
+    if page.layers.is_empty() {
+        return Vec::new();
+    }
+    let moving = movable_for_layer(page, selected);
+    let Some(first) = moving.first() else {
+        return Vec::new();
+    };
+    let source = rank(page, first);
+    let same = moving.iter().all(|e| rank(page, e) == source);
+    std::iter::once(None)
+        .chain(page.layers.iter().map(|layer| Some(layer.id.as_str())))
+        .enumerate()
+        .filter(|(index, id)| (!same || *index != source) && is_usable(page, *id))
+        .map(|(_, id)| id.map(str::to_owned))
+        .collect()
+}
+
 /// `layer_move_elements`：把 `ids` 里的元素移到 `to` 这一层，落在新层的最上面、保持彼此的先后。
 /// 成组的整组一起走——组里有一个成员动不了，整组不动。藏着的、锁定的元素（自己锁了，或在锁定
 /// 的层里）不动。目标图层不在页面上报 `not_found`；没有可动的元素、或都已经在那一层了，是空修改。
@@ -534,45 +579,18 @@ pub fn move_elements(
     if to.is_some() && layer_by_id(page, to).is_none() {
         return Err(layer_not_found(to));
     }
-    let movable = |element: &Element| !is_hidden(page, element) && !is_locked(page, element);
-    let wanted: HashSet<&str> = ids.iter().map(String::as_str).collect();
-    // 选中的元素所在的组：组里每个成员都动得了才整组走
-    let groups: HashSet<&str> = page
+    let wanted: HashSet<_> = ids.iter().collect();
+    let selected: Vec<_> = page
         .elements
         .iter()
-        .filter(|element| wanted.contains(element.base().id.as_str()))
-        .filter_map(group_of)
-        .filter(|group| {
-            page.elements
-                .iter()
-                .filter(|element| group_of(element) == Some(*group))
-                .all(&movable)
-        })
+        .filter(|e| wanted.contains(&e.base().id))
         .collect();
-    // 成组的只在整组都能动时走（组里的成员即使没被点名也一起）；没成组的看它有没有被点到
-    let moving: Vec<String> = page
-        .elements
-        .iter()
-        .filter(|element| {
-            movable(element)
-                && match group_of(element) {
-                    Some(group) => groups.contains(group),
-                    None => wanted.contains(element.base().id.as_str()),
-                }
-        })
-        .map(|element| element.base().id.clone())
-        .collect();
+    let moving = movable_for_layer(page, &selected);
     let target_rank = rank_of(page, to);
-    let already_there = moving.iter().all(|id| {
-        page.elements
-            .iter()
-            .find(|element| &element.base().id == id)
-            .is_some_and(|element| rank(page, element) == target_rank)
-    });
-    if moving.is_empty() || already_there {
+    if moving.iter().all(|e| rank(page, e) == target_rank) {
         return Ok(ChangeSet::default());
     }
-    let moving: HashSet<String> = moving.into_iter().collect();
+    let moving = moving.iter().map(|e| e.base().id.clone()).collect();
     edit_page(doc, page_id, |page| reflow_moved(page, &moving, to))
 }
 
@@ -1161,6 +1179,14 @@ mod tests {
         assert!(move_elements(&doc, "p1", &ids(&["h1", "l1", "g3"]), None)
             .unwrap()
             .is_noop());
+        let page = &doc.pages[0];
+        let targets = |ids: &[&str]| {
+            move_targets(page, &ids.iter().map(|id| at(page, id)).collect::<Vec<_>>())
+        };
+        assert!(targets(&["g1", "h1", "l1"]).is_empty());
+        assert_eq!(targets(&["k1", "g1"]), [None]);
+        assert_eq!(targets(&["e"]), [Some("a".into())]);
+        assert_eq!(targets(&["e", "k1"]), [None, Some("a".into())]);
         // 组里有一个成员动不了（g3 锁了）：整组不动
         assert!(move_elements(&doc, "p1", &ids(&["g1"]), Some("a"))
             .unwrap()

@@ -1911,6 +1911,7 @@
     "confirmTransfer": "转移并删层",
     "confirmDiscard": "删除图层和 {{count}} 个图形",
     "removeFailed": "无法删除。请检查图形和连接线保护，或重新选择目标图层。",
+    "noMove": "没有可移入此层的选中图形",
     "moveBlocked": "请先显示并解锁目标图层",
     "cannotRemoveDefault": "默认图层不能删除",
     "openPanel": "打开图层面板",

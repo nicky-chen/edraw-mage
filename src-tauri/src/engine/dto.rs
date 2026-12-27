@@ -441,6 +441,14 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_replace_shape: Option<bool>,
+    // 选区可移入的图层，空列表表示没有可用目标。默认层为 null。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub layer_targets: Option<Vec<Option<String>>>,
+    // 造成选区锁定的图层，按页面层序去重。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub locked_layers: Option<Vec<Option<String>>>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。

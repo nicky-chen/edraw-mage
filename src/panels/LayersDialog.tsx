@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Modal, ModelessDialog } from "@/components/ui/Modal";
 import { useEditorActions, type LayerAction } from "@/lib/editorActions";
 import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
+import { canMoveToLayer } from "@/lib/selectionCaps";
 import { cn } from "@/lib/utils";
 
 /** 图层名字最长这么多字符。 */
@@ -99,6 +100,14 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
 
   const selected = scene?.selection?.ids ?? [];
   const hasSelection = selected.length > 0;
+  const lockedLayers = scene?.selection?.locked_layers;
+  const lockButton = useRef<HTMLButtonElement>(null);
+  // 只在打开面板时定位，随后用户改选或滚动时不抢焦点。
+  useEffect(() => {
+    if (popup) return;
+    lockButton.current?.scrollIntoView?.({ block: "nearest" });
+    lockButton.current?.focus({ preventScroll: true });
+  }, [popup]);
   /** 自上而下 = 从前到后：引擎给的顺序是自下而上（默认层在前）。 */
   const rows = layers.length > 0 ? [...layers].reverse() : [DEFAULT_LAYER];
   const nameOf = (layer: LayerSummary) => (layer.id === null ? t("layer.defaultName") : layer.name);
@@ -201,6 +210,8 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
           const name = nameOf(layer);
           const isDefault = layer.id === null;
           const usable = layer.visible && !layer.locked;
+          const canMove = canMoveToLayer(scene, layer);
+          const blocksSelection = layer.locked && lockedLayers?.includes(layer.id);
           // 最前面的一层不能再上移；紧挨默认层的一层不能再下移
           const top = row === 0;
           const bottom = row === rows.length - 2;
@@ -208,9 +219,11 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
             <li
               key={layer.id ?? "default"}
               aria-label={name}
+              data-locked-selection={blocksSelection || undefined}
               className={cn(
                 "flex shrink-0 flex-col gap-1 rounded-md p-1",
                 layer.active && "bg-accent",
+                blocksSelection && "bg-accent ring-1 ring-inset ring-primary",
               )}
             >
               <div className="flex items-center gap-1">
@@ -257,14 +270,14 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                       ? t("layer.noSelection")
                       : !usable
                         ? t("layer.moveBlocked")
-                        : undefined
+                        : !canMove ? t("layer.noMove") : undefined
                   }
                 >
                   <button
                     type="button"
                     title={t("layer.moveHere", { name })}
                     aria-label={t("layer.moveHere", { name })}
-                    disabled={!hasSelection || !usable}
+                    disabled={!canMove}
                     onClick={() => void act({ kind: "move_elements", layer: layer.id })}
                     className={ICON_BUTTON}
                   >
@@ -318,6 +331,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                 </button>
                 <button
                   type="button"
+                  ref={blocksSelection && lockedLayers?.at(-1) === layer.id ? lockButton : undefined}
                   title={layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })}
                   aria-label={
                     layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })

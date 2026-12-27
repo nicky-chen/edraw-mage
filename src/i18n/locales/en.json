@@ -1903,6 +1903,7 @@
     "confirmTransfer": "Move and delete layer",
     "confirmDiscard": "Delete layer and shapes ({{count}})",
     "removeFailed": "Cannot delete this layer. Check shape and connector protection or choose another destination.",
+    "noMove": "No selected shapes can move to this layer",
     "moveBlocked": "Show and unlock the destination layer first",
     "cannotRemoveDefault": "The default layer can’t be deleted",
     "openPanel": "Open layers panel",

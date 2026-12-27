@@ -158,7 +158,7 @@ try {
     await btn("收起面板").click();
     await rightClickTask();
     await menuItem("发送至图层").click();
-    for (const name of ["注释", "框架"])
+    for (const name of ["注释", "框架", "流程"])
       assert.equal(await menuItem(name).getAttribute("aria-disabled"), "true");
     const pending = p.waitForResponse(r => r.url().endsWith("/ipc/layer_move_elements"));
     await menuItem("默认图层").click();

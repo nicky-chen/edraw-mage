@@ -5409,7 +5409,10 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     const locked = await openEditor(
       selected({ items: [{ ...sceneWithRect().items[0], locked: true }] }),
     );
-    expect(screen.getByRole("button", { name: "解除锁定" })).toHaveAttribute(
+    const unlock = within(screen.getByRole("toolbar", { name: "解除锁定" }));
+    expect(unlock.getByRole("button", { name: "解除锁定" })).toBeEnabled();
+    expect(document.querySelector("[data-format-tools]")).toBeNull();
+    expect(within(screen.getByRole("tabpanel")).getByRole("button", { name: "解除锁定" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

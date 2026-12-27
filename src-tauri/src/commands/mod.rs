@@ -733,7 +733,18 @@ fn scene_frame(
             _ => None,
         };
         let reference = arrange::arrange_reference(editor, &movable);
+        let mut locked_layers: Vec<_> = selected
+            .iter()
+            .filter(|e| crate::engine::layers::layer_locked(page, e.base().layer_id.as_deref()))
+            .map(|e| crate::engine::layers::layer_of(page, e).map(|l| l.id.clone()))
+            .collect();
+        locked_layers.dedup();
         Some(SelectionBox {
+            layer_targets: editor
+                .gesture
+                .is_none()
+                .then(|| crate::engine::layers::move_targets(page, &selected)),
+            locked_layers: (!locked_layers.is_empty()).then_some(locked_layers),
             arrange_count,
             arrange_reference: reference.map(|e| e.base().id.clone()),
             can_replace_shape: match selected.as_slice() {
