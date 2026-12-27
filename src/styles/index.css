@@ -552,7 +552,7 @@ html:lang(en) .save-symbol-label { display: none; }
 .color-band { container-type: inline-size; }
 .color-swatches { grid-auto-columns: minmax(8px, 1fr); }
 @container (max-width: 950px) {
-  .color-swatches { column-gap: 1px; grid-auto-columns: minmax(7px, 1fr); }
+  .color-swatches { column-gap: 1px; grid-auto-columns: minmax(6px, 1fr); }
 }
 
 /* 仅在原生帧提交成功后露出纸面和原生工作区，菜单和手柄留在 WebView。 */

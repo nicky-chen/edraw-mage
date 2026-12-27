@@ -220,16 +220,31 @@ try {
             image.close();
             const rgba = ctx.getImageData(0, 0, width, height).data;
             const boxes = [[width, height, -1, -1], [width, height, -1, -1]];
-            for (let i = 0; i < rgba.length; i += 4) {
-              const [r, g, b] = rgba.subarray(i, i + 3);
-              const box = r === 255 && g === 204 && b === 153 ? boxes[0]
-                : r === 0 && g === 255 && b === 0 ? boxes[1] : null;
-              if (!box) continue;
-              const x = (i / 4) % width, y = Math.floor(i / 4 / width);
-              box[0] = Math.min(box[0], x);
-              box[1] = Math.min(box[1], y);
-              box[2] = Math.max(box[2], x);
-              box[3] = Math.max(box[3], y);
+            // 保留选区与浮条。用矩形的宽色带辨认图形，排除工具栏里的同色小样。
+            for (let y = 0; y < height; y++) {
+              let left = width, right = -1, count = 0;
+              for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+                if (r === 255 && g === 204 && b === 153) {
+                  left = Math.min(left, x);
+                  right = x;
+                  count++;
+                } else if (r === 0 && g === 255 && b === 0) {
+                  const mark = boxes[1];
+                  mark[0] = Math.min(mark[0], x);
+                  mark[1] = Math.min(mark[1], y);
+                  mark[2] = Math.max(mark[2], x);
+                  mark[3] = y;
+                }
+              }
+              if (count >= 32) {
+                const shape = boxes[0];
+                shape[0] = Math.min(shape[0], left);
+                shape[1] = Math.min(shape[1], y);
+                shape[2] = Math.max(shape[2], right);
+                shape[3] = y;
+              }
             }
             return boxes.map(([l, t, r, b]) => r < l ? null : [(l + r) / 2, (t + b) / 2]);
           }, png.toString("base64"));
