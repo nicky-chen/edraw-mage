@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { symbolSheet } from "@/lib/ipc";
@@ -53,6 +53,14 @@ export function SymbolData({ item, items, page, close, refresh }: Props) {
     };
   }, [from, page]);
   const input = useRef<HTMLInputElement>(null);
+  // 引用插入后在本次提交中定位光标，不能等下一帧再覆盖用户刚做的全选。
+  const referenceCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const offset = referenceCaret.current;
+    if (offset === null) return;
+    referenceCaret.current = null;
+    input.current?.setSelectionRange(offset, offset);
+  }, [draft]);
   // 保存已返回新表格，下一格可以立即编辑。迟到的只读刷新不能清掉后来开始的输入。
   const editRevision = useRef(0);
   useEffect(() => {
@@ -90,12 +98,12 @@ export function SymbolData({ item, items, page, close, refresh }: Props) {
     const prefix = replace ? "=" : draft.slice(0, Math.max(1, start));
     const next = prefix + reference + (replace ? "" : draft.slice(Math.max(1, end)));
     editRevision.current++;
+    const offset = prefix.length + reference.length;
+    el.focus();
+    if (next === draft) el.setSelectionRange(offset, offset);
+    else referenceCaret.current = offset;
     setDraft(next);
     setError(false);
-    el.focus();
-    requestAnimationFrame(() =>
-      el.setSelectionRange(prefix.length + reference.length, prefix.length + reference.length),
-    );
   }
   function cancel() {
     setDraft(current?.formula ?? current?.value ?? "");

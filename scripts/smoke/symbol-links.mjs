@@ -81,6 +81,7 @@ try {
             });
           }
           await input.fill(raw);
+          assert.equal(await input.inputValue(), raw, "选择引用后立即替换公式不能重复插入引用");
           const ready = p.waitForResponse(
             (r) =>
               r.url().endsWith("/symbol_sheet") &&
@@ -174,8 +175,15 @@ try {
         await assert.rejects(sheet(a.id, ["GPinX", "=Sheet." + b.shape_number + "!GPinX-300"]));
         assert.deepEqual((await get()).history, before.history);
         assert.deepEqual((await get()).items, before.items);
-        await call("element_delete", { zoom });
+        const deleted = await call("element_delete", { zoom });
+        assert.equal(deleted.history.undo[0].count, 1);
         assert.equal((await sheet(b.id)).transform[1].formula, undefined);
+        const restored = await call("undo", { zoom });
+        assert.deepEqual(restored.selection.ids, [a.id]);
+        assert.deepEqual(restored.items, moved.items);
+        const redone = await call("redo", { zoom });
+        assert.equal(redone.selection, null);
+        assert.deepEqual(redone.items, deleted.items);
         assert.deepEqual((await call("undo", { zoom })).items, moved.items);
         assert.equal((await sheet(b.id)).transform[1].formula, ref + "+300");
         await choose(a.id, b.id);
