@@ -74,6 +74,16 @@ fn fit_at(wanted: Bounds, area: Bounds, factor: f64) -> Bounds {
     )
 }
 
+/// 绘图工具单击以指针为中心。矩形和椭圆沿用绘图工具预设，其余读取内置符号表。
+pub(crate) fn drawing_click(shape: ShapeKind, at: Point) -> Bounds {
+    let (width, height) = match shape {
+        ShapeKind::Rectangle => (100., 22.),
+        ShapeKind::Ellipse => (160., 100.),
+        _ => (shape.def().width, shape.def().height),
+    };
+    Bounds::from_rect(at.x - width / 2., at.y - height / 2., width, height)
+}
+
 /// 指定放置范围时保留点击位置，不参与图库的级联避让。手动拖绘不传范围。
 pub(crate) fn drawn_shape(page: &Page, wanted: Bounds, within: Option<Bounds>) -> Bounds {
     within

@@ -201,6 +201,8 @@ try {
     p.setDefaultTimeout(10000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
+    // 模拟工具已可用、图库还未加载成功的冷启动。
+    await p.route("**/ipc/symbol_catalog", (route) => route.fulfill({ json: [] }));
     await p.goto(url);
     await p.locator('[data-doc-id="' + doc.id + '"]').click();
     await p.getByRole("tab", { name: "符号", exact: true }).click();
@@ -240,6 +242,10 @@ try {
           last = await fire("element_insert", () => p.mouse.click(...at));
         }
         const item = last.items.at(-1);
+        if (!precise) {
+          const size = i === 0 ? [100, 22] : i === 4 || i === 5 ? [160, 100] : [120, 120];
+          assert.deepEqual([item.width, item.height], size);
+        }
         assert(item.x >= -1e-6 && item.y >= -1e-6);
         assert(item.x + item.width <= page.width + 1e-6);
         assert(item.y + item.height <= page.height + 1e-6);

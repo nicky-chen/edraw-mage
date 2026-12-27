@@ -65,13 +65,23 @@ pub(super) fn shape_at_insert_position(
     req: &InsertShapeRequest,
 ) -> AppResult<(ShapeElement, Option<Bounds>)> {
     let (rect, target, owner) = if req.exact.unwrap_or(false) {
-        let wanted = drawn_rect(
-            req.x,
-            req.y,
-            req.width,
-            req.height,
-            req.square.unwrap_or(false),
-        );
+        let wanted = if req.width == 0.
+            && req.height == 0.
+            && req.stencil.is_none()
+            && !req.square.unwrap_or(false)
+            && req.x.is_finite()
+            && req.y.is_finite()
+        {
+            crate::engine::placement::drawing_click(req.shape, Point::new(req.x, req.y))
+        } else {
+            drawn_rect(
+                req.x,
+                req.y,
+                req.width,
+                req.height,
+                req.square.unwrap_or(false),
+            )
+        };
         (
             crate::engine::placement::drawn_shape(page, wanted, req.within),
             None,
@@ -115,6 +125,7 @@ pub(super) fn shape_at_insert_position(
 ///
 /// `exact`（绘图工具拖出来的图形）就按给定矩形落、不找空位：`x`、`y` 是按下点，`width`、`height`
 /// 是到当前指针的有向距离，`square` 时先归一成正方形 / 圆（见 [`drawn_rect`]）。
+/// 内置工具的非等比零位移表示单击，在按下点按默认尺寸居中。
 pub fn handle_element_insert(
     state: &mut EngineState,
     req: InsertShapeRequest,
@@ -6212,6 +6223,25 @@ mod tests {
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(page(&state).elements.len(), 1);
         assert_geometry(&state, &first, 100.0, 100.0, 100.0, 50.0);
+    }
+
+    #[test]
+    fn drawing_click_uses_tool_defaults_and_centres_even_without_a_catalog() {
+        let mut state = empty_doc();
+        for (shape, w, h) in [
+            (ShapeKind::Rectangle, 100., 22.),
+            (ShapeKind::Ellipse, 160., 100.),
+            (ShapeKind::Pentagon, 120., 120.),
+            (ShapeKind::Star5, 120., 120.),
+            (ShapeKind::RoundedRectangle, 160., 100.),
+            (ShapeKind::QuarterArc, 120., 120.),
+            (ShapeKind::Spiral, 120., 120.),
+        ] {
+            let id = draw_shape(&mut state, shape, 200., 210., 0., 0., false);
+            assert_geometry(&state, &id, 200. - w / 2., 210. - h / 2., w, h);
+        }
+        let id = draw_shape(&mut state, ShapeKind::Star5, 200., 210., 0., 30., false);
+        assert_geometry(&state, &id, 200., 210., 1., 30.);
     }
 
     #[test]

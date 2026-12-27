@@ -5968,47 +5968,31 @@ describe("工具与剪贴板", () => {
     );
   });
 
-  it("绘图工具：原地单击（没拖出阈值）按默认尺寸落在点击处——矩形 100×22、椭圆 160×100", async () => {
+  it("绘图工具单击时发送按下点和零位移，由引擎确定默认尺寸和落点", async () => {
     const { container } = await openEditorWith();
     const { svg, viewport } = canvasNodes(container);
 
-    await pick("形状", "矩形工具");
-    drag(viewport, [300, 300], [301, 301], svg);
-    await waitFor(() =>
-      expect(mocks.insertShape).toHaveBeenCalledWith({
-        shape: "rectangle",
-        // 点击处是图形的中心
-        x: 250,
-        y: 289,
-        width: 100,
-        height: 22,
-        zoom: 1,
-        within: null,
-        stencil: null,
-        exact: true,
-        square: false,
-      }),
-    );
-    // 单击没出橡皮筋
-    expect(container.querySelector('[data-canvas="draw-preview"]')).toBeNull();
-
-    mocks.insertShape.mockClear();
-    await pick("形状", "椭圆工具");
-    drag(viewport, [300, 300], [301, 301], svg);
-    await waitFor(() =>
-      expect(mocks.insertShape).toHaveBeenCalledWith({
-        shape: "ellipse",
-        x: 220,
-        y: 250,
-        width: 160,
-        height: 100,
-        zoom: 1,
-        within: null,
-        stencil: null,
-        exact: true,
-        square: false,
-      }),
-    );
+    for (const [label, shape] of [["矩形工具", "rectangle"], ["椭圆工具", "ellipse"]] as const) {
+      mocks.insertShape.mockClear();
+      await pick("形状", label);
+      drag(viewport, [300, 300], [301, 301], svg);
+      await waitFor(() =>
+        expect(mocks.insertShape).toHaveBeenCalledWith({
+          shape,
+          x: 300,
+          y: 300,
+          width: 0,
+          height: 0,
+          zoom: 1,
+          within: null,
+          stencil: null,
+          exact: true,
+          square: false,
+        }),
+      );
+      expect(mocks.insertShape).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[data-canvas="draw-preview"]')).toBeNull();
+    }
   });
 
   it("线条工具：拖出去是一条两头没有箭头的直线，起点不钉到压着的图形上", async () => {

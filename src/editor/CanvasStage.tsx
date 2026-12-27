@@ -376,12 +376,6 @@ function Scrollbar({ vertical, track, visible, range, fraction, label, onChange 
 
 /** 「文本」工具单击（与双击空白）时放进页面的文本框尺寸（pt）；拖出多大就是多大。 */
 const TEXT_BOX = { width: 160, height: 40 };
-/** 绘图工具单击时落下的默认尺寸（pt）：取参考软件的默认设置（RectWidth / RectHeight / EllipseWidth / EllipseHeight）。 */
-const DRAW_DEFAULTS = {
-  rectangle: { width: 100, height: 22 },
-  ellipse: { width: 160, height: 100 },
-} as const;
-/** 按下到松开不超过这么多屏幕像素算「点了一下」（没拖动）。 */
 /** 拖动阈值（屏幕像素）：指针挪出这么多才算拖，否则按下再松开只是点击（手抖、双击的第二下不算拖）。 */
 const DRAG_THRESHOLD = 4;
 /** 画完一个图形 / 文本框之后这么久之内（毫秒）的双击不算数：那是画的那一下点快了，不是要编辑文字或再放文本框。 */
@@ -1650,9 +1644,7 @@ export function CanvasStage({
     }
     const shape = drawing.shape ?? "rectangle";
     if (!dragged) {
-      // 单击：按参考软件的默认尺寸落在点击处（中心对准点击的位置）
-      const { width, height } = shape === "ellipse" || shape === "rectangle"
-        ? DRAW_DEFAULTS[shape] : drawing.symbol ?? DRAW_DEFAULTS.ellipse;
+      // 单击只传按下点，零位移让引擎读取默认尺寸，不依赖异步图库目录。
       const commit = () => {
         placement.current = null;
         placed();
@@ -1660,10 +1652,7 @@ export function CanvasStage({
         const within = scene && !scene.page.auto_expand
           ? { min_x: 0, min_y: 0, max_x: scene.page.width, max_y: scene.page.height }
           : null;
-        void drawShape(
-          shape, drawing.press.x - width / 2, drawing.press.y - height / 2,
-          width, height, false, within,
-        );
+        void drawShape(shape, drawing.press.x, drawing.press.y, 0, 0, false, within);
       };
       if (shape === "pentagon" || shape === "star5" || shape === "spiral") {
         placement.current = {
