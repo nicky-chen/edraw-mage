@@ -1736,7 +1736,7 @@ describe("编辑会话接线", () => {
     pointer(viewport, "move", undefined, 230, 190);
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenLastCalledWith({
-        kind: { kind: "resize", handle: "se" },
+        kind: { kind: "resize", handle: "se", target: defaultFrame },
         x: 220,
         y: 180,
         zoom: 1,
@@ -1749,7 +1749,7 @@ describe("编辑会话接线", () => {
     pointer(viewport, "move", undefined, 170, 95);
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenLastCalledWith({
-        kind: { kind: "rotate" },
+        kind: { kind: "rotate", target: defaultFrame },
         x: 160,
         y: 95,
         zoom: 1,
@@ -3469,7 +3469,7 @@ describe("编辑会话接线", () => {
     pointer(viewport, "move", undefined, 230, 190, { ctrlKey: true });
     await waitFor(() =>
       expect(mocks.beginGesture).toHaveBeenLastCalledWith({
-        kind: { kind: "resize", handle: "se" },
+        kind: { kind: "resize", handle: "se", target: defaultFrame },
         x: 220,
         y: 180,
         zoom: 1,

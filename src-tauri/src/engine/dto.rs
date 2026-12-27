@@ -539,8 +539,15 @@ pub enum GestureKind {
     },
     Resize {
         handle: Handle,
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<ArrangeTarget>,
     },
-    Rotate,
+    Rotate {
+        #[serde(default)]
+        #[ts(optional)]
+        target: Option<ArrangeTarget>,
+    },
     Marquee {
         /// 嵌套选择：框到组成员只选成员，不扩成整组。不给按默认。
         #[serde(default)]
@@ -596,10 +603,7 @@ pub enum GestureKind {
         corner: bool,
     },
     /// 拖动图形上第 `index` 个自定义连接点（连接点工具）：它跟着指针走。
-    Port {
-        element: String,
-        index: u32,
-    },
+    Port { element: String, index: u32 },
     TextBlock {
         element: String,
         create: bool,

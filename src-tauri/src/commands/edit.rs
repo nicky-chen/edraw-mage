@@ -649,8 +649,9 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     })
                 }
             }
-            GestureKind::Resize { handle } => {
+            GestureKind::Resize { handle, target } => {
                 let page = active_page(editor)?;
+                let area = super::arrange::transform_area(page, target)?;
                 // 选了多个时整组缩放：形状与文本改几何，连接线的自由端点与拐点跟着映射走；
                 // 只选了连接线（没有形状 / 文本）就没有可拖的缩放手柄
                 let mut originals = movable_selected(page, editor);
@@ -675,6 +676,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         .unwrap_or(Point::ZERO);
                     begin_history_gesture(editor)?;
                     Some(Gesture::Resize {
+                        area,
                         handle,
                         limits,
                         originals,
@@ -685,8 +687,9 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     None
                 }
             }
-            GestureKind::Rotate => {
+            GestureKind::Rotate { target } => {
                 let page = active_page(editor)?;
+                let area = super::arrange::transform_area(page, target)?;
                 let movable = movable_selected(page, editor);
                 // 保护清单：旋转被锁的单元不跟着转（整组操作的口径），一个都转不了就没有手势；
                 // 旋转中心照旧按全部可动元素的包围盒算
@@ -705,6 +708,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     {
                         begin_history_gesture(editor)?;
                         Some(Gesture::Rotate {
+                            area,
                             center,
                             originals,
                             start_angle: angle_of(point, center),
@@ -1108,7 +1112,7 @@ pub fn handle_scene_interaction(
                 || !matches!(
                     r.kind,
                     GestureKind::Move { .. }
-                        | GestureKind::Rotate
+                        | GestureKind::Rotate { .. }
                         | GestureKind::Resize { .. }
                         | GestureKind::Marquee { .. }
                         | GestureKind::Lasso { .. }
@@ -2056,6 +2060,7 @@ fn apply_gesture_geometry(
             editor.dirty = true;
         }
         Gesture::Resize {
+            area,
             handle,
             limits,
             originals,
@@ -2092,6 +2097,8 @@ fn apply_gesture_geometry(
                 )
             };
             let corner = corner.add(snap_result.delta);
+            let uniform = modifiers.shift || limits.aspect;
+            let mut fraction = Point::new(1., 1.);
             match originals.as_slice() {
                 // 单个形状 / 文本：在它自己的坐标系里伸缩（旋转过的也沿自身的边）
                 [single] if frame.len() == 1 => {
@@ -2117,6 +2124,14 @@ fn apply_gesture_geometry(
                         let back = element_center(&before).sub(element_center(&updated));
                         updated.x += back.x;
                         updated.y += back.y;
+                    }
+                    if let Some(area) = area {
+                        fraction = crate::engine::geom::resize::limit_resize(
+                            &before,
+                            &mut updated,
+                            area,
+                            uniform,
+                        );
                     }
                     store_resized(editor, single, updated);
                 }
@@ -2147,6 +2162,11 @@ fn apply_gesture_geometry(
                             scale = scale.about_center(center);
                         }
                     }
+                    if let Some(area) = area {
+                        if let Some(old) = transform_bounds(&originals) {
+                            fraction = scale.limit_to(old, area, uniform);
+                        }
+                    }
                     // 每帧（包括松手）只变换起拖快照。若从页面取回上一帧的线再缩放，
                     // 自由端、拐点与采样点会反复乘以同一个倍率，越拖越远。
                     for mut element in originals {
@@ -2160,10 +2180,18 @@ fn apply_gesture_geometry(
                     }
                 }
             }
-            editor.guides = snap_result.guides;
+            editor.guides = snap_result
+                .guides
+                .into_iter()
+                .filter(|g| match g.axis {
+                    snap::Axis::X => fraction.x == 1.,
+                    snap::Axis::Y => fraction.y == 1.,
+                })
+                .collect();
             editor.dirty = true;
         }
         Gesture::Rotate {
+            area,
             center,
             originals,
             start_angle,
@@ -2172,8 +2200,26 @@ fn apply_gesture_geometry(
             if modifiers.shift {
                 angle = (angle / ROTATE_STEP).round() * ROTATE_STEP;
             }
-            for original in &originals {
-                store_element(editor, ops::rotate_element(original, center, angle));
+            let rotated: Vec<_> = originals
+                .iter()
+                .map(|e| ops::rotate_element(e, center, angle))
+                .collect();
+            let correction = match area {
+                Some(area) => match (transform_bounds(&originals), transform_bounds(&rotated)) {
+                    (Some(old), Some(new)) => {
+                        ops::transform_shift(old, new, area, originals.iter())
+                    }
+                    _ => Some(Point::ZERO),
+                },
+                None => Some(Point::ZERO),
+            };
+            for (before, after) in originals.into_iter().zip(rotated) {
+                let updated = match correction {
+                    None => before,
+                    Some(p) if p != Point::ZERO => ops::move_element(&after, p.x, p.y),
+                    _ => after,
+                };
+                store_element(editor, updated);
             }
             editor.guides.clear();
             editor.dirty = true;
@@ -2402,6 +2448,14 @@ fn stationary_bounds<'a>(editor: &'a Editor, moving: &[Element]) -> std::borrow:
         })
         .collect::<Vec<_>>()
         .into()
+}
+
+fn transform_bounds(elements: &[Element]) -> Option<Bounds> {
+    elements
+        .iter()
+        .filter(|e| !matches!(e, Element::Connector(_)))
+        .map(|e| element_bounds(e.base()))
+        .reduce(Bounds::union)
 }
 
 fn store_resized(editor: &mut Editor, original: &Element, updated: ElementBase) {
@@ -4119,7 +4173,10 @@ mod tests {
         .unwrap();
         let linked = only_element(&state);
         let start = GestureBeginRequest {
-            kind: GestureKind::Resize { handle: Handle::S },
+            kind: GestureKind::Resize {
+                handle: Handle::S,
+                target: None,
+            },
             x: 150.,
             y: 158.,
             zoom: 1.,
@@ -4147,6 +4204,71 @@ mod tests {
     }
 
     #[test]
+    fn fixed_page_resize_preserves_the_anchor_and_returns_from_the_edge() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        state.editor.as_mut().unwrap().doc.pages[0].auto_expand = false;
+        let before = only_element(&state);
+        begin(
+            &mut state,
+            GestureKind::Resize {
+                handle: Handle::W,
+                target: None,
+            },
+            100.,
+            125.,
+        );
+        let update = |x| GesturePoint {
+            snap: Some(false),
+            ..at(x, 125.)
+        };
+        handle_gesture_update(&mut state, update(-80.)).unwrap();
+        let b = only_element(&state);
+        assert_eq!((b.base().x, b.base().width), (0., 200.));
+        handle_gesture_update(&mut state, update(40.)).unwrap();
+        assert_eq!(only_element(&state).base().width, 160.);
+        handle_gesture_end(&mut state, update(-120.)).unwrap();
+        assert_eq!(only_element(&state), b);
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(only_element(&state), before);
+    }
+
+    #[test]
+    fn fixed_page_center_resize_preserves_ratio_and_honors_margins() {
+        let mut state = EngineState::in_memory();
+        doc_with_rect(&mut state);
+        let target = crate::engine::dto::ArrangeTarget::PageMarginsMm {
+            left: 25.4,
+            right: 10.,
+            top: 10.,
+            bottom: 10.,
+        };
+        begin(
+            &mut state,
+            GestureKind::Resize {
+                handle: Handle::E,
+                target: Some(target),
+            },
+            200.,
+            125.,
+        );
+        handle_gesture_end(
+            &mut state,
+            GesturePoint {
+                shift: true,
+                alt: Some(true),
+                ..at(550., 125.)
+            },
+        )
+        .unwrap();
+        let element = only_element(&state);
+        let b = element.base();
+        assert!((b.x - 72.).abs() < 1e-6 && (b.width - 156.).abs() < 1e-6);
+        assert!((b.height - 78.).abs() < 1e-6);
+        assert_eq!(element_center(b), Point::new(150., 125.));
+    }
+
+    #[test]
     fn resize_gesture_grows_from_the_fixed_corner() {
         let mut state = EngineState::in_memory();
         doc_with_rect(&mut state);
@@ -4154,7 +4276,10 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Resize { handle: Handle::Se },
+                kind: GestureKind::Resize {
+                    handle: Handle::Se,
+                    target: None,
+                },
                 x: 208.0,
                 y: 158.0,
                 zoom: 1.0,
@@ -4211,7 +4336,10 @@ mod tests {
         let scene = handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Resize { handle: Handle::Se },
+                kind: GestureKind::Resize {
+                    handle: Handle::Se,
+                    target: None,
+                },
                 x: press.x,
                 y: press.y,
                 zoom: 1.0,
@@ -4242,7 +4370,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Rotate,
+                kind: GestureKind::Rotate { target: None },
                 x: 200.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -4273,7 +4401,7 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Rotate,
+                kind: GestureKind::Rotate { target: None },
                 x: 200.0,
                 y: 125.0,
                 zoom: 1.0,
@@ -4694,7 +4822,10 @@ mod tests {
         // 选区框是 (100,100)..(200,201)：按在它的东南手柄上，还没拖
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::Se },
+            GestureKind::Resize {
+                handle: Handle::Se,
+                target: None,
+            },
             200.0,
             201.0,
         );
@@ -4721,7 +4852,10 @@ mod tests {
         // 选区框是 (100,100)..(200,240)：东南角拖到 (300,380)，整组放大一倍
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::Se },
+            GestureKind::Resize {
+                handle: Handle::Se,
+                target: None,
+            },
             200.0,
             240.0,
         );
@@ -4763,7 +4897,7 @@ mod tests {
         )
         .unwrap();
         assert!(!scene.selection.unwrap().rotatable);
-        begin(&mut state, GestureKind::Rotate, 320., 300.);
+        begin(&mut state, GestureKind::Rotate { target: None }, 320., 300.);
         handle_gesture_end(&mut state, at(350., 340.)).unwrap();
         assert_eq!(waypoints_of(&state, &line), [(240., 170.)]);
         select_only(&mut state, &line);
@@ -4801,8 +4935,11 @@ mod tests {
             .unwrap();
             let original = page(&state).elements.clone();
             for kind in [
-                GestureKind::Resize { handle: Handle::Se },
-                GestureKind::Rotate,
+                GestureKind::Resize {
+                    handle: Handle::Se,
+                    target: None,
+                },
+                GestureKind::Rotate { target: None },
             ] {
                 begin(&mut state, kind, 320., 300.);
                 handle_gesture_end(&mut state, at(350., 340.)).unwrap();
@@ -4862,7 +4999,10 @@ mod tests {
         let left = 150.0 - 75.0 * std::f64::consts::SQRT_2 / 2.0;
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::Se },
+            GestureKind::Resize {
+                handle: Handle::Se,
+                target: None,
+            },
             400.0,
             200.0,
         );
@@ -4889,7 +5029,10 @@ mod tests {
         select_only(&mut state, &id);
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::Se },
+            GestureKind::Resize {
+                handle: Handle::Se,
+                target: None,
+            },
             200.0,
             150.0,
         );
@@ -4916,7 +5059,10 @@ mod tests {
         // 右边的手柄在 (200,125)：向右拖 30，按住 Alt——右边到 230、左边镜像到 70
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::E },
+            GestureKind::Resize {
+                handle: Handle::E,
+                target: None,
+            },
             200.0,
             125.0,
         );
@@ -4942,7 +5088,10 @@ mod tests {
         // 它自己的「右边」手柄转到了屏幕下方 (150,175)：按住 Alt 向下拖 20
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::E },
+            GestureKind::Resize {
+                handle: Handle::E,
+                target: None,
+            },
             150.0,
             175.0,
         );
@@ -5457,7 +5606,10 @@ mod tests {
         select_only(&mut state, &id);
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::E },
+            GestureKind::Resize {
+                handle: Handle::E,
+                target: None,
+            },
             200.0,
             125.0,
         );
@@ -6564,7 +6716,10 @@ mod tests {
         // 选区框是 (100,100)..(200,260)：东南角拖到 (300,420)，整组放大一倍
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::Se },
+            GestureKind::Resize {
+                handle: Handle::Se,
+                target: None,
+            },
             200.0,
             260.0,
         );

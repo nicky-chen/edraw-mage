@@ -625,7 +625,10 @@ fn locked_width_blocks_the_east_handle_and_the_width_field_but_height_still_resi
     // 拖东边手柄把宽拉到 148：宽不动
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::E },
+        GestureKind::Resize {
+            handle: Handle::E,
+            target: None,
+        },
         Point::new(208.0, 125.0),
         Point::new(258.0, 125.0),
     );
@@ -636,7 +639,10 @@ fn locked_width_blocks_the_east_handle_and_the_width_field_but_height_still_resi
     // 拖南边手柄把高拉到 100（手柄离元素边 8pt，指针扣掉它才贴到边上）：高照常改
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::S },
+        GestureKind::Resize {
+            handle: Handle::S,
+            target: None,
+        },
         Point::new(150.0, 158.0),
         Point::new(150.0, 208.0),
     );
@@ -647,7 +653,10 @@ fn locked_width_blocks_the_east_handle_and_the_width_field_but_height_still_resi
     // 拖东南角：只有高跟着指针（左上角不动）
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::Se },
+        GestureKind::Resize {
+            handle: Handle::Se,
+            target: None,
+        },
         Point::new(208.0, 208.0),
         Point::new(258.0, 258.0),
     );
@@ -703,7 +712,10 @@ fn locked_height_blocks_the_south_handle_and_the_height_field_but_width_still_re
     protect(&mut state, ProtectionAspect::Height, true);
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::S },
+        GestureKind::Resize {
+            handle: Handle::S,
+            target: None,
+        },
         Point::new(150.0, 158.0),
         Point::new(150.0, 258.0),
     );
@@ -713,7 +725,10 @@ fn locked_height_blocks_the_south_handle_and_the_height_field_but_width_still_re
     );
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::E },
+        GestureKind::Resize {
+            handle: Handle::E,
+            target: None,
+        },
         Point::new(208.0, 125.0),
         Point::new(258.0, 125.0),
     );
@@ -745,7 +760,10 @@ fn locked_aspect_ratio_forces_proportional_scaling() {
     // 拖东边手柄把宽拉到 200：高按比例到 100（等同于一直按着 Shift）
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::E },
+        GestureKind::Resize {
+            handle: Handle::E,
+            target: None,
+        },
         Point::new(208.0, 125.0),
         Point::new(308.0, 125.0),
     );
@@ -792,7 +810,10 @@ fn resizing_a_mixed_lock_selection_uses_the_entire_handle_frame() {
     arrange(&mut state, ArrangeAction::Lock);
     select(&mut state, &[&a, &b]);
     let before = depth(&state);
-    let kind = GestureKind::Resize { handle: Handle::E };
+    let kind = GestureKind::Resize {
+        handle: Handle::E,
+        target: None,
+    };
     let start = Point::new(400., 125.);
     gesture(&mut state, kind.clone(), start, start);
     assert_eq!(depth(&state), before);
@@ -828,6 +849,7 @@ fn rotated_multiple_selection_with_one_locked_dimension_has_no_resize_handles() 
             &mut state,
             GestureKind::Resize {
                 handle: available[0],
+                target: None,
             },
             Point::new(200., 100.),
             Point::new(180., 70.),
@@ -846,7 +868,10 @@ fn width_and_height_both_locked_leave_nothing_resizable() {
     protect(&mut state, ProtectionAspect::Height, true);
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::Se },
+        GestureKind::Resize {
+            handle: Handle::Se,
+            target: None,
+        },
         Point::new(208.0, 158.0),
         Point::new(358.0, 308.0),
     );
@@ -1023,7 +1048,7 @@ fn locked_rotation_blocks_the_handle_the_menu_and_the_angle_field() {
     // 旋转手柄：没有手势
     gesture(
         &mut state,
-        GestureKind::Rotate,
+        GestureKind::Rotate { target: None },
         Point::new(150.0, 76.0),
         Point::new(210.0, 125.0),
     );
@@ -1937,7 +1962,10 @@ fn a_group_is_a_unit_no_member_moves_on_a_protected_axis() {
     let anchor = Point::new(frame.max_x + 8.0, frame.max_y + 8.0);
     gesture(
         &mut state,
-        GestureKind::Resize { handle: Handle::Se },
+        GestureKind::Resize {
+            handle: Handle::Se,
+            target: None,
+        },
         anchor,
         Point::new(anchor.x + 100.0, anchor.y + 50.0),
     );

@@ -1146,7 +1146,10 @@ mod tests {
         // 固定的西北角 (110,77.5) 不动
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::Se },
+            GestureKind::Resize {
+                handle: Handle::Se,
+                target: None,
+            },
             410.0,
             302.5,
         );
@@ -1163,7 +1166,10 @@ mod tests {
         // 不按 Shift 拉右边的手柄：只拉宽，高不变
         begin(
             &mut state,
-            GestureKind::Resize { handle: Handle::E },
+            GestureKind::Resize {
+                handle: Handle::E,
+                target: None,
+            },
             510.0,
             227.5,
         );
@@ -1171,7 +1177,12 @@ mod tests {
         assert_geometry(&state, &id, 110.0, 77.5, 450.0, 300.0);
 
         // 旋转手柄：从中心正右方拖到正下方，顺时针 90°；中心 (335,227.5) 不动
-        begin(&mut state, GestureKind::Rotate, 435.0, 227.5);
+        begin(
+            &mut state,
+            GestureKind::Rotate { target: None },
+            435.0,
+            227.5,
+        );
         handle_gesture_end(&mut state, at(335.0, 327.5)).expect("收尾");
         let (x, y, w, h, rotation) = geometry(&state, &id);
         assert_close(rotation, 90.0);

@@ -115,6 +115,7 @@ pub enum Gesture {
     /// `grab_offset` 是按下时指针相对「手柄对应的选区角 / 边中点」的偏移：手柄画在选区
     /// 外侧，缩放按「指针 − 偏移」贴回，按住手柄不动就不会改动尺寸。
     Resize {
+        area: Option<Bounds>,
         handle: Handle,
         limits: crate::engine::geom::resize::ResizeLimits,
         originals: Vec<Element>,
@@ -123,6 +124,7 @@ pub enum Gesture {
     },
     /// 绕选区中心旋转（Shift = 15° 步进）。
     Rotate {
+        area: Option<Bounds>,
         center: Point,
         originals: Vec<Element>,
         start_angle: f64,

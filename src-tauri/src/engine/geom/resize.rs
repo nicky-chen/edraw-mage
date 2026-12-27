@@ -5,7 +5,9 @@
 //! 仍沿自己的边伸缩，固定点严格不动。
 
 use super::handles::Handle;
-use super::{element_center, rotate_point, rotate_vector, union_bounds, Point};
+use super::{
+    element_bounds, element_center, rotate_point, rotate_vector, union_bounds, Bounds, Point,
+};
 use crate::engine::model::{Element, ElementBase};
 use crate::engine::protection::ProtectionAspect;
 
@@ -236,6 +238,50 @@ pub(crate) fn resize_element_with_limits(
     }
 }
 
+/// 拖动缩放不能挪动固定角。每一条外沿都随倍率线性移动，求它在触边前
+/// 能走完的比例。原本已在框外的部分可以退回，但不能继续向外拉。
+fn resize_fraction(old: Bounds, new: Bounds, area: Bounds, uniform: bool) -> Point {
+    let b = area.union(old);
+    let fraction = |start: f64, end: f64, limit: f64| {
+        if end > limit + 1e-9 {
+            ((limit - start) / (end - start)).clamp(0., 1.)
+        } else {
+            1.
+        }
+    };
+    let x = fraction(-old.min_x, -new.min_x, -b.min_x).min(fraction(old.max_x, new.max_x, b.max_x));
+    let y = fraction(-old.min_y, -new.min_y, -b.min_y).min(fraction(old.max_y, new.max_y, b.max_y));
+    if uniform {
+        Point::new(x.min(y), x.min(y))
+    } else {
+        Point::new(x, y)
+    }
+}
+
+/// 旋转后两个局部轴会同时影响纸面外接框，按同一进度收回，保持固定点不动。
+pub(crate) fn limit_resize(
+    before: &ElementBase,
+    after: &mut ElementBase,
+    area: Bounds,
+    uniform: bool,
+) -> Point {
+    let fraction = resize_fraction(
+        element_bounds(before),
+        element_bounds(after),
+        area,
+        uniform || !axis_aligned(before.rotation),
+    );
+    if fraction.x < 1. {
+        after.x = before.x + fraction.x * (after.x - before.x);
+        after.width = before.width + fraction.x * (after.width - before.width);
+    }
+    if fraction.y < 1. {
+        after.y = before.y + fraction.y * (after.y - before.y);
+        after.height = before.height + fraction.y * (after.height - before.height);
+    }
+    fraction
+}
+
 /// 一组元素缩放用的映射：固定点 `anchor` 不动，其余点相对它在横 / 纵方向分别乘 `sx` / `sy`。
 /// 形状与文本按它改中心与尺寸；连接线的自由端点与拐点按它改坐标，和图形一起缩放。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -246,6 +292,20 @@ pub struct GroupScale {
 }
 
 impl GroupScale {
+    pub(crate) fn limit_to(&mut self, old: Bounds, area: Bounds, uniform: bool) -> Point {
+        let start = self.apply(Point::new(old.min_x, old.min_y));
+        let end = self.apply(Point::new(old.max_x, old.max_y));
+        let new = Bounds::from_rect(start.x, start.y, end.x - start.x, end.y - start.y);
+        let fraction = resize_fraction(old, new, area, uniform);
+        if fraction.x < 1. {
+            self.sx = 1. + fraction.x * (self.sx - 1.);
+        }
+        if fraction.y < 1. {
+            self.sy = 1. + fraction.y * (self.sy - 1.);
+        }
+        fraction
+    }
+
     /// 映射一个文档坐标的点。
     pub fn apply(&self, point: Point) -> Point {
         Point::new(

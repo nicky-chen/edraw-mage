@@ -29,7 +29,7 @@ pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
             }
         }
         GestureKind::Resize { .. } => HistoryKind::Resize,
-        GestureKind::Rotate => HistoryKind::Rotate,
+        GestureKind::Rotate { .. } => HistoryKind::Rotate,
         GestureKind::Marquee { .. } | GestureKind::Lasso { .. } => HistoryKind::Edit,
         GestureKind::Connect { .. } => HistoryKind::ConnectorInsert,
         GestureKind::Endpoint { .. } => HistoryKind::ConnectorEndpoint,
@@ -862,14 +862,17 @@ mod tests {
         select(&mut state, &[&b]);
         gesture(
             &mut state,
-            GestureKind::Resize { handle: Handle::Se },
+            GestureKind::Resize {
+                handle: Handle::Se,
+                target: None,
+            },
             &[(400.0, 150.0), (430.0, 180.0)],
             None,
         );
         assert_eq!(last_step(&mut state), (Resize, 1));
         gesture(
             &mut state,
-            GestureKind::Rotate,
+            GestureKind::Rotate { target: None },
             &[(350.0, 20.0), (430.0, 75.0)],
             None,
         );

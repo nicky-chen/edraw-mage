@@ -7,7 +7,7 @@ import type { Handle } from "./Handle";
 /**
  * 手势种类（`gesture_begin`）。
  */
-export type GestureKind = { "kind": "move", target?: ArrangeTarget, } | { "kind": "resize", handle: Handle, } | { "kind": "rotate" } | { "kind": "marquee", 
+export type GestureKind = { "kind": "move", target?: ArrangeTarget, } | { "kind": "resize", handle: Handle, target?: ArrangeTarget, } | { "kind": "rotate", target?: ArrangeTarget, } | { "kind": "marquee", 
 /**
  * 嵌套选择：框到组成员只选成员，不扩成整组。不给按默认。
  */

@@ -1997,6 +1997,29 @@ pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
     axes
 }
 
+/// 返回贴回边界所需的最小平移。放不下或遇到位置保护时保持原状。
+pub(crate) fn transform_shift<'a>(
+    old: Bounds,
+    new: Bounds,
+    area: Bounds,
+    mut items: impl Iterator<Item = &'a Element>,
+) -> Option<Point> {
+    let allowed = area.union(old);
+    if allowed.contains(new) {
+        return Some(Point::ZERO);
+    }
+    let dx = (allowed.min_x - new.min_x).max(0.) + (allowed.max_x - new.max_x).min(0.);
+    let dy = (allowed.min_y - new.min_y).max(0.) + (allowed.max_y - new.max_y).min(0.);
+    const EPS: f64 = 1e-8;
+    let blocked = new.width() > allowed.width() + EPS
+        || new.height() > allowed.height() + EPS
+        || items.any(|e| {
+            (dx.abs() > EPS && e.base().protects(ProtectionAspect::X))
+                || (dy.abs() > EPS && e.base().protects(ProtectionAspect::Y))
+        });
+    (!blocked).then_some(Point::new(dx, dy))
+}
+
 /// 调整宽高、角度时保留请求值，只有越界才平移。整组选区旋转共用一个位移，
 /// 单独输入尺寸和角度时每个组（包括整表）独立处理，不挪动其它图形。
 pub(crate) fn constrain_transform(change: &mut ChangeSet, area: Bounds, together: bool) {
@@ -2029,26 +2052,21 @@ pub(crate) fn constrain_transform(change: &mut ChangeSet, area: Bounds, together
         let (Some(old), Some(new)) = (bounds(true), bounds(false)) else {
             continue;
         };
-        // 旧图已在边界外时，只阻止继续向外扩张，不能因修改另一轴而跳位。
-        let allowed = area.union(old);
-        if allowed.contains(new) {
+        let correction = transform_shift(
+            old,
+            new,
+            area,
+            unit.iter().filter_map(|c| c.before.as_ref()),
+        );
+        if correction == Some(Point::ZERO) {
             continue;
         }
-        let dx = (allowed.min_x - new.min_x).max(0.) + (allowed.max_x - new.max_x).min(0.);
-        let dy = (allowed.min_y - new.min_y).max(0.) + (allowed.max_y - new.max_y).min(0.);
-        const EPS: f64 = 1e-8;
-        let blocked = new.width() > allowed.width() + EPS
-            || new.height() > allowed.height() + EPS
-            || unit.iter().any(|c| {
-                c.before.as_ref().is_some_and(|e| {
-                    (dx.abs() > EPS && e.base().protects(ProtectionAspect::X))
-                        || (dy.abs() > EPS && e.base().protects(ProtectionAspect::Y))
-                })
-            });
         for entry in unit {
-            if blocked {
+            let Some(Point { x: dx, y: dy }) = correction else {
                 entry.after.clone_from(&entry.before);
-            } else if let Some(e) = &mut entry.after {
+                continue;
+            };
+            if let Some(e) = &mut entry.after {
                 // 自由端点和手工路线跟随同一位移。自动线只需按绑定的节点重算。
                 if bound_nodes(e).is_some()
                     && matches!(e, Element::Connector(c)

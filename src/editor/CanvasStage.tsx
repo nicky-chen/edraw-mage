@@ -1741,11 +1741,13 @@ export function CanvasStage({
     }
     setGestureAlt(current.alt);
     setMeasuring(pending.gesture.kind);
-    const target = moving ? movementTarget(view, scene?.page.auto_expand) : undefined;
+    const gesture = pending.gesture;
+    const bounded = gesture.kind === "move" || gesture.kind === "resize" || gesture.kind === "rotate";
+    const target = bounded ? movementTarget(view, scene?.page.auto_expand) : undefined;
     // 起手请求还在路上时，首帧也不能越过内框。收到指针范围后再追上最新采样。
-    if (target !== undefined) previewable.current = false;
+    if (moving && target !== undefined) previewable.current = false;
     const begun = await session.begin(
-      pending.gesture.kind === "move" ? { ...pending.gesture, target } : pending.gesture,
+      bounded ? { ...gesture, target } : gesture,
       pending.press.x,
       pending.press.y,
       zoom,

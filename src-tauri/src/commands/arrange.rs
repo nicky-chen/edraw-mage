@@ -539,11 +539,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
             );
         let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
         if transform {
-            let target = req
-                .transform_target
-                .filter(|target| *target != ArrangeTarget::Selection)
-                .or_else(|| (!page.auto_expand).then_some(ArrangeTarget::Page));
-            if let Some(area) = arrangement_page_bounds(page, target.unwrap_or_default())? {
+            if let Some(area) = transform_area(page, req.transform_target)? {
                 ops::constrain_transform(&mut change, area, rotate_together);
             }
         }
@@ -788,6 +784,16 @@ pub(super) fn arrangement_page_bounds(
         (page.size.width - (left + right) * PT_PER_MM).max(0.0),
         (page.size.height - (top + bottom) * PT_PER_MM).max(0.0),
     )))
+}
+
+pub(super) fn transform_area(
+    page: &Page,
+    target: Option<ArrangeTarget>,
+) -> AppResult<Option<Bounds>> {
+    let target = target
+        .filter(|t| *t != ArrangeTarget::Selection)
+        .or_else(|| (!page.auto_expand).then_some(ArrangeTarget::Page));
+    arrangement_page_bounds(page, target.unwrap_or_default())
 }
 
 /// 算出排列操作的变更；第二个返回值是撤销合并键（连续微调并成一步）。

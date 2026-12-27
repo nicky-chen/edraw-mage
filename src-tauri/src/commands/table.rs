@@ -707,7 +707,10 @@ mod tests {
         handle_gesture_begin(
             &mut state,
             GestureBeginRequest {
-                kind: GestureKind::Resize { handle: Handle::E },
+                kind: GestureKind::Resize {
+                    handle: Handle::E,
+                    target: None,
+                },
                 x: before.x + 150.,
                 y: before.y + 36.,
                 zoom: 1.,
@@ -884,9 +887,10 @@ mod tests {
         let cell = select(&mut state);
         assert!(!cell.resizable && !cell.rotatable);
         for kind in [
-            GestureKind::Rotate,
+            GestureKind::Rotate { target: None },
             GestureKind::Resize {
                 handle: crate::engine::geom::handles::Handle::Se,
+                target: None,
             },
         ] {
             let scene = handle_gesture_begin(
