@@ -4,7 +4,7 @@ import { ARRANGE_COMMANDS, arrangeShortcut, canArrange } from "./arrangeCommands
 import { monoEnd, SHORTCUTS } from "./styleOptions";
 import { styleSelection } from "./styleSelection";
 import { selectionTextStyles } from "./editorActions";
-import { canMeasure, canMatch, sizeFocus, editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
+import { movableUnits, canMeasure, canMatch, sizeFocus, editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps } from "./selectionCaps";
 import type { RenderItem } from "./types/bindings/RenderItem";
 import type { SceneDto } from "./types/bindings/SceneDto";
 
@@ -107,6 +107,18 @@ export const sceneOf = (items: RenderItem[], ids: string[] = items.map((item) =>
   }) as unknown as SceneDto;
 
 describe("selectionCaps · 选择集里有什么", () => {
+  it("成员锁住横轴时，位置和排列共用限制，不改容器自身保护与旋转", () => {
+    const scene = sceneOf([shape({ id: "outer", shape: "container" })]);
+    scene.selection!.container_locks = [["outer", true, false]];
+    const caps = selectionCaps(scene);
+    expect(canMeasure(caps, "x", false)).toBe(false);
+    expect(canMeasure(caps, "y", false)).toBe(true);
+    expect(movableUnits(caps, "x")).toBe(0);
+    expect(movableUnits(caps, "y")).toBe(1);
+    expect(movableUnits(caps, "rotation")).toBe(1);
+    expect(caps.focus?.protection?.x).toBeFalsy();
+  });
+
   it("没选中：全是 0，回显对象为 null", () => {
     const caps = selectionCaps(sceneOf([shape()], []));
     expect(caps.count).toBe(0);

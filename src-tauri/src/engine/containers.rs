@@ -35,11 +35,14 @@ fn frame(e: &Element) -> bool {
 }
 
 fn eligible(page: &Page, e: &Element) -> bool {
+    !e.base().protection.x && !e.base().protection.y && can_follow(page, e)
+}
+
+// 新绑定仍要求两个轴都可移动。已有成员后来锁了一个轴，另一轴仍须随框移动。
+fn can_follow(page: &Page, e: &Element) -> bool {
     let b = e.base();
     b.group_id.is_none()
         && !b.protection.select
-        && !b.protection.x
-        && !b.protection.y
         && b.timeline.is_none()
         && !layers::is_hidden(page, e)
         && !layers::is_locked(page, e)
@@ -76,7 +79,7 @@ pub(crate) fn options(page: &Page, selected: &[&Element]) -> (Option<u32>, Optio
     let count = page
         .elements
         .iter()
-        .filter(|item| direct(e, item) && eligible(page, item))
+        .filter(|item| direct(e, item) && can_follow(page, item))
         .count();
     (Some(count as u32), detach)
 }
@@ -113,7 +116,7 @@ pub(crate) fn edit(
         for e in page
             .elements
             .iter()
-            .filter(|e| direct(root, e) && eligible(page, e))
+            .filter(|e| direct(root, e) && can_follow(page, e))
         {
             let mut copy = e.clone();
             base_mut(&mut copy).container_id = None;
@@ -179,7 +182,7 @@ pub(crate) fn edit(
 pub(crate) fn with_contents(page: &Page, selected: Vec<Element>) -> Vec<Element> {
     let mut queue: Vec<_> = selected
         .iter()
-        .filter(|e| frame(e) && eligible(page, e))
+        .filter(|e| frame(e) && can_follow(page, e))
         .collect();
     if queue.is_empty() {
         return selected;
@@ -197,7 +200,7 @@ pub(crate) fn with_contents(page: &Page, selected: Vec<Element>) -> Vec<Element>
             .remove(parent.base().id.as_str())
             .unwrap_or_default()
         {
-            if !direct(parent, child) || !eligible(page, child) {
+            if !direct(parent, child) || !can_follow(page, child) {
                 continue;
             }
             bound.insert(parent.base().id.as_str(), &parent.base().layer_id);
@@ -237,6 +240,108 @@ pub(crate) fn with_contents(page: &Page, selected: Vec<Element>) -> Vec<Element>
         .collect()
 }
 
+/// 只沿本次实际参与的同层绑定传递位置保护。单选成员时没有父框，仍独立移动。
+/// 用连通分量合并两轴，嵌套顺序不依赖绘制顺序，异常循环也不会递归。
+pub(super) fn constrain_axes(elements: &[Element], axes: &mut [[bool; 2]]) {
+    if !axes.iter().any(|allowed| *allowed != [true; 2]) || !elements.iter().any(frame) {
+        return;
+    }
+    let parents: HashMap<_, _> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| frame(e) && e.base().group_id.is_none())
+        .map(|(i, e)| (e.base().id.as_str(), i))
+        .collect();
+    let mut edges = vec![Vec::new(); elements.len()];
+    for (i, e) in elements.iter().enumerate() {
+        let Some(&parent) = e
+            .base()
+            .container_id
+            .as_deref()
+            .and_then(|id| parents.get(id))
+        else {
+            continue;
+        };
+        if e.base().group_id.is_none() && direct(&elements[parent], e) {
+            edges[parent].push(i);
+            edges[i].push(parent);
+        }
+    }
+    let mut seen = vec![false; elements.len()];
+    let mut block = Vec::new();
+    for root in parents.into_values() {
+        if seen[root] {
+            continue;
+        }
+        let mut allowed = [true; 2];
+        block.clear();
+        block.push(root);
+        seen[root] = true;
+        let mut cursor = 0;
+        while cursor < block.len() {
+            let i = block[cursor];
+            cursor += 1;
+            allowed[0] &= axes[i][0];
+            allowed[1] &= axes[i][1];
+            for &next in &edges[i] {
+                if !seen[next] {
+                    seen[next] = true;
+                    block.push(next);
+                }
+            }
+        }
+        for &i in &block {
+            axes[i] = allowed;
+        }
+    }
+}
+
+/// 位置输入和排列只接收原选区，按拖动规则补齐隐式成员后再映射回原顺序。
+pub(crate) fn selection_axes(page: &Page, selected: &[Element]) -> Vec<[bool; 2]> {
+    if !selected.iter().any(frame)
+        || !page
+            .elements
+            .iter()
+            .any(|e| e.base().protection.x || e.base().protection.y)
+    {
+        return ops::movement_axes(selected);
+    }
+    let expanded = with_contents(page, selected.to_vec());
+    let allowed: HashMap<_, _> = expanded
+        .iter()
+        .zip(ops::movement_axes(&expanded))
+        .map(|(e, axes)| (e.base().id.as_str(), axes))
+        .collect();
+    selected
+        .iter()
+        .map(|e| {
+            allowed
+                .get(e.base().id.as_str())
+                .copied()
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+pub(crate) fn inherited_locks(
+    page: &Page,
+    selected: &[Element],
+) -> Option<Vec<(String, bool, bool)>> {
+    if !selected.iter().any(frame) {
+        return None;
+    }
+    let blocked: Vec<_> = selected
+        .iter()
+        .zip(selection_axes(page, selected))
+        .filter_map(|(e, [x, y])| {
+            let b = e.base();
+            let (x, y) = (!x && !b.protection.x, !y && !b.protection.y);
+            (x || y).then(|| (b.id.clone(), x, y))
+        })
+        .collect();
+    (!blocked.is_empty()).then_some(blocked)
+}
+
 /// 让框内已绑定内容随框平移。只有选中容器才展开，子项单独选中仍可独立排列。
 /// 复用拖动的成员规则，内部线跟随同一个根，跨容器的线仍由端口重新解析。
 pub(super) fn translation_units(
@@ -260,7 +365,7 @@ pub(super) fn translation_units(
     let roots: Vec<_> = page
         .elements
         .iter()
-        .filter(|e| slots.contains_key(&e.base().id) && frame(e) && eligible(page, e))
+        .filter(|e| slots.contains_key(&e.base().id) && frame(e) && can_follow(page, e))
         .cloned()
         .collect();
     if roots.is_empty() {
@@ -690,6 +795,56 @@ mod tests {
             .iter()
             .all(|e| e.base().container_id.is_none()));
         delete.invert().apply(&mut doc).unwrap();
+        assert_eq!(doc.pages[0], page);
+    }
+
+    #[test]
+    fn existing_members_share_axis_locks_only_while_moving_together() {
+        for guard in [0, 2] {
+            let mut doc = sample();
+            bind(&mut doc);
+            base_mut(&mut doc.pages[0].elements[guard]).protection.x = true;
+            let page = doc.pages[0].clone();
+            let outer = &page.elements[..1];
+            assert_eq!(selection_axes(&page, outer), [[false, true]]);
+            assert_eq!(
+                inherited_locks(&page, outer),
+                (guard == 2).then(|| vec![("outer".into(), true, false)])
+            );
+            let tree = with_contents(&page, outer.to_vec());
+            assert_eq!(ops::translation_axes(&tree), [[false, true]; 4]);
+            assert_eq!(selection_axes(&page, &page.elements[3..4]), [[true, true]]);
+            let change =
+                ops::position_elements(&page, &["outer"], Some(275.), Some(250.), true, None, None);
+            change.apply(&mut doc).unwrap();
+            for (i, e) in doc.pages[0].elements.iter().enumerate() {
+                let old = page.elements[i].base();
+                assert_eq!(e.base().x, old.x);
+                assert_eq!(e.base().y, old.y + if i < 4 { 50. } else { 0. });
+            }
+            change.invert().apply(&mut doc).unwrap();
+            assert_eq!(doc.pages[0], page);
+        }
+    }
+
+    #[test]
+    fn release_includes_members_protected_after_binding() {
+        let mut doc = sample();
+        bind(&mut doc);
+        base_mut(&mut doc.pages[0].elements[2]).protection.y = true;
+        let page = doc.pages[0].clone();
+        let inner = &page.elements[1];
+        assert_eq!(options(&page, &[inner]).0, Some(1));
+        assert_eq!(selection_axes(&page, &page.elements[..1]), [[true, false]]);
+        let change = edit(&page, &["inner".into()], &ArrangeAction::ReleaseContents).unwrap();
+        change.apply(&mut doc).unwrap();
+        let leaf = doc.pages[0].elements[2].base();
+        assert!(leaf.container_id.is_none() && leaf.protection.y);
+        assert_eq!(
+            selection_axes(&doc.pages[0], &page.elements[..1]),
+            [[true, true]]
+        );
+        change.invert().apply(&mut doc).unwrap();
         assert_eq!(doc.pages[0], page);
     }
 

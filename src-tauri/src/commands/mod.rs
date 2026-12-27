@@ -763,6 +763,11 @@ fn scene_frame(
             .collect();
         locked_layers.dedup();
         Some(SelectionBox {
+            container_locks: if editor.gesture.is_none() {
+                crate::engine::containers::inherited_locks(page, &movable)
+            } else {
+                None
+            },
             move_pointer: match &editor.gesture {
                 Some(Gesture::Move { limits, anchor, .. }) => limits.map(|b| b.translate(*anchor)),
                 _ => None,
@@ -792,9 +797,9 @@ fn scene_frame(
                     })
                     .cloned()
                     .collect();
-                ops::position_center(&expanded, None)
+                ops::position_center(page, &expanded, None)
             } else if reference.is_some() || (editor.gesture.is_none() && selected.len() > 1) {
-                ops::position_center(&movable, reference)
+                ops::position_center(page, &movable, reference)
             } else {
                 None
             },

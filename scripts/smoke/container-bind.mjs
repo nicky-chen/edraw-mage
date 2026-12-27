@@ -98,7 +98,10 @@ try {
     assert.equal(bound.selection.bound_members, 2);
     assert.equal(bound.history.undo.length, before.history.undo.length + 1);
     // 实际执行页面对齐，框内两层成员和手动分开的内部线保持局部形状，跨框线只移动一端。
-    await p.locator('[data-ribbon-tab="home"]').getByRole("button", {name:"对齐", exact:true}).click();
+    await p
+      .locator('[data-ribbon-tab="home"]')
+      .getByRole("button", { name: "对齐", exact: true })
+      .click();
     const aligned = await fire("arrange", () => item("左对齐").click());
     const dxAlign = get(aligned, outer).x - get(bound, outer).x;
     assert(dxAlign < -1);
@@ -114,6 +117,84 @@ try {
     const undoAlign = await undo();
     assert.deepEqual(undoAlign.items, bound.items);
     assert.deepEqual(undoAlign.selection.ids, [outer]);
+    // 水平位置保护不能让外框在垂直移动时丢下成员，也不能让成员在锁定轴上单独跑掉。
+    const lockX = async () => {
+      await p
+        .locator('[data-ribbon-tab="home"]')
+        .getByRole("button", { name: "锁定：更多选项", exact: true })
+        .click();
+      const on = await fire("arrange", () =>
+        p.getByRole("menuitemcheckbox", { name: "锁定水平位置", exact: true }).click(),
+      );
+      await p.keyboard.press("Escape");
+      await p.locator("[data-canvas-viewport]").focus();
+      return on;
+    };
+    const dragOuter = async () => {
+      await p.mouse.move(...(await xy(-185, -120)));
+      await p.mouse.down();
+      const started = p.waitForResponse((r) => r.url().endsWith("/ipc/gesture_begin"));
+      await p.mouse.move(...(await xy(-157, -86)), { steps: 6 });
+      await started;
+      await fire("gesture_end", () => p.mouse.up());
+      return call("scene_get", { zoom: 1 });
+    };
+    const verticalStep = (guarded, moved) => {
+      const offset = get(moved, outer).y - get(guarded, outer).y;
+      for (const id of [outer, inner, leaf, peer, ...wires]) {
+        close(get(moved, id).y - get(guarded, id).y, offset);
+        close(get(moved, id).x, get(guarded, id).x);
+      }
+      for (const id of wires) assert.equal(get(moved, id).path, get(guarded, id).path);
+      assert.deepEqual(get(moved, external), get(guarded, external));
+      assert.equal(moved.history.undo.length, guarded.history.undo.length + 1);
+      return offset;
+    };
+    const checkProtected = async (guarded) => {
+      const still = await key("Shift+ArrowRight", "arrange");
+      assert.deepEqual(still.items, guarded.items);
+      assert.deepEqual(still.history, guarded.history);
+      const down = await key("Shift+ArrowDown", "arrange");
+      assert(verticalStep(guarded, down) > 0);
+      assert.deepEqual((await undo()).items, guarded.items);
+      assert.deepEqual((await key(mod + "+Shift+z", "redo")).items, down.items);
+      assert.deepEqual((await undo()).items, guarded.items);
+    };
+    await checkProtected(await lockX());
+    assert.deepEqual((await undo()).items, bound.items);
+    await clear();
+    await p.mouse.click(...(await xy(-90, 14)));
+    await lockX();
+    await clear();
+    await p.mouse.click(...(await xy(-185, -120)));
+    await p.locator("[data-selection]").first().waitFor();
+    const guarded = await call("scene_get", { zoom: 1 });
+    assert.deepEqual(guarded.selection.ids, [outer]);
+    await checkProtected(guarded);
+    assert(verticalStep(guarded, await dragOuter()) > 20);
+    assert.deepEqual((await undo()).items, guarded.items);
+    await p
+      .locator('[data-ribbon-tab="home"]')
+      .getByRole("button", { name: "对齐", exact: true })
+      .click();
+    assert(await item("左对齐").isDisabled());
+    const top = await fire("arrange", () => item("上对齐").click());
+    assert(verticalStep(guarded, top) < -1);
+    await p.locator("[data-canvas-viewport]").focus();
+    assert.deepEqual((await undo()).items, guarded.items);
+    await p
+      .locator('[data-ribbon-tab="home"]')
+      .getByRole("button", { name: "大小", exact: true })
+      .click();
+    const panel = p.getByRole("menu", { name: "大小", exact: true });
+    assert(await panel.getByRole("textbox", { name: "X", exact: true }).isDisabled());
+    assert(await panel.getByRole("textbox", { name: "Y", exact: true }).isEnabled());
+    await p.keyboard.press("Escape");
+    await p.locator("[data-canvas-viewport]").focus();
+    assert.deepEqual((await undo()).items, bound.items);
+    await clear();
+    await p.mouse.click(...(await xy(-185, -120)));
+    await p.locator("[data-selection]").first().waitFor();
     const step = await key("ArrowRight", "arrange");
     const delta = get(step, outer).x - get(before, outer).x;
     assert(delta > 0);
@@ -176,13 +257,7 @@ try {
     }
     await p.getByRole("tab", { name: labels.tabs.home, exact: true }).click();
     await p.locator("[data-canvas-viewport]").focus();
-    await p.mouse.move(...(await xy(-185, -120)));
-    await p.mouse.down();
-    const started = p.waitForResponse((r) => r.url().endsWith("/ipc/gesture_begin"));
-    await p.mouse.move(...(await xy(-157, -86)), { steps: 6 });
-    await started;
-    await fire("gesture_end", () => p.mouse.up());
-    const moved = await call("scene_get", { zoom: 1 });
+    const moved = await dragOuter();
     const dx = get(moved, outer).x - get(before, outer).x;
     const dy = get(moved, outer).y - get(before, outer).y;
     assert(dx > 18 && dy > 20);

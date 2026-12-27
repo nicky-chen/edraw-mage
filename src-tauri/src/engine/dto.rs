@@ -453,6 +453,10 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub move_pointer: Option<Bounds>,
+    /// 绑定容器中其他成员造成的额外位置保护，依次为对象、横轴和纵轴。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub container_locks: Option<Vec<(String, bool, bool)>>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。

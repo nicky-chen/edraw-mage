@@ -679,13 +679,17 @@ pub(super) fn group_targets<'a>(page: &'a Page, selection: &[&Element]) -> Group
 }
 
 /// 组内任一成员被保护时整个单元不动。
-fn units_allowing(elements: &[Element], aspect: ProtectionAspect) -> Vec<&str> {
-    let allows = unit_permissions(elements, aspect);
+fn units_allowing<'a>(
+    page: &Page,
+    elements: &'a [Element],
+    aspect: ProtectionAspect,
+) -> Vec<&'a str> {
+    let axis = usize::from(aspect == ProtectionAspect::Y);
     elements
         .iter()
-        .enumerate()
-        .filter(|(index, _)| allows(*index))
-        .map(|(_, element)| element.base().id.as_str())
+        .zip(crate::engine::containers::selection_axes(page, elements))
+        .filter(|(_, axes)| axes[axis])
+        .map(|(element, _)| element.base().id.as_str())
         .collect()
 }
 
@@ -1104,6 +1108,7 @@ fn plan_arrange(
             // 「对齐到哪」。只选了锁定元素、或能动的全被保护：没有可动的东西，是空变更（不报
             // 「至少选中一个元素」）
             let moving = units_allowing(
+                page,
                 &movable,
                 match alignment {
                     ops::Alignment::Left | ops::Alignment::Center | ops::Alignment::Right => {
@@ -1138,6 +1143,7 @@ fn plan_arrange(
         }
         ArrangeAction::SetGap { axis, gap, target } => {
             let ids = units_allowing(
+                page,
                 &movable,
                 match axis {
                     ops::DistributeAxis::Horizontal => ProtectionAspect::X,
@@ -1155,6 +1161,7 @@ fn plan_arrange(
             // 保护清单：位置沿这条轴被锁的单元不跟着分布（留在原处，也不占「中间」的名额）。
             // 不足三个单元（组合算一个）就没有「中间」可言：按钮可点但无事发生，不弹错误、不入撤销栈
             let moving = units_allowing(
+                page,
                 &movable,
                 match axis {
                     crate::engine::ops::DistributeAxis::Horizontal => ProtectionAspect::X,
@@ -1257,7 +1264,7 @@ fn plan_arrange(
                     } => arrangement_page_bounds(page, target)?,
                     _ => None,
                 },
-                ops::position_center(&movable, arrange_reference(editor, &movable)),
+                ops::position_center(page, &movable, arrange_reference(editor, &movable)),
             )
         }
         ArrangeAction::SetRotation { degrees } => {

@@ -35,6 +35,7 @@ export interface SelectionCaps {
   /** 排列单元数：没成组的元素各算一个，一整个组算一个。 */
   unitCount: number;
   arrangeCount?: number;
+  containerLocks?: NonNullable<SceneDto["selection"]>["container_locks"];
   arrangeReference?: RenderItem;
   canReplaceShape?: boolean;
   /** 选中的里有成组的元素（选择集总是扩成整组）。 */
@@ -84,6 +85,7 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
     movableCount,
     unitCount: loose + groups.size,
     arrangeCount: scene?.selection?.arrange_count,
+    containerLocks: scene?.selection?.container_locks,
     arrangeReference: scene?.selection?.arrange_reference
       ? sceneItem(scene.items, scene.selection.arrange_reference)
       : undefined,
@@ -249,11 +251,14 @@ function allowsDimension(item: RenderItem, field: "width" | "height", ratio: boo
 export function movableUnits(caps: SelectionCaps, field: "x" | "y" | "rotation", boxesOnly = false) {
   const groups = new Map<string, boolean>();
   const boxGroups = new Set<string>();
+  const blocked = field === "rotation" || !caps.containerLocks ? undefined : new Set(
+    caps.containerLocks.filter(entry => entry[field === "x" ? 1 : 2]).map(([id]) => id),
+  );
   let count = 0;
   for (const item of caps.items) {
     if (item.locked || item.layer_locked) continue;
     const group = item.group_id;
-    const allowed = !item.protection?.[field];
+    const allowed = !item.protection?.[field] && !blocked?.has(item.id);
     const included = !boxesOnly || item.kind !== "connector";
     if (group) {
       groups.set(group, groups.get(group) !== false && allowed);

@@ -1796,9 +1796,7 @@ struct MovableBounds {
     y: Option<Bounds>,
 }
 
-fn movable_bounds(elements: &[Element]) -> Option<MovableBounds> {
-    let allow_x = unit_permissions(elements, ProtectionAspect::X);
-    let allow_y = unit_permissions(elements, ProtectionAspect::Y);
+fn movable_bounds(elements: &[Element], axes: &[[bool; 2]]) -> Option<MovableBounds> {
     let mut x: Option<Bounds> = None;
     let mut y: Option<Bounds> = None;
     let mut all: Option<Bounds> = None;
@@ -1808,10 +1806,10 @@ fn movable_bounds(elements: &[Element]) -> Option<MovableBounds> {
         }
         let b = element_bounds(element.base());
         all = Some(all.map_or(b, |value| value.union(b)));
-        if allow_x(index) {
+        if axes[index][0] {
             x = Some(x.map_or(b, |value| value.union(b)));
         }
-        if allow_y(index) {
+        if axes[index][1] {
             y = Some(y.map_or(b, |value| value.union(b)));
         }
     }
@@ -1820,21 +1818,25 @@ fn movable_bounds(elements: &[Element]) -> Option<MovableBounds> {
 
 /// 位置输入和回显必须使用同一坐标原点。主图形只锁住一轴时，
 /// 那一轴取其余可移动图形的中心，另一轴仍跟随主图形。
-pub(crate) fn position_center(elements: &[Element], reference: Option<&Element>) -> Option<Point> {
+pub(crate) fn position_center(
+    page: &Page,
+    elements: &[Element],
+    reference: Option<&Element>,
+) -> Option<Point> {
     let primary = reference.map(Element::base);
-    if let Some(base) = primary {
-        if !base.protection.x && !base.protection.y {
-            return Some(element_center(base));
-        }
-    }
-    let MovableBounds { all, x, y } = movable_bounds(elements)?;
+    let axes = super::containers::selection_axes(page, elements);
+    let allowed = primary
+        .and_then(|base| elements.iter().position(|e| e.base().id == base.id))
+        .map(|i| axes[i])
+        .unwrap_or_default();
+    let MovableBounds { all, x, y } = movable_bounds(elements, &axes)?;
     let mut center = primary.map(element_center).unwrap_or_else(|| all.center());
-    if primary.is_none_or(|b| b.protection.x) {
+    if !allowed[0] {
         if let Some(bounds) = x {
             center.x = bounds.center().x;
         }
     }
-    if primary.is_none_or(|b| b.protection.y) {
+    if !allowed[1] {
         if let Some(bounds) = y {
             center.y = bounds.center().y;
         }
@@ -1842,15 +1844,21 @@ pub(crate) fn position_center(elements: &[Element], reference: Option<&Element>)
     Some(center)
 }
 
-/// 拖动、方向键和位置输入共用同一套平移许可。图线混选时，绑定两端的手工
-/// 路线只沿两个节点共同移动的轴平移。只有一端被拖动时由端点解析更新该端，
-/// 不能把整条线的拐点、控制点或采样点也一起拉走。纯线选择仍允许独立脱开。
-pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
+pub(super) fn movement_axes(elements: &[Element]) -> Vec<[bool; 2]> {
     let allow_x = unit_permissions(elements, ProtectionAspect::X);
     let allow_y = unit_permissions(elements, ProtectionAspect::Y);
     let mut axes: Vec<_> = (0..elements.len())
         .map(|i| [allow_x(i), allow_y(i)])
         .collect();
+    super::containers::constrain_axes(elements, &mut axes);
+    axes
+}
+
+/// 拖动、方向键和位置输入共用同一套平移许可。图线混选时，绑定两端的手工
+/// 路线只沿两个节点共同移动的轴平移。只有一端被拖动时由端点解析更新该端，
+/// 不能把整条线的拐点、控制点或采样点也一起拉走。纯线选择仍允许独立脱开。
+pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
+    let mut axes = movement_axes(elements);
     if !elements.iter().any(|e| matches!(e, Element::Connector(_))) {
         return axes;
     }
@@ -1888,7 +1896,7 @@ pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
 
 /// 老图中已经越界的对象允许向内退，不能再向外推，也不会因为按下鼠标突然跳位。
 pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
-    let MovableBounds { x, y, .. } = movable_bounds(elements)?;
+    let MovableBounds { x, y, .. } = movable_bounds(elements, &movement_axes(elements))?;
     Some(Bounds {
         min_x: x.map_or(0., |b| (area.min_x - b.min_x).min(0.)),
         max_x: x.map_or(0., |b| (area.max_x - b.max_x).max(0.)),
