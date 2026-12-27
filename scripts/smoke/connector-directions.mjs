@@ -106,10 +106,10 @@ try {
           // 窄窗口缩短行程，避免触发边缘自动平移，确保两帧使用同一个文档坐标系。
           const initial = await drag(
             '[data-glue="' + index + '"]',
-            width === 1100 ? 56 : 132,
+            width === 1100 ? 40 : 132,
             -2.4,
           );
-          const extended = await drag('[data-endpoint="1"]', width === 1100 ? 28 : 40, 3.3);
+          const extended = await drag('[data-endpoint="1"]', width === 1100 ? 22 : 40, 3.3);
           assert.notDeepEqual(initial.ends, extended.ends);
           assert.deepEqual((await revert()).items.at(-1).ends, initial.ends);
           assert.equal((await revert()).items.length, 1);

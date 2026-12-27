@@ -129,6 +129,80 @@ try {
       assert(item.ends.length === 2 && item.marker_path);
       await undo(before);
     }
+    const to = ["#aabbcc", "#668811"];
+    const angles = [30, 75];
+    const lines = second.items.filter((i) => i.kind === "connector");
+    for (const [index, item] of lines.entries()) {
+      await run("selection_set", { ids: [item.id] });
+      await run("element_style_set", {
+        stroke: { line_gradient: { to: to[index], angle: angles[index] } },
+      });
+    }
+    const original = await act("selection_by_kind", () => choose("选择", "选择所有连接线"));
+    assert.equal(original.selection.ids.length, 2);
+    const gradients = (scene) =>
+      scene.items.filter((i) => i.kind === "connector").map((i) => i.stroke_gradient);
+    assert.deepEqual(
+      gradients(original).map((g) => g.to),
+      to,
+    );
+    await p.getByRole("button", { name: "线条：更多选项", exact: true }).click();
+    await p.getByRole("menuitem", { name: "线条选项…", exact: true }).click();
+    const panel = p.locator('[data-style-tab="line"]');
+    const angle = panel.getByRole("textbox", { name: "角度", exact: true });
+    assert.equal(await angle.inputValue(), "");
+    const endColor = panel.getByRole("button", { name: "终止颜色", exact: true });
+    assert.equal(await endColor.innerText(), "—");
+    const changed = await act("element_style_set", async () => {
+      await angle.fill("0");
+      await angle.press("Enter");
+    });
+    assert.deepEqual(
+      gradients(changed).map((g) => g.angle),
+      [0, 0],
+    );
+    assert.deepEqual(
+      gradients(changed).map((g) => g.to),
+      to,
+    );
+    await undo(original);
+    await endColor.click();
+    const chip = p.getByRole("menu", { name: "终止颜色" }).locator("[data-palette-chip]").first();
+    const color = await chip.getAttribute("title");
+    const recolored = await act("element_style_set", () => chip.click());
+    assert.deepEqual(
+      gradients(recolored).map((g) => g.angle),
+      angles,
+    );
+    assert.deepEqual(
+      gradients(recolored).map((g) => g.to),
+      [color, color],
+    );
+    await undo(original);
+    console.log("多选渐变线分别保留终止色和角度，撤销完整还原");
+    const changeEnd = (name, value) =>
+      act("element_style_set", () =>
+        panel.getByRole("combobox", { name, exact: true }).selectOption(value),
+      );
+    const both = await changeEnd("起点类型", "diamond");
+    const larger = await changeEnd("起点大小", "2");
+    const round = await changeEnd("终点类型", "circle");
+    const smaller = await changeEnd("终点大小", "0.75");
+    for (const initial of lines) {
+      const at = (scene) => scene.items.find((i) => i.id === initial.id);
+      const snapshots = [original, both, larger, round, smaller].map(at);
+      for (const [index, item] of snapshots.entries()) {
+        if (!index) continue;
+        assert.notEqual(item.marker_path, snapshots[index - 1].marker_path);
+        assert.deepEqual(item.ends, initial.ends);
+        assert.equal(item.begin_arrow, "diamond");
+        assert.equal(item.end_arrow, index >= 3 ? "circle" : initial.end_arrow);
+        assert.equal(item.begin_arrow_scale ?? item.arrow_scale ?? 1, index >= 2 ? 2 : 1);
+        assert.equal(item.end_arrow_scale ?? item.arrow_scale ?? 1, index === 4 ? 0.75 : 1);
+      }
+    }
+    for (const scene of [round, larger, both, original]) await undo(scene);
+    console.log("两条连接线四次改动均生成新箭头轮廓，端点不动，四次撤销逐次还原");
     assert.deepEqual(errors, []);
     console.log(
       native ? "GPU" : "SVG",
