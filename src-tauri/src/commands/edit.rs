@@ -587,7 +587,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     super::arrange::arrangement_page_bounds(page, target.unwrap_or_default())?;
                 let copy = req.copy.unwrap_or(false);
                 // 只选线时独立平移，图线混选时保留绑定。
-                let originals = movable_for_a_drag(page, editor);
+                let (originals, axes) = movable_for_a_drag(page, editor);
                 let mut containers = if copy {
                     None
                 } else {
@@ -617,10 +617,13 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     }
                     // 拖动复制：选中的原地留一份副本（钉在元素上的连接线也复制，并改钉到
                     // 副本上），之后拖的是副本
-                    let originals = if let Some(page) = copy_page {
-                        duplicate_in_place(editor, &page, &moving_selection(&page, editor))?
+                    let (originals, axes) = if let Some(page) = copy_page {
+                        let copies =
+                            duplicate_in_place(editor, &page, &moving_selection(&page, editor))?;
+                        let axes = ops::translation_axes(&copies);
+                        (copies, axes)
                     } else {
-                        originals
+                        (originals, axes)
                     };
                     if copy {
                         containers = crate::engine::containers::DropPlan::build(
@@ -635,6 +638,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         containers,
                         anchor: point,
                         originals,
+                        axes,
                         bounds,
                     })
                 }
@@ -1546,46 +1550,26 @@ pub(crate) fn translate_wire(page: &Page, original: &Element, delta: Point) -> E
     moved
 }
 
-/// 图线混选时，手工路线随两端节点一起移动。
-pub(crate) fn can_translate_line(
-    line: &ConnectorElement,
-    moving: &std::collections::HashSet<&str>,
-) -> bool {
-    let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
-        (&line.start, &line.end)
-    else {
-        return true;
-    };
-    (!line.waypoints.is_empty() || !line.samples.is_empty())
-        && moving.contains(a.as_str())
-        && moving.contains(b.as_str())
-}
-
 pub(crate) fn moving_selection(page: &Page, editor: &Editor) -> Vec<Element> {
     let movable = crate::engine::containers::with_contents(page, movable_selected(page, editor));
     crate::engine::table::movement(page, movable)
 }
 
-fn movable_for_a_drag(page: &Page, editor: &Editor) -> Vec<Element> {
+fn movable_for_a_drag(page: &Page, editor: &Editor) -> (Vec<Element>, Vec<[bool; 2]>) {
     let movable = moving_selection(page, editor);
+    let axes = ops::translation_axes(&movable);
     if movable.iter().all(|e| matches!(e, Element::Connector(_))) {
-        return movable;
+        return (movable, axes);
     }
-    let moving = movable.iter().map(|e| e.base().id.as_str()).collect();
-    let keep: Vec<_> = movable
-        .iter()
-        .map(|element| match element {
-            Element::Connector(line) => {
-                line.connector == ConnectorKind::Freehand || can_translate_line(line, &moving)
-            }
-            _ => true,
-        })
-        .collect();
+    // 不把静止的连线计进拖动吸附框。成组成员仍参与组内保护判断。
     movable
         .into_iter()
-        .zip(keep)
-        .filter_map(|(e, keep)| keep.then_some(e))
-        .collect()
+        .zip(axes)
+        .filter(|(e, allowed)| {
+            *allowed != [false; 2]
+                || !matches!(e, Element::Connector(c) if c.base.group_id.is_none())
+        })
+        .unzip()
 }
 
 /// 连接线上「拖拐点」手势作用的那一列点：自由曲线是采样点，其余线型是拐点。
@@ -1992,6 +1976,7 @@ fn apply_gesture_geometry(
         Gesture::Move {
             anchor,
             originals,
+            axes,
             bounds,
             limits,
             ..
@@ -2007,10 +1992,8 @@ fn apply_gesture_geometry(
             }
             // 保护清单：水平 / 垂直位置被锁的单元（自己锁了，或同组任一成员锁了）在那一维不动。
             // 参与的元素全都两维都锁着：怎么拖都不会动，不吸附、不出参考线
-            let allow_x = unit_permissions(&originals, ProtectionAspect::X);
-            let allow_y = unit_permissions(&originals, ProtectionAspect::Y);
-            let free_x = (0..originals.len()).any(&allow_x);
-            let free_y = (0..originals.len()).any(&allow_y);
+            let free_x = axes.iter().any(|allowed| allowed[0]);
+            let free_y = axes.iter().any(|allowed| allowed[1]);
             if !free_x && !free_y {
                 editor.guides.clear();
                 return;
@@ -2026,11 +2009,9 @@ fn apply_gesture_geometry(
             {
                 editor.guides.clear();
                 editor.snap_glue.clear();
-                for (index, original) in originals.iter().enumerate() {
-                    let step = Point::new(
-                        if allow_x(index) { delta.x } else { 0. },
-                        if allow_y(index) { delta.y } else { 0. },
-                    );
+                for (original, [x, y]) in originals.iter().zip(axes) {
+                    let step =
+                        Point::new(if x { delta.x } else { 0. }, if y { delta.y } else { 0. });
                     let moved =
                         translate_wire(&editor.doc.pages[editor.doc.active_page], original, step);
                     store_element(editor, moved);
@@ -2071,11 +2052,11 @@ fn apply_gesture_geometry(
             );
             let requested = delta.add(snap_result.delta);
             let final_delta = ops::limit_translation(requested, limits);
-            for (index, original) in originals.iter().enumerate() {
+            for (original, [x, y]) in originals.iter().zip(axes) {
                 // 吸附修正按整个选区算，各单元只吃自己没被锁的那一分量
                 let step = Point::new(
-                    if allow_x(index) { final_delta.x } else { 0.0 },
-                    if allow_y(index) { final_delta.y } else { 0.0 },
+                    if x { final_delta.x } else { 0.0 },
+                    if y { final_delta.y } else { 0.0 },
                 );
                 store_element(editor, ops::move_element(original, step.x, step.y));
             }

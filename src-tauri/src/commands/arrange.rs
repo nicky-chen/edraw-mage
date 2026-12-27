@@ -18,8 +18,7 @@ use std::collections::HashSet;
 use tauri::State;
 
 use crate::commands::edit::{
-    abandon_gesture, after_structural_change, can_translate_line, connection_target,
-    movable_selected, translate_wire,
+    abandon_gesture, after_structural_change, connection_target, movable_selected, translate_wire,
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, commit_change_record,
@@ -999,23 +998,11 @@ fn plan_arrange(
             // 仅选连接线时方向键精确平移，微调距离通常小于吸附半径，不自动吸回。
             let only_wires = movable.iter().all(|e| matches!(e, Element::Connector(_)));
             // 保护清单：水平 / 垂直位置被锁的单元在那一维不动（另一维照常）
-            let allow_x = unit_permissions(&movable, ProtectionAspect::X);
-            let allow_y = unit_permissions(&movable, ProtectionAspect::Y);
-            let moving = movable_ids.iter().copied().collect();
             let nudged: Vec<Element> = movable
                 .iter()
-                .enumerate()
-                .filter(|(_, element)| match element {
-                    Element::Connector(connector) => {
-                        only_wires || can_translate_line(connector, &moving)
-                    }
-                    _ => true,
-                })
-                .filter_map(|(index, element)| {
-                    let (dx, dy) = (
-                        if allow_x(index) { dx } else { 0.0 },
-                        if allow_y(index) { dy } else { 0.0 },
-                    );
+                .zip(ops::translation_axes(&movable))
+                .filter_map(|(element, [x, y])| {
+                    let (dx, dy) = (if x { dx } else { 0.0 }, if y { dy } else { 0.0 });
                     (dx != 0.0 || dy != 0.0).then(|| {
                         if only_wires {
                             translate_wire(page, element, Point::new(dx, dy))

@@ -1842,6 +1842,50 @@ pub(crate) fn position_center(elements: &[Element], reference: Option<&Element>)
     Some(center)
 }
 
+/// 拖动、方向键和位置输入共用同一套平移许可。图线混选时，绑定两端的手工
+/// 路线只沿两个节点共同移动的轴平移。只有一端被拖动时由端点解析更新该端，
+/// 不能把整条线的拐点、控制点或采样点也一起拉走。纯线选择仍允许独立脱开。
+pub(crate) fn translation_axes(elements: &[Element]) -> Vec<[bool; 2]> {
+    let allow_x = unit_permissions(elements, ProtectionAspect::X);
+    let allow_y = unit_permissions(elements, ProtectionAspect::Y);
+    let mut axes: Vec<_> = (0..elements.len())
+        .map(|i| [allow_x(i), allow_y(i)])
+        .collect();
+    if !elements.iter().any(|e| matches!(e, Element::Connector(_))) {
+        return axes;
+    }
+    let nodes: HashMap<_, _> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !matches!(e, Element::Connector(_)))
+        .map(|(i, e)| (e.base().id.as_str(), axes[i]))
+        .collect();
+    if nodes.is_empty() {
+        return axes;
+    }
+    for (element, allowed) in elements.iter().zip(&mut axes) {
+        let Element::Connector(line) = element else {
+            continue;
+        };
+        let (Endpoint::Port { element_id: a, .. }, Endpoint::Port { element_id: b, .. }) =
+            (&line.start, &line.end)
+        else {
+            continue;
+        };
+        // 自动线完全由节点决定，不更新占位框或增加历史数量。
+        if line.waypoints.is_empty() && line.samples.is_empty() {
+            *allowed = [false; 2];
+            continue;
+        }
+        for id in [a, b] {
+            let node = nodes.get(id.as_str()).copied().unwrap_or_default();
+            allowed[0] &= node[0];
+            allowed[1] &= node[1];
+        }
+    }
+    axes
+}
+
 /// 老图中已经越界的对象允许向内退，不能再向外推，也不会因为按下鼠标突然跳位。
 pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
     let MovableBounds { x, y, .. } = movable_bounds(elements)?;
@@ -1911,16 +1955,11 @@ pub fn position_elements(
         Point::new(dx, dy),
         frame.and_then(|area| movement_limits(&selected, area)),
     );
-    let allow_x = unit_permissions(&selected, ProtectionAspect::X);
-    let allow_y = unit_permissions(&selected, ProtectionAspect::Y);
     let moved: Vec<Element> = selected
         .iter()
-        .enumerate()
-        .filter_map(|(index, element)| {
-            let step = Point::new(
-                if allow_x(index) { dx } else { 0.0 },
-                if allow_y(index) { dy } else { 0.0 },
-            );
+        .zip(translation_axes(&selected))
+        .filter_map(|(element, [x, y])| {
+            let step = Point::new(if x { dx } else { 0.0 }, if y { dy } else { 0.0 });
             (step.x != 0.0 || step.y != 0.0).then(|| move_element(element, step.x, step.y))
         })
         .collect();
@@ -3556,6 +3595,50 @@ mod tests {
             flow_animation: None,
             samples: Vec::new(),
         })
+    }
+
+    #[test]
+    fn bound_waypoints_follow_only_common_axes_and_respect_group_protection() {
+        let (mut doc, _) = doc_at(&[("a", 20., 20.), ("b", 130., 20.), ("c", 20., 60.)]);
+        group_members(&mut doc, &[&["a", "c"]]);
+        let page = &mut doc.pages[0];
+        super::super::protection::base_mut(&mut page.elements[2])
+            .protection
+            .x = true;
+        let mut wire = connector("l", "a", Point::ZERO, Point::new(90., 45.));
+        let Element::Connector(line) = &mut wire else {
+            unreachable!()
+        };
+        line.end = Endpoint::Port {
+            element_id: "b".into(),
+            port: PortRef::Index { index: 3 },
+        };
+        page.elements.push(wire);
+        assert_eq!(translation_axes(&page.elements)[3], [false, true]);
+        assert_eq!(translation_axes(&page.elements[1..])[2], [false, false]);
+        assert_eq!(translation_axes(&page.elements[3..])[0], [true, true]);
+        let change = position_elements(
+            page,
+            &["a", "b", "c", "l"],
+            Some(150.),
+            Some(80.),
+            true,
+            None,
+            Some(Point::new(100., 60.)),
+        );
+        change.apply(&mut doc).unwrap();
+        let elements = &doc.pages[0].elements;
+        assert_eq!(elements[0].base().x, 20.);
+        assert_eq!(elements[1].base().x, 180.);
+        assert_eq!(
+            as_connector(&elements[3]).waypoints[0],
+            Point::new(90., 65.)
+        );
+        change.invert().apply(&mut doc).unwrap();
+        assert_eq!(
+            as_connector(&doc.pages[0].elements[3]).waypoints[0],
+            Point::new(90., 45.)
+        );
     }
 
     fn as_connector(element: &Element) -> &ConnectorElement {

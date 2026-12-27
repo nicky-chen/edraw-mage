@@ -1,0 +1,144 @@
+// 混选时，绑定两端的手工路线只沿两个节点都能平移的方向移动。
+import assert from "node:assert/strict";
+import { launchSmokeBrowser } from "./browser.mjs";
+import { useSvgFixture, withBridge } from "./bridge.mjs";
+
+const browser = await launchSmokeBrowser();
+const native = process.env.EM_NATIVE === "1";
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+try {
+  await withBridge(":memory:", async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+    const { doc } = await run("doc_new", { title: "混选连线" });
+    const box = async (x, y) =>
+      (
+        await run("element_insert", {
+          shape: "rectangle",
+          x,
+          y,
+          width: 80,
+          height: 46,
+          exact: true,
+        })
+      ).selection.ids[0];
+    const a = await box(210, 180);
+    const b = await box(540, 260);
+    await run("selection_set", { ids: [a, b] });
+    await run("arrange", { action: { kind: "set_protection", aspect: "x", on: true } });
+    const other = await box(360, 380);
+    const line = (
+      await run("connector_insert", {
+        start: { x: 290, y: 203 },
+        end: { x: 540, y: 283 },
+        connector: "orthogonal",
+      })
+    ).selection.ids[0];
+    await run("element_style_set", { connector_kind: "freehand", flow_animation: true });
+    await run("selection_set", { ids: [other, line] });
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1550, height: 1050 } });
+    p.setDefaultTimeout(6000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.id + '"]').click();
+    const sheet = p.locator("[data-canvas=page]");
+    await sheet.waitFor();
+    if (native) await p.locator('canvas[data-native-canvas="gpu"][data-current="true"]').waitFor();
+    const act = async (cmd, fn) => {
+      const [r] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        fn(),
+      ]);
+      assert(r.ok(), await r.text());
+      await p.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      return r.json();
+    };
+    const key = async (cmd, code) => {
+      await p.locator("[data-canvas-viewport]").focus();
+      return act(cmd, () => p.keyboard.press(code));
+    };
+    const item = (s, id) => s.items.find((e) => e.id === id);
+    const original = await run("scene_get");
+    const wire = item(original, line);
+    assert.equal(wire.connector_kind, "freehand");
+    const checkFlow = async (s) => {
+      const current = item(s, line);
+      const pulse = p.locator('[data-flow-line="' + line + '"]');
+      assert.equal(await pulse.count(), 1);
+      assert.equal(
+        await pulse.getAttribute("transform"),
+        "translate(" + current.x + " " + current.y + ")",
+      );
+      assert.equal(
+        await pulse.locator("animateMotion").getAttribute("path"),
+        current.path.slice(0, current.flow_path_end),
+      );
+    };
+    const undoRedo = async (s) => {
+      for (const [cmd, code, expected] of [
+        ["undo", "z", original],
+        ["redo", "Shift+z", s],
+        ["undo", "z", original],
+      ]) {
+        const changed = await key(cmd, mod + "+" + code);
+        assert.deepEqual(changed.items, expected.items);
+        await checkFlow(changed);
+      }
+    };
+    const unchangedWire = async (s) => {
+      assert(item(s, other).x > item(original, other).x);
+      assert.deepEqual(item(s, line).ends, wire.ends);
+      assert.equal(item(s, line).path, wire.path, "两个端点均未移动，线身不应漂移");
+      assert.equal(s.history.undo.length, original.history.undo.length + 1);
+      await checkFlow(s);
+      await undoRedo(s);
+    };
+    assert.deepEqual(original.selection.ids, [other, line]);
+    const [x, y] = await sheet.evaluate((el) => {
+      const pt = new DOMPoint(400, 403).matrixTransform(el.getScreenCTM());
+      return [pt.x, pt.y];
+    });
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.mouse.move(x + 58, y + 20, { steps: 6 });
+    await p.locator("[data-move-preview]").waitFor();
+    const preview = await run("scene_get");
+    const moved = await act("gesture_end", () => p.mouse.up());
+    assert.equal(item(preview, line).path, wire.path, "拖动无关图形不应拉扯自由曲线采样点");
+    await unchangedWire(moved);
+    await key("selection_all", mod + "+a");
+    await p
+      .locator('[data-ribbon-tab="home"]')
+      .getByRole("button", { name: "大小", exact: true })
+      .click();
+    const menu = p.getByRole("menu", { name: "大小", exact: true });
+    await menu.getByRole("combobox", { name: "单位", exact: true }).selectOption("pt");
+    const field = menu.getByRole("textbox", { name: "X", exact: true });
+    assert.equal(Number(await field.inputValue()), 400);
+    await field.fill("435");
+    const placed = await act("arrange", () => field.press("Enter"));
+    assert.equal(Number(await field.inputValue()), 435);
+    assert.equal(item(placed, other).x, 395);
+    await p.keyboard.press("Escape");
+    await unchangedWire(placed);
+    await key("selection_all", mod + "+a");
+    await unchangedWire(await key("arrange", "Shift+ArrowRight"));
+    await key("selection_all", mod + "+a");
+    const down = await key("arrange", "Shift+ArrowDown");
+    const dy = item(down, a).y - item(original, a).y;
+    assert(dy > 0);
+    assert.equal(item(down, b).y, item(original, b).y + dy);
+    assert.equal(item(down, line).path, wire.path);
+    assert.equal(item(down, line).y, wire.y + dy);
+    await checkFlow(down);
+    await undoRedo(down);
+    assert.deepEqual(errors, []);
+    await p.close();
+    console.log("混选拖动、受保护轴微调、自由曲线流向与撤销重做通过");
+  });
+} finally {
+  await browser.close();
+}

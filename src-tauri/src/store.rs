@@ -100,6 +100,8 @@ pub enum Gesture {
     Move {
         anchor: Point,
         originals: Vec<Element>,
+        // 与 originals 一一对应。起手时确定，逐帧不重建端点和组的索引。
+        axes: Vec<[bool; 2]>,
         bounds: Bounds,
         limits: Option<Bounds>,
         containers: Option<std::sync::Arc<crate::engine::containers::DropPlan>>,
