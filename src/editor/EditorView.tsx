@@ -789,9 +789,10 @@ export function EditorView({
         return;
       } // 输入控件里的按键归输入处理（window 目标没有 closest）
       const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, [contenteditable], [data-style-tab] select")) {
+      if (target instanceof Element && target.closest("input, textarea, [contenteditable], select")) {
         // 参数选择器保留本地的方向键、空格和删除键，已提交的改动由画布历史撤销。
-        const control = target.closest('[data-style-tab] :is(select,input[type="checkbox"],input[type="range"])');
+        const control = !target.closest('[role="dialog"]') &&
+          target.closest('select, [data-style-tab] :is(input[type="checkbox"],input[type="range"])');
         const history = control && (matchesEditorShortcut(event, "undo", isMacPlatform())
           || matchesEditorShortcut(event, "redo", isMacPlatform()) || looseShortcut(event, "redoAlt"));
         if (!history) return;

@@ -5433,6 +5433,34 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     expect(mocks.arrangeElements).not.toHaveBeenCalled();
   });
 
+  it("原生下拉框拦住画布操作，已应用的参数仍可撤销，弹窗内不动历史", async () => {
+    await openEditor(selected({}));
+    const host = document.createElement("div");
+    const select = document.createElement("select");
+    host.append(select);
+    document.body.append(host);
+    try {
+      select.focus();
+      for (const key of ["Delete", "Backspace", "ArrowLeft", "ArrowDown", "F2", "Escape"]) {
+        expect(fireEvent.keyDown(select, { key })).toBe(true);
+      }
+      fireEvent.keyDown(select, { key: "b", ctrlKey: true });
+      fireEvent.keyDown(select, { key: "d", metaKey: true });
+      expect(mocks.arrangeElements).not.toHaveBeenCalled();
+      expect(mocks.deleteSelection).not.toHaveBeenCalled();
+      expect(mocks.setTextStyleOf).not.toHaveBeenCalled();
+      expect(mocks.clipboardAction).not.toHaveBeenCalled();
+      expect(screen.queryByRole("textbox", { name: "文字编辑" })).toBeNull();
+      fireEvent.keyDown(select, { key: "z", metaKey: true });
+      expect(mocks.undoScene).toHaveBeenCalledTimes(1);
+      host.setAttribute("role", "dialog");
+      fireEvent.keyDown(select, { key: "z", metaKey: true });
+      expect(mocks.undoScene).toHaveBeenCalledTimes(1);
+    } finally {
+      host.remove();
+    }
+  });
+
   it("选中的已全部锁定时，锁定键是解除锁定", async () => {
     await openEditor(selected({ items: [{ ...sceneWithRect().items[0], locked: true }] }));
     fireEvent.keyDown(window, { key: "l", metaKey: true });

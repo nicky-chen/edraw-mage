@@ -62,6 +62,27 @@ try {
         assert.equal(r.ok(), ok, await r.text());
         return r.json();
       };
+      // 焦点在原生下拉框时，删除和格式键不能修改画布上的任务。
+      const priority = role("combobox", l.priority);
+      await priority.focus();
+      const beforeKeys = await scene();
+      const writes = [];
+      const track = (r) => {
+        if (/\/ipc\/(element_delete|arrange|text_style_set)$/.test(r.url()))
+          writes.push(r.url().split("/").at(-1));
+      };
+      p.on("request", track);
+      await p.keyboard.press("Delete");
+      await p.keyboard.press("Control+b");
+      await p.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      p.off("request", track);
+      assert.deepEqual(writes, []);
+      const afterKeys = await scene();
+      assert.deepEqual(afterKeys.items, beforeKeys.items);
+      assert.deepEqual(afterKeys.history, beforeKeys.history);
+      assert.deepEqual(afterKeys.selection.ids, beforeKeys.selection.ids);
       const save = async (ext) => {
         await role("combobox", l.exportFormat, dialog).selectOption(ext);
         const [dl] = await Promise.all([p.waitForEvent("download"), btn(l.exportPlan).click()]);
