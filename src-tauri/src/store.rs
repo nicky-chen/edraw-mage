@@ -104,6 +104,8 @@ pub enum Gesture {
         axes: Vec<[bool; 2]>,
         bounds: Bounds,
         limits: Option<Bounds>,
+        // 即时预览是一层整体位移，只能提前画全体共同可动的轴。
+        preview_pointer: Option<Bounds>,
         containers: Option<std::sync::Arc<crate::engine::containers::DropPlan>>,
     },
     /// 按手柄缩放：单个形状 / 文本沿自身的边伸缩（旋转过的也是），选了多个时整组按选区框缩放。

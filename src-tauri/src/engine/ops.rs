@@ -1905,6 +1905,36 @@ pub fn movement_limits(elements: &[Element], area: Bounds) -> Option<Bounds> {
     })
 }
 
+/// 即时预览只有一次整体平移。不同对象的可动方向不同时，该轴只显示引擎返回的
+/// 真实位置，不能先带动锁定成员再回弹。与最终落点的边界分开，避免限制可动成员。
+pub(crate) fn preview_pointer(
+    anchor: Point,
+    limits: Option<Bounds>,
+    axes: &[[bool; 2]],
+) -> Option<Bounds> {
+    let common_x = axes.iter().all(|a| a[0]);
+    let common_y = axes.iter().all(|a| a[1]);
+    if common_x && common_y {
+        return limits.map(|b| b.translate(anchor));
+    }
+    // 自动扩页没有页边界。保留另一轴完整的有限坐标范围，以便通过 JSON 传递。
+    let mut range = limits.map(|b| b.translate(anchor)).unwrap_or(Bounds {
+        min_x: f64::MIN,
+        min_y: f64::MIN,
+        max_x: f64::MAX,
+        max_y: f64::MAX,
+    });
+    if !common_x {
+        range.min_x = anchor.x;
+        range.max_x = anchor.x;
+    }
+    if !common_y {
+        range.min_y = anchor.y;
+        range.max_y = anchor.y;
+    }
+    Some(range)
+}
+
 pub fn limit_translation(delta: Point, limits: Option<Bounds>) -> Point {
     match limits {
         None => delta,
@@ -3647,6 +3677,22 @@ mod tests {
             as_connector(&doc.pages[0].elements[3]).waypoints[0],
             Point::new(90., 45.)
         );
+    }
+
+    #[test]
+    fn preview_intersects_axes_without_restricting_the_actual_move() {
+        let anchor = Point::new(50., 80.);
+        let limits = Some(Bounds::from_rect(-20., -25., 120., 150.));
+        let x_locked = preview_pointer(anchor, limits, &[[true, true], [false, true]]).unwrap();
+        assert_eq!(x_locked, Bounds::from_rect(50., 55., 0., 150.));
+        assert_eq!(
+            limit_translation(Point::new(38., 9.), limits),
+            Point::new(38., 9.)
+        );
+        let y_locked = preview_pointer(anchor, None, &[[true, false]]).unwrap();
+        assert_eq!((y_locked.min_y, y_locked.max_y), (80., 80.));
+        assert!(y_locked.contains_point(Point::new(-800., 80.)));
+        assert!(preview_pointer(anchor, None, &[[true, true]]).is_none());
     }
 
     fn as_connector(element: &Element) -> &ConnectorElement {

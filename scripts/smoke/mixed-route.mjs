@@ -110,6 +110,41 @@ try {
     assert.equal(item(preview, line).path, wire.path, "拖动无关图形不应拉扯自由曲线采样点");
     await unchangedWire(moved);
     await key("selection_all", mod + "+a");
+    // 让引擎下一帧在途，检查即时预览不能把受保护节点先拉走再回弹。
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.keyboard.down("Alt");
+    await act("gesture_begin", () => p.mouse.move(x + 14, y + 10));
+    const previewX = () =>
+      p.locator('[data-moving-id="' + a + '"]').evaluate((el) => el.getBoundingClientRect().x);
+    const initialX = await previewX();
+    const match = /\/ipc\/gesture_(frame|update)$/;
+    let unblock;
+    const gate = new Promise((resolve) => {
+      unblock = resolve;
+    });
+    await p.route(
+      match,
+      async (route) => {
+        await gate;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const pending = p.waitForRequest(match);
+    const received = p.waitForResponse(match);
+    await p.mouse.move(x + 74, y + 10);
+    await pending;
+    const earlyX = await previewX();
+    unblock();
+    await received;
+    const dropped = await act("gesture_end", () => p.mouse.up());
+    await p.keyboard.up("Alt");
+    assert(Math.abs(earlyX - initialX) < 0.5, JSON.stringify({ earlyX, initialX }));
+    assert.equal(item(dropped, a).x, item(original, a).x);
+    assert(item(dropped, other).x > item(original, other).x);
+    await undoRedo(dropped);
+
     await p
       .locator('[data-ribbon-tab="home"]')
       .getByRole("button", { name: "大小", exact: true })

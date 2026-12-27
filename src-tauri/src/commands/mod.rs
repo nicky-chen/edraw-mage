@@ -769,7 +769,9 @@ fn scene_frame(
                 None
             },
             move_pointer: match &editor.gesture {
-                Some(Gesture::Move { limits, anchor, .. }) => limits.map(|b| b.translate(*anchor)),
+                Some(Gesture::Move {
+                    preview_pointer, ..
+                }) => *preview_pointer,
                 _ => None,
             },
             layer_targets: editor
