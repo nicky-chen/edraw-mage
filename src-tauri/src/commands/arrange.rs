@@ -841,8 +841,10 @@ fn plan_arrange(
         _ => expanded_selection(page, editor),
     };
     let all_ids: HashSet<&str> = selected.iter().map(String::as_str).collect();
-    let movable = if matches!(action, ArrangeAction::Nudge { .. }) {
-        super::edit::moving_selection(page, editor)
+    let mut movable = if matches!(action, ArrangeAction::Nudge { .. }) {
+        let mut selected = super::edit::moving_selection(page, editor);
+        ops::include_manual_routes(page, &mut selected);
+        selected
     } else {
         page.elements
             .iter()
@@ -1095,6 +1097,7 @@ fn plan_arrange(
             let has_boxes = page.elements.iter().any(|e| {
                 !matches!(e, Element::Connector(_)) && all_ids.contains(e.base().id.as_str())
             });
+            ops::include_manual_routes(page, &mut movable);
             let rotated: Vec<Element> = match center {
                 Some(center) => ops::rotation_members(&movable, has_boxes)
                     .map(|element| ops::rotate_element(element, center, degrees))
@@ -1365,7 +1368,7 @@ fn plan_arrange(
     // 不能并到不相关的那一步里（并不进去还会把修改丢掉）
     let merge_key = match (&action, &change.page_id) {
         (ArrangeAction::Nudge { .. }, Some(page_id)) => {
-            let mut ids: Vec<&str> = movable_ids.clone();
+            let mut ids: Vec<&str> = selected.iter().map(String::as_str).collect();
             ids.sort_unstable();
             Some(format!("nudge:{page_id}:{}", ids.join(",")))
         }

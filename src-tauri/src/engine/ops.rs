@@ -1927,6 +1927,42 @@ fn bound_nodes(element: &Element) -> Option<(&str, &str)> {
     }
 }
 
+/// 手工线路的中间点是绝对坐标。两端节点一起变换时，补入没有显式选中的
+/// 内部路线。只在算完选区框与锚点后调用，不把跟随的线写回选择集。
+pub(crate) fn include_manual_routes(page: &Page, elements: &mut Vec<Element>) -> bool {
+    if elements
+        .iter()
+        .filter(|e| !matches!(e, Element::Connector(_)))
+        .nth(1)
+        .is_none()
+    {
+        return false;
+    }
+    let ids: HashSet<_> = elements.iter().map(|e| e.base().id.as_str()).collect();
+    let extra: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| {
+            let Element::Connector(c) = e else {
+                return false;
+            };
+            (!c.waypoints.is_empty() || !c.samples.is_empty())
+                && !ids.contains(c.base.id.as_str())
+                && bound_nodes(e).is_some_and(|(a, b)| ids.contains(a) && ids.contains(b))
+                && c.lane_divider != Some(true)
+                && c.topic_relation != Some(true)
+                && c.base.group_id.is_none()
+                && !c.base.protection.select
+                && !layers::is_hidden(page, e)
+                && !layers::is_locked(page, e)
+        })
+        .cloned()
+        .collect();
+    let added = !extra.is_empty();
+    elements.extend(extra);
+    added
+}
+
 /// 起拖时一次筛出能整体变换的路线。只改变一端时仍由端口解析该端，
 /// 另一端和中间的手工折点留在原位。纯线选区和带自由端的路线延续独立编辑。
 pub(crate) fn route_filter(
@@ -2214,7 +2250,8 @@ pub fn position_elements(
         .filter(|element| ids.contains(&element.base().id.as_str()))
         .cloned()
         .collect();
-    let selected = super::containers::with_contents(page, selected);
+    let mut selected = super::containers::with_contents(page, selected);
+    include_manual_routes(page, &mut selected);
     let Point { x: dx, y: dy } = MovementLimits::constrain(
         Point::new(dx, dy),
         frame

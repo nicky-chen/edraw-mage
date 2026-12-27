@@ -619,7 +619,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     }
                     // 拖动复制：选中的原地留一份副本（钉在元素上的连接线也复制，并改钉到
                     // 副本上），之后拖的是副本
-                    let (originals, axes) = if let Some(page) = copy_page {
+                    let (mut originals, mut axes) = if let Some(page) = copy_page {
                         let copies =
                             duplicate_in_place(editor, &page, &moving_selection(&page, editor))?;
                         let axes = ops::translation_axes(&copies);
@@ -633,6 +633,9 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                             crate::engine::containers::DropPlan::build(page, &originals, true);
                     }
                     let bounds = ops::move_snap_bounds(&presented(page, &originals), &axes);
+                    if !copy && ops::include_manual_routes(page, &mut originals) {
+                        axes = ops::translation_axes(&originals);
+                    }
                     let limits =
                         frame.and_then(|area| ops::page_movement_limits(page, &originals, area));
                     let preview_pointer = match &limits {
@@ -670,6 +673,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 };
                 if let Some(mut limits) = limits {
                     limits.limit_guides(&frame, &originals, handle);
+                    ops::include_manual_routes(page, &mut originals);
                     // 记下指针相对「手柄对应的选区角 / 边中点」的偏移，
                     // 缩放时扣掉——按住手柄不动就不会把角贴到指针而改动尺寸
                     let grab_offset = selection_geometry(&frame, req.zoom)
@@ -691,17 +695,18 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
             GestureKind::Rotate { target } => {
                 let page = active_page(editor)?;
                 let area = super::arrange::transform_area(page, target)?;
-                let movable = movable_selected(page, editor);
+                let mut movable = movable_selected(page, editor);
                 // 保护清单：旋转被锁的单元不跟着转（整组操作的口径），一个都转不了就没有手势；
                 // 旋转中心照旧按全部可动元素的包围盒算
                 let selected: std::collections::HashSet<_> = editor.selection.iter().collect();
                 let has_boxes = page.elements.iter().any(|e| {
                     !matches!(e, Element::Connector(_)) && selected.contains(&e.base().id)
                 });
+                let center = union_bounds(&presented(page, &movable)).map(|bounds| bounds.center());
+                ops::include_manual_routes(page, &mut movable);
                 let originals: Vec<Element> = ops::rotation_members(&movable, has_boxes)
                     .cloned()
                     .collect();
-                let center = union_bounds(&presented(page, &movable)).map(|bounds| bounds.center());
                 match center {
                     Some(center)
                         if !originals.is_empty()
@@ -5118,6 +5123,99 @@ mod tests {
                 .unwrap()
                 .rotatable
         );
+    }
+
+    #[test]
+    fn unselected_manual_route_follows_both_nodes_without_changing_selection_or_pivot() {
+        use crate::engine::dto::{ArrangeAction, ArrangeRequest};
+        for protected in [false, true] {
+            let mut state = EngineState::in_memory();
+            let line = doc_with_a_line(&mut state);
+            for node in &mut page_mut(&mut state).elements[..2] {
+                crate::engine::protection::base_mut(node).y += 100.;
+            }
+            // 折点超出两图形选区，不能拉大选框或改动旋转中心 (250,225)。
+            set_waypoints(&mut state, &line, &[(240., 285.)]);
+            crate::engine::protection::base_mut(&mut page_mut(&mut state).elements[2]).locked =
+                protected;
+            let ids: Vec<_> = page(&state).elements[..2]
+                .iter()
+                .map(|e| e.base().id.clone())
+                .collect();
+            handle_selection_set(
+                &mut state,
+                SelectionSetRequest {
+                    ids: ids.clone(),
+                    zoom: 1.,
+                    nested: None,
+                },
+            )
+            .unwrap();
+            let original = page(&state).elements.clone();
+            for (kind, from, to, expected) in [
+                (
+                    GestureKind::Move { target: None },
+                    (150., 225.),
+                    (190., 250.),
+                    (280., 310.),
+                ),
+                (
+                    GestureKind::Resize {
+                        handle: Handle::Se,
+                        target: None,
+                    },
+                    (400., 250.),
+                    (550., 300.),
+                    (310., 370.),
+                ),
+                (
+                    GestureKind::Rotate { target: None },
+                    (250., 150.),
+                    (325., 225.),
+                    (190., 215.),
+                ),
+            ] {
+                begin(&mut state, kind, from.0, from.1);
+                let end = GesturePoint {
+                    snap: Some(false),
+                    ..at(to.0, to.1)
+                };
+                handle_gesture_update(&mut state, end.clone()).unwrap();
+                let preview = page(&state).elements.clone();
+                handle_gesture_end(&mut state, end).unwrap();
+                assert_eq!(page(&state).elements, preview);
+                let (x, y) = waypoints_of(&state, &line)[0];
+                let (ex, ey) = if protected { (240., 285.) } else { expected };
+                assert!(
+                    (x - ex).abs() < 1e-6 && (y - ey).abs() < 1e-6,
+                    "{x},{y} vs {ex},{ey}"
+                );
+                assert_eq!(selection_ids(&state), ids);
+                handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+                assert_eq!(page(&state).elements, original);
+                assert_eq!(selection_ids(&state), ids);
+                handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+                assert_eq!(page(&state).elements, preview);
+                assert_eq!(selection_ids(&state), ids);
+                handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            }
+            crate::commands::arrange::handle_arrange(
+                &mut state,
+                ArrangeRequest {
+                    transform_target: None,
+                    zoom: 1.,
+                    action: ArrangeAction::Rotate { degrees: 90. },
+                },
+            )
+            .unwrap();
+            let (x, y) = waypoints_of(&state, &line)[0];
+            let (ex, ey) = if protected {
+                (240., 285.)
+            } else {
+                (190., 215.)
+            };
+            assert!((x - ex).abs() < 1e-6 && (y - ey).abs() < 1e-6);
+        }
     }
 
     #[test]

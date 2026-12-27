@@ -205,6 +205,43 @@ try {
     await key("selection_all", mod + "+a");
     const resized = await transform("se");
     assert(item(resized, line).width > wire.width);
+
+    // 只选两个节点，未选中的手工线及流向也要保持形状，撤销后仍然只选节点。
+    await key("selection_set", "Escape");
+    const center = (id) => sheet.evaluate((el, box) => {
+      const pt = new DOMPoint(box.x + box.width / 2, box.y + box.height / 2)
+        .matrixTransform(el.getScreenCTM());
+      return [pt.x, pt.y];
+    }, item(original, id));
+    const start = await center(a);
+    const second = await center(b);
+    await act("selection_pick", () => p.mouse.click(...start));
+    await p.keyboard.down("Shift");
+    await act("selection_pick", () => p.mouse.click(...second));
+    await p.keyboard.up("Shift");
+    const followsNodes = async (s) => {
+      assert.deepEqual(s.selection.ids, [a, b]);
+      const delta = item(s, a).y - item(original, a).y;
+      assert(delta > 0);
+      assert.equal(item(s, b).y, item(original, b).y + delta);
+      assert.equal(item(s, line).path, wire.path);
+      assert.equal(item(s, line).y, wire.y + delta);
+      await checkFlow(s);
+    };
+    const nudged = await key("arrange", "Shift+ArrowDown");
+    await followsNodes(nudged);
+    await undoRedo(nudged);
+    assert.deepEqual((await run("scene_get")).selection.ids, [a, b]);
+    await p.mouse.move(...start);
+    await p.mouse.down();
+    await p.keyboard.down("Alt");
+    await p.mouse.move(start[0] + 48, start[1] + 40, { steps: 8 });
+    await p.locator('[data-route-preview="' + line + '"]').waitFor();
+    const translated = await act("gesture_end", () => p.mouse.up());
+    await p.keyboard.up("Alt");
+    await followsNodes(translated);
+    await undoRedo(translated);
+    assert.deepEqual((await run("scene_get")).selection.ids, [a, b]);
     assert.deepEqual(errors, []);
     await p.close();
     console.log("混选拖动、缩放、受保护轴微调、自由曲线流向与撤销重做通过");
