@@ -545,7 +545,7 @@ pub(crate) fn delete_selection(editor: &mut Editor, page: &Page, cut: bool) -> A
             .filter(|e| removed.contains(&e.base().id) || clear.contains(&e.base().id))
             .cloned()
             .collect();
-        table::normalize_clipboard(&mut copied);
+        prepare_clipboard(page, &mut copied);
         super::commit_change_as(editor, change, None, HistoryKind::Cut)?;
         editor.clipboard = copied;
         editor.paste_count = 0;
@@ -1527,7 +1527,21 @@ pub(crate) fn translate_wire(page: &Page, original: &Element, delta: Point) -> E
             point: end.add(delta),
         };
     }
-    if locked == [false, false] && line.detached_dirs.is_none() {
+    if locked == [false, false] {
+        retain_detached_route(page, line, wire, delta, [first, last]);
+    }
+    moved
+}
+
+/// 整线移动和只复制线都需要保留原来的端口切向及实际转角。
+fn retain_detached_route(
+    page: &Page,
+    line: &ConnectorElement,
+    wire: &mut ConnectorElement,
+    delta: Point,
+    [first, last]: [Option<Point>; 2],
+) {
+    if line.detached_dirs.is_none() {
         match line.connector {
             ConnectorKind::Curved if first.is_some() || last.is_some() => {
                 wire.detached_dirs = Some([first, last]);
@@ -1547,7 +1561,38 @@ pub(crate) fn translate_wire(page: &Page, original: &Element, delta: Point) -> E
             _ => {}
         }
     }
-    moved
+}
+
+/// 剪贴板必须独立于源页。只在复制时解析外部端点，内部端点保留到粘贴时重连。
+pub(super) fn prepare_clipboard(page: &Page, items: &mut [Element]) {
+    crate::engine::table::normalize_clipboard(items);
+    if !items.iter().any(|e| matches!(e, Element::Connector(_))) {
+        return;
+    }
+    let ids: std::collections::HashSet<_> = items.iter().map(|e| e.base().id.clone()).collect();
+    let external = |end: &Endpoint| matches!(end, Endpoint::Port { element_id, .. } if !ids.contains(element_id));
+    for item in items {
+        let Element::Connector(wire) = item else {
+            continue;
+        };
+        let detach = [external(&wire.start), external(&wire.end)];
+        if detach == [false, false] {
+            continue;
+        }
+        let (start, end, first, last) = render::connector_ends(&page.elements, wire);
+        if (detach[0] || matches!(wire.start, Endpoint::Free { .. }))
+            && (detach[1] || matches!(wire.end, Endpoint::Free { .. }))
+        {
+            retain_detached_route(page, &wire.clone(), wire, Point::ZERO, [first, last]);
+        }
+        if detach[0] {
+            wire.start = Endpoint::Free { point: start };
+        }
+        if detach[1] {
+            wire.end = Endpoint::Free { point: end };
+        }
+        wire.parallel = None;
+    }
 }
 
 pub(crate) fn moving_selection(page: &Page, editor: &Editor) -> Vec<Element> {

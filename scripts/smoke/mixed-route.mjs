@@ -301,6 +301,77 @@ try {
     await p.close();
     console.log("混选拖动、缩放、受保护轴微调、自由曲线流向与撤销重做通过");
   });
+  await withBridge(":memory:", async (call, url) => {
+    if (!native) await useSvgFixture(call);
+    const run = (cmd, req = {}) => call(cmd, { zoom: 1, ...req });
+    const { doc } = await run("doc_new", { title: "跨页复制线" });
+    const ids = [];
+    for (const [i, connector] of ["straight", "orthogonal", "curved", "freehand"].entries()) {
+      const y = 62 + i * 126;
+      for (const [x, cy] of [[150, y], [510, y + 56]]) {
+        await run("element_insert", {
+          shape: "rectangle", x, y: cy - 20, width: 80, height: 40, exact: true,
+        });
+      }
+      const result = await run("connector_insert", {
+        start: { x: 230, y }, end: { x: 510, y: y + 56 },
+        connector: connector === "freehand" ? "orthogonal" : connector,
+      });
+      ids.push(result.selection.ids[0]);
+      await run("element_style_set", { connector_kind: connector, flow_animation: true });
+    }
+    const source = await run("selection_set", { ids });
+    const wires = source.items.filter((item) => ids.includes(item.id));
+    const p = await browser.newPage({ locale: "zh-CN", viewport: { width: 1550, height: 1050 } });
+    p.setDefaultTimeout(10000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          readText: async () => window.savedWire,
+          writeText: async (text) => { window.savedWire = text; },
+        },
+      });
+    });
+    await p.goto(url);
+    await p.locator('[data-doc-id="' + doc.id + '"]').click();
+    const viewport = p.locator("[data-canvas-viewport]");
+    const act = async (cmd, fn) => {
+      const [r] = await Promise.all([
+        p.waitForResponse((r) => r.url().endsWith("/ipc/" + cmd)),
+        fn(),
+      ]);
+      assert(r.ok(), await r.text());
+      return r.json();
+    };
+    const key = async (cmd, code) => {
+      await viewport.focus();
+      return act(cmd, () => p.keyboard.press(mod + "+" + code));
+    };
+    await key("clipboard", "c");
+    await p.waitForFunction(() => !!window.savedWire);
+    await act("page", () => p.getByRole("button", { name: "新建页面", exact: true }).click());
+    const pasted = await key("clipboard_import", "v");
+    assert.equal(pasted.items.length, 4);
+    for (const [i, copy] of pasted.items.entries()) {
+      const wire = wires[i];
+      assert.equal(copy.connector_kind, wire.connector_kind);
+      assert.equal(copy.path, wire.path, wire.connector_kind);
+      assert(Math.abs(copy.x - wire.x - 20) < 1e-5);
+      assert(Math.abs(copy.y - wire.y - 20) < 1e-5);
+      const flow = p.locator('[data-flow-line="' + copy.id + '"] animateMotion');
+      assert.equal(await flow.getAttribute("path"), copy.path.slice(0, copy.flow_path_end));
+    }
+    assert.deepEqual((await key("undo", "z")).items, []);
+    assert.deepEqual((await key("redo", "Shift+z")).items, pasted.items);
+    assert.deepEqual(errors, []);
+    await p.close();
+    await run("doc_close", { id: doc.id });
+    const { scene } = await run("doc_open", { id: doc.id });
+    assert.deepEqual(scene.items, pasted.items);
+    console.log("四类连接线单独跨页粘贴保留端点、线型、路径与流向，撤销重做及重开通过");
+  });
 } finally {
   await browser.close();
 }

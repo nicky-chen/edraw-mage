@@ -1412,7 +1412,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                     movable_selected(&page, editor),
                 );
                 if !copied.is_empty() {
-                    crate::engine::table::normalize_clipboard(&mut copied);
+                    super::edit::prepare_clipboard(&page, &mut copied);
                     editor.clipboard = copied;
                     editor.paste_count = 0;
                 }
@@ -1428,7 +1428,7 @@ pub fn handle_clipboard(state: &mut EngineState, req: ClipboardRequest) -> AppRe
                 if originals.is_empty() {
                     false
                 } else {
-                    crate::engine::table::normalize_clipboard(&mut originals);
+                    super::edit::prepare_clipboard(&page, &mut originals);
                     let copies = ops::clone_for_paste(&page, &originals, PASTE_OFFSET, None);
                     let ids: Vec<String> = copies
                         .iter()
@@ -3719,6 +3719,53 @@ mod tests {
         };
         // 原线起点钉在第一个矩形的右边中点 (50, 30)，副本错开 20
         assert_xy(&ElementBase::new(start.x, start.y, 0.0, 0.0), 70.0, 50.0);
+    }
+
+    #[test]
+    fn clipboard_captures_external_ports_before_leaving_the_source_page() {
+        for action in [
+            ClipboardAction::Copy,
+            ClipboardAction::Cut,
+            ClipboardAction::Duplicate,
+        ] {
+            let mut state = state_with_rects(2);
+            handle_connector_insert(
+                &mut state,
+                ConnectorInsertRequest {
+                    start: Point::new(30., 30.),
+                    end: Point::new(80., 30.),
+                    connector: ConnectorKind::Straight,
+                    zoom: 1.,
+                },
+            )
+            .unwrap();
+            select(&mut state, &[2]);
+            clipboard(&mut state, action);
+            let json = handle_clipboard_export(&mut state).unwrap();
+            let elements = import_elements(&json).unwrap();
+            let Element::Connector(wire) = &elements[0] else {
+                panic!("应当只复制连接线")
+            };
+            assert_eq!(
+                wire.start,
+                Endpoint::Free {
+                    point: Point::new(50., 30.)
+                }
+            );
+            assert_eq!(
+                wire.end,
+                Endpoint::Free {
+                    point: Point::new(60., 30.)
+                }
+            );
+            page(&mut state, PageAction::Add);
+            let pasted = clipboard(&mut state, ClipboardAction::Paste);
+            assert_eq!(pasted.items.len(), 1);
+            assert_eq!(pasted.items[0].width, 10.);
+            handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            let redone = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+            assert_eq!(redone.items, pasted.items);
+        }
     }
 
     #[test]
