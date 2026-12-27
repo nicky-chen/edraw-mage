@@ -20,6 +20,15 @@ pub(crate) fn lane_workspace(template: Option<&str>) -> bool {
         })
 }
 
+/// 新插入或换成普通容器时使用相同的拖放默认值，泳道留给图种工具。
+pub(crate) fn default_auto_members(
+    shape: &super::model::ShapeElement,
+    template: Option<&str>,
+) -> Option<bool> {
+    (shape.shape == ShapeKind::Container && shape.stencil.is_none() && !lane_workspace(template))
+        .then_some(true)
+}
+
 fn frame(e: &Element) -> bool {
     matches!(e, Element::Shape(s) if s.shape == ShapeKind::Container
         && s.vertical_lane.is_none() && s.stencil.is_none() && s.outline.is_none())

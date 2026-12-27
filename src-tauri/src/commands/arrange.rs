@@ -716,7 +716,6 @@ pub(super) fn can_replace_shape(page: &Page, element: &Element) -> bool {
         && s.map_part.is_none()
         && s.floor.is_none()
         && s.sheet_formulas.is_none()
-        && s.auto_members.is_none()
         && (s.shape != crate::engine::model::ShapeKind::Container
             || !page
                 .elements
@@ -725,8 +724,9 @@ pub(super) fn can_replace_shape(page: &Page, element: &Element) -> bool {
 }
 
 pub(super) fn can_match_symbol(page: &Page, element: &Element) -> bool {
-    can_replace_shape(page, element)
-        && matches!(element, Element::Shape(s) if s.photo.is_none() && !s.base.protection.group_style)
+    matches!(element, Element::Shape(s) if s.photo.is_none() && s.auto_members.is_none()
+        && !s.base.protection.group_style)
+        && can_replace_shape(page, element)
 }
 
 /// 选区对齐返回 None，不受页面边距影响。
@@ -1215,8 +1215,15 @@ fn plan_arrange(
                 .map(|element| {
                     let mut element = element.clone();
                     if let Element::Shape(target) = &mut element {
+                        if target.shape == *shape && &target.stencil == stencil {
+                            return element;
+                        }
                         target.shape = *shape;
                         target.stencil = stencil.clone();
+                        target.auto_members = crate::engine::containers::default_auto_members(
+                            target,
+                            editor.doc.template.as_deref(),
+                        );
                     }
                     element
                 })
@@ -4234,6 +4241,24 @@ mod tests {
         assert_eq!(state.editor.as_ref().unwrap().doc.pages[0].elements, before);
         let redo = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert_eq!(redo.selection.unwrap().ids, [source]);
+    }
+
+    #[test]
+    fn empty_container_can_change_shape_without_leaking_automatic_membership() {
+        let mut state = state_with_rects(1);
+        let replace = |shape| ArrangeAction::ReplaceShape {
+            shape,
+            stencil: None,
+        };
+        let frame = arrange(&mut state, replace(ShapeKind::Container));
+        let selection = frame.selection.unwrap();
+        assert_eq!(selection.auto_members, Some(true));
+        assert_eq!(selection.can_replace_shape, Some(true));
+        assert!(selection.match_symbol.is_none());
+        let plain = arrange(&mut state, replace(ShapeKind::Rectangle));
+        assert!(plain.selection.unwrap().match_symbol.is_some());
+        let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(restored.selection.unwrap().auto_members, Some(true));
     }
 
     #[test]

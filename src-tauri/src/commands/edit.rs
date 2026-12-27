@@ -125,12 +125,8 @@ pub fn handle_element_insert(
         let (shape, _) = shape_at_insert_position(page, &req)?;
         // 填充色与线条色换成「默认形状」的；线形符号（括号这类）照旧不填充
         let mut shape = shape;
-        if shape.shape == ShapeKind::Container
-            && shape.stencil.is_none()
-            && !crate::engine::containers::lane_workspace(editor.doc.template.as_deref())
-        {
-            shape.auto_members = Some(true);
-        }
+        shape.auto_members =
+            crate::engine::containers::default_auto_members(&shape, editor.doc.template.as_deref());
         if shape.style.fill.kind != FillKind::None {
             shape.style.fill.color = Some(shape_defaults.fill_color);
         }
