@@ -493,6 +493,11 @@ pub struct InsertShapeRequest {
     #[serde(default)]
     #[ts(optional)]
     pub square: Option<bool>,
+    /// 落线插入：松开处落在一条连接线上时，图形就落在松开处（不找空位），那条线从图形这里断开、
+    /// 图形接在中间。不给或没落在线上都照常插入。
+    #[serde(default)]
+    #[ts(optional)]
+    pub onto: Option<bool>,
 }
 
 /// 指针拾取入参：命中最上层元素；`additive` = Shift 加选（再点一次取消）。
@@ -1634,6 +1639,11 @@ pub struct ConnectedInsertRequest {
     #[serde(default)]
     #[ts(optional)]
     pub force_new: Option<bool>,
+    /// 悬空的线头上接图形（双击线头）：`source` 是连接线的 id，`port` 0 = 起点、1 = 终点。新图形顺着
+    /// 线头的走向摆在前面，线头改钉在它上面；线头钉在图形上时什么都不做。
+    #[serde(default)]
+    #[ts(optional)]
+    pub free_end: Option<bool>,
 }
 
 // ---- 连接点工具（自定义连接点） ----

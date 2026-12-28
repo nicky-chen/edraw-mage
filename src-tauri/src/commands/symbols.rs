@@ -441,6 +441,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
                 stencil: Some("demo/hex".to_string()),
             },
         )
@@ -490,6 +491,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
                 stencil: Some("nope/ghost".to_string()),
             },
         )

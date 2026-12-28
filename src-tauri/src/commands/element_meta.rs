@@ -345,6 +345,7 @@ mod tests {
                 within: None,
                 exact: Some(true),
                 square: None,
+                onto: None,
             },
         )
         .expect("插入图形")
@@ -701,6 +702,7 @@ mod tests {
                 within: None,
                 exact: Some(true),
                 square: None,
+                onto: None,
             },
         )
         .expect("插入")

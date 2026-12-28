@@ -66,6 +66,7 @@ fn rect(state: &mut EngineState, x: f64, y: f64, w: f64, h: f64) -> String {
             within: None,
             exact: Some(true),
             square: None,
+            onto: None,
         },
     )
     .expect("插入图形")
@@ -1668,6 +1669,7 @@ fn check_new_connections(lock: bool) {
             shape: ShapeKind::Rectangle,
             zoom: 1.0,
             force_new: None,
+            free_end: None,
         },
     )
     .expect_err("快速添加");

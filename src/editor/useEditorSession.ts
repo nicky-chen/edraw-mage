@@ -296,7 +296,8 @@ export function useEditorSession() {
     [apply],
   );
 
-  /** 插入图形。`within` 是当前可视区（页面坐标）：引擎找空位时不出它的范围；null 表示不限。 */
+  /** 插入图形。`within` 是当前可视区（页面坐标）：引擎找空位时不出它的范围；null 表示不限。
+   *  `onto`：松开处压在连接线上就把图形接进线里（图库拖放的落线插入）。 */
   const insert = useCallback(
     (
       x: number,
@@ -307,7 +308,11 @@ export function useEditorSession() {
       zoom: number,
       within: Bounds | null = null,
       stencil: string | null = null,
-    ) => apply(() => insertShape({ x, y, width, height, shape, zoom, within, stencil })),
+      onto?: boolean,
+    ) =>
+      apply(() =>
+        insertShape({ x, y, width, height, shape, zoom, within, stencil, ...(onto ? { onto: true } : {}) }),
+      ),
     [apply],
   );
   // 数字框失焦与画布拾取可来自同一次按下。等排列落地后才切换选区，
@@ -454,6 +459,13 @@ export function useEditorSession() {
           source, port, shape, zoom, ...(branch ? { branch } : {}), ...(forceNew ? { force_new: true } : {}),
         }),
       ),
+    [apply],
+  );
+  /** 双击悬空的线头：在线头上顺着线的方向接一个新图形（尺寸与样式照线另一头的图形），线头钉到它上面。
+   *  `end` 为真是终点、否则是起点。线头已经钉在图形上时什么都不发生。 */
+  const attachEnd = useCallback(
+    (line: string, end: boolean, shape: ShapeKind, zoom: number) =>
+      apply(() => connectedShapeInsert({ source: line, port: end ? 1 : 0, shape, zoom, free_end: true })),
     [apply],
   );
   const page = useCallback(
@@ -781,6 +793,7 @@ export function useEditorSession() {
     setTextStyle,
     commitText,
     insertTextBox,
+    attachEnd,
     placeTemplate: (req: TemplateInsertRequest) => apply(() => insertTemplate(req)),
     insertTable,
     insertConnector,

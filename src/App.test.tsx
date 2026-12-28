@@ -254,6 +254,10 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       insertText: vi.fn(scene),
       connectorInsert: vi.fn(scene),
       connectedShapeInsert: vi.fn(scene),
+      structurePreview: vi.fn(
+        (_req: { kind: string; request?: Record<string, unknown> }): Promise<Record<string, unknown> | null> =>
+          Promise.resolve(null),
+      ),
       selectAllElements: vi.fn(scene),
       selectByKind: vi.fn(scene),
       arrangeElements: vi.fn(scene),
@@ -2695,6 +2699,48 @@ describe("编辑会话接线", () => {
     expect(screen.getByRole("textbox", { name: "文字编辑" })).toBeInTheDocument();
   });
 
+  it("双击悬空的线头：在线头上接一个新图形并直接开始输入；钉在图形上的线头不接", async () => {
+    // 终点悬空（bound_ends [起点, 终点]）
+    const dangling = await openEditorWith({
+      items: [connectorItem()],
+      selection: { ...selectionOfRect, ids: ["c1"], bound_ends: [true, false] },
+    });
+    const viewport = viewportOf(dangling.container);
+    const end = dangling.container.querySelector('[data-endpoint="1"]') as Element;
+    expect(end).toHaveAttribute("data-bound", "false");
+    // 引擎接上以后选中的是新图形：场景换成选中「矩形」的那份
+    mocks.connectedShapeInsert.mockImplementation(() =>
+      Promise.resolve(sceneWithRect({ selection: selectionOfRect })),
+    );
+    pointer(viewport, "down", end, 100, 200);
+    pointer(viewport, "up", undefined, 100, 200);
+    fireEvent.doubleClick(viewport, { clientX: 100, clientY: 200 });
+    await waitFor(() =>
+      expect(mocks.connectedShapeInsert).toHaveBeenCalledWith(
+        expect.objectContaining({ source: "c1", port: 1, free_end: true }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "文字编辑" })).toBeInTheDocument(),
+    );
+    expect(mocks.insertText).not.toHaveBeenCalled();
+    dangling.unmount();
+
+    // 线头钉在图形上：双击只是手快，什么都不发生
+    mocks.connectedShapeInsert.mockClear();
+    const bound = await openEditorWith({
+      items: [connectorItem()],
+      selection: { ...selectionOfRect, ids: ["c1"], bound_ends: [false, true] },
+    });
+    const boundEnd = bound.container.querySelector('[data-endpoint="1"]') as Element;
+    expect(boundEnd).toHaveAttribute("data-bound", "true");
+    pointer(viewportOf(bound.container), "down", boundEnd, 100, 200);
+    pointer(viewportOf(bound.container), "up", undefined, 100, 200);
+    fireEvent.doubleClick(viewportOf(bound.container), { clientX: 100, clientY: 200 });
+    expect(mocks.connectedShapeInsert).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+  });
+
   it("拖动中按 Esc：取消手势（文档回到拖动前），选择集保留，迟到的抬起不再收尾", async () => {
     enableFreeMove();
     const { container } = await openEditorWith({ selection: selectionOfRect });
@@ -4199,11 +4245,13 @@ describe("左栏与符号库", () => {
     type: "dragstart" | "dragover" | "drop",
     node: Element,
     init: { dataTransfer: ReturnType<typeof fakeTransfer>; clientX: number; clientY: number },
+    mods: { altKey?: boolean; shiftKey?: boolean } = {},
   ) {
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "dataTransfer", { value: init.dataTransfer });
     Object.defineProperty(event, "clientX", { value: init.clientX });
     Object.defineProperty(event, "clientY", { value: init.clientY });
+    for (const [key, value] of Object.entries(mods)) Object.defineProperty(event, key, { value });
     return fireEvent(node, event);
   }
 
@@ -4361,6 +4409,8 @@ describe("左栏与符号库", () => {
       });
       expect(request?.x).toBe(Math.round((500 - 100) / zoom - 60));
       expect(request?.y).toBe(Math.round((400 - 50) / zoom - 40));
+      // 落线插入：请求带着 onto，松开处是不是压着连接线由引擎判断
+      expect(request?.onto).toBe(true);
 
       // 拖经画布：是符号才拦（否则浏览器不触发 drop）；别的拖放原样放行
       const over = drag("dragover", viewport, {
@@ -4377,6 +4427,74 @@ describe("左栏与符号库", () => {
       drag("drop", viewport, { dataTransfer: foreign, clientX: 500, clientY: 400 });
       drag("drop", viewport, { dataTransfer: fakeTransfer(), clientX: 10, clientY: 10 });
       expect(mocks.insertShape).toHaveBeenCalledTimes(1);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
+  it("拖符号压在连接线上：预览报出会接进哪条线并把它描粗；按住 Alt / Shift 松开不接", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+    try {
+      const rect = sceneWithRect().items[0];
+      const connector = {
+        ...rect,
+        id: "c1",
+        kind: "connector",
+        x: 100,
+        y: 100,
+        width: 0,
+        height: 100,
+        path: "M100 100 V200",
+        ends: [
+          { x: 100, y: 100 },
+          { x: 100, y: 200 },
+        ],
+      };
+      const { container } = await openEditorWith({ items: [connector] });
+      const page = container.querySelector("svg[data-canvas='page']") as SVGElement;
+      page.getBoundingClientRect = () => ({ left: 0, top: 0, width: 842, height: 595 }) as DOMRect;
+      const viewport = container.querySelector("[data-canvas-viewport]") as HTMLElement;
+      const transfer = fakeTransfer({ symbol: "rectangle", stencil: null });
+      // 拖动开始：载荷已经能读出来（画布在 dragstart 上记下拖的是哪个符号）
+      drag("dragstart", within(pane()).getByRole("button", { name: "矩形" }), {
+        dataTransfer: transfer,
+        clientX: 0,
+        clientY: 0,
+      });
+      // 拖经线上：引擎的预览说「会接进 c1」，画布把那条线描粗
+      mocks.structurePreview.mockImplementation(() =>
+        Promise.resolve({ boxes: [], lines: [], outlines: [], split: "c1" }),
+      );
+      drag("dragover", viewport, { dataTransfer: transfer, clientX: 100, clientY: 150 });
+      await waitFor(() =>
+        expect(container.querySelector('[data-split-target="c1"]')).toBeInTheDocument(),
+      );
+      expect(mocks.structurePreview.mock.lastCall?.[0].request).toMatchObject({ onto: true });
+      // 替身按零参函数推断入参，这里按真实命令的入参形状取最近一次调用
+      const lastInsert = () =>
+        (mocks.insertShape.mock.lastCall as unknown as [Record<string, unknown>] | undefined)?.[0];
+      // 松开：请求带 onto
+      drag("drop", viewport, { dataTransfer: transfer, clientX: 100, clientY: 150 });
+      expect(lastInsert()).toMatchObject({ onto: true });
+
+      // 按住 Alt 拖经、松开：预览不问接进哪条线（请求不带 onto），插入也不带
+      mocks.structurePreview.mockClear();
+      mocks.insertShape.mockClear();
+      // 上一次拖放在 drop 时已经收尾：重新开始一次拖动
+      drag("dragstart", within(pane()).getByRole("button", { name: "矩形" }), {
+        dataTransfer: transfer,
+        clientX: 0,
+        clientY: 0,
+      });
+      drag("dragover", viewport, { dataTransfer: transfer, clientX: 120, clientY: 150 }, { altKey: true });
+      await waitFor(() => expect(mocks.structurePreview).toHaveBeenCalled());
+      expect(mocks.structurePreview.mock.lastCall?.[0].request).not.toHaveProperty("onto");
+      drag("drop", viewport, { dataTransfer: transfer, clientX: 120, clientY: 150 }, { altKey: true });
+      expect(lastInsert()).not.toHaveProperty("onto");
+      drag("drop", viewport, { dataTransfer: transfer, clientX: 120, clientY: 150 }, { shiftKey: true });
+      expect(lastInsert()).not.toHaveProperty("onto");
     } finally {
       width.mockRestore();
       height.mockRestore();
@@ -4411,6 +4529,7 @@ describe("左栏与符号库", () => {
     expect(mocks.insertShape).toHaveBeenLastCalledWith({
       shape: "rectangle",
       stencil: "demo/hex",
+      onto: true,
       x: 250,
       y: 160,
       width: 100,

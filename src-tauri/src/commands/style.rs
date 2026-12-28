@@ -1236,6 +1236,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");
@@ -1617,6 +1618,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");
@@ -2195,6 +2197,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("第二个图形");
@@ -2306,6 +2309,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("第二个图形");
@@ -2411,6 +2415,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("第二个图形");
@@ -3091,6 +3096,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");
@@ -3630,6 +3636,7 @@ mod tests {
                     within: None,
                     exact: Some(true),
                     square: None,
+                    onto: None,
                 },
             )
             .expect("图形");
@@ -3833,6 +3840,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");
@@ -4139,6 +4147,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("椭圆");
@@ -4593,6 +4602,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("第二个图形");

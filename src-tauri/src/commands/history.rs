@@ -234,6 +234,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");
@@ -672,6 +673,7 @@ mod tests {
                 shape: ShapeKind::Ellipse,
                 zoom: 1.0,
                 force_new: None,
+                free_end: None,
             },
         )
         .expect("快速添加");

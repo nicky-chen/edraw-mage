@@ -19,14 +19,18 @@ import { symbolAtPointer } from "./layout";
 
 type Source = { role: LibraryStructure } | { symbol: string };
 
+/** 落线插入：松开处压在连接线上时把图形接进线里。按住 Alt 或 Shift 松开不接（照常插入）。 */
+const splices = (mods: { altKey: boolean; shiftKey: boolean }) => !mods.altKey && !mods.shiftKey;
+
 /** 浏览器只在 dragstart 和 drop 开放拖动内容，途经画布时使用本窗口记录的来源。
- * 预览最多一条请求在途，只跟进最新指针位置。实际放下一律重新读取载荷。 */
+ * 预览最多一条请求在途，只跟进最新指针位置。实际放下一律重新读取载荷。
+ * `drop` 的第三个参数：这次松开要不要接进压着的连接线。 */
 export function useLibraryDrop(
   zoom: number,
   page: string | undefined,
   viewport: RefObject<HTMLElement>,
   point: (x: number, y: number) => Point,
-  drop: (item: LibraryItem, at: Point) => void,
+  drop: (item: LibraryItem, at: Point, onto: boolean) => void,
 ) {
   const { symbols } = useEditorActions();
   const sizes = useMemo(
@@ -35,7 +39,8 @@ export function useLibraryDrop(
   );
   const source = useRef<Source>();
   const sequence = useRef(0);
-  const last = useRef<Point>();
+  /** 上一回预览过的位置与「接不接进线里」：都没变就不再发预览请求。 */
+  const last = useRef<Point & { onto?: boolean }>();
   const queued = useRef<StructureProbe>();
   const busy = useRef(false);
   const [ghost, show] = useState<StructurePreview>();
@@ -88,9 +93,10 @@ export function useLibraryDrop(
       busy.current = false;
     }
   };
-  const over = (at: Point, src = source.current) => {
-    if (!src || (last.current?.x === at.x && last.current.y === at.y)) return;
-    last.current = at;
+  const over = (at: Point, src = source.current, onto = true) => {
+    if (!src || (last.current?.x === at.x && last.current.y === at.y && last.current.onto === onto))
+      return;
+    last.current = { ...at, onto };
     if ("role" in src) queued.current = { kind: "symbol", role: src.role, at };
     else {
       const size = sizes.get(src.symbol);
@@ -102,6 +108,7 @@ export function useLibraryDrop(
           ...symbolAtPointer(at.x, at.y, size),
           zoom,
           within: null,
+          ...(onto ? { onto: true } : {}),
         },
       };
     }
@@ -117,11 +124,11 @@ export function useLibraryDrop(
       hit: (el) => (viewport.current?.contains(el) ? el : null),
       over(item, e) {
         if ("role" in item || "symbol" in item)
-          latest.current.over(point(e.clientX, e.clientY), item);
+          latest.current.over(point(e.clientX, e.clientY), item, splices(e));
       },
       clear,
       drop(item, e) {
-        if (!("slot" in item)) latest.current.drop(item, point(e.clientX, e.clientY));
+        if (!("slot" in item)) latest.current.drop(item, point(e.clientX, e.clientY), splices(e));
       },
     });
   }, [clear, page, point, viewport, zoom]);

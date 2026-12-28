@@ -61,12 +61,33 @@ const GUIDE_MARGIN_SCREEN: f64 = 12.0;
 /// 拐点离去掉它之后的路线不到这么远（pt）就算「拖回了线上」，收掉它。
 const WAYPOINT_MERGE: f64 = 3.0;
 
+/// 落线插入的目标：请求要接进线里（`onto`），且松开处（给定矩形的中心）落在一条能断开的连接线上。
+/// 图库拖放的预览与落图共用；预览拿它在拖经时高亮那条线。
+pub(super) fn split_target(page: &Page, req: &InsertShapeRequest) -> Option<String> {
+    if !req.onto.unwrap_or(false) {
+        return None;
+    }
+    let wanted = Bounds::from_rect(req.x, req.y, req.width, req.height);
+    crate::engine::splice::line_at(page, wanted.center(), req.zoom)
+        .map(|line| line.base().id.clone())
+}
+
 /// 预览与落图共用查找空位、绘图归一和符号包解析，不写选区、历史和数据库。
 pub(super) fn shape_at_insert_position(
     page: &Page,
     req: &InsertShapeRequest,
 ) -> AppResult<(ShapeElement, Option<Bounds>)> {
-    let (rect, target, owner) = if req.exact.unwrap_or(false) {
+    let (rect, target, owner) = if split_target(page, req).is_some() {
+        // 落线插入：就落在松开处，不找空位、不当容器的成员；固定页只把越界的部分挪回纸内
+        let wanted = Bounds::from_rect(req.x, req.y, req.width, req.height);
+        let paper = (!page.auto_expand)
+            .then(|| Bounds::from_rect(0., 0., page.size.width, page.size.height));
+        (
+            crate::engine::placement::drawn_shape(page, wanted, paper),
+            None,
+            None,
+        )
+    } else if req.exact.unwrap_or(false) {
         let wanted = if req.width == 0.
             && req.height == 0.
             && req.stencil.is_none()
@@ -128,6 +149,9 @@ pub(super) fn shape_at_insert_position(
 /// `exact`（绘图工具拖出来的图形）就按给定矩形落、不找空位：`x`、`y` 是按下点，`width`、`height`
 /// 是到当前指针的有向距离，`square` 时先归一成正方形 / 圆（见 [`drawn_rect`]）。
 /// 内置工具的非等比零位移表示单击，在按下点按默认尺寸居中。
+///
+/// `onto`（从图库拖到连接线上松开）：落点在线身上时图形就落在松开处，那条线从图形这里断开、
+/// 图形接在中间（[`crate::engine::splice::into_line`]），与插入同一步撤销；没落在线上照常插入。
 pub fn handle_element_insert(
     state: &mut EngineState,
     req: InsertShapeRequest,
@@ -151,7 +175,28 @@ pub fn handle_element_insert(
         // 新图形进当前层
         layers::assign_target(page, &mut element);
         let id = element.base().id.clone();
-        let change = ops::insert_elements(active_page(editor)?, &[element]);
+        // 落在连接线上：那条线从图形这里断开。后半段与新图形同一批插入（下标连续，先后不乱），
+        // 改原线的那份再并进来——与插入同一步撤销
+        let mut inserted = vec![element.clone()];
+        let mut head = None;
+        if let Some(line) = split_target(page, &req).and_then(|id| ports::find_element(page, &id)) {
+            let wanted = Bounds::from_rect(req.x, req.y, req.width, req.height);
+            let Element::Shape(shape) = &element else {
+                unreachable!()
+            };
+            if let Some((updated, tail)) =
+                crate::engine::splice::into_line(page, line, shape, wanted.center())
+            {
+                let mut tail = Element::Connector(tail);
+                layers::assign_target(page, &mut tail);
+                inserted.push(tail);
+                head = Some(ops::update_elements(page, &[Element::Connector(updated)])?);
+            }
+        }
+        let mut change = ops::insert_elements(page, &inserted);
+        if let Some(head) = head {
+            change.merge(head).ok();
+        }
         commit_change(editor, change, None)?;
         editor.selection = vec![id];
     }
@@ -2958,6 +3003,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入")
@@ -3118,6 +3164,7 @@ mod tests {
                     within: None,
                     exact: None,
                     square: None,
+                    onto: None,
                 },
             )
             .expect("插入");
@@ -3823,6 +3870,7 @@ mod tests {
                     within: None,
                     exact: None,
                     square: None,
+                    onto: None,
                 },
             )
             .expect("插入");
@@ -3970,6 +4018,7 @@ mod tests {
                     within: None,
                     exact: None,
                     square: None,
+                    onto: None,
                 },
             )
             .expect("插入");
@@ -4017,6 +4066,7 @@ mod tests {
                     within: Some(view),
                     exact: None,
                     square: None,
+                    onto: None,
                 },
             )
             .expect("插入");
@@ -4183,6 +4233,7 @@ mod tests {
                     within: None,
                     exact: None,
                     square: None,
+                    onto: None,
                 },
             )
             .expect("插入");
@@ -4384,6 +4435,7 @@ mod tests {
                     within: None,
                     exact: None,
                     square: None,
+                    onto: None,
                 },
             )
             .expect("插入");
@@ -4530,6 +4582,7 @@ mod tests {
                 within: None,
                 exact: Some(true),
                 square: None,
+                onto: None,
             },
         )
         .unwrap();
@@ -6326,6 +6379,7 @@ mod tests {
                 within: None,
                 exact: Some(true),
                 square: Some(square),
+                onto: None,
             },
         )
         .expect("落图形");
@@ -6381,6 +6435,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");
@@ -6433,6 +6488,7 @@ mod tests {
             stencil: None,
             exact: Some(true),
             square: None,
+            onto: None,
         };
         for _ in 0..2 {
             let scene = handle_element_insert(&mut state, request.clone()).unwrap();

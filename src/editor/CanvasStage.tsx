@@ -958,8 +958,9 @@ export interface CanvasStageProps {
   onToolChange: (tool: Tool) => void;
   /** 连接线工具接下来画的是不是自由曲线（「开始」选项卡的「自由曲线」开关）。 */
   freehandConnector: boolean;
-  /** 从符号库拖了一个符号、在视口里松开：给出拖动载荷与松开处的页面坐标。不走手势协议，是一次性的插入。 */
-  onSymbolDrop?: (payload: SymbolDragPayload, point: Point) => void;
+  /** 从符号库拖了一个符号、在视口里松开：给出拖动载荷与松开处的页面坐标。不走手势协议，是一次性的插入。
+   *  第三个参数：松开处压着连接线、要把它接进线里（按住 Alt / Shift 松开为 false）。 */
+  onSymbolDrop?: (payload: SymbolDragPayload, point: Point, onto?: boolean) => void;
   /** 「形状」工具当前画的东西；`line` 是线条工具（两头没有箭头的直线）。 */
   drawTool: DrawTool;
   /** 连接线工具当前的线型：新拉的线按它画。 */
@@ -1689,11 +1690,14 @@ export function CanvasStage({
     [zoom],
   );
 
-  const libraryDrop = useLibraryDrop(zoom, activePageId, viewportRef, dropPoint, (item, at) => {
+  const libraryDrop = useLibraryDrop(zoom, activePageId, viewportRef, dropPoint, (item, at, onto) => {
     if ("role" in item) actions.arrange({ kind: "structure", action: { kind: "symbol", role: item.role, at } });
     else if ("insert" in item) item.insert(at);
-    else onSymbolDrop?.(item, at);
+    else onSymbolDrop?.(item, at, onto);
   });
+  // 拖经连接线：预览报出会接进哪条线，给它描一道粗的提示线头会从图形这里断开
+  const splitTarget =
+    scene && libraryDrop.ghost?.split ? sceneItem(scene.items, libraryDrop.ghost.split) : undefined;
 
   /**
    * 桌面端把文件拖进窗口：只挑得出图片的路径，逐个插到松开处（系统给的是物理像素，已换算成 CSS 像素）。
@@ -2624,6 +2628,16 @@ export function CanvasStage({
     // 刚用绘图 / 文本工具画过：紧跟着的双击是那一下点快了，不再放文本框 / 进文字编辑
     if (Date.now() - placedAt.current < AFTER_PLACE_DBLCLICK_MS) return;
     const target = pressTarget.current;
+    // 悬空的线头：双击在线头上接一个新图形，直接开始输入（钉在图形上的线头、受保护的端点不接）
+    const end = target instanceof Element ? dataAttr(target, "data-endpoint") : null;
+    if (end !== null && selectedConnector && !event.shiftKey && !selectedConnector.locked &&
+        !(Number(end) === 0 ? selectedConnector.protection?.start : selectedConnector.protection?.end) &&
+        scene.selection?.bound_ends?.[Number(end)] === false) {
+      const next = await session.attachEnd(
+        selectedConnector.id, Number(end) === 1, nextShape(scene.doc.workspace, undefined), zoom);
+      onEditingChange(next?.selection?.ids[0] ?? null);
+      return;
+    }
     // 按在手柄 / 胶点 / 快速添加箭头 / 端点 / 拐点上：那是在操作选区与连线（连点两下多半是手快），
     // 不是双击编辑文字，更不能当成点了空白去放文本框
     if (
@@ -2810,7 +2824,7 @@ export function CanvasStage({
                   return;
                 }
                 if (isSymbolDrag(event) || isStructureDrag(event.dataTransfer)) {
-                  libraryDrop.over(toDoc(event));
+                  libraryDrop.over(toDoc(event), undefined, !(event.altKey || event.shiftKey));
                 } else if (!materialDrop(event)) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "copy";
@@ -2848,7 +2862,7 @@ export function CanvasStage({
                 if (!payload) return;
                 event.preventDefault();
                 const point = toDoc(event);
-                onSymbolDrop?.(payload, { x: point.x, y: point.y });
+                onSymbolDrop?.(payload, { x: point.x, y: point.y }, !(event.altKey || event.shiftKey));
               }}
             >
               <svg
@@ -3029,7 +3043,13 @@ export function CanvasStage({
                 )}
                 {rulerGuides.ghost}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
-                {libraryDrop.ghost && <g data-canvas="library-drop" pointerEvents="none"><PreviewOverlay library ghost={libraryDrop.ghost}/></g>}
+                {libraryDrop.ghost && <g data-canvas="library-drop" pointerEvents="none">
+                  {splitTarget?.path && <path data-split-target={splitTarget.id} d={splitTarget.path}
+                    transform={`translate(${splitTarget.x} ${splitTarget.y})`} fill="none"
+                    className="stroke-canvas-selection" strokeOpacity={0.3} strokeWidth={10}
+                    vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />}
+                  <PreviewOverlay library ghost={libraryDrop.ghost}/>
+                </g>}
               </svg>
               {rulerGuides.hint}
               {scene?.gesture_token && !editing && !focus?.task && measuring && (

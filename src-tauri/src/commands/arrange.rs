@@ -298,8 +298,11 @@ pub fn handle_structure_preview(
                 let mut element = Element::Shape(shape);
                 layers::assign_target(page, &mut element);
                 let change = ops::insert_elements(page, &[element]);
+                // 落线插入：告诉画布松开会接进哪条线，拖经时高亮它
+                let split = super::edit::split_target(page, &request);
                 return Ok(structure::preview_change(page, &change).map(|mut preview| {
                     preview.target = target;
+                    preview.split = split;
                     preview
                 }));
             }
@@ -307,7 +310,9 @@ pub fn handle_structure_preview(
                 if ids.as_slice() != std::slice::from_ref(&request.source) {
                     return Ok(None);
                 }
-                connected_change(editor, &request)?.0
+                connected_change(editor, &request)?
+                    .map(|plan| plan.0)
+                    .unwrap_or_default()
             }
             StructureHint::InsertCell {
                 group,
@@ -2155,20 +2160,27 @@ pub fn handle_connected_shape_insert(
     {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
-        let (change, shape_id) = connected_change(editor, &req)?;
-        commit_change(editor, change, None)?;
-        editor.selection = vec![shape_id];
+        // 接不上（线头已经钉在图形上、这一端受保护……）就是空操作：现场不动、选择集不换
+        if let Some((change, shape_id)) = connected_change(editor, &req)? {
+            commit_change(editor, change, None)?;
+            editor.selection = vec![shape_id];
+        }
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
 }
 
+/// 快速添加的变更与新图形的 id。`free_end`（双击悬空的线头）接不上时是 `None`。
 fn connected_change(
     editor: &Editor,
     req: &ConnectedInsertRequest,
-) -> AppResult<(ops::ChangeSet, String)> {
+) -> AppResult<Option<(ops::ChangeSet, String)>> {
     let zoom = req.zoom;
     let page = active_page(editor)?;
+    // 双击悬空的线头：在线头上接一个新图形（`source` 是连接线的 id，`port` 0 = 起点、1 = 终点）
+    if req.free_end.unwrap_or(false) {
+        return attach_to_end(page, req);
+    }
     let Some(element @ Element::Shape(source)) = ports::find_element(page, &req.source) else {
         return Err(AppError::NotFound(format!(
             "元素 {} 不存在或不是图形",
@@ -2190,7 +2202,7 @@ fn connected_change(
         let ws = workspace
             .as_ref()
             .ok_or_else(|| AppError::InvalidInput("缺少图种".into()))?;
-        return crate::engine::branches::insert(page, ws, source, action);
+        return crate::engine::branches::insert(page, ws, source, action).map(Some);
     }
     // 来源的固定端口表（几何来源 + 自定义连接点）：端口与胶点都从它取
     let table = ports::PortTable::of(source);
@@ -2230,7 +2242,7 @@ fn connected_change(
     if !alongside && req.branch.is_none() && !req.force_new.unwrap_or(false) {
         let probe = glue.add(normal.scale(gap));
         if let Some(found) = connect_to_existing(page, element, port, normal, probe, zoom) {
-            return Ok(found);
+            return Ok(Some(found));
         }
     }
     let center = if alongside {
@@ -2289,7 +2301,36 @@ fn connected_change(
     for element in &mut new {
         layers::assign_target(page, element);
     }
-    Ok((ops::insert_elements(page, &new), shape_id))
+    Ok(Some((ops::insert_elements(page, &new), shape_id)))
+}
+
+/// 双击悬空的线头：新图形顺着线头的走向摆在前面，线头改钉在它上面，与新建同一步撤销。
+/// 线头钉在图形上、或这条线的这一端不能改（锁了、保护了、成组……）时什么都不做（`None`）。
+/// 返回变更与新图形的 id。
+fn attach_to_end(
+    page: &Page,
+    req: &ConnectedInsertRequest,
+) -> AppResult<Option<(ops::ChangeSet, String)>> {
+    let Some(element @ Element::Connector(_)) = ports::find_element(page, &req.source) else {
+        return Err(AppError::NotFound(format!(
+            "元素 {} 不存在或不是连接线",
+            req.source
+        )));
+    };
+    let gap = QUICK_ADD_GAP.max(QUICK_ADD_CLEAR_SCREEN / req.zoom.max(f64::MIN_POSITIVE));
+    let Some((shape, line)) =
+        crate::engine::splice::at_end(page, element, req.port == 1, req.shape, gap)
+    else {
+        return Ok(None);
+    };
+    let shape_id = shape.base.id.clone();
+    // 新图形进当前层
+    let mut added = Element::Shape(shape);
+    layers::assign_target(page, &mut added);
+    let mut change = ops::update_elements(page, &[Element::Connector(line)])?;
+    // `merge` 只在两份变更不属于同一页时拒绝；这里的两份都来自同一页
+    change.merge(ops::insert_elements(page, &[added])).ok();
+    Ok(Some((change, shape_id)))
 }
 
 /// 点「+」时落点周围这么大范围内（屏幕像素）最上层的那个能连的图形就是连接目标。
@@ -2446,6 +2487,7 @@ mod tests {
                     within: None,
                     exact: None,
                     square: None,
+                    onto: None,
                 },
             )
             .expect("插入");
@@ -3980,6 +4022,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插到第二页");
@@ -4064,6 +4107,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("第二页插入");
@@ -4447,6 +4491,7 @@ mod tests {
                         shape: ShapeKind::Rectangle,
                         zoom: 1.,
                         force_new: None,
+                        free_end: None,
                     },
                 )
                 .unwrap();
@@ -4489,6 +4534,7 @@ mod tests {
                         shape: ShapeKind::Rectangle,
                         zoom: 1.,
                         force_new: None,
+                        free_end: None,
                     },
                 )
                 .unwrap();
@@ -4540,6 +4586,7 @@ mod tests {
                     shape: ShapeKind::Rectangle,
                     zoom: 1.,
                     force_new,
+                    free_end: None,
                 },
             )
             .unwrap()
@@ -4612,6 +4659,7 @@ mod tests {
             shape: ShapeKind::Rectangle,
             zoom: 1.,
             force_new: None,
+            free_end: None,
         };
         handle_connected_shape_insert(&mut state, request.clone()).unwrap();
         assert_eq!(page_len(&state), 4, "没有新建图形，只多一条连接线");
@@ -4630,6 +4678,229 @@ mod tests {
         assert_xy(&snapshot(&state)[4], 90., 66.);
     }
 
+    /// 页面末尾直接放一条连接线（不走命令）：`ends` 给两端的端点，返回它的 id。
+    fn push_connector(
+        state: &mut EngineState,
+        kind: ConnectorKind,
+        start: Endpoint,
+        end: Endpoint,
+    ) -> String {
+        let page = &mut state.editor.as_mut().expect("编辑器").doc.pages[0];
+        let line = ConnectorElement {
+            base: ElementBase::new(0., 0., 0., 0.),
+            connector: kind,
+            start,
+            end,
+            waypoints: Vec::new(),
+            style: LineStyle::default(),
+            text: None,
+            avoid: true,
+            added: None,
+            lane_divider: None,
+            topic_relation: None,
+            detached_dirs: None,
+            parallel: None,
+            flow_animation: None,
+            samples: Vec::new(),
+        };
+        let id = line.base.id.clone();
+        page.elements.push(Element::Connector(line));
+        id
+    }
+
+    fn shape_kind(state: &EngineState, index: usize) -> Option<ShapeKind> {
+        match &state.editor.as_ref().expect("编辑器").doc.pages[0].elements[index] {
+            Element::Shape(shape) => Some(shape.shape),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn dropping_a_shape_onto_a_connector_splices_it_in_as_one_undo_step() {
+        let mut state = state_with_rects(3);
+        // 甲 (10,10,40,40)、丙挪到 (250,10)，一条直线从甲右胶点 (50,30) 到丙左胶点 (250,30)；
+        // 乙正好压在落点上（平时插入会被级联挪开）
+        let (a, c) = {
+            let page = &mut state.editor.as_mut().expect("编辑器").doc.pages[0];
+            base_mut(&mut page.elements[1]).x = 125.;
+            base_mut(&mut page.elements[1]).y = 5.;
+            base_mut(&mut page.elements[1]).width = 50.;
+            base_mut(&mut page.elements[1]).height = 50.;
+            base_mut(&mut page.elements[2]).x = 250.;
+            (
+                page.elements[0].base().id.clone(),
+                page.elements[2].base().id.clone(),
+            )
+        };
+        let line_id = push_connector(
+            &mut state,
+            ConnectorKind::Straight,
+            Endpoint::Port {
+                element_id: a.clone(),
+                port: PortRef::Index { index: 1 },
+            },
+            Endpoint::Port {
+                element_id: c.clone(),
+                port: PortRef::Index { index: 3 },
+            },
+        );
+        // 拖经线上 (150,30)：预览报出会接进这条线；拖经空白处：不接
+        let mut over = |x: f64, y: f64| {
+            handle_structure_preview(
+                &mut state,
+                crate::engine::structure::StructureProbe::Hint(
+                    crate::engine::structure::StructureHint::Library {
+                        request: InsertShapeRequest {
+                            shape: ShapeKind::Process,
+                            x,
+                            y,
+                            width: 50.,
+                            height: 50.,
+                            zoom: 1.,
+                            within: None,
+                            stencil: None,
+                            exact: None,
+                            square: None,
+                            onto: Some(true),
+                        },
+                    },
+                ),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            over(125., 5.).unwrap().split.as_deref(),
+            Some(line_id.as_str())
+        );
+        assert!(
+            over(125., 5.).unwrap().outlines.len() == 1,
+            "新图形的轮廓画在松开处"
+        );
+        assert_eq!(over(125., 205.).unwrap().split, None);
+
+        let scene = handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Process,
+                x: 125.,
+                y: 5.,
+                width: 50.,
+                height: 50.,
+                zoom: 1.,
+                within: None,
+                stencil: None,
+                exact: None,
+                square: None,
+                onto: Some(true),
+            },
+        )
+        .unwrap();
+        assert_eq!(page_len(&state), 6, "新图形 + 后半段连接线");
+        let added = snapshot_id(&state, 4);
+        assert_eq!(shape_kind(&state, 4), Some(ShapeKind::Process));
+        assert_xy(&snapshot(&state)[4], 125., 5.);
+        assert_eq!(
+            scene.selection.map(|s| s.ids),
+            Some(vec![added.clone()]),
+            "选中的是新图形"
+        );
+        // 原线：甲 → 新图形（朝左的端口）；新线：新图形（朝右的端口）→ 丙
+        let head = connector_at(&state, 3);
+        assert_eq!(head.base.id, line_id);
+        assert!(matches!(head.start, Endpoint::Port { ref element_id, .. } if element_id == &a));
+        assert!(
+            matches!(head.end, Endpoint::Port { ref element_id, port: PortRef::Index { index: 3 } } if element_id == &added)
+        );
+        let tail = connector_at(&state, 5);
+        assert_ne!(tail.base.id, line_id);
+        assert!(
+            matches!(tail.start, Endpoint::Port { ref element_id, port: PortRef::Index { index: 1 } } if element_id == &added)
+        );
+        assert!(
+            matches!(tail.end, Endpoint::Port { ref element_id, port: PortRef::Index { index: 3 } } if element_id == &c)
+        );
+        // 一步撤销回到接线前，重做恢复
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page_len(&state), 4);
+        let restored = connector_at(&state, 3);
+        assert!(matches!(restored.end, Endpoint::Port { ref element_id, .. } if element_id == &c));
+        handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page_len(&state), 6);
+        // 没落在线上（onto 开着也没用）：照常插入
+        handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Process,
+                x: 125.,
+                y: 205.,
+                width: 50.,
+                height: 50.,
+                zoom: 1.,
+                within: None,
+                stencil: None,
+                exact: None,
+                square: None,
+                onto: Some(true),
+            },
+        )
+        .unwrap();
+        assert_eq!(page_len(&state), 7, "只多一个图形，连接线不动");
+    }
+
+    #[test]
+    fn double_clicking_a_dangling_end_attaches_a_new_shape_and_bound_ends_are_left_alone() {
+        let mut state = state_with_rects(1);
+        let a = snapshot_id(&state, 0);
+        // 从甲右胶点 (50,30) 拉出一条悬空的直线，线头在 (200,30)
+        let line_id = push_connector(
+            &mut state,
+            ConnectorKind::Straight,
+            Endpoint::Port {
+                element_id: a.clone(),
+                port: PortRef::Index { index: 1 },
+            },
+            Endpoint::Free {
+                point: Point::new(200., 30.),
+            },
+        );
+        let attach = |state: &mut EngineState| {
+            handle_connected_shape_insert(
+                state,
+                ConnectedInsertRequest {
+                    branch: None,
+                    source: line_id.clone(),
+                    port: 1,
+                    shape: ShapeKind::Rectangle,
+                    zoom: 1.,
+                    force_new: None,
+                    free_end: Some(true),
+                },
+            )
+            .unwrap()
+        };
+        let scene = attach(&mut state);
+        assert_eq!(page_len(&state), 3, "新图形，线还是原来那条");
+        let added = snapshot_id(&state, 2);
+        // 顺着线头朝右的方向，离线头 40，尺寸照另一头的图形（40×40）
+        assert_xy(&snapshot(&state)[2], 240., 10.);
+        assert_eq!(shape_kind(&state, 2), Some(ShapeKind::Rectangle));
+        let line = connector_at(&state, 1);
+        assert!(
+            matches!(line.end, Endpoint::Port { ref element_id, port: PortRef::Index { index: 3 } } if element_id == &added),
+            "线头钉在新图形朝左的端口上"
+        );
+        assert_eq!(scene.selection.map(|s| s.ids), Some(vec![added.clone()]));
+        // 线头已经钉在图形上：空操作，现场与选择集都不动，也不多出一步撤销
+        state.editor.as_mut().unwrap().selection = vec![line_id.clone()];
+        let again = attach(&mut state);
+        assert_eq!(page_len(&state), 3);
+        assert_eq!(again.selection.map(|s| s.ids), Some(vec![line_id.clone()]));
+        // 一步撤销：线头回到悬空，新图形拿掉
+        handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(page_len(&state), 2);
+        assert!(matches!(connector_at(&state, 1).end, Endpoint::Free { .. }));
+    }
+
     #[test]
     fn quick_add_places_a_connected_shape_outside_the_port() {
         let mut state = state_with_rects(1);
@@ -4646,6 +4917,7 @@ mod tests {
                 shape: ShapeKind::RoundedRectangle,
                 zoom: 1.0,
                 force_new: None,
+                free_end: None,
             },
         )
         .expect("快速添加");
@@ -5066,6 +5338,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");
@@ -5132,6 +5405,7 @@ mod tests {
                 within: None,
                 exact: Some(true),
                 square: None,
+                onto: None,
             },
         )
         .unwrap();
@@ -5458,6 +5732,7 @@ mod tests {
                 shape: ShapeKind::RoundedRectangle,
                 zoom: 0.25,
                 force_new: None,
+                free_end: None,
             },
         )
         .expect("快速添加");
@@ -5510,6 +5785,7 @@ mod tests {
                 shape: ShapeKind::Rectangle,
                 zoom: 1.0,
                 force_new: None,
+                free_end: None,
             },
         )
         .expect("快速添加");
@@ -5555,6 +5831,7 @@ mod tests {
                 shape: ShapeKind::Rectangle,
                 zoom: 1.0,
                 force_new: None,
+                free_end: None,
             },
         )
         .expect("快速添加");
@@ -5610,6 +5887,7 @@ mod tests {
                 shape: ShapeKind::Rectangle,
                 zoom: 1.0,
                 force_new: None,
+                free_end: None,
             },
         )
         .expect("快速添加");
@@ -5656,6 +5934,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("插入");

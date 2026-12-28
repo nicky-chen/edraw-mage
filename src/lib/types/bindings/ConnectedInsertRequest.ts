@@ -15,4 +15,9 @@ port: number, shape: ShapeKind, zoom: number, branch?: BranchAction,
 /**
  * 一定新建图形：按住 Alt 点「+」时，外侧已有图形也不连过去。
  */
-force_new?: boolean, };
+force_new?: boolean, 
+/**
+ * 悬空的线头上接图形（双击线头）：`source` 是连接线的 id，`port` 0 = 起点、1 = 终点。新图形顺着
+ * 线头的走向摆在前面，线头改钉在它上面；线头钉在图形上时什么都不做。
+ */
+free_end?: boolean, };

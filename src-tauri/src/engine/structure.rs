@@ -127,6 +127,10 @@ pub struct StructurePreview {
     pub inspection: Option<StructureInfo>,
     pub target_name: Option<String>,
     pub outlines: Vec<(String, String)>,
+    /// 从图库拖图形、松开会把它接进这条连接线（落线插入）；不接为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub split: Option<String>,
 }
 #[derive(Debug, Default, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/StructureInfo.ts")]

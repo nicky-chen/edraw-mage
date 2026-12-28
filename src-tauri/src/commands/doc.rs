@@ -405,6 +405,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .unwrap();
@@ -448,6 +449,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("insert");
@@ -780,6 +782,7 @@ mod tests {
                 within: None,
                 exact: None,
                 square: None,
+                onto: None,
             },
         )
         .expect("insert");
@@ -837,6 +840,7 @@ mod tests {
             within: None,
             exact: None,
             square: None,
+            onto: None,
         };
         let scene =
             crate::commands::edit::handle_element_insert(&mut state, insert).expect("insert");

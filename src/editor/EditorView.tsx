@@ -1134,9 +1134,10 @@ export function EditorView({
     },
     [insert, symbolOf, zoom, placeAtVisibleCenter],
   );
-  /** 从符号库拖到画布上松开：落点 (x, y) 就是符号的中心；不限定找空位的范围。 */
+  /** 从符号库拖到画布上松开：落点 (x, y) 就是符号的中心；不限定找空位的范围。
+   *  `onto`：松开处压在连接线上就把符号接进线里（那条线从符号这里断开）。 */
   const insertSymbolAt = useCallback(
-    (shape: ShapeKind, stencil: string | null, x: number, y: number) => {
+    (shape: ShapeKind, stencil: string | null, x: number, y: number, onto?: boolean) => {
       const spot = symbolAtPointer(x,y,symbolOf(stencil ?? shape));
       // 显式拖放与预览都传空可视区，引擎识别容器正文，否则在落点附近找空位。
       void insert(
@@ -1148,6 +1149,7 @@ export function EditorView({
         zoom,
         null,
         stencil,
+        onto,
       ).then(next=>{if(next)rememberSymbol(stencil??shape)});
     },
     [insert, symbolOf, zoom],
@@ -2067,10 +2069,10 @@ export function EditorView({
         rulerUnit={rulerUnit}
         onRulerUnitChange={setRulerUnit}
         onManageGuides={()=>setGuidePage(scene.page.id)}
-        onSymbolDrop={(payload, point) => {
+        onSymbolDrop={(payload, point, onto) => {
           // `包/符号` 是符号包里的符号（形状给替身矩形）；其余是内置形状
           const shape = splitSymbolId(payload.symbol).shape;
-          insertSymbolAt(shape, payload.stencil, point.x, point.y);
+          insertSymbolAt(shape, payload.stencil, point.x, point.y, onto);
         }}
         drawTool={drawTool}
         connectorKind={connectorKind}

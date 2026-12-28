@@ -2,4 +2,8 @@
 import type { Bounds } from "./Bounds";
 import type { StructureInfo } from "./StructureInfo";
 
-export type StructurePreview = { boxes: Array<[Bounds, string]>, target: Bounds | null, lines: Array<[string, string | null]>, new_area: Bounds | null, inspection: StructureInfo | null, target_name: string | null, outlines: Array<[string, string]>, };
+export type StructurePreview = { boxes: Array<[Bounds, string]>, target: Bounds | null, lines: Array<[string, string | null]>, new_area: Bounds | null, inspection: StructureInfo | null, target_name: string | null, outlines: Array<[string, string]>, 
+/**
+ * 从图库拖图形、松开会把它接进这条连接线（落线插入）；不接为 `None`。
+ */
+split?: string, };
