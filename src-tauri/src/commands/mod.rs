@@ -15,6 +15,7 @@ pub mod history;
 pub mod image;
 pub mod layers;
 pub mod mermaid;
+pub mod outline;
 pub mod path_edit;
 pub mod ports;
 pub mod project;
@@ -65,6 +66,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "scene_get",
     "element_insert",
     "selection_set",
+    "selection_neighbor",
     "hover_guides",
     "scene_hit",
     "selection_pick",
@@ -158,6 +160,8 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "local_ai",
     "mermaid_parse",
     "mermaid_insert",
+    "outline_parse",
+    "outline_insert",
     "table_insert",
     "qrcode_encode",
     "element_link_set",

@@ -30,6 +30,10 @@ pub struct OutlineRow {
     pub folded: Option<bool>,
     pub indent: Option<String>,
     pub outdent: Option<String>,
+    /// 这一行属于一张按代码生成的思维导图时，那张图的来源元素 id（文本模式按它「更新这张图」）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub owner: Option<String>,
 }
 
 pub fn outline(page: &Page, ws: &super::dto::TemplateWorkspace) -> Option<Vec<OutlineRow>> {
@@ -99,10 +103,19 @@ pub fn outline(page: &Page, ws: &super::dto::TemplateWorkspace) -> Option<Vec<Ou
                     && e.base().layer_id == base.layer_id
                     && key != id
             };
+            // 按代码生成的思维导图：来源记在每个成员上，代码只存在来源元素上
+            let owner = base.mermaid.as_ref().filter(|m| {
+                nodes
+                    .get(m.owner.as_str())
+                    .and_then(|source| source.base().mermaid.as_ref())
+                    .and_then(|source| source.code.as_deref())
+                    .is_some_and(|code| code.starts_with("mindmap"))
+            });
             rows.push(OutlineRow {
                 id: id.into(),
                 depth,
                 parent: parent.map(str::to_owned),
+                owner: owner.map(|m| m.owner.clone()),
                 folded: (unlocked && (folded || (!departments && !children.is_empty())))
                     .then_some(folded),
                 indent: previous.filter(|k| target(k)).map(str::to_owned),

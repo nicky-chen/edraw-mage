@@ -228,6 +228,7 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       newDocFromTemplate: vi.fn(scene),
       getScene: vi.fn(scene),
       insertShape: vi.fn(scene),
+      selectionNeighbor: vi.fn(scene),
       setSelection: vi.fn(scene),
       pickAt: vi.fn(scene),
       marqueeSelect: vi.fn(scene),
@@ -716,6 +717,7 @@ describe("编辑会话接线", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -4184,6 +4186,7 @@ describe("左栏与符号库", () => {
   const SCENE_MOCKS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -4768,6 +4771,7 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -4997,6 +5001,7 @@ describe("设置 / 操作指南 / 放映", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -5192,6 +5197,8 @@ describe("设置 / 操作指南 / 放映", () => {
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
     };
+    // 方向键对应的边：上、右、下、左（与快速添加的 port 同序）
+    const sides: Record<string, number> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
 
     for (const row of groupShortcuts(EDITOR_SHORTCUTS)) {
       for (const combo of row.combos) {
@@ -5220,9 +5227,10 @@ describe("设置 / 操作指南 / 放映", () => {
           expect(document.querySelector("[data-local-ai] textarea")).toHaveFocus();
           continue;
         }
-        // 把每种按法拆成按键事件：mod = ⌘ / Ctrl，shift = Shift
-        const keys = combo.filter((token) => token !== "mod" && token !== "shift");
+        // 把每种按法拆成按键事件：mod = ⌘ / Ctrl，shift = Shift，alt = Alt
+        const keys = combo.filter((token) => token !== "mod" && token !== "shift" && token !== "alt");
         expect(keys, `${row.id} 的组合里只能有一个主键`).toHaveLength(1);
+        mocks.selectionNeighbor.mockClear();
         if (row.id === "group" || row.id === "ungroup") {
           // 当前只选了一个未成组的矩形，按键会被拦下。合法选区另测。
           mocks.arrangeElements.mockClear();
@@ -5231,6 +5239,7 @@ describe("设置 / 操作指南 / 放映", () => {
           key: keyOf[keys[0]] ?? keys[0].toUpperCase(),
           metaKey: combo.includes("mod"),
           shiftKey: combo.includes("shift"),
+          altKey: combo.includes("alt"),
         });
         switch (row.id) {
           case "delete":
@@ -5269,6 +5278,18 @@ describe("设置 / 操作指南 / 放映", () => {
             });
             break;
           }
+          case "neighbor":
+            // ⌘ / Ctrl + 方向键：选中那个方向的邻近元素。排在前面的微调还没收尾，这一下等它落地再发（异步）
+            await waitFor(() =>
+              expect(mocks.selectionNeighbor).toHaveBeenLastCalledWith({ direction: sides[keyOf[keys[0]]], zoom: 1 }),
+            );
+            break;
+          case "addNeighbor":
+            // Alt + 方向键：从选中的图形朝那个方向接一个新图形
+            expect(mocks.connectedShapeInsert).toHaveBeenLastCalledWith(
+              expect.objectContaining({ source: "e1", port: sides[keyOf[keys[0]]], zoom: 1 }),
+            );
+            break;
           case "bold":
           case "italic":
           case "underline":
@@ -5909,6 +5930,7 @@ describe("工具与剪贴板", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -6485,6 +6507,7 @@ describe("右键菜单与状态栏", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -8526,6 +8549,7 @@ describe("图层", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -8664,6 +8688,7 @@ describe("自由曲线连接线与连接点工具", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",
@@ -8910,6 +8935,7 @@ describe("跳线样式", () => {
   const SCENE_COMMANDS = [
     "getScene",
     "insertShape",
+    "selectionNeighbor",
     "setSelection",
     "pickAt",
     "marqueeSelect",

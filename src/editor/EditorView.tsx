@@ -24,7 +24,7 @@ import {branchShortcut} from "@/lib/shortcuts";
 import type { BranchAction } from "@/lib/types/bindings/BranchAction";
 import { TableTools } from "./TableTools";
 import { DiagramTools, SmartShapeTools, PhotoMenu, TimelineIconMenu } from "./DiagramTools";
-import { defaultGroups, workspaceLibrary } from "@/lib/templateWorkspace";
+import { defaultGroups, nextShape, workspaceLibrary } from "@/lib/templateWorkspace";
 import { cn } from "@/lib/utils";
 import {pageTarget} from "@/lib/linkRules";
 import type {LinkEntry} from "@/lib/types/bindings/LinkEntry";
@@ -389,6 +389,9 @@ const ARROW_NUDGES: Record<string, [number, number]> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
+
+/** 方向键对应的边：上、右、下、左，与快速添加的 `port` 同序。 */
+const ARROW_SIDES: Record<string, number> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
 
 /** 不靠 Shift 区分行为的快捷键：按着 Shift 也照做（一直以来的行为，⌘⇧C 也是复制）。
  *  只有靠 Shift 分出两个动作的键（Z：撤销 / 重做，G：组合 / 取消组合）才严格比对。 */
@@ -952,6 +955,20 @@ export function EditorView({
         // F5 从首页开始演示，Shift + F5 从当前页开始
         event.preventDefault();
         present(event.shiftKey ? "current" : "first");
+      } else if (mod && !event.shiftKey && !event.altKey && ARROW_SIDES[event.key] !== undefined && !session.inGesture()) {
+        // Cmd / Ctrl + 方向键：选中那个方向的邻近元素（对齐的 ⌘⇧方向键在前面已经接走）
+        event.preventDefault();
+        if (!event.repeat) void session.neighbor(ARROW_SIDES[event.key], zoom);
+      } else if (
+        event.altKey && !mod && editKind === "shape" && editTarget && tool === "select" && !session.inGesture() &&
+        ARROW_SIDES[event.key] !== undefined && currentItem?.shape &&
+        (!(target instanceof Element) || target === document.body || target.closest("[data-canvas-viewport]")) &&
+        !selectionCaps(session.scene).focus?.protection?.connect && !selectionCaps(session.scene).allLocked
+      ) {
+        // Alt + 方向键：朝那个方向接一个新图形（与悬浮「+」同一条路）；新图形处于选中态，接着按继续往外接
+        event.preventDefault();
+        if (!event.repeat)
+          void session.quickAdd(editTarget, ARROW_SIDES[event.key], nextShape(session.scene?.doc.workspace, currentItem.shape), zoom);
       } else if (nudge) {
         event.preventDefault();
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;

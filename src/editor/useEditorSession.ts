@@ -59,6 +59,8 @@ import {
   restoreDocument,
   selectAllElements,
   setElementStyle,
+  outlineInsert,
+  selectionNeighbor,
   setSelection,
   setTextStyleOf,
   slideshowRemove,
@@ -461,6 +463,19 @@ export function useEditorSession() {
       ),
     [apply],
   );
+  /** 方向键选邻近（Cmd / Ctrl + 方向键）：朝那个方向挑最近的可选元素，成组的按整组选。 */
+  const neighbor = useCallback(
+    (direction: number, zoom: number) => afterArrangement(() => selectionNeighbor({ direction, zoom })),
+    [afterArrangement],
+  );
+  /** 大纲成图：按文本更新一张代码生成的思维导图（`replace` 给它的来源元素），或在页面空白处插一张新的。 */
+  const insertOutline = useCallback(
+    (text: string, root: string | undefined, replace: string | undefined, zoom: number) =>
+      apply(() =>
+        outlineInsert({ text, ...(root ? { root } : {}), ...(replace ? { replace } : {}), zoom }),
+      ),
+    [apply],
+  );
   /** 双击悬空的线头：在线头上顺着线的方向接一个新图形（尺寸与样式照线另一头的图形），线头钉到它上面。
    *  `end` 为真是终点、否则是起点。线头已经钉在图形上时什么都不发生。 */
   const attachEnd = useCallback(
@@ -798,6 +813,8 @@ export function useEditorSession() {
     insertTable,
     insertConnector,
     quickAdd,
+    insertOutline,
+    neighbor,
     glueOf,
     importStencilPack,
     refreshSymbols,

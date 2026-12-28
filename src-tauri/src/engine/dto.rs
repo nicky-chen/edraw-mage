@@ -691,6 +691,17 @@ pub struct SelectionSetRequest {
     pub nested: Option<bool>,
 }
 
+/// `selection_neighbor` 入参：朝哪边找最近的元素（0 = 上，1 = 右，2 = 下，3 = 左，与快速添加同序）。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/SelectionNeighborRequest.ts"
+)]
+pub struct SelectionNeighborRequest {
+    pub direction: u32,
+    pub zoom: f64,
+}
+
 /// `element_delete` 入参。
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/DeleteRequest.ts")]

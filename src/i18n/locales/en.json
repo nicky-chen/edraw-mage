@@ -702,7 +702,15 @@
     "demote": "Demote",
     "expand": "Expand {{name}}",
     "collapse": "Collapse {{name}}",
-    "help": "↑ ↓ Select · ← → Collapse or expand · Enter Edit · Alt + ← → Change level · Esc Return to canvas"
+    "help": "↑ ↓ Select · ← → Collapse or expand · Enter Edit · Alt + ← → Change level · Esc Return to canvas",
+    "textMode": "Text",
+    "treeMode": "Outline",
+    "textArea": "Outline text",
+    "textPlaceholder": "One topic per line; indent to nest…",
+    "textHelp": "One topic per line, indentation sets the level (Tab / Shift + Tab to indent); bullets like \"-\" and Markdown headings work too.",
+    "textPreview": "Outline preview",
+    "generate": "Generate mind map",
+    "update": "Update this diagram"
   },
   "shelf": {
     "insects": "Animals - Insects",
@@ -1088,7 +1096,9 @@
       "fitContent": "Fit content",
       "fitSelection": "Zoom to selection",
       "print": "Print",
-      "quickSearch": "Search commands"
+      "quickSearch": "Search commands",
+      "neighbor": "Select the nearest element in that direction",
+      "addNeighbor": "Add a connected shape in that direction"
     },
     "option": {
       "dashSolid": "Solid",

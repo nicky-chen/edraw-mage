@@ -17,7 +17,8 @@ use crate::commands::{
 use crate::engine::dto::{
     DeleteRequest, ElementIdRequest, GestureBeginRequest, GestureFrame, GestureFrameRequest,
     GestureKind, GesturePoint, InsertShapeRequest, InteractionAction, MarqueeRequest, PickRequest,
-    SceneDto, SceneInteraction, SceneRequest, SelectionSetRequest, TextInsertRequest,
+    SceneDto, SceneInteraction, SceneRequest, SelectionNeighborRequest, SelectionSetRequest,
+    TextInsertRequest,
 };
 use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::hit::{
@@ -311,6 +312,28 @@ pub fn handle_selection_set(
                     && (!e.base().protection.select || requested.contains(&e.base().id))
             })
         };
+    }
+    scene_snapshot(state, req.zoom)
+}
+
+/// 方向键选邻近（键盘在画布上「走」）：朝那个方向挑最近的可选元素，成组的按整组选；那个方向
+/// 没有可选的选择集不动。选择集为空时取那个方向最靠边的一个。
+pub fn handle_selection_neighbor(
+    state: &mut EngineState,
+    req: SelectionNeighborRequest,
+) -> AppResult<SceneDto> {
+    {
+        let editor = editor_of_mut(state)?;
+        abandon_gesture(editor);
+        let next = {
+            let page = active_page(editor)?;
+            crate::engine::navigation::neighbor(page, &editor.selection, req.direction)
+        };
+        if let Some(id) = next {
+            editor.selection = vec![id];
+            let expanded = super::arrange::expanded_selection(active_page(editor)?, editor);
+            editor.selection = expanded;
+        }
     }
     scene_snapshot(state, req.zoom)
 }
@@ -2875,6 +2898,15 @@ pub fn selection_set(
     handle_selection_set(&mut guard, req)
 }
 
+#[tauri::command]
+pub fn selection_neighbor(
+    state: State<'_, SharedState>,
+    req: SelectionNeighborRequest,
+) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_selection_neighbor(&mut guard, req)
+}
+
 /// 某个元素的胶点（文档坐标）：形状是它的固定端口表（四边中点 / 符号包声明点，加自定义连接点），
 /// 文本框是四边中点；连接线没有胶点。第 i 个就是 `PortRef::Index { index: i }`。
 /// 元素不在当前页时报 `not_found`；保护清单里「阻止连接」的元素返回空表。
@@ -3039,6 +3071,138 @@ mod tests {
             },
         )
         .expect("选中");
+    }
+
+    /// 一页里横着排三个 80×40 的图形（x = 100 / 300 / 500，y = 200），返回它们的 id。
+    fn doc_with_a_row(state: &mut EngineState) -> [String; 3] {
+        handle_doc_new(state, NewDocRequest::default()).expect("新建");
+        let mut ids = [String::new(), String::new(), String::new()];
+        for (slot, x) in ids.iter_mut().zip([100.0, 300.0, 500.0]) {
+            let scene = handle_element_insert(
+                state,
+                InsertShapeRequest {
+                    shape: crate::engine::model::ShapeKind::Rectangle,
+                    x,
+                    y: 200.0,
+                    width: 80.0,
+                    height: 40.0,
+                    zoom: 1.0,
+                    stencil: None,
+                    within: None,
+                    exact: Some(true),
+                    square: None,
+                    onto: None,
+                },
+            )
+            .expect("插入");
+            *slot = scene.selection.expect("新图形处于选中态").ids[0].clone();
+        }
+        ids
+    }
+
+    fn neighbor(state: &mut EngineState, direction: u32) -> SceneDto {
+        handle_selection_neighbor(
+            state,
+            SelectionNeighborRequest {
+                direction,
+                zoom: 1.0,
+            },
+        )
+        .expect("选邻近")
+    }
+
+    #[test]
+    fn arrow_navigation_walks_to_the_nearest_element_and_stops_at_the_edge() {
+        let mut state = EngineState::in_memory();
+        let [left, middle, right] = doc_with_a_row(&mut state);
+        select_only(&mut state, &left);
+        let walked = neighbor(&mut state, 1);
+        assert_eq!(walked.selection.unwrap().ids, vec![middle.clone()]);
+        let walked = neighbor(&mut state, 1);
+        assert_eq!(walked.selection.unwrap().ids, vec![right.clone()]);
+        // 到头了：选择集不动
+        let stopped = neighbor(&mut state, 1);
+        assert_eq!(stopped.selection.unwrap().ids, vec![right.clone()]);
+        let back = neighbor(&mut state, 3);
+        assert_eq!(back.selection.unwrap().ids, vec![middle.clone()]);
+        // 上面 / 下面没有东西
+        assert_eq!(
+            neighbor(&mut state, 0).selection.unwrap().ids,
+            vec![middle.clone()]
+        );
+        assert_eq!(
+            neighbor(&mut state, 2).selection.unwrap().ids,
+            vec![middle.clone()]
+        );
+        // 不进撤销栈：转了半天撤销层数不变
+        let before = back.history.as_ref().expect("历史摘要").undo.len();
+        assert_eq!(stopped.history.as_ref().unwrap().undo.len(), before);
+    }
+
+    fn select_none(state: &mut EngineState) {
+        handle_selection_set(
+            state,
+            SelectionSetRequest {
+                nested: None,
+                ids: Vec::new(),
+                zoom: 1.0,
+            },
+        )
+        .expect("清空选择集");
+    }
+
+    #[test]
+    fn arrow_navigation_without_a_selection_starts_from_the_edge() {
+        let mut state = EngineState::in_memory();
+        let [left, _middle, right] = doc_with_a_row(&mut state);
+        select_none(&mut state);
+        // 朝右：从最靠右的那个开始；朝左：从最靠左的那个开始
+        assert_eq!(
+            neighbor(&mut state, 1).selection.unwrap().ids,
+            vec![right.clone()]
+        );
+        select_none(&mut state);
+        assert_eq!(
+            neighbor(&mut state, 3).selection.unwrap().ids,
+            vec![left.clone()]
+        );
+        // 空页上什么都选不到
+        let mut empty = EngineState::in_memory();
+        handle_doc_new(&mut empty, NewDocRequest::default()).expect("新建");
+        assert!(
+            neighbor(&mut empty, 1).selection.is_none(),
+            "还是什么都没选"
+        );
+    }
+
+    #[test]
+    fn arrow_navigation_selects_a_whole_group() {
+        let mut state = EngineState::in_memory();
+        let [left, middle, right] = doc_with_a_row(&mut state);
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                nested: None,
+                ids: vec![left.clone(), middle.clone()],
+                zoom: 1.0,
+            },
+        )
+        .expect("选中两个");
+        crate::commands::arrange::handle_arrange(
+            &mut state,
+            crate::engine::dto::ArrangeRequest {
+                action: crate::engine::dto::ArrangeAction::Group,
+                zoom: 1.0,
+                transform_target: None,
+            },
+        )
+        .expect("成组");
+        // 从右边那个朝左一步：邻居是那个组，整组选中（页面顺序）
+        select_only(&mut state, &right);
+        assert_eq!(
+            neighbor(&mut state, 3).selection.unwrap().ids,
+            vec![left, middle]
+        );
     }
 
     #[test]

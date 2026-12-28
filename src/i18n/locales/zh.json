@@ -702,7 +702,15 @@
     "demote": "降低一级",
     "expand": "展开「{{name}}」",
     "collapse": "收起「{{name}}」",
-    "help": "↑ ↓ 选择，← → 收起或展开，回车编辑。Alt + ← → 调整层级，Esc 返回画布。"
+    "help": "↑ ↓ 选择，← → 收起或展开，回车编辑。Alt + ← → 调整层级，Esc 返回画布。",
+    "textMode": "文本",
+    "treeMode": "结构",
+    "textArea": "大纲文本",
+    "textPlaceholder": "每行写一个主题，用缩进表示层级…",
+    "textHelp": "每行一个主题，缩进表示层级（Tab / Shift + Tab 缩进）；也认「-」序号和 Markdown 标题。",
+    "textPreview": "大纲预览",
+    "generate": "生成思维导图",
+    "update": "更新这张图"
   },
   "shelf": {
     "insects": "动物 - 昆虫",
@@ -1078,6 +1086,8 @@
       "ungroup": "取消组合",
       "nudge": "微调位置",
       "nudgeBig": "大幅微调位置",
+      "neighbor": "选中这个方向的邻近元素",
+      "addNeighbor": "朝这个方向接一个新图形",
       "editText": "编辑文字",
       "deselect": "取消选择 / 取消拖动",
       "slideNext": "演示：下一页",

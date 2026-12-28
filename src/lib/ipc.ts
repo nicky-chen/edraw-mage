@@ -66,6 +66,9 @@ import type { MermaidParseRequest } from "@/lib/types/bindings/MermaidParseReque
 import type { MermaidParseResult } from "@/lib/types/bindings/MermaidParseResult";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
+import type { OutlineInsertRequest } from "@/lib/types/bindings/OutlineInsertRequest";
+import type { OutlineParseResult } from "@/lib/types/bindings/OutlineParseResult";
+import type { OutlineTextRequest } from "@/lib/types/bindings/OutlineTextRequest";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
@@ -87,6 +90,7 @@ import type { SlideshowSummary } from "@/lib/types/bindings/SlideshowSummary";
 import type { TextFindRequest } from "@/lib/types/bindings/TextFindRequest";
 import type { TextHit } from "@/lib/types/bindings/TextHit";
 import type { TextReplaceRequest } from "@/lib/types/bindings/TextReplaceRequest";
+import type { SelectionNeighborRequest } from "@/lib/types/bindings/SelectionNeighborRequest";
 import type { SelectionSetRequest } from "@/lib/types/bindings/SelectionSetRequest";
 import type { StyleCopyRequest } from "@/lib/types/bindings/StyleCopyRequest";
 import type { StyleRequest } from "@/lib/types/bindings/StyleRequest";
@@ -198,6 +202,21 @@ export function tableInsert(req: TableInsertRequest): Promise<SceneDto> {
 /** 直接设置选择集（ids 必须都存在）。 */
 export function setSelection(req: SelectionSetRequest): Promise<SceneDto> {
   return call<SceneDto>("selection_set", { req });
+}
+
+/** 解析大纲文本（不动文档、不需要打开文档）：问题（行号 + 原因）、主题数与预览。 */
+export function outlineParse(req: OutlineTextRequest): Promise<OutlineParseResult> {
+  return call<OutlineParseResult>("outline_parse", { req });
+}
+
+/** 大纲成图：按文本更新一张代码生成的思维导图（`replace` 给来源元素），或在页面空白处插一张新的；一步撤销。 */
+export function outlineInsert(req: OutlineInsertRequest): Promise<SceneDto> {
+  return call<SceneDto>("outline_insert", { req });
+}
+
+/** 方向键选邻近：朝 `direction`（0 = 上，1 = 右，2 = 下，3 = 左）挑最近的可选元素；那个方向没有就什么都不动。 */
+export function selectionNeighbor(req: SelectionNeighborRequest): Promise<SceneDto> {
+  return call<SceneDto>("selection_neighbor", { req });
 }
 
 /** 指针拾取：命中点下的最上层元素；`additive` 为 Shift 加选。 */

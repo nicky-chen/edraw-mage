@@ -255,6 +255,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("selection_set", |state, body| {
             bridge(state, body, "req", commands::edit::handle_selection_set)
         }),
+        ("selection_neighbor", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::edit::handle_selection_neighbor,
+            )
+        }),
         ("hover_guides", |state, body| {
             bridge(state, body, "req", commands::edit::handle_hover_guides)
         }),
@@ -446,6 +454,15 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         }),
         ("mermaid_insert", |state, body| {
             bridge(state, body, "req", commands::mermaid::handle_mermaid_insert)
+        }),
+        ("outline_parse", |state, body| {
+            // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
+            bridge(state, body, "req", |state, req| {
+                commands::outline::handle_outline_parse(state, req)
+            })
+        }),
+        ("outline_insert", |state, body| {
+            bridge(state, body, "req", commands::outline::handle_outline_insert)
         }),
         ("undo_to", |state, body| {
             bridge(state, body, "req", commands::history::handle_undo_to)

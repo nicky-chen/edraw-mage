@@ -65,7 +65,12 @@ pub struct MermaidInsertRequest {
 }
 
 /// 预览：把图的元素摆进一张刚够大的页面上（四周留白），渲染项交给界面画。
-fn preview_of(state: &EngineState, elements: &[Element], width: f64, height: f64) -> PagePreview {
+pub(super) fn preview_of(
+    state: &EngineState,
+    elements: &[Element],
+    width: f64,
+    height: f64,
+) -> PagePreview {
     let size = PageSize {
         width: width + 2.0 * PREVIEW_MARGIN,
         height: height + 2.0 * PREVIEW_MARGIN,

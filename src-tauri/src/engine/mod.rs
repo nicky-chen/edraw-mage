@@ -42,9 +42,11 @@ pub mod line_jump;
 mod maps;
 pub mod mermaid;
 pub mod model;
+pub mod navigation;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod ops;
 pub mod org;
+pub mod outline_text;
 pub mod page_fields;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod path_edit;

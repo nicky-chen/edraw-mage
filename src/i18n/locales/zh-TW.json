@@ -702,7 +702,15 @@
     "demote": "降低一級",
     "expand": "展開「{{name}}」",
     "collapse": "收合「{{name}}」",
-    "help": "↑ ↓ 選取，← → 收合或展開，Enter 編輯。Alt + ← → 調整階層，Esc 返回畫布。"
+    "help": "↑ ↓ 選取，← → 收合或展開，Enter 編輯。Alt + ← → 調整階層，Esc 返回畫布。",
+    "textMode": "文字",
+    "treeMode": "結構",
+    "textArea": "大綱文字",
+    "textPlaceholder": "每行寫一個主題，用縮排表示層級…",
+    "textHelp": "每行一個主題，縮排表示層級（Tab / Shift + Tab 縮排）；也認得「-」序號和 Markdown 標題。",
+    "textPreview": "大綱預覽",
+    "generate": "產生心智圖",
+    "update": "更新這張圖"
   },
   "shelf": {
     "insects": "動物 - 昆蟲",
@@ -1088,7 +1096,9 @@
       "fitContent": "符合全部內容",
       "fitSelection": "縮放至選取範圍",
       "print": "列印",
-      "quickSearch": "搜尋指令"
+      "quickSearch": "搜尋指令",
+      "neighbor": "選取這個方向的鄰近元素",
+      "addNeighbor": "朝這個方向接一個新圖形"
     },
     "option": {
       "dashSolid": "實線",

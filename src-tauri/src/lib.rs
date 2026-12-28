@@ -46,6 +46,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::arrange::selection_all,
         commands::edit::element_insert,
         commands::edit::selection_set,
+        commands::edit::selection_neighbor,
         commands::edit::hover_guides,
         commands::edit::scene_hit,
         commands::edit::selection_pick,
@@ -126,6 +127,8 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::ai::local_ai,
         commands::mermaid::mermaid_parse,
         commands::mermaid::mermaid_insert,
+        commands::outline::outline_parse,
+        commands::outline::outline_insert,
         commands::table::table_insert,
         commands::qrcode::qrcode_encode,
         commands::element_meta::element_link_set,
@@ -400,6 +403,10 @@ mod tests {
                 json!({ "req": { "ids": [], "zoom": 1.0 } }),
             ),
             (
+                "selection_neighbor",
+                json!({ "req": { "direction": 1, "zoom": 1.0 } }),
+            ),
+            (
                 "scene_hit",
                 json!({"req":{"x":0,"y":0,"zoom":1,"additive":false}}),
             ),
@@ -587,6 +594,11 @@ mod tests {
                 "template_insert",
                 json!({"req":{"template":"chart_line","at":{"x":410.0,"y":300.0},"values":[4,9,1],"zoom":1.0}}),
             ),
+            // 大纲成图（改现场）：从模板新建之后才轮到它，一张小图不撑页面，末尾对页面尺寸的断言照旧成立
+            (
+                "outline_insert",
+                json!({ "req": { "text": "计划\n  需求\n", "zoom": 1.0 } }),
+            ),
             // 内置模板：目录带缩略图；从模板新建会把当前文档换成模板的内容
             ("template_catalog", json!({ "req": { "zoom": 1.0 } })),
             (
@@ -691,6 +703,11 @@ mod tests {
             (
                 "mermaid_insert",
                 json!({ "req": { "code": "flowchart LR\n  A[请求] --> B[应答]\n", "at": null, "zoom": 1.0 } }),
+            ),
+            // 大纲成图的解析只读（问题 + 预览）
+            (
+                "outline_parse",
+                json!({ "req": { "text": "计划\n  需求\n  设计\n" } }),
             ),
             // 表格：在当前页铺一张 2×2、带表头行的表（6 个单元格同一组、一步撤销）
             (

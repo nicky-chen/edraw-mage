@@ -3,4 +3,8 @@
 /**
  * 大纲与画布共享同一棵可见主题树。只传标识，标题和保护状态取当前渲染项。
  */
-export type OutlineRow = { id: string, depth: number, parent: string | null, folded: boolean | null, indent: string | null, outdent: string | null, };
+export type OutlineRow = { id: string, depth: number, parent: string | null, folded: boolean | null, indent: string | null, outdent: string | null, 
+/**
+ * 这一行属于一张按代码生成的思维导图时，那张图的来源元素 id（文本模式按它「更新这张图」）。
+ */
+owner?: string, };
