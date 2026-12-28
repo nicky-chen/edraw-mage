@@ -1,5 +1,6 @@
 import { allowsStyle, selectionCaps } from "@/lib/selectionCaps";
 import { styleChange, type EditorActions } from "@/lib/editorActions";
+import type { AutoFit } from "@/lib/types/bindings/AutoFit";
 
 export const selectionKinds = [
   ["connector", "menu.selectAllConnectors"],
@@ -37,15 +38,21 @@ export function textToolOptions(actions: EditorActions) {
   const wrap = targets.length
     ? checkedState(targets.map((item) => item.text_wrap !== false))
     : actions.textDefaults?.wrap !== false;
-  const resizeWithText = targets.length
-    ? checkedState(targets.map((item) => item.auto_fit === "resize_shape"))
-    : actions.textDefaults?.auto_fit !== "none";
+  // 「大小随不随文字走」三档互斥：不调整 / 高度随文字 / 缩小文字适应。
+  // 全部一致才回显该档（混合态三档都不亮，与 wrap 的半选不同——设置只能一次给一档）。
+  const fit = (
+    targets.length
+      ? targets.map((item) => item.auto_fit ?? "none")
+      : [actions.textDefaults?.auto_fit ?? "resize_shape"]
+  ) as AutoFit[];
+  const first = fit[0] ?? "none";
+  const autoFit: AutoFit | "mixed" = fit.every((kind) => kind === first) ? first : "mixed";
   const applyText = (patch: NonNullable<typeof actions.textDefaults>) => {
     if (targets.length) actions.setTextProps(patch);
     else actions.setTextDefaults?.({ ...actions.textDefaults, ...patch });
   };
 
-  return { hasText, wrap, resizeWithText, applyText };
+  return { hasText, wrap, autoFit, applyText };
 }
 
 export function obstacleOption(actions: EditorActions) {

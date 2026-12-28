@@ -511,6 +511,7 @@
       "repeat": "Repeat current tool",
       "noResize": "Do not resize text box",
       "fitText": "Resize text box to fit text",
+      "shrinkText": "Shrink text to fit the box",
       "wrap": "Wrap text",
       "orthogonal": "Connector",
       "curved": "Curved connector",

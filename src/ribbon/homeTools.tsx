@@ -34,6 +34,7 @@ type GlyphName =
   | "port"
   | "fixedText"
   | "fitText"
+  | "shrinkText"
   | "bezier"
   | "selectAll"
   | "byKind"
@@ -61,6 +62,15 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
           <rect x="1" y="1" width="22" height="22" strokeDasharray="1 4" className={ink} />
           <path d="M7 9V7H17V9M12 7V17M10 17H14" className={ink} />
           {name === "fixedText" && <path d="M2 22L22 2" className={ink} />}
+        </>
+      )}
+      {name === "shrinkText" && (
+        // 虚线框 + 小一号的「文」 + 两角朝内的箭头：文字缩小去适应框
+        <>
+          <rect x="1" y="1" width="22" height="22" strokeDasharray="1 4" className={ink} />
+          <path d="M9.5 10.5V9H14.5V10.5M12 9V16M10 16H14" className={ink} />
+          <path d="M3 3l4.2 4.2M7.2 3.4v3.8H3.4" className={ink} />
+          <path d="M21 21l-4.2-4.2M16.8 20.6v-3.8h3.8" className={ink} />
         </>
       )}
       {name === "port" && (
@@ -315,7 +325,7 @@ export function ToolsGroup() {
   const { freehandConnector } = actions;
   const b = (id: string) => t(`ribbon.${id}`);
   const more = (name: string) => t("ribbon.moreOptionsNamed", { name });
-  const { hasText, wrap, resizeWithText, applyText } = textToolOptions(actions);
+  const { hasText, wrap, autoFit, applyText } = textToolOptions(actions);
   const avoid = obstacleOption(actions);
   const selectLabel = b("select");
   const shapesLabel = b("shapes");
@@ -427,15 +437,22 @@ export function ToolsGroup() {
               label={t("ribbon.tools.noResize")}
               iconNode={<Glyph name="fixedText" />}
               disabled={!hasText}
-              checked={resizeWithText === false}
+              checked={autoFit === "none"}
               onPick={() => applyText({ auto_fit: "none" })}
             />
             <RibbonMenuRadioItem
               label={t("ribbon.tools.fitText")}
               iconNode={<Glyph name="fitText" />}
               disabled={!hasText}
-              checked={resizeWithText === true}
+              checked={autoFit === "resize_shape"}
               onPick={() => applyText({ auto_fit: "resize_shape" })}
+            />
+            <RibbonMenuRadioItem
+              label={t("ribbon.tools.shrinkText")}
+              iconNode={<Glyph name="shrinkText" />}
+              disabled={!hasText}
+              checked={autoFit === "shrink_text"}
+              onPick={() => applyText({ auto_fit: "shrink_text" })}
             />
             <RibbonMenuSeparator />
             <RibbonMenuCheckItem

@@ -511,6 +511,7 @@
       "repeat": "重複目前工具",
       "noResize": "不自動調整文字方塊大小",
       "fitText": "根據文字調整文字方塊大小",
+      "shrinkText": "縮小文字以適應",
       "wrap": "自動換行",
       "orthogonal": "連接線",
       "curved": "曲線連接線",

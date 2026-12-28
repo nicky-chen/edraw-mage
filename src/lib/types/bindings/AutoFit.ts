@@ -3,4 +3,4 @@
 /**
  * 文本框大小随不随文字走。
  */
-export type AutoFit = "none" | "resize_shape";
+export type AutoFit = "none" | "resize_shape" | "shrink_text";

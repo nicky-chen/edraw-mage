@@ -153,20 +153,20 @@ const COMMANDS: CommandEntry[] = [
     checked: a => obstacleOption(a).checked,
     run: ({ actions }) => obstacleOption(actions).toggle(),
   },
-  ...(["noResize", "fitText", "wrap"] as const).map<CommandEntry>(name => ({
+  ...(["noResize", "fitText", "shrinkText", "wrap"] as const).map<CommandEntry>(name => ({
     ...homeTool,
     id: "home.text." + name,
     labelKey: "ribbon.tools." + name,
     available: a => textToolOptions(a).hasText,
     checked: a => {
-      const { wrap, resizeWithText } = textToolOptions(a);
+      const { wrap, autoFit } = textToolOptions(a);
       if (name === "wrap") return wrap;
-      return resizeWithText === (name === "fitText");
+      return autoFit === (name === "fitText" ? "resize_shape" : name === "shrinkText" ? "shrink_text" : "none");
     },
     run: ({ actions }) => {
       const { wrap, applyText } = textToolOptions(actions);
       applyText(name === "wrap" ? { wrap: wrap !== true } :
-        { auto_fit: name === "fitText" ? "resize_shape" : "none" });
+        { auto_fit: name === "fitText" ? "resize_shape" : name === "shrinkText" ? "shrink_text" : "none" });
     },
   })),
   {

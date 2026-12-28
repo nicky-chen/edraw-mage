@@ -43,7 +43,7 @@ try {
         }
       };
       const tools = t.ribbon.tools;
-      for (const key of ["fitText", "noResize", "wrap", "wrap"])
+      for (const key of ["fitText", "noResize", "shrinkText", "wrap", "wrap"])
         await choose("home.text." + key, tools[key]);
       assert.deepEqual((await call("scene_get", { zoom: 1 })).history, doc.history);
       await choose("home.select.connector", t.menu.selectAllConnectors, "selection_by_kind");

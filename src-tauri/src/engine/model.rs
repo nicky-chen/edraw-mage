@@ -855,6 +855,9 @@ pub enum AutoFit {
     None,
     /// 根据文字调整文本框大小：文本框的高度跟着文字块走；图形只在文字装不下时长高。
     ResizeShape,
+    /// 缩小文字以适应容器：文字装不下时缩小字号（见 [`crate::engine::text::shrink_style_to_fit`]），
+    /// 容器大小不变。图形文字与「不自动调整」的文本框都可以用。
+    ShrinkText,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

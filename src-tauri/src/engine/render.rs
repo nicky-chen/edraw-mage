@@ -1503,6 +1503,13 @@ fn text_lines(
     }
     // 上下标：字号缩小、基线抬升 / 下沉；排版与渲染项都用缩小后的样式
     let (style, shift) = super::text::script_adjusted(&text.style);
+    // 「缩小文字以适应」（AutoFit::ShrinkText）：装不下时缩小字号，盒子不变——高度跟随
+    // 由 ResizeShape 负责，这里只缩不涨。竖排已在前面分流、不缩；连接线标注的块本来就
+    // 按文字排（`render_connector` 先排版再定块），装得下、天然不触发。
+    let style = (text.auto_fit == AutoFit::ShrinkText)
+        .then(|| super::text::shrink_style_to_fit(measurer, text, inner_w, inner_h))
+        .flatten()
+        .unwrap_or(style);
     let laid = layout_text(measurer, &style, &text.content, wrap_width(text, inner_w));
     let top = TEXT_PADDING
         + match text.style.v_align {
@@ -4696,6 +4703,93 @@ mod tests {
             (back.avoid, back.text_wrap, back.auto_fit),
             (true, false, AutoFit::ResizeShape)
         );
+    }
+
+    #[test]
+    fn shrink_text_scales_the_font_into_fixed_boxes_but_not_labels() {
+        // 「缩小文字以适应」：固定的盒子装不下时渲染行用缩小后的字号。
+        // 小图形（文字区装不下 "AAAAAA"）与窄文本框都缩；装得下的不缩；
+        // 连接线的标注块本来就按文字排（render_connector 先排版再定块），不缩。
+        let mut small = shape("small", 0.0, 0.0, 24.0, 14.0);
+        let Element::Shape(cell) = &mut small else {
+            unreachable!()
+        };
+        cell.text = Some(TextProps {
+            auto_fit: AutoFit::ShrinkText,
+            ..centered_text("AAAAAA")
+        });
+        let mut roomy = shape("roomy", 0.0, 100.0, 200.0, 60.0);
+        let Element::Shape(cell) = &mut roomy else {
+            unreachable!()
+        };
+        cell.text = Some(TextProps {
+            auto_fit: AutoFit::ShrinkText,
+            ..centered_text("字")
+        });
+        let mut narrow = Element::Text(TextElement {
+            base: {
+                let mut base = ElementBase::new(0.0, 200.0, 30.0, 20.0);
+                base.id = "narrow".to_string();
+                base
+            },
+            text: TextProps {
+                wrap: false,
+                auto_fit: AutoFit::ShrinkText,
+                ..centered_text("AAAAA")
+            },
+            style: Default::default(),
+        });
+        let Element::Text(text) = &mut narrow else {
+            unreachable!()
+        };
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.base.id = "c".to_string();
+        connector.text = Some(TextProps {
+            wrap: false,
+            auto_fit: AutoFit::ShrinkText,
+            ..centered_text("标注")
+        });
+        let connector = Element::Connector(connector);
+        let page = page_with(vec![
+            small,
+            shape("a", 300.0, 0.0, 100.0, 50.0),
+            shape("b", 500.0, 0.0, 100.0, 50.0),
+            connector,
+            narrow,
+            roomy,
+        ]);
+        let items = render_page(&page, &FakeMeasurer);
+        let sizes = |id: &str| -> Vec<f64> {
+            items
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "元素 {id} 应当渲染：{:?}",
+                        items.iter().map(|item| &item.id).collect::<Vec<_>>()
+                    )
+                })
+                .text
+                .iter()
+                .map(|line| line.style.font_size)
+                .collect()
+        };
+        let shrunk = sizes("small");
+        assert!(!shrunk.is_empty(), "小图形的文字应当排出行");
+        assert!(
+            shrunk.iter().all(|s| (crate::engine::text::MIN_SHRINK_FONT..10.0).contains(s)),
+            "小图形装不下应当缩小字号：{shrunk:?}"
+        );
+        assert_eq!(sizes("roomy"), vec![10.0], "装得下不缩");
+        let boxed = sizes("narrow");
+        assert!(
+            boxed.iter().all(|s| (crate::engine::text::MIN_SHRINK_FONT..10.0).contains(s)),
+            "窄文本框不换行、最宽行放不下应当缩小：{boxed:?}"
+        );
+        assert_eq!(sizes("c"), vec![10.0], "标注块随文字排、天然装得下，不缩");
+        // 标注块的 `auto_fit` 原样带出去：界面回显与这项测试的语义都靠它。
+        let label = items.iter().find(|item| item.id == "c").unwrap();
+        assert_eq!(label.auto_fit, AutoFit::ShrinkText);
     }
 
     #[test]
