@@ -47,6 +47,7 @@ pub mod org;
 pub mod page_fields;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod path_edit;
+pub mod placeholders;
 pub(crate) mod placement;
 pub mod ports;
 pub mod precision;

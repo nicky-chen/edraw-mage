@@ -194,8 +194,8 @@ mod shrink_tests {
     fn shrink_finds_the_largest_font_that_fits() {
         // 高度限到 9pt：单行需要 1.2 × size ≤ 9 → size ≤ 7.5。二分收敛到 7.25..=7.5。
         let before = props("AAAAA", true);
-        let shrunk = shrink_style_to_fit(&FakeMeasurer, &before, 40.0, 9.0)
-            .expect("装不下应当缩小");
+        let shrunk =
+            shrink_style_to_fit(&FakeMeasurer, &before, 40.0, 9.0).expect("装不下应当缩小");
         let size = shrunk.font_size;
         assert!((MIN_SHRINK_FONT..=10.0).contains(&size), "{size}");
         assert!(size <= 7.5 + 1e-9, "不应缩过头：{size}");
@@ -216,8 +216,8 @@ mod shrink_tests {
     fn shrink_honors_the_widest_line_when_wrap_is_off() {
         // 不换行时每段一行：高不是问题，最宽行 2.5 × size ≤ 18 → size ≤ 7.2。
         let before = props("AAAAA", false);
-        let shrunk = shrink_style_to_fit(&FakeMeasurer, &before, 18.0, 100.0)
-            .expect("最宽行放不下应当缩小");
+        let shrunk =
+            shrink_style_to_fit(&FakeMeasurer, &before, 18.0, 100.0).expect("最宽行放不下应当缩小");
         let size = shrunk.font_size;
         assert!(size <= 7.2 + 1e-9, "不应缩过头：{size}");
         let laid = layout_text(&FakeMeasurer, &shrunk, "AAAAA", f64::INFINITY);
@@ -231,7 +231,10 @@ mod shrink_tests {
     fn shrink_leaves_vertical_and_empty_text_alone() {
         let mut vertical = props("竖排", true);
         vertical.style.writing_mode = Some(WritingMode::VerticalRl);
-        assert_eq!(shrink_style_to_fit(&FakeMeasurer, &vertical, 1.0, 1.0), None);
+        assert_eq!(
+            shrink_style_to_fit(&FakeMeasurer, &vertical, 1.0, 1.0),
+            None
+        );
         assert_eq!(
             shrink_style_to_fit(&FakeMeasurer, &props("", true), 1.0, 1.0),
             None

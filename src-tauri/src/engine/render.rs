@@ -21,6 +21,7 @@ use super::model::{
     Arrowhead, AutoFit, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint,
     Fill, FillKind, Page, Shadow, ShadowKind, Stroke, TextAlign, TextProps, TextStyle, VAlign,
 };
+use super::placeholders::TextEnv;
 use super::ports;
 use super::protection::Protection;
 use super::routing::{self, Route};
@@ -545,8 +546,8 @@ const CONNECTOR_LABEL_SAMPLES: usize = 24;
 
 /// 渲染整页（按绘制顺序）。页面元素按层分段（见 [`super::layers`]），上层的自然盖住下层的；
 /// 隐藏的层里的元素不画。
-pub fn render_page(page: &Page, measurer: &dyn TextMeasurer) -> Vec<RenderItem> {
-    render_preview(page, measurer, None, None)
+pub fn render_page(page: &Page, measurer: &dyn TextMeasurer, env: &TextEnv) -> Vec<RenderItem> {
+    render_preview(page, measurer, None, None, env)
 }
 
 pub(crate) fn render_preview(
@@ -554,12 +555,14 @@ pub(crate) fn render_preview(
     measurer: &dyn TextMeasurer,
     plan: Option<&GestureRenderPlan>,
     before: Option<&[Element]>,
+    env: &TextEnv,
 ) -> Vec<RenderItem> {
     let mut tasks = false;
     let mut items = render_elements(
         page,
         measurer,
         plan.and_then(|plan| plan.flow.as_ref()).zip(before),
+        env,
         page.elements
             .iter()
             .filter(|e| !layers::is_hidden(page, e))
@@ -758,20 +761,22 @@ impl GestureRenderPlan {
         &self,
         page: &Page,
         measurer: &dyn TextMeasurer,
+        env: &TextEnv,
     ) -> (Vec<RenderItem>, Option<Bounds>) {
-        self.preview_frame(page, measurer, None)
+        self.preview_frame(page, measurer, None, env)
     }
     pub(crate) fn preview_frame(
         &self,
         page: &Page,
         measurer: &dyn TextMeasurer,
         before: Option<&[Element]>,
+        env: &TextEnv,
     ) -> (Vec<RenderItem>, Option<Bounds>) {
         let preview = self.flow.as_ref().zip(before);
         if let Some(result) = self
             .edges
             .as_ref()
-            .and_then(|edges| edges.frame(page, measurer, self, preview))
+            .and_then(|edges| edges.frame(page, measurer, self, preview, env))
         {
             return result;
         }
@@ -785,6 +790,7 @@ impl GestureRenderPlan {
                 measurer,
                 &line_jump::PageJumps::of(page),
                 None,
+                env,
             );
             let bounds = item.within_content(self.fixed);
             return (vec![item], Some(bounds));
@@ -793,6 +799,7 @@ impl GestureRenderPlan {
             page,
             measurer,
             preview,
+            env,
             self.indices.iter().map(|&i| &page.elements[i]),
         );
         let bounds = content_extent(&items, self.fixed);
@@ -909,6 +916,7 @@ fn render_elements<'a>(
     page: &Page,
     measurer: &dyn TextMeasurer,
     preview: Option<(&super::flow_routing::Preview, &[Element])>,
+    env: &TextEnv,
     elements: impl Iterator<Item = &'a Element>,
 ) -> Vec<RenderItem> {
     // 跳线样式：整页只求一次交叉，每条连接线各取自己的跨线记号
@@ -922,6 +930,7 @@ fn render_elements<'a>(
                 measurer,
                 &jumps,
                 labels.get(element.base().id.as_str()).map(String::as_str),
+                env,
             )
         })
         .collect()
@@ -929,12 +938,14 @@ fn render_elements<'a>(
 
 /// 渲染单个元素（页面上别的元素照常参与：端点解析、避障、跨线记号都要看全页）。
 /// `jumps` 是整页的跨线记号（[`line_jump::PageJumps::of`]）：渲染整页时只求一次、逐元素复用。
+/// `env` 是占位符的展开环境（[`placeholders::TextEnv`]）：`raw_text` 是原文，`text` 里是展开后的。
 pub fn render_element(
     page: &Page,
     element: &Element,
     measurer: &dyn TextMeasurer,
     jumps: &line_jump::PageJumps,
     prefix: Option<&str>,
+    env: &TextEnv,
 ) -> RenderItem {
     let base = element.base();
     let mut item = match element {
@@ -1066,10 +1077,19 @@ pub fn render_element(
             {
                 let mut display;
                 let count = super::diagram_parts::count_in(page, element);
-                let text = if prefix.is_some() || !marker.is_empty() || count.is_some() {
+                // 占位符按显示文本展开（raw_text 在前面取的是原文，编辑框回显不受影响）
+                let expanded = super::placeholders::expand(&text.content, base, page, env);
+                let text = if expanded.is_some()
+                    || prefix.is_some()
+                    || !marker.is_empty()
+                    || count.is_some()
+                {
                     display = text.clone();
-                    display.content =
-                        format!("{marker}{}{}", prefix.unwrap_or_default(), text.content);
+                    display.content = format!(
+                        "{marker}{}{}",
+                        prefix.unwrap_or_default(),
+                        expanded.as_deref().unwrap_or(&text.content)
+                    );
                     if let Some(n) = count {
                         display.content.push_str(&format!("  ·  {n}"));
                     }
@@ -1090,7 +1110,20 @@ pub fn render_element(
             // 文本框文字后面的底与边框：没有 `path`（命中与选中框仍按元素框算），画法靠这几个字段
             paint_fill(&mut item, &text.style.fill, base.width, base.height);
             paint_stroke(&mut item, &text.style.stroke);
-            item.text = text_lines(base.width, base.height, &text.text, measurer);
+            // 占位符在显示文本里展开；raw_text 保持原文
+            let shown =
+                super::placeholders::expand(&text.text.content, base, page, env).map(|content| {
+                    TextProps {
+                        content,
+                        ..text.text.clone()
+                    }
+                });
+            item.text = text_lines(
+                base.width,
+                base.height,
+                shown.as_ref().unwrap_or(&text.text),
+                measurer,
+            );
             item.raw_text = Some(text.text.content.clone());
             item.text_style = Some(text.text.style.clone());
             item.text_wrap = text.text.wrap;
@@ -1099,7 +1132,7 @@ pub fn render_element(
         }
         Element::Image(image) => render_image(base, image),
         Element::Connector(connector) => {
-            let mut item = render_connector(page, base, connector, measurer, jumps);
+            let mut item = render_connector(page, base, connector, measurer, jumps, env);
             item.lane_divider = connector.lane_divider;
             item.topic_relation = connector.topic_relation;
             item
@@ -1662,6 +1695,7 @@ fn render_connector(
     connector: &super::model::ConnectorElement,
     measurer: &dyn TextMeasurer,
     jumps: &line_jump::PageJumps,
+    env: &TextEnv,
 ) -> RenderItem {
     // 自动线在预览时只替换绘制路线，端点和标注也必须跟随这条路线。
     let route = jumps.route_of(page, connector);
@@ -1740,10 +1774,29 @@ fn render_connector(
     // 标注块：文字编辑框按它定位。有标注按标注的样式排；没有标注按默认样式给一个一行高的空块，
     // 位置就是将来标注的位置。宽度取排版宽度（不小于 LABEL_MIN_WIDTH：竖线自身的宽度是 0），
     // 左缘贴着标注块的左缘——编辑框从这里往右长、长到这个宽度折行，输完的字不用再挪位置。
-    let label = connector
+    // 标注的占位符按显示文本展开（`%length%` 是这条线的路线长度），`raw_text` 保持原文。
+    let env = env.with_length(
+        routing::flatten(&route, CONNECTOR_LABEL_SAMPLES)
+            .windows(2)
+            .map(|pair| pair[0].dist(pair[1]))
+            .sum(),
+    );
+    let expanded = connector
         .text
         .as_ref()
-        .filter(|text| !text.content.is_empty());
+        .filter(|text| !text.content.is_empty())
+        .and_then(|text| {
+            super::placeholders::expand(&text.content, base, page, &env).map(|content| TextProps {
+                content,
+                ..text.clone()
+            })
+        });
+    let label = expanded.as_ref().or_else(|| {
+        connector
+            .text
+            .as_ref()
+            .filter(|text| !text.content.is_empty())
+    });
     let label_style = label.map(|text| text.style.clone()).unwrap_or_default();
     let label_width = bounds.width().max(LABEL_MIN_WIDTH);
     // 沿实际路线取弧长中点。横段上方和竖段右侧留出线宽，空编辑框也用同一侧。
@@ -2722,7 +2775,10 @@ pub fn export_sheets(page: &Page, measurer: &dyn TextMeasurer, crop: bool) -> Op
         return None;
     }
     let base = Bounds::from_rect(0., 0., w, h);
-    let items = render_page(page, measurer);
+    // 裁切范围按渲染项算：占位符也展开（页码类取默认上下文，只是范围计算的输入）
+    let context = super::page_fields::FieldContext::default();
+    let env = TextEnv::of(page, &context);
+    let items = render_page(page, measurer, &env);
     let Some(ink) = items
         .iter()
         .filter_map(|i| i.paint_bounds)
@@ -2761,7 +2817,8 @@ pub(super) fn page_to_svg_at(
     grid: Option<Point>,
     crop: bool,
 ) -> String {
-    let items = render_page(page, measurer);
+    let env = TextEnv::of(page, &context);
+    let items = render_page(page, measurer, &env);
     let ink = if crop { export_extent(&items) } else { None };
     let (x, y, width, height) = ink.map_or((0., 0., page.size.width, page.size.height), |b| {
         (b.min_x, b.min_y, b.width(), b.height())
@@ -2817,11 +2874,14 @@ fn background_image_svg(image: &super::model::BackgroundImage, page: &Page) -> S
 }
 
 pub fn page_svg_fragment(page: &Page, measurer: &dyn TextMeasurer) -> String {
+    // 贴纸 / 矢量艺术的片段：占位符按默认上下文展开（页码类极少出现在这里）
+    let context = super::page_fields::FieldContext::default();
+    let env = TextEnv::of(page, &context);
     svg_layers(
         page,
         measurer,
         Default::default(),
-        render_page(page, measurer),
+        render_page(page, measurer, &env),
         None,
     )
 }
@@ -2862,6 +2922,7 @@ pub fn selection_svg(
     measurer: &dyn TextMeasurer,
     ids: &[String],
     transparent: bool,
+    env: &TextEnv,
 ) -> Option<String> {
     let targets: std::collections::HashSet<_> = ids.iter().map(String::as_str).collect();
     if targets.is_empty() || targets.len() != ids.len() {
@@ -2870,7 +2931,7 @@ pub fn selection_svg(
     let visible = page.elements.iter().filter(|e| !layers::is_hidden(page, e));
     let mut items = Vec::with_capacity(ids.len());
     let mut extent: Option<Bounds> = None;
-    for (item, element) in render_page(page, measurer).into_iter().zip(visible) {
+    for (item, element) in render_page(page, measurer, env).into_iter().zip(visible) {
         if targets.contains(item.id.as_str()) {
             let ink = item.paint_extent(element);
             extent = Some(extent.map_or(ink, |old| old.union(ink)));
@@ -2899,7 +2960,12 @@ pub fn selection_svg(
 }
 
 /// 属性表的图片列。按呈现外框留出描边空间，长宽比由 SVG 自身保持。
-pub fn item_thumbnail(page: &Page, measurer: &dyn TextMeasurer, id: &str) -> Option<String> {
+pub fn item_thumbnail(
+    page: &Page,
+    measurer: &dyn TextMeasurer,
+    id: &str,
+    env: &TextEnv,
+) -> Option<String> {
     let element = page
         .elements
         .iter()
@@ -2912,6 +2978,7 @@ pub fn item_thumbnail(page: &Page, measurer: &dyn TextMeasurer, id: &str) -> Opt
         super::topic_numbers::labels(page)
             .get(id)
             .map(String::as_str),
+        env,
     );
     let bounds =
         super::geom::element_bounds(&presented_base(page, element)).expand(item.stroke_width + 4.);
@@ -3296,7 +3363,7 @@ mod tests {
             shape.base.rotation = 90.;
         }
         let page = page_with(vec![e]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let frame = content_extent(&items, None).unwrap();
         assert_eq!(Some(frame), super::super::ops::content_bounds(&page));
         let paint = items[0].paint_bounds.unwrap();
@@ -3308,7 +3375,7 @@ mod tests {
     fn shape_renders_with_local_path_and_document_position() {
         let element = shape("a", 100.0, 50.0, 120.0, 60.0);
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let item = &items[0];
         assert_eq!(item.kind, RenderItemKind::Shape);
         assert_eq!(
@@ -3332,7 +3399,7 @@ mod tests {
             shape.style.stroke.dash = DashStyle::Dash;
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         assert_eq!(items[0].stroke_dasharray.as_deref(), Some("4 3"));
     }
 
@@ -3345,7 +3412,7 @@ mod tests {
             shape.style.stroke.width = 2.5;
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         assert_eq!(items[0].stroke_dasharray.as_deref(), Some("10 7.5 2.5 7.5"));
         // 连接线同理；线宽非法时按 1 算
         let mut connector = connector_between(
@@ -3361,6 +3428,7 @@ mod tests {
         let items = render_page(
             &page_with(vec![Element::Connector(connector)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         );
         assert_eq!(items[0].stroke_dasharray.as_deref(), Some("3 9"));
         assert_eq!(dasharray(DashStyle::Dot, 0.0).as_deref(), Some("1 3"));
@@ -3372,7 +3440,7 @@ mod tests {
             shape("a", 0.0, 0.0, 10.0, 10.0),
             shape("b", 20.0, 0.0, 10.0, 10.0),
         ]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, "a");
         assert_eq!(items[1].id, "b");
@@ -3385,7 +3453,7 @@ mod tests {
             shape.text = Some(centered_text("流程图"));
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let lines = &items[0].text;
         assert_eq!(lines.len(), 1);
         // 内边距 4：内宽 92；三字 30pt 居中 → x = 4 + 31 = 35；行高 12，垂直居中 y = 25
@@ -3406,7 +3474,7 @@ mod tests {
             shape.text = Some(centered_text("流程图"));
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let lines = &items[0].text;
         assert_eq!(lines.len(), 1);
         // 文字区 x = 0.1 × 200 = 20、宽 180；内边距 4：内宽 172；三字 30pt 居中 → x = 20 + 4 + 71
@@ -3420,7 +3488,7 @@ mod tests {
             shape.text = Some(centered_text("流程图"));
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let lines = &items[0].text;
         assert_eq!(lines.len(), 3, "内宽 12 只装得下一个字");
         assert_eq!(lines[0].content, "流");
@@ -3439,7 +3507,7 @@ mod tests {
             text.base.id = "t".to_string();
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let item = &items[0];
         assert_eq!(item.kind, RenderItemKind::Text);
         assert!(item.path.is_none() && item.fill.is_none());
@@ -3485,7 +3553,7 @@ mod tests {
             shape("b", 200.0, 0.0, 100.0, 50.0),
             Element::Connector(connector),
         ]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let item = items
             .iter()
             .find(|item| item.kind == RenderItemKind::Connector)
@@ -3543,7 +3611,7 @@ mod tests {
             shape("b", 100.0, 200.0, 100.0, 60.0),
             Element::Connector(connector),
         ]);
-        let item = &render_page(&page, &FakeMeasurer)[2];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[2];
         assert_eq!(item.text.len(), 1, "{:?}", item.text);
         let line = &item.text[0];
         // 竖线在 x = 150：文字整体在它右边，垂直方向居中在线段的中点
@@ -3561,6 +3629,7 @@ mod tests {
                 Element::Connector(connector.clone()),
             ]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         )
         .remove(2);
         connector.text = Some(centered_text("关联"));
@@ -3569,7 +3638,7 @@ mod tests {
             shape("b", 200.0, 0.0, 100.0, 50.0),
             Element::Connector(connector),
         ]);
-        let item = &render_page(&page, &FakeMeasurer)[2];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[2];
         assert_eq!(item.text.len(), 1, "{:?}", item.text);
         let line = &item.text[0];
         // 编辑前后文字块下缘稳定，不会压住中点折线手柄。
@@ -3587,8 +3656,14 @@ mod tests {
         text.style.text_path = Some(TextPath::Above);
         text.style.highlight = Some("#ffeeee".into());
         c.text = Some(text);
-        let render =
-            |c| render_page(&page_with(vec![Element::Connector(c)]), &FakeMeasurer).remove(0);
+        let render = |c| {
+            render_page(
+                &page_with(vec![Element::Connector(c)]),
+                &FakeMeasurer,
+                &TextEnv::bare(),
+            )
+            .remove(0)
+        };
         let a = render(c.clone());
         assert_eq!(a.text.len(), 2);
         assert_eq!(a.text[1].content, "e\u{301}");
@@ -3629,7 +3704,7 @@ mod tests {
             shape("b", 100.0, 200.0, 100.0, 60.0),
             Element::Connector(connector),
         ]);
-        render_page(&page, &FakeMeasurer).remove(2)
+        render_page(&page, &FakeMeasurer, &TextEnv::bare()).remove(2)
     }
 
     #[test]
@@ -3675,7 +3750,7 @@ mod tests {
             shape("b", 300.0, 60.0, 100.0, 50.0),
             Element::Connector(connector),
         ]);
-        let item = &render_page(&page, &FakeMeasurer)[2];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[2];
         let route = route_of(&page, connector_of(&page));
         let flat = routing::flatten(&route, CONNECTOR_LABEL_SAMPLES);
         let (midpoint, vertical) = routing::polyline_midpoint(&flat).expect("路线有中点");
@@ -3709,7 +3784,11 @@ mod tests {
         if let Element::Text(text) = &mut text {
             text.base.id = "t".to_string();
         }
-        let items = render_page(&page_with(vec![diamond, text]), &FakeMeasurer);
+        let items = render_page(
+            &page_with(vec![diamond, text]),
+            &FakeMeasurer,
+            &TextEnv::bare(),
+        );
         assert_eq!(
             (
                 items[0].text_box.min_x,
@@ -3735,7 +3814,7 @@ mod tests {
             shape.base.flip_h = true;
             shape.text = Some(centered_text("流程图"));
         }
-        let item = &render_page(&page_with(vec![note]), &FakeMeasurer)[0];
+        let item = &render_page(&page_with(vec![note]), &FakeMeasurer, &TextEnv::bare())[0];
         assert_close(item.text_box.min_x, 20.0);
         assert!(item.text[0].x >= item.text_box.min_x);
     }
@@ -3793,7 +3872,7 @@ mod tests {
                 (0.0, 25.0),
             ]
         );
-        let item = &render_page(&page, &FakeMeasurer)[1];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[1];
         // 选中框跟着路线走：包住自环伸到图形上方的那一圈（路线的纵向范围是 -30..25）
         assert_eq!((item.x, item.y), (-30.0, -30.0));
         assert_close(item.width, 160.0);
@@ -3814,7 +3893,7 @@ mod tests {
             shape("b", 200.0, 0.0, 100.0, 50.0),
             Element::Connector(connector),
         ]);
-        let item = render_page(&page, &FakeMeasurer)
+        let item = render_page(&page, &FakeMeasurer, &TextEnv::bare())
             .into_iter()
             .find(|item| item.kind == RenderItemKind::Connector)
             .expect("连接线渲染项");
@@ -3833,7 +3912,7 @@ mod tests {
             shape("b", 200.0, 0.0, 100.0, 50.0),
             Element::Connector(connector),
         ]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let item = items
             .iter()
             .find(|item| item.kind == RenderItemKind::Connector)
@@ -3901,7 +3980,7 @@ mod tests {
         );
         connector.style.end_arrow = Arrowhead::None;
         let page = page_with(vec![Element::Connector(connector)]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         // 不 panic，路径存在（起点退化为原点）
         let item = &items[0];
         assert!(item.path.is_some());
@@ -3918,7 +3997,7 @@ mod tests {
             shape("b", 100.0, 150.0, 100.0, 50.0),
             Element::Connector(connector),
         ]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let item = items
             .iter()
             .find(|item| item.kind == RenderItemKind::Connector)
@@ -4039,7 +4118,7 @@ mod tests {
             shape.base.flip_v = true;
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         assert!(items[0].flip_h && items[0].flip_v);
     }
 
@@ -4050,7 +4129,7 @@ mod tests {
             inner.shape = ShapeKind::Cylinder;
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         // 圆柱：顶面椭圆的下半圈是细节线；矩形这类没有细节线的形状是 None
         let details = items[0].detail_path.as_deref().expect("圆柱有细节线");
         assert!(
@@ -4065,7 +4144,10 @@ mod tests {
             "导出里也要带上细节线：{svg}"
         );
         let plain = page_with(vec![shape("b", 0.0, 0.0, 100.0, 50.0)]);
-        assert_eq!(render_page(&plain, &FakeMeasurer)[0].detail_path, None);
+        assert_eq!(
+            render_page(&plain, &FakeMeasurer, &TextEnv::bare())[0].detail_path,
+            None
+        );
     }
 
     #[test]
@@ -4077,7 +4159,7 @@ mod tests {
             inner.text = Some(centered_text("流程图"));
         }
         let page = page_with(vec![element]);
-        let lines = &render_page(&page, &FakeMeasurer)[0].text;
+        let lines = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[0].text;
         // 文字区 (30,20,60,40)：内宽 52、内高 32 → 三字 30pt 居中 x = 30 + 4 + 11 = 45，y = 20 + 20
         assert_close(lines[0].x, 45.0);
         assert_close(lines[0].y, 40.0);
@@ -4088,7 +4170,7 @@ mod tests {
             inner.text = Some(centered_text("流程图"));
         }
         let page = page_with(vec![element]);
-        let lines = &render_page(&page, &FakeMeasurer)[0].text;
+        let lines = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[0].text;
         assert_close(lines[0].y, 30.0);
         assert_close(lines[0].x, 6.0 + 4.0 + (66.0 - 8.0 - 30.0) / 2.0);
     }
@@ -4107,7 +4189,12 @@ mod tests {
             script: Script::Superscript,
             ..TextStyle::default()
         };
-        let lines = &render_page(&shape_with_text("x2", style), &FakeMeasurer)[0].text;
+        let lines = &render_page(
+            &shape_with_text("x2", style),
+            &FakeMeasurer,
+            &TextEnv::bare(),
+        )[0]
+        .text;
         // 字号缩到 60%，基线抬升原字号的 33%；位移记在行上，样式里只剩缩小后的字号
         assert_close(lines[0].style.font_size, 6.0);
         assert_close(lines[0].baseline_shift, 3.3);
@@ -4119,12 +4206,21 @@ mod tests {
             script: Script::Subscript,
             ..TextStyle::default()
         };
-        let lines = &render_page(&shape_with_text("x2", style), &FakeMeasurer)[0].text;
+        let lines = &render_page(
+            &shape_with_text("x2", style),
+            &FakeMeasurer,
+            &TextEnv::bare(),
+        )[0]
+        .text;
         assert_close(lines[0].style.font_size, 6.0);
         assert_close(lines[0].baseline_shift, -2.0);
         // 普通文字：原字号、不位移
-        let lines =
-            &render_page(&shape_with_text("x2", TextStyle::default()), &FakeMeasurer)[0].text;
+        let lines = &render_page(
+            &shape_with_text("x2", TextStyle::default()),
+            &FakeMeasurer,
+            &TextEnv::bare(),
+        )[0]
+        .text;
         assert_close(lines[0].style.font_size, 10.0);
         assert_close(lines[0].baseline_shift, 0.0);
     }
@@ -4136,7 +4232,7 @@ mod tests {
             ..TextStyle::default()
         };
         let page = shape_with_text("一\n二", style);
-        let lines = &render_page(&page, &FakeMeasurer)[0].text;
+        let lines = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[0].text;
         assert_eq!(lines.len(), 2);
         for line in lines {
             let rect = line.highlight.expect("高光色块");
@@ -4319,7 +4415,7 @@ mod tests {
                 style: Default::default(),
             }),
         ]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         assert_eq!(items[0].shape, Some(ShapeKind::Diamond));
         assert_eq!(items[0].connector_kind, None);
         assert_eq!(
@@ -4343,6 +4439,7 @@ mod tests {
         let items = render_page(
             &page_with(vec![shape("a", 0.0, 0.0, 120.0, 60.0)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         );
         // 图形从来没有文字：没有文字样式
         assert_eq!(items[0].text_style, None);
@@ -4365,12 +4462,16 @@ mod tests {
                 wrap: true,
             });
         }
-        let items = render_page(&page_with(vec![pending]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![pending]), &FakeMeasurer, &TextEnv::bare());
         assert!(items[0].text.is_empty());
         assert_eq!(items[0].text_style.as_ref(), Some(&styled));
 
         // 有文字：带出去的还是原样式
-        let written = &render_page(&shape_with_text("x", styled.clone()), &FakeMeasurer)[0];
+        let written = &render_page(
+            &shape_with_text("x", styled.clone()),
+            &FakeMeasurer,
+            &TextEnv::bare(),
+        )[0];
         assert_eq!(written.text_style.as_ref(), Some(&styled));
         assert_close(
             written.text[0].style.font_size,
@@ -4411,6 +4512,7 @@ mod tests {
                 Element::Text(text_box),
             ]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         );
         assert_eq!(items[0].text_style, None);
         assert_eq!(items[1].text_style, Some(TextStyle::default()));
@@ -4425,6 +4527,7 @@ mod tests {
         let items = render_page(
             &page_with(vec![Element::Connector(connector)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         );
         assert!(items[0].text.is_empty());
         assert_eq!(items[0].text_style.as_ref(), Some(&styled));
@@ -4477,6 +4580,7 @@ mod tests {
         let items = render_page(
             &page_with(vec![shape("a", 0.0, 0.0, 10.0, 10.0)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         );
         let mut json = serde_json::to_value(&items[0]).expect("serialize");
         json.as_object_mut().expect("object").remove("text_style");
@@ -4562,7 +4666,7 @@ mod tests {
             shape.style.fill.opacity = 0.4;
             shape.style.stroke.opacity = 0.25;
         }
-        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare());
         assert_eq!(
             (items[0].fill_opacity, items[0].stroke_opacity),
             (0.4, 0.25)
@@ -4573,7 +4677,7 @@ mod tests {
             shape.style.fill.opacity = 7.0;
             shape.style.stroke.opacity = -1.0;
         }
-        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare());
         assert_eq!((items[0].fill_opacity, items[0].stroke_opacity), (1.0, 0.0));
         // 文本框默认没有底也没有边框：透明度仍是不透明
         let text = Element::Text(TextElement {
@@ -4581,7 +4685,7 @@ mod tests {
             text: centered_text("说明"),
             style: Default::default(),
         });
-        let items = render_page(&page_with(vec![text]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![text]), &FakeMeasurer, &TextEnv::bare());
         assert_eq!(items[0].fill, None);
         assert_eq!(items[0].stroke_width, 0.0);
         assert_eq!(items[0].stroke, "#191919", "无线条也把颜色给出去");
@@ -4609,7 +4713,7 @@ mod tests {
             shape.style.fill = Fill::gradient("#ffffff", "#0b5ed7", 90.0);
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let gradient = items[0].gradient.as_ref().expect("渐变");
         assert_eq!(
             (gradient.x1, gradient.y1, gradient.x2, gradient.y2),
@@ -4643,6 +4747,89 @@ mod tests {
     }
 
     #[test]
+    fn placeholders_expand_in_the_displayed_text_but_raw_text_keeps_the_source() {
+        // 占位符只在显示文本里展开：图形文字、文本框、连接线标注三处都一样，
+        // `raw_text` 保持原文（编辑框回显、查找替换、拼写、AI 看到的都是 `%name%`）。
+        use crate::engine::placeholders::TextEnv;
+        let context = crate::engine::page_fields::FieldContext {
+            index: 2,
+            count: 5,
+            title: "订单流程".to_string(),
+            now: 1_767_000_000,
+            ..Default::default()
+        };
+        // 宽 144pt = 50.8mm；盒子够宽，文字不折行（折行点的空格会被排版丢掉，这里不测排版）
+        let mut labelled = shape("part", 0.0, 0.0, 144.0, 36.0);
+        let Element::Shape(cell) = &mut labelled else {
+            unreachable!()
+        };
+        cell.text = Some(centered_text("件号 %id% 宽 %width_mm%mm"));
+        let boxed = Element::Text(TextElement {
+            base: {
+                let mut base = ElementBase::new(0.0, 100.0, 220.0, 40.0);
+                base.id = "note".to_string();
+                base
+            },
+            text: centered_text("第 %page% 页 / 共 %pagecount% 页 / %title%"),
+            style: Default::default(),
+        });
+        let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        connector.base.id = "c".to_string();
+        connector.text = Some(centered_text("长 %length%"));
+        let page = page_with(vec![
+            labelled,
+            boxed,
+            shape("a", 300.0, 0.0, 100.0, 50.0),
+            shape("b", 500.0, 0.0, 100.0, 50.0),
+            Element::Connector(connector),
+        ]);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::of(&page, &context));
+        let text_of = |id: &str| -> String {
+            items
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap_or_else(|| panic!("元素 {id} 应当渲染"))
+                .text
+                .iter()
+                .map(|line| line.content.as_str())
+                .collect()
+        };
+        assert_eq!(text_of("part"), "件号 part 宽 50.8mm");
+        assert_eq!(text_of("note"), "第 3 页 / 共 5 页 / 订单流程");
+        // 连接线：a 右端口 (400, 25) 到 b 左端口 (500, 25)，路线长 100
+        assert_eq!(text_of("c"), "长 100.0");
+        // 原文不动
+        let raw = |id: &str| {
+            items
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap()
+                .raw_text
+                .clone()
+        };
+        assert_eq!(raw("part").as_deref(), Some("件号 %id% 宽 %width_mm%mm"));
+        assert_eq!(
+            raw("note").as_deref(),
+            Some("第 %page% 页 / 共 %pagecount% 页 / %title%")
+        );
+        assert_eq!(raw("c").as_deref(), Some("长 %length%"));
+        // 没有页面环境（缩略图、孤立预览）：页面量原样保留，元素量照常展开
+        let bare = render_page(&page, &FakeMeasurer, &TextEnv::bare());
+        let note = bare.iter().find(|item| item.id == "note").unwrap();
+        let shown: String = note.text.iter().map(|line| line.content.as_str()).collect();
+        assert_eq!(shown, "第 %page% 页 / 共 %pagecount% 页 / %title%");
+        let part: String = bare
+            .iter()
+            .find(|item| item.id == "part")
+            .unwrap()
+            .text
+            .iter()
+            .map(|line| line.content.as_str())
+            .collect();
+        assert!(part.contains("件号 part"), "{part}");
+    }
+
+    #[test]
     fn render_items_expose_avoidance_wrapping_and_auto_fit() {
         let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
         connector.base.id = "c".to_string();
@@ -4671,7 +4858,7 @@ mod tests {
                 style: Default::default(),
             }),
         ]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         assert_eq!(
             (items[0].avoid, items[0].text_wrap, items[0].auto_fit),
             (true, true, AutoFit::ResizeShape)
@@ -4726,7 +4913,7 @@ mod tests {
             auto_fit: AutoFit::ShrinkText,
             ..centered_text("字")
         });
-        let mut narrow = Element::Text(TextElement {
+        let narrow = Element::Text(TextElement {
             base: {
                 let mut base = ElementBase::new(0.0, 200.0, 30.0, 20.0);
                 base.id = "narrow".to_string();
@@ -4739,9 +4926,6 @@ mod tests {
             },
             style: Default::default(),
         });
-        let Element::Text(text) = &mut narrow else {
-            unreachable!()
-        };
         let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
         connector.base.id = "c".to_string();
         connector.text = Some(TextProps {
@@ -4758,7 +4942,7 @@ mod tests {
             narrow,
             roomy,
         ]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let sizes = |id: &str| -> Vec<f64> {
             items
                 .iter()
@@ -4777,13 +4961,17 @@ mod tests {
         let shrunk = sizes("small");
         assert!(!shrunk.is_empty(), "小图形的文字应当排出行");
         assert!(
-            shrunk.iter().all(|s| (crate::engine::text::MIN_SHRINK_FONT..10.0).contains(s)),
+            shrunk
+                .iter()
+                .all(|s| (crate::engine::text::MIN_SHRINK_FONT..10.0).contains(s)),
             "小图形装不下应当缩小字号：{shrunk:?}"
         );
         assert_eq!(sizes("roomy"), vec![10.0], "装得下不缩");
         let boxed = sizes("narrow");
         assert!(
-            boxed.iter().all(|s| (crate::engine::text::MIN_SHRINK_FONT..10.0).contains(s)),
+            boxed
+                .iter()
+                .all(|s| (crate::engine::text::MIN_SHRINK_FONT..10.0).contains(s)),
             "窄文本框不换行、最宽行放不下应当缩小：{boxed:?}"
         );
         assert_eq!(sizes("c"), vec![10.0], "标注块随文字排、天然装得下，不缩");
@@ -4833,7 +5021,7 @@ mod tests {
             rect.style.stroke.opacity = 0.6;
         }
         let page = page_with(vec![text, rect]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         assert!(items[0].locked && items[0].group_id.as_deref() == Some("g1"));
         assert_eq!((items[0].fill_opacity, items[0].stroke_opacity), (0.5, 0.8));
         assert_eq!(items[0].stroke_dasharray.as_deref(), Some("6 4.5"));
@@ -4891,7 +5079,7 @@ mod tests {
         if let Element::Text(text) = &mut element {
             text.base.id = "t".to_string();
         }
-        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare());
         // 开着换行时 20 宽的框每行只装得下一个字；关掉后一段一行，行比框宽
         assert_eq!(items[0].text.len(), 2);
         assert_eq!(items[0].text[0].content, "流程图");
@@ -4937,7 +5125,7 @@ mod tests {
             inner.base.rotation = 30.0;
         }
         let page = page_with(vec![element]);
-        let item = &render_page(&page, &FakeMeasurer)[0];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[0];
         assert_eq!(item.kind, RenderItemKind::Image);
         assert_eq!(
             (item.x, item.y, item.width, item.height, item.rotation),
@@ -4960,6 +5148,7 @@ mod tests {
         let fresh = &render_page(
             &page_with(vec![image("img", "a2", 0.0, 0.0, 10.0, 10.0)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         )[0];
         assert_eq!(fresh.stroke_width, 0.0);
         assert_eq!(fresh.stroke_dasharray, None);
@@ -4968,6 +5157,7 @@ mod tests {
         let plain = &render_page(
             &page_with(vec![shape("a", 0.0, 0.0, 10.0, 10.0)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         )[0];
         assert_eq!(plain.href, None);
     }
@@ -4977,6 +5167,7 @@ mod tests {
         let items = render_page(
             &page_with(vec![shape("a", 0.0, 0.0, 10.0, 10.0)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         );
         let mut json = serde_json::to_value(&items[0]).expect("serialize");
         json.as_object_mut().expect("object").remove("href");
@@ -4986,6 +5177,7 @@ mod tests {
         let items = render_page(
             &page_with(vec![image("img", "a1", 0.0, 0.0, 10.0, 10.0)]),
             &FakeMeasurer,
+            &TextEnv::bare(),
         );
         let json = serde_json::to_string(&items[0]).expect("serialize");
         assert!(json.contains(r#""kind":"image""#), "{json}");
@@ -5073,7 +5265,7 @@ mod tests {
             ..Shadow::default()
         });
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let projection = items[0].perspective.as_ref().unwrap();
         assert!(items[0].paint_bounds.unwrap().max_y >= projection.region.max_y + 50.);
         let svg = page_to_svg(&page, &FakeMeasurer);
@@ -5160,7 +5352,7 @@ mod tests {
         assert_close(start_dir.x * toward.y - start_dir.y * toward.x, 0.0);
         assert!(start_dir.x > 0.0);
         // 渲染项：路径是贝塞尔命令，包围盒包住拱起的曲线
-        let item = &render_page(&page, &FakeMeasurer)[1];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[1];
         assert_eq!(item.connector_kind, Some(ConnectorKind::Freehand));
         let path = item.path.as_deref().expect("路径");
         assert!(path.starts_with('M') && path.contains(" C"), "{path}");
@@ -5185,7 +5377,7 @@ mod tests {
         connector.connector = ConnectorKind::Freehand;
         connector.base.id = "c".to_string();
         let page = page_with(vec![Element::Connector(connector)]);
-        let item = &render_page(&page, &FakeMeasurer)[0];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[0];
         assert_eq!(item.path.as_deref(), Some("M0 0 C66.667 0 133.333 0 200 0"));
     }
 
@@ -5199,7 +5391,7 @@ mod tests {
         connector.samples = vec![Point::new(160.0, 100.0), Point::new(240.0, 100.0)];
         connector.text = Some(centered_text("关联"));
         let page = page_with(vec![Element::Connector(connector)]);
-        let item = &render_page(&page, &FakeMeasurer)[0];
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[0];
         let line = &item.text[0];
         // 曲线左右对称：弧长中点在 x = 200 附近（摊平成折线有舍入），y 拱顶附近
         assert!(
@@ -5230,7 +5422,11 @@ mod tests {
         use crate::engine::protection::ProtectionAspect;
         let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
         // 没设保护的元素：渲染项里不带这个字段（场景数据与从前一字不差）
-        let items = render_page(&page_with(vec![element.clone()]), &FakeMeasurer);
+        let items = render_page(
+            &page_with(vec![element.clone()]),
+            &FakeMeasurer,
+            &TextEnv::bare(),
+        );
         assert!(items[0].protection.is_empty());
         let json = serde_json::to_value(&items[0]).expect("serialize");
         assert!(json.get("protection").is_none(), "{json}");
@@ -5238,7 +5434,7 @@ mod tests {
             shape.base.protection.width = true;
             shape.base.protection.connect = true;
         }
-        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare());
         assert!(items[0].protection.has(ProtectionAspect::Width));
         assert!(items[0].protection.has(ProtectionAspect::Connect));
         assert!(!items[0].protection.has(ProtectionAspect::Height));
@@ -5272,7 +5468,7 @@ mod tests {
             });
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         // 内阴影只带参数：没有副本，其余与向外投影一样
         let shadow = items[0].shadow.as_ref().expect("有阴影");
         assert_eq!(shadow.shadow_kind, ShadowKind::Inner);
@@ -5312,7 +5508,7 @@ mod tests {
         if let Element::Text(text) = &mut text {
             text.base.id = "t".to_string();
         }
-        let items = render_page(&page_with(vec![text]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![text]), &FakeMeasurer, &TextEnv::bare());
         assert!(items[0].shadow.is_none() && items[0].perspective.is_none());
     }
 
@@ -5326,7 +5522,7 @@ mod tests {
             });
         }
         let page = page_with(vec![element]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         let item = &items[0];
         assert_eq!(
             item.shadow.as_ref().expect("有阴影").shadow_kind,
@@ -5414,7 +5610,7 @@ mod tests {
                 ..Shadow::default()
             });
         }
-        let rotated = &render_page(&page_with(vec![rotated]), &FakeMeasurer)[0];
+        let rotated = &render_page(&page_with(vec![rotated]), &FakeMeasurer, &TextEnv::bare())[0];
         let projection = rotated.perspective.as_ref().unwrap();
         let axis = super::super::geom::rotate_vector(
             Point::new(projection.x2 - projection.x1, projection.y2 - projection.y1),
@@ -5468,7 +5664,7 @@ mod tests {
                     ..Shadow::default()
                 });
             }
-            render_page(&page_with(vec![element]), &FakeMeasurer).remove(0)
+            render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare()).remove(0)
         };
         let corners_of = |matrix: &str| {
             let numbers: Vec<f64> = matrix
@@ -5559,7 +5755,7 @@ mod tests {
             text.base.id = "t".to_string();
         }
         let page = page_with(vec![element, weave, text]);
-        let items = render_page(&page, &FakeMeasurer);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
         // 图案：平铺色是背景色，前景与单元的画法在 pattern 里；不带渐变
         let pattern = items[0].pattern.as_ref().expect("图案");
         assert_eq!(items[0].fill.as_deref(), Some("#ffffff"));
@@ -5644,7 +5840,7 @@ mod tests {
             if let Element::Shape(shape) = &mut element {
                 shape.style.fill = plain;
             }
-            let item = &render_page(&page_with(vec![element]), &FakeMeasurer)[0];
+            let item = &render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare())[0];
             assert!(item.pattern.is_none());
         }
         // 图案缺了单元数据（不该发生）：退回前景色的单色，内容不丢
@@ -5657,7 +5853,7 @@ mod tests {
                 ..Fill::pattern(TileStyle::Brick, "#191919", "#ffffff")
             };
         }
-        let item = &render_page(&page_with(vec![missing]), &FakeMeasurer)[0];
+        let item = &render_page(&page_with(vec![missing]), &FakeMeasurer, &TextEnv::bare())[0];
         assert_eq!(
             (item.fill.as_deref(), item.pattern.is_none()),
             (Some("#191919"), true)
@@ -5731,7 +5927,7 @@ mod tests {
         if let Element::Shape(shape) = &mut element {
             shape.style.shadow = Some(Shadow::default());
         }
-        let item = &render_page(&page_with(vec![element]), &FakeMeasurer)[0];
+        let item = &render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare())[0];
         // 旧场景的渲染项没有 perspective / pattern 两个字段
         let mut json = serde_json::to_value(item).expect("serialize");
         let object = json.as_object_mut().expect("object");
@@ -5760,7 +5956,7 @@ mod tests {
         if let Element::Shape(shape) = &mut element {
             shape.style.fill = fill;
         }
-        let item = &render_page(&page_with(vec![element]), &FakeMeasurer)[0];
+        let item = &render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare())[0];
         assert_eq!(item.fill.as_deref(), Some("#ffffff"));
         assert!(item.pattern.is_none());
     }
@@ -5786,7 +5982,7 @@ mod tests {
         let watermark = svg.find("<g opacity=\"0.15\">").expect("水印");
         let frame = svg.find("M12 12 H830 V583 H12 Z").expect("边框");
         let title = svg.find(">标题</text>").expect("标题");
-        let item_path = render_page(&page, &FakeMeasurer)[0]
+        let item_path = render_page(&page, &FakeMeasurer, &TextEnv::bare())[0]
             .path
             .clone()
             .expect("元素路径");
@@ -5801,7 +5997,11 @@ mod tests {
     fn render_items_carry_link_and_note() {
         let mut element = shape("a", 0.0, 0.0, 100.0, 50.0);
         // 没设链接 / 注释的元素：渲染项里不带这两个字段（场景数据与从前一字不差）
-        let items = render_page(&page_with(vec![element.clone()]), &FakeMeasurer);
+        let items = render_page(
+            &page_with(vec![element.clone()]),
+            &FakeMeasurer,
+            &TextEnv::bare(),
+        );
         assert!(items[0].link.is_none());
         assert!(items[0].note.is_none());
         let json = serde_json::to_value(&items[0]).expect("serialize");
@@ -5815,7 +6015,7 @@ mod tests {
             });
             shape.base.note = Some("评审前先看这一段".to_string());
         }
-        let items = render_page(&page_with(vec![element]), &FakeMeasurer);
+        let items = render_page(&page_with(vec![element]), &FakeMeasurer, &TextEnv::bare());
         assert_eq!(items[0].link.as_deref(), Some("https://example.com/docs"));
         assert_eq!(items[0].note.as_deref(), Some("评审前先看这一段"));
         // 旧场景数据没有这两个字段：读回来是 None

@@ -3144,6 +3144,8 @@
     "locked": "This shape is locked. Its properties are read-only.",
     "new": "New",
     "edit": "Edit property",
+    "copyPlaceholder": "Copy placeholder",
+    "copyPlaceholderHint": "Copy \"%name%\". Paste it into any text and it shows this element's property value. You can also type %page% (page number), %title% (document title), %today% (date) or %width_mm% (width).",
     "up": "Move up",
     "down": "Move down",
     "name": "Name",

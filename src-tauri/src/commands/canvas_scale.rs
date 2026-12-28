@@ -239,7 +239,14 @@ fn indexed_snap_cancel_and_history_match_full_page() {
         );
         assert_eq!(
             done.content_bounds,
-            render::content_extent(&render::render_page(page, &state.fonts), None)
+            render::content_extent(
+                &render::render_page(
+                    page,
+                    &state.fonts,
+                    &crate::engine::placeholders::TextEnv::bare()
+                ),
+                None
+            )
         );
     }
     let delta = run(&mut state, &key, "undo", json!({"zoom":1}));
@@ -272,7 +279,11 @@ fn dense_routes_and_effects() {
     for jump in [None, Some(LineJumpStyle::Arc)] {
         page.line_jump = jump;
         let start = Instant::now();
-        let items = crate::engine::render::render_page(page, &state.fonts);
+        let items = crate::engine::render::render_page(
+            page,
+            &state.fonts,
+            &crate::engine::placeholders::TextEnv::bare(),
+        );
         let elapsed = start.elapsed();
         assert_eq!(items.len(), 10500);
         let paths: Vec<_> = items
@@ -322,7 +333,11 @@ fn dense_routes_and_effects() {
         }
         page.elements.push(Element::Shape(s));
     }
-    let items = crate::engine::render::render_page(page, &state.fonts);
+    let items = crate::engine::render::render_page(
+        page,
+        &state.fonts,
+        &crate::engine::placeholders::TextEnv::bare(),
+    );
     let req = CanvasRequest {
         doc_id: String::new(),
         page_id: String::new(),
@@ -454,7 +469,11 @@ fn check_edge_move(state: &mut EngineState, slot: usize, large: bool) {
             let editor = state.editor.as_ref().unwrap();
             if !large || x == 610 {
                 let page = &editor.doc.pages[0];
-                let all = render::render_page(page, &state.fonts);
+                let all = render::render_page(
+                    page,
+                    &state.fonts,
+                    &crate::engine::placeholders::TextEnv::bare(),
+                );
                 let selection = delta.selection.as_ref().unwrap();
                 assert_eq!(
                     (selection.can_raise.unwrap(), selection.can_lower.unwrap()),
@@ -483,7 +502,11 @@ fn check_edge_move(state: &mut EngineState, slot: usize, large: bool) {
         };
         key = done.scene_key.unwrap();
         let editor = state.editor.as_ref().unwrap();
-        let all = render::render_page(&editor.doc.pages[0], &state.fonts);
+        let all = render::render_page(
+            &editor.doc.pages[0],
+            &state.fonts,
+            &crate::engine::placeholders::TextEnv::bare(),
+        );
         let graph = editor.graph.borrow();
         for item in &all {
             assert_eq!(&graph.get(&item.id).unwrap().1, item);
@@ -568,7 +591,11 @@ fn flow_preview_matches_settled_page_through_interaction_and_full_update() {
             let last = frame(&mut state, point.clone());
             assert_eq!(last.items, initial.items);
             let editor = state.editor.as_ref().unwrap();
-            let live = render::render_page(&editor.doc.pages[0], &state.fonts);
+            let live = render::render_page(
+                &editor.doc.pages[0],
+                &state.fonts,
+                &crate::engine::placeholders::TextEnv::bare(),
+            );
             assert!(
                 last.items.iter().any(|item| live
                     .iter()
@@ -577,8 +604,11 @@ fn flow_preview_matches_settled_page_through_interaction_and_full_update() {
             );
             let done = run(&mut state, &start.token, finish, point.clone());
             key = done.scene_key.unwrap();
-            let after =
-                render::render_page(&state.editor.as_ref().unwrap().doc.pages[0], &state.fonts);
+            let after = render::render_page(
+                &state.editor.as_ref().unwrap().doc.pages[0],
+                &state.fonts,
+                &crate::engine::placeholders::TextEnv::bare(),
+            );
             if finish == "cancel" {
                 assert!(done.items.is_empty());
                 assert_eq!(after, scene.items);

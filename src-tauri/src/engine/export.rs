@@ -916,7 +916,8 @@ impl<'a> PagePainter<'a> {
         for decoration in context.decorations(page, measurer) {
             self.paint_decoration(&decoration, measurer);
         }
-        let items = render_page(page, measurer);
+        let env = crate::engine::placeholders::TextEnv::of(page, &context);
+        let items = render_page(page, measurer, &env);
         for item in &items {
             self.item(item, measurer);
         }
@@ -1683,7 +1684,7 @@ pub fn write_pdf_at(
                     } else {
                         doc.pages.len()
                     },
-                    ..context
+                    ..context.clone()
                 },
                 options,
             );

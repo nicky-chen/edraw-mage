@@ -777,10 +777,14 @@ mod tests {
     }
 
     fn item_of(page: &Page, id: &str) -> crate::engine::render::RenderItem {
-        render::render_page(page, &FakeMeasurer)
-            .into_iter()
-            .find(|item| item.id == id)
-            .expect("渲染项")
+        render::render_page(
+            page,
+            &FakeMeasurer,
+            &crate::engine::placeholders::TextEnv::bare(),
+        )
+        .into_iter()
+        .find(|item| item.id == id)
+        .expect("渲染项")
     }
 
     fn connector_of<'a>(page: &'a Page, id: &str) -> &'a ConnectorElement {
@@ -1188,7 +1192,11 @@ mod tests {
         assert!(elapsed.as_secs_f64() < 2.0, "求交叉花了 {elapsed:?}");
         // 整页渲染（含每条线的记号路径）也要一遍
         let started = std::time::Instant::now();
-        let items = render::render_page(&page, &FakeMeasurer);
+        let items = render::render_page(
+            &page,
+            &FakeMeasurer,
+            &crate::engine::placeholders::TextEnv::bare(),
+        );
         let render_elapsed = started.elapsed();
         assert_eq!(items.len(), 50);
         assert_eq!(

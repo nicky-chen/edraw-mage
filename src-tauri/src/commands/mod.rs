@@ -542,6 +542,7 @@ pub(super) fn field_context(
     let mut ctx = FieldContext {
         count: doc.pages.len(),
         index: doc.active_page,
+        title: doc.title.clone(),
         ..FieldContext::default()
     };
     if doc.pages.iter().any(|p| {
@@ -565,11 +566,14 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         .as_ref()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
     let page = active_page(editor)?;
+    let context = field_context(state, &editor.doc)?;
+    let env = crate::engine::placeholders::TextEnv::of(page, &context);
     let items = render_preview(
         page,
         &state.fonts,
         editor.render_plan.as_ref(),
         editor.history.gesture_snapshot(),
+        &env,
     );
     editor
         .graph
@@ -581,13 +585,12 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
     let scene_key = baseline.as_ref().map(|b| b.key.clone());
     editor.scene_base.replace(baseline);
     let frame = scene_frame(editor, page, zoom, items, content_bounds)?;
-    let context = field_context(state, &editor.doc)?;
     let pages = editor
         .doc
         .pages
         .iter()
         .enumerate()
-        .map(|(index, page)| page_summary(page, index, &state.fonts, context))
+        .map(|(index, page)| page_summary(page, index, &state.fonts, &context))
         .collect();
 
     let workspace = editor
@@ -612,7 +615,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             theme: editor.doc.theme.clone(),
             workspace,
         },
-        page: page_summary(page, editor.doc.active_page, &state.fonts, context),
+        page: page_summary(page, editor.doc.active_page, &state.fonts, &context),
         // 未启用时仍能展开日期样式查看示例。手势帧不为禁用的预览构造列表。
         date_labels: {
             let source = page.fields.as_ref().and_then(|fields| fields.date);
@@ -1072,8 +1075,9 @@ fn page_summary(
     page: &Page,
     index: usize,
     measurer: &dyn TextMeasurer,
-    mut context: crate::engine::page_fields::FieldContext,
+    context: &crate::engine::page_fields::FieldContext,
 ) -> crate::engine::dto::PageSummary {
+    let mut context = context.clone();
     context.index = index;
     crate::engine::dto::PageSummary {
         id: page.id.clone(),

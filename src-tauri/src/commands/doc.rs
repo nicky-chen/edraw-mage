@@ -179,7 +179,7 @@ pub fn handle_pages_render(state: &EngineState, printing: bool) -> AppResult<Vec
         .iter()
         .enumerate()
         .map(|(index, page)| {
-            let mut preview = page_preview(state, index, page, context);
+            let mut preview = page_preview(state, index, page, context.clone());
             if printing {
                 crate::engine::layers::filter_print_items(page, &mut preview.items);
             }
@@ -206,7 +206,11 @@ pub(super) fn page_preview(
         frame: page.frame.clone(),
         watermark: page.watermark.clone(),
         decorations: context.decorations(page, &state.fonts),
-        items: render_page(page, &state.fonts),
+        items: render_page(
+            page,
+            &state.fonts,
+            &crate::engine::placeholders::TextEnv::of(page, &context),
+        ),
         background_image: background_image_ref(page),
     }
 }

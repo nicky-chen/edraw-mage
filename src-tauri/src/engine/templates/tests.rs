@@ -567,7 +567,11 @@ fn renderer_handles_every_template_without_panicking() {
                 for template in &sub.templates {
                     let page = page_of(&template.id);
                     assert!(!template.thumbnail.is_empty());
-                    let items = crate::engine::render::render_page(&page, measurer);
+                    let items = crate::engine::render::render_page(
+                        &page,
+                        measurer,
+                        &crate::engine::placeholders::TextEnv::bare(),
+                    );
                     assert_eq!(items.len(), page.elements.len());
                     let full = crate::engine::render::page_to_svg(&page, measurer);
                     assert!(
@@ -792,7 +796,11 @@ fn text_stays_inside_its_shape() {
     ] {
         for template in TEMPLATES {
             let page = page_of(template.id);
-            for item in crate::engine::render::render_page(&page, measurer) {
+            for item in crate::engine::render::render_page(
+                &page,
+                measurer,
+                &crate::engine::placeholders::TextEnv::bare(),
+            ) {
                 if matches!(item.kind, RenderItemKind::Connector | RenderItemKind::Text) {
                     continue;
                 }

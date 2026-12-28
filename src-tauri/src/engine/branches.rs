@@ -377,7 +377,11 @@ mod tests {
             1
         );
         assert_eq!(topics::labels(page)[a.as_str()], prefix);
-        let scene = render::render_page(page, &FakeMeasurer);
+        let scene = render::render_page(
+            page,
+            &FakeMeasurer,
+            &crate::engine::placeholders::TextEnv::bare(),
+        );
         let marked = scene.iter().find(|e| e.id == a).unwrap();
         assert_eq!(marked.raw_text.as_deref(), Some("渠道合作"));
         let first = &marked.text[0];
@@ -390,7 +394,11 @@ mod tests {
         let mut collapsed = doc.clone();
         fold.apply(&mut collapsed).unwrap();
         tree::refresh_folds(&mut collapsed.pages[0]);
-        let items = render::render_page(&collapsed.pages[0], &FakeMeasurer);
+        let items = render::render_page(
+            &collapsed.pages[0],
+            &FakeMeasurer,
+            &crate::engine::placeholders::TextEnv::bare(),
+        );
         assert!(items.iter().any(|e| e.id == b));
         assert!(!items
             .iter()

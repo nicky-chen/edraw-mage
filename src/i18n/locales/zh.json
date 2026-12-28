@@ -3152,6 +3152,8 @@
     "locked": "图形已锁定，只能查看属性。",
     "new": "新建",
     "edit": "编辑属性",
+    "copyPlaceholder": "复制占位符",
+    "copyPlaceholderHint": "复制「%属性名%」。粘到任意文字里，显示时换成这个元素的属性值；也可直接写 %page%（页码）、%title%（文档标题）、%today%（日期）、%width_mm%（宽度）。",
     "up": "上移",
     "down": "下移",
     "name": "名称",

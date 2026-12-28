@@ -1057,8 +1057,9 @@ pub fn handle_scene_interaction(
             return Ok(None);
         }
         // 取消时前端直接恢复起手的数组。落位后只更新变过的呈现框。
+        let env = page_env(page, editor);
         let (mut items, content) = match &plan {
-            Some(plan) => plan.frame(page, &state.fonts),
+            Some(plan) => plan.frame(page, &state.fonts, &env),
             None => (Vec::new(), base.content),
         };
         editor.graph.borrow_mut().patch(&items);
@@ -1112,8 +1113,12 @@ pub fn handle_scene_interaction(
             commit_autosave(state)?;
             let editor = state.editor.as_ref().expect("同页历史不切换编辑器");
             let page = active_page(editor)?;
-            let (items, content) =
-                render::GestureRenderPlan::single_move(index, fixed).frame(page, &state.fonts);
+            let env = page_env(page, editor);
+            let (items, content) = render::GestureRenderPlan::single_move(index, fixed).frame(
+                page,
+                &state.fonts,
+                &env,
+            );
             editor.graph.borrow_mut().patch(&items);
             base.bounds[index] = items[0].within_content(None);
             base.key = crate::engine::model::new_id();
@@ -1188,7 +1193,9 @@ pub fn handle_gesture_frame(
         .render_plan
         .as_ref()
         .expect("手势开始时已生成渲染计划");
-    let (items, bounds) = plan.preview_frame(page, &state.fonts, editor.history.gesture_snapshot());
+    let env = page_env(page, editor);
+    let (items, bounds) =
+        plan.preview_frame(page, &state.fonts, editor.history.gesture_snapshot(), &env);
     editor.graph.borrow_mut().patch(&items);
     super::scene_frame(editor, page, p.zoom, items, bounds).map(Some)
 }
@@ -1719,6 +1726,18 @@ fn waypoint_insert_position(connector: &ConnectorElement, flat: &[Point], point:
 /// 拖连接线端点时的落点：指针下的形状 / 文本优先钉到最近的胶点（容差内），否则钉到该
 /// 元素的自动端口（最近周界点）；什么都没压到就是自由点。同时返回目标元素的胶点。
 /// 胶点取自元素的固定端口表：自定义连接点也在里面，同样能吸。
+/// 手势帧的占位符环境：页码、页数与标题来自编辑器，日期类取当下时刻
+/// （`%today%` 的语义就是「今天」，不需要库里的创建 / 修改时间）。
+fn page_env<'p>(page: &'p Page, editor: &Editor) -> crate::engine::placeholders::TextEnv<'p> {
+    let context = crate::engine::page_fields::FieldContext {
+        count: editor.doc.pages.len(),
+        index: editor.doc.active_page,
+        title: editor.doc.title.clone(),
+        ..Default::default()
+    };
+    crate::engine::placeholders::TextEnv::of(page, &context)
+}
+
 pub(crate) fn connection_target(
     page: &Page,
     dragging: &str,

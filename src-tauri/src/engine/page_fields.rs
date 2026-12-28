@@ -48,13 +48,15 @@ pub struct PageFields {
     pub position: PageDatePosition,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct FieldContext {
     pub index: usize,
     pub count: usize,
     pub created: u64,
     pub edited: u64,
     pub now: u64,
+    /// 文档标题（文字占位符 `%title%` 用）。`Default` 是空串。
+    pub title: String,
 }
 
 impl Default for FieldContext {
@@ -69,6 +71,7 @@ impl Default for FieldContext {
             created: now,
             edited: now,
             now,
+            title: String::new(),
         }
     }
 }
@@ -100,18 +103,18 @@ fn format_date([y, m, d, w, h, min]: [i32; 6], format: u8) -> String {
 }
 
 impl FieldContext {
-    pub fn date_labels(self, source: Option<PageDateSource>) -> Vec<String> {
+    pub fn date_labels(&self, source: Option<PageDateSource>) -> Vec<String> {
         let parts = local_parts(self.timestamp(source));
         (0..18).map(|i| format_date(parts, i)).collect()
     }
-    fn timestamp(self, source: Option<PageDateSource>) -> u64 {
+    fn timestamp(&self, source: Option<PageDateSource>) -> u64 {
         match source {
             Some(PageDateSource::Created) => self.created,
             Some(PageDateSource::Edited) => self.edited,
             _ => self.now,
         }
     }
-    pub fn decorations(self, page: &Page, measurer: &dyn TextMeasurer) -> Vec<Decoration> {
+    pub fn decorations(&self, page: &Page, measurer: &dyn TextMeasurer) -> Vec<Decoration> {
         let mut out = page_decorations(page, measurer);
         let Some(fields) = &page.fields else {
             return out;

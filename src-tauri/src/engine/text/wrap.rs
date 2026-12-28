@@ -64,6 +64,8 @@ const OPENING: &str = "（【《〈「『‘“";
 /// 引号开合两可，不列。
 const ASCII_CLOSING: &str = ",.;:!?)]}";
 const ASCII_OPENING: &str = "([{";
+/// 折行判定的容差（pt）：远小于任何看得出的差别，只吃掉浮点求和顺序带来的误差。
+const FIT_TOLERANCE: f64 = 1e-6;
 
 fn classify(c: char) -> Kind {
     if CLOSING.contains(c) {
@@ -249,7 +251,9 @@ fn wrap_paragraph(
         };
         let oversized = unit.kind == Kind::Word && unit.width > max_width && max_width > 0.0;
         let gap = if line.is_empty() { 0. } else { font.tracking() };
-        if line_width + gap + unit.width <= max_width {
+        // 分段累加的行宽与整行度量可能差几个浮点 ulp：按量出来的宽度再排一次（连接线标注的
+        // 块就是这样收缩的），严格比较会把放得下的最后一个单元挤到下一行
+        if line_width + gap + unit.width <= max_width + FIT_TOLERANCE {
             line.push(unit);
             line_width += gap + line.last().expect("刚推入").width;
             advance(&mut rest, &mut index);
@@ -711,5 +715,55 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod refit_tests {
+    use super::*;
+    use crate::engine::text::TextMeasurer;
+
+    /// 每个字符 0.1pt、按字符依次累加：分段求和与整行求和会差一个浮点 ulp
+    /// （真实字体度量也是逐字符累加 advance，同样如此）。
+    struct Tenths;
+
+    impl TextMeasurer for Tenths {
+        fn measure(&self, _font: &TextStyle, text: &str) -> f64 {
+            text.chars().fold(0., |sum, _| sum + 0.1)
+        }
+    }
+
+    #[test]
+    fn refitting_at_the_measured_width_does_not_add_a_line() {
+        // 连接线标注先按标注块的宽度排版，块再收缩到「最宽一行的度量宽度」后排第二次。
+        // 第二次折行时，分段累加的行宽可能比整行度量多一个 ulp，严格比较会把
+        // 明明放得下的最后一个单元挤到下一行（「长 320.0」显示成两行）。
+        let style = TextStyle::default();
+        let samples = [
+            "aa bb",
+            "aa bb cc",
+            "aaaa bbbb",
+            "v1.2 release",
+            "Length 320.0 here",
+            "长 320.0",
+        ];
+        let mut saw_ulp_gap = false;
+        for text in samples {
+            let laid = layout_text(&Tenths, &style, text, 320.0);
+            let parts: f64 = tokenize(&Tenths, &style, text)
+                .iter()
+                .map(|unit| unit.width)
+                .sum();
+            saw_ulp_gap |= parts > laid.width;
+            let again = layout_text(&Tenths, &style, text, laid.width);
+            assert_eq!(
+                again.lines, laid.lines,
+                "{text}: 宽度就是量出来的，不该多折一行"
+            );
+        }
+        assert!(
+            saw_ulp_gap,
+            "样本里应当有分段和大于整行度量的，否则这个用例没测到点上"
+        );
     }
 }

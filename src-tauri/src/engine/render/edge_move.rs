@@ -102,6 +102,7 @@ impl EdgeMove {
         measurer: &dyn TextMeasurer,
         plan: &GestureRenderPlan,
         preview: Option<(&crate::engine::flow_routing::Preview, &[Element])>,
+        env: &super::TextEnv,
     ) -> Option<(Vec<RenderItem>, Option<Bounds>)> {
         let mut dirty = self.touched.borrow_mut();
         // 邻接分支可能换边，即使它的旧路线远离移动图形。取消和落位也要更新同一集合。
@@ -155,7 +156,7 @@ impl EdgeMove {
         let jumps = line_jump::PageJumps::subset(page, self.index.clone(), routes);
         let items: Vec<_> = dirty
             .iter()
-            .map(|&i| render_element(page, &page.elements[i], measurer, &jumps, None))
+            .map(|&i| render_element(page, &page.elements[i], measurer, &jumps, None, env))
             .collect();
         let fixed = plan
             .indices

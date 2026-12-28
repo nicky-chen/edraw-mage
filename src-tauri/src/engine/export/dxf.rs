@@ -250,7 +250,9 @@ pub fn page_dxf(
         .iter()
         .map(|el| (el.base().id.as_str(), layers::rank(page, el)))
         .collect();
-    for item in render_page(page, measurer) {
+    let context = crate::engine::page_fields::FieldContext::default();
+    let env = crate::engine::placeholders::TextEnv::of(page, &context);
+    for item in render_page(page, measurer, &env) {
         if selection.is_some_and(|ids| !ids.contains(item.id.as_str())) {
             continue;
         }

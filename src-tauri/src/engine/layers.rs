@@ -1308,7 +1308,11 @@ mod tests {
             ],
         );
         sort_by_layer(&mut page);
-        let items = render::render_page(&page, &FakeMeasurer);
+        let items = render::render_page(
+            &page,
+            &FakeMeasurer,
+            &crate::engine::placeholders::TextEnv::bare(),
+        );
         let ids: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(
             ids,

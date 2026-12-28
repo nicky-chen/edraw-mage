@@ -71,12 +71,22 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
         {
             return Err(invalid());
         }
-        return crate::engine::render::selection_svg(page, &state.fonts, &ids, req.transparent)
-            .map(String::into_bytes)
-            .ok_or_else(invalid);
+        let context = super::field_context(state, doc)?;
+        let env = crate::engine::placeholders::TextEnv::of(page, &context);
+        return crate::engine::render::selection_svg(
+            page,
+            &state.fonts,
+            &ids,
+            req.transparent,
+            &env,
+        )
+        .map(String::into_bytes)
+        .ok_or_else(invalid);
     }
     if let Some(id) = req.thumbnail {
-        return crate::engine::render::item_thumbnail(page, &state.fonts, &id)
+        let context = super::field_context(state, doc)?;
+        let env = crate::engine::placeholders::TextEnv::of(page, &context);
+        return crate::engine::render::item_thumbnail(page, &state.fonts, &id, &env)
             .map(String::into_bytes)
             .ok_or(AppError::NotFound(id));
     }

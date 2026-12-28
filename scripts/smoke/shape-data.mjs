@@ -104,6 +104,13 @@ try {
     assert.equal(saved.items[1].properties?.length ?? 0, 0);
     await panel.getByText("1,234.56 元").waitFor();
     await snap("properties-panel");
+    // 「复制占位符」把 `%属性名%` 写进系统剪贴板；粘进任意文字，显示时换成属性值
+    await p.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: new URL(url).origin,
+    });
+    await panel.locator("button[aria-label^='复制「']").click();
+    const copied = await p.evaluate(() => navigator.clipboard.readText());
+    assert.ok(["%位置%", "%费用%", "%尺寸%"].includes(copied), `剪贴板：${copied}`);
     await panel.getByText("位置").click({ button: "right" });
     const moved = await set(() => p.getByRole("menuitem", { name: "下移" }).click());
     assert.equal(moved.items[0].properties[0].name, "费用");

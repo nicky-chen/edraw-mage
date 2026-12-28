@@ -1,5 +1,5 @@
 import { mappingKey, readMapping, saveMapping } from "./tableMapping";
-import { ArrowDown, ArrowUp, Pencil, Trash2, CirclePlus } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Pencil, Trash2, CirclePlus } from "lucide-react";
 import { useState, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -432,6 +432,13 @@ export function ShapeDataPanel({
     { key: "down", icon: ArrowDown, disabled: at >= fields.length - 1, run: () => move(at + 1) },
     { key: "edit", icon: Pencil, disabled: !fields.length, run: () => setDialog(at) },
     {
+      // 复制 `%属性名%`：粘到任意文字里，渲染时按这个元素的属性值展开
+      key: "copyPlaceholder",
+      icon: Copy,
+      disabled: !fields.length,
+      run: () => void navigator.clipboard?.writeText(`%${fields[at].name}%`).catch(() => undefined),
+    },
+    {
       key: "delete",
       icon: Trash2,
       disabled: !fields.length,
@@ -456,7 +463,9 @@ export function ShapeDataPanel({
       {fields.length > 0 && (
         <div className="flex justify-end px-4 pb-1">
           {actions.map(({ key, icon: Icon, disabled, run }) => {
-            const title = key === "delete" ? t("common.delete") : d(key);
+            const title =
+              key === "delete" ? t("common.delete") :
+              key === "copyPlaceholder" ? d("copyPlaceholderHint") : d(key);
             return (
               <Button
                 key={key}

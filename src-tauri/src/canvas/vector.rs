@@ -644,10 +644,14 @@ mod tests {
     #[test]
     fn unstroked_gantt_marker_does_not_require_an_unused_color() {
         let doc = templates::document_of("chart_gantt").unwrap();
-        let mut line = render::render_page(&doc.pages[0], &FakeMeasurer)
-            .into_iter()
-            .find(|item| item.rotation == 90. && item.stroke_width == 0.)
-            .unwrap();
+        let mut line = render::render_page(
+            &doc.pages[0],
+            &FakeMeasurer,
+            &crate::engine::placeholders::TextEnv::bare(),
+        )
+        .into_iter()
+        .find(|item| item.rotation == 90. && item.stroke_width == 0.)
+        .unwrap();
         line.stroke.clear();
         let mut resources = Resources::new();
         resources.encode(&line).unwrap();

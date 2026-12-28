@@ -3144,6 +3144,8 @@
     "locked": "圖形已鎖定，僅能檢視屬性。",
     "new": "新增",
     "edit": "編輯屬性",
+    "copyPlaceholder": "複製預留位置",
+    "copyPlaceholderHint": "複製「%屬性名%」。貼到任意文字裡，顯示時換成這個元素的屬性值；也可直接寫 %page%（頁碼）、%title%（文件標題）、%today%（日期）、%width_mm%（寬度）。",
     "up": "上移",
     "down": "下移",
     "name": "名稱",

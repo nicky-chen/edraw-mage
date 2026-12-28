@@ -52,8 +52,9 @@ pub fn flow_svg(
     context: FieldContext,
     req: &crate::engine::dto::ExportSvgRequest,
 ) -> Option<String> {
+    let env = crate::engine::placeholders::TextEnv::of(page, &context);
     let mut frames = vec![String::new(); FRAMES];
-    for item in render_page(page, measurer) {
+    for item in render_page(page, measurer, &env) {
         if item.kind != RenderItemKind::Connector
             || item.stroke_width <= 0.
             || item.stroke_opacity <= 0.

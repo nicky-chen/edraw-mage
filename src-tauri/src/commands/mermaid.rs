@@ -99,7 +99,11 @@ fn preview_of(state: &EngineState, elements: &[Element], width: f64, height: f64
         width: size.width,
         height: size.height,
         background: None,
-        items: render_page(&page, &state.fonts),
+        items: render_page(
+            &page,
+            &state.fonts,
+            &crate::engine::placeholders::TextEnv::bare(),
+        ),
         decorations: Vec::new(),
         frame: None,
         watermark: None,
