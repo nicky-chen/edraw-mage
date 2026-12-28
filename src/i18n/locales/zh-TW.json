@@ -2283,6 +2283,7 @@
     "symbol": "AI 生成符號",
     "requestTimeout": "本機模型回應逾時。可以重試或延長逾時時間。",
     "retry": "重試",
+    "fixed": "已自動整理 {{count}} 處，懸停查看",
     "symbolPrompt": "使用 Mermaid 流程圖語法只生成一個獨立圖形節點，不要連線。插入後我會將它存為符號。圖形描述如下。"
   },
   "replaceColors": {

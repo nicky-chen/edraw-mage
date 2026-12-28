@@ -2283,6 +2283,7 @@
     "symbol": "AI symbol",
     "requestTimeout": "The local model timed out. Retry or increase the timeout.",
     "retry": "Retry",
+    "fixed": "Tidied up automatically ({{count}}); hover to see what",
     "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows."
   },
   "replaceColors": {

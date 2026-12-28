@@ -2292,6 +2292,7 @@
     "symbol": "AI 生成符号",
     "requestTimeout": "本地模型响应超时。可以重试或延长超时时间。",
     "retry": "重试",
+    "fixed": "已自动整理 {{count}} 处，悬停查看",
     "symbolPrompt": "用 Mermaid 流程图语法只生成一个独立图形节点，不要连线。插入后我会将它存为符号。图形描述如下。"
   },
   "replaceColors": {

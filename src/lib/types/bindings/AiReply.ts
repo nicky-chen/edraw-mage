@@ -4,4 +4,8 @@ import type { AiExchange } from "./AiExchange";
 import type { MermaidParseResult } from "./MermaidParseResult";
 import type { SceneDto } from "./SceneDto";
 
-export type AiReply = { "kind": "preferences", config: AiConfig, has_key: boolean, } | { "kind": "history", entries: Array<AiExchange>, } | { "kind": "pending", id: string, partial?: string, } | { "kind": "failed", reason: string, } | { "kind": "ready", id: string, answer: string, original: string, diagram: MermaidParseResult | null, } | { "kind": "stopped" } | { "kind": "applied", scene: SceneDto, };
+export type AiReply = { "kind": "preferences", config: AiConfig, has_key: boolean, } | { "kind": "history", entries: Array<AiExchange>, } | { "kind": "pending", id: string, partial?: string, } | { "kind": "failed", reason: string, } | { "kind": "ready", id: string, answer: string, original: string, diagram: MermaidParseResult | null, 
+/**
+ * 图示代码整理时自动修过的地方（每条一句话）。没有修过就不带。
+ */
+fixes?: Array<string>, } | { "kind": "stopped" } | { "kind": "applied", scene: SceneDto, };

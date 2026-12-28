@@ -791,6 +791,12 @@ export function AiWorkspace({
                     {result.diagram?.issues.map((i) => i.line + " · " + i.message).join("\n")}
                   </p>
                 )}
+                {!!result.fixes?.length && (
+                  // 模型的回答进解析器之前自动修过的地方：一条提示，明细放在悬停里
+                  <p className="text-xs text-muted-foreground" title={result.fixes.join("\n")}>
+                    {t("ai.fixed", { count: result.fixes.length })}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   {!picture && <AiCopyText text={task === "ocr" ? correction : result.answer} />}
                   <Button

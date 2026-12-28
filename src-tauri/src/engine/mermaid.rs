@@ -14,9 +14,11 @@ mod regenerate;
 mod relations;
 use super::layered as layout;
 pub use regenerate::{attach_source, regenerate, selected_source, MermaidMember};
+pub use tidy::{header_word, tidy};
 mod sequence;
 mod source;
 mod styles;
+mod tidy;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

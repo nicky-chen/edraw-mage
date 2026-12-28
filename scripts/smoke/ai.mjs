@@ -53,6 +53,35 @@ const server = createServer(async (req, res) => {
     if (msg.stream)
       return res.writeHead(422).end('{"error":{"param":"stream","message":"unsupported"}}');
   }
+  const json = (out) => res.setHeader("Content-Type", "application/json").end(JSON.stringify(out));
+  // 被长度上限截断：第一段写到一半就停，续写（带 assistant 消息的第 4 条）接着写完
+  if (body.includes("continue-me"))
+    return json(
+      JSON.parse(body).messages.length === 4
+        ? { choices: [{ finish_reason: "stop", message: { content: "> B[确认]" } }] }
+        : { choices: [{ finish_reason: "length", message: { content: "flowchart TD\n A[申请] --" } }] },
+    );
+  // 回修也改不好：还是那条悬着箭头的代码
+  if (body.includes("could not be drawn") && JSON.parse(body).messages[1].content.includes("Code:\nflowchart TD\nA -->"))
+    return json({ choices: [{ message: { content: "flowchart TD\nA -->" } }] });
+  // 回修：第一次给的代码末尾悬着一截箭头，把问题列回去才改好
+  if (body.includes("could not be drawn") && body.includes("B[确认] -->"))
+    return json({ choices: [{ message: { content: "flowchart TD\n A[申请] --> B[确认] --> C[归档]" } }] });
+  if (body.includes("fix-me"))
+    return json({ choices: [{ message: { content: "flowchart TD\n A[申请] --> B[确认] -->" } }] });
+  // 带着围栏、说明、指令、end 节点与新式写法的回答
+  if (body.includes("tidy-me")) {
+    const answer =
+      "好的，流程图如下：\n\n```mermaid\n%%{init: {'theme':'base'}}%% flowchart LR\n  start[Start] --> end@{ shape: diamond, label: \"Done?\" }\n```\n\n希望有帮助！";
+    return json({ choices: [{ message: { content: answer } }] });
+  }
+  // Agent：选区在一张 Mermaid 图里，请求里带着它的原文
+  if (body.includes("regen-me")) {
+    const user = JSON.parse(body).messages[1].content;
+    assert(user.includes("Current diagram source (Mermaid)"), "应带上所选图的原文");
+    assert(user.includes("flowchart TD\n  a[Start] --> b[Finish]"));
+    return json({ choices: [{ message: { content: "flowchart TD\n  a[Start] --> b[Finish] --> c[Review]" } }] });
+  }
   if (body.includes("stream-test")) {
     if (!JSON.parse(body).stream) return res.writeHead(400).end();
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -175,13 +204,34 @@ try {
       [true, true],
       [undefined, true],
     ]);
-    for (const reason of ["unrelated", "unauthorized", "cut-short"]) {
+    for (const reason of ["unrelated", "unauthorized"]) {
       const count = chatAttempts.length;
       const denied = await start("diagram", "json-only " + reason, true);
       assert.equal((await poll(denied)).kind, "failed");
       assert.equal(chatAttempts.length, count + 1);
       assert.equal((await apply(denied, true)).kind, "stopped");
     }
+    // 被长度上限截断：续写一次，模型又从头写了一遍（带着图类型声明）——不要
+    {
+      const count = chatAttempts.length;
+      const denied = await start("diagram", "json-only cut-short", true);
+      assert.equal((await poll(denied)).kind, "failed");
+      assert.equal(chatAttempts.length, count + 2, "多发了一次续写");
+      assert.equal((await apply(denied, true)).kind, "stopped");
+    }
+    // 续写接上了：两段拼成一张完整的图
+    const joined = await start("diagram", "continue-me", true);
+    assert.equal((await poll(joined)).diagram.preview.items.length, 3, "截断的续写接上了");
+    // 解析出错：把问题交回模型回修一次，改好了就能预览
+    const fixed = await start("diagram", "fix-me", true);
+    assert.equal((await poll(fixed)).diagram.preview.items.length, 5, "回修之后能画了");
+    // 围栏、说明、指令、end 节点、新式写法：进解析器之前自动整理好，并告诉界面整理了什么
+    const tidied = await poll(await start("diagram", "tidy-me", true));
+    assert.equal(tidied.diagram.issues.length, 0, JSON.stringify(tidied.diagram.issues));
+    assert.equal(tidied.diagram.preview.items.length, 3);
+    assert.equal(tidied.fixes.length, 4, JSON.stringify(tidied.fixes));
+    assert(tidied.fixes.some((fix) => fix.includes("end → end_")), JSON.stringify(tidied.fixes));
+    assert.equal(tidied.answer, "flowchart LR\n  start[Start] --> end_{\"Done?\"}");
     const draft = await start("diagram", "stream-test", true);
     let partial;
     for (let i = 0; i < 20 && !partial; i++) {
@@ -218,10 +268,18 @@ try {
     await ai({ kind: "stop", id: canceled });
     await delay(450);
     assert.equal((await poll(canceled)).kind, "stopped");
+    // 回修一次还是坏的：问题给用户看，不入文档
     const bad = await start("diagram", "invalid");
     assert.equal((await poll(bad)).diagram.preview, null);
     assert.equal((await apply(bad)).kind, "stopped");
     assert.equal((await call("scene_get", { zoom: 1 })).items.length, 0);
+    // Agent：选区在一张 Mermaid 图里，原文交给模型，结果原位重生成；两步撤销回到空页
+    await call("mermaid_insert", { code: "flowchart TD\n  a[Start] --> b[Finish]", zoom: 1, replace: null, at: null });
+    const agent = await poll(await start("agent", "regen-me"));
+    assert.equal(agent.kind, "ready", JSON.stringify(agent).slice(0, 200));
+    assert.equal((await apply(agent.id)).scene.items.length, 5, "三个节点两条线，原位重生成");
+    assert.equal((await call("undo", { zoom: 1 })).items.length, 3);
+    assert.equal((await call("undo", { zoom: 1 })).items.length, 0);
     const text = await call("clipboard_import", { text: "原文", zoom: 1 });
     assert(text.selection);
     const write = await start("rewrite");

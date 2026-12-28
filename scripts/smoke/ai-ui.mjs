@@ -40,6 +40,16 @@ export async function exercise(origin, url, call, png) {
     assert.match(await ai.locator("[data-ai-stream]").innerText(), /申请/);
     await ai.locator("[data-ai-stream]").waitFor({ state: "detached" });
     await ai.getByRole("img", { name: "生成预览" }).waitFor();
+    // 自动整理过的回答：结果下面一条提示，悬停能看到整理了什么
+    await b("新对话").click();
+    await b("流程图").click();
+    await b("移除流程图").waitFor();
+    await ai.locator("textarea").fill("tidy-me");
+    await b("发送").click();
+    const note = ai.getByText(/已自动整理/);
+    await note.waitFor();
+    assert.match(await note.getAttribute("title"), /end → end_/);
+    await ai.getByRole("img", { name: "生成预览" }).waitFor();
     await b("新对话").click();
     await b("流程图").click();
     await b("移除流程图").waitFor();
