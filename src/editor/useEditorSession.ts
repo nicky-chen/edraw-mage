@@ -445,11 +445,14 @@ export function useEditorSession() {
     await refreshSymbols();
     return report;
   }, [refreshSymbols]);
-  /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。 */
+  /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。外侧的落点上已经有能连的
+   *  图形时直接连过去，按住 Alt（forceNew）才一定新建。 */
   const quickAdd = useCallback(
-    (source: string, port: number, shape: ShapeKind, zoom: number, branch?: BranchAction) =>
+    (source: string, port: number, shape: ShapeKind, zoom: number, branch?: BranchAction, forceNew?: boolean) =>
       apply(() =>
-        connectedShapeInsert({ source, port, shape, zoom, ...(branch ? { branch } : {}) }),
+        connectedShapeInsert({
+          source, port, shape, zoom, ...(branch ? { branch } : {}), ...(forceNew ? { force_new: true } : {}),
+        }),
       ),
     [apply],
   );

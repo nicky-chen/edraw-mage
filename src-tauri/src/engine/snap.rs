@@ -36,6 +36,11 @@ pub struct GuideLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub span: Option<[f64; 2]>,
+    /// 斜线（角度吸附的 45° 对角线）：线段两端的文档坐标，已含端部留白。给了它就画这条线段，
+    /// `axis` / `at` / `span` 对它没有意义。旧数据没有这个字段时按没有算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub slant: Option<[Point; 2]>,
 }
 
 /// 用原坐标定位，防止页面切换、撤销或删除后迟到的松手改写其他线。
@@ -106,8 +111,102 @@ impl GuideLine {
             axis,
             at,
             span: None,
+            slant: None,
         }
     }
+
+    /// 过 `point`、沿 `direction` 的斜参考线：两头各留出 `margin`。
+    fn slanted(point: Point, direction: Point, margin: f64) -> Self {
+        Self {
+            axis: Axis::X,
+            at: 0.0,
+            span: None,
+            slant: Some([
+                point.sub(direction.scale(margin)),
+                point.add(direction.scale(margin)),
+            ]),
+        }
+    }
+}
+
+/// 角度吸附的结果：吸附后的点，以及要画的那条斜参考线（吸上的点离锚点太近时没有线）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AngleSnap {
+    pub point: Point,
+    pub guide: Option<GuideLine>,
+}
+
+/// 角度吸附：拖动的点吸到过相邻锚点的 45° 对角线上——横平竖直之外最常用的「规整」角度。
+/// `anchors` 是路线上与它相邻的点；`snapped` 说明 `point` 的 x / y 是不是已经吸到了别的点上
+/// （端点、拐点）：吸过的那一维保留、只把另一维挪到线上；都没吸就取点在线上的正交投影。
+/// 过两个锚点的两条对角线都够得着时取它们的交点。吸上的点离任一锚点不到两倍容差就不吸
+/// （锚点旁边各个方向的线都在容差内，没有明确的目标）。返回 `None` 表示没吸上。
+pub fn snap_to_angles(
+    point: Point,
+    snapped: (bool, bool),
+    anchors: &[Point],
+    threshold: f64,
+    margin: f64,
+) -> Option<AngleSnap> {
+    // （锚点, 斜率 ±1, 离线的距离）：只留容差内的线
+    let mut lines: Vec<(Point, f64, f64)> = anchors
+        .iter()
+        .map(|anchor| {
+            let delta = point.sub(*anchor);
+            let slope = if delta.x * delta.y < 0.0 { -1.0 } else { 1.0 };
+            (
+                *anchor,
+                slope,
+                (delta.y - slope * delta.x).abs() / std::f64::consts::SQRT_2,
+            )
+        })
+        .filter(|(_, _, distance)| *distance < threshold)
+        .collect();
+    // 平行的两条线只留近的那条（一样近留先出现的）
+    if lines.len() == 2 && lines[0].1 == lines[1].1 {
+        if lines[1].2 < lines[0].2 {
+            lines.swap(0, 1);
+        }
+        lines.truncate(1);
+    }
+    let (slope, result) = match lines.as_slice() {
+        [] => return None,
+        // 两条不同斜率的线：交点
+        [(a, m, _), (b, _, _)] => {
+            let x = (m * (b.y - a.y) + a.x + b.x) / 2.0;
+            (*m, Point::new(x, a.y + m * (x - a.x)))
+        }
+        [(a, m, _)] => {
+            let x = a.x + ((point.x - a.x) + m * (point.y - a.y)) / 2.0;
+            let result = match snapped {
+                // 两维都吸过了：只有本来就在线上才算
+                (true, true) => {
+                    if (point.y - a.y - m * (point.x - a.x)).abs() < 1e-6 {
+                        point
+                    } else {
+                        return None;
+                    }
+                }
+                (true, false) => Point::new(point.x, a.y + m * (point.x - a.x)),
+                (false, true) => Point::new(a.x + m * (point.y - a.y), point.y),
+                // 都没吸：正交投影
+                (false, false) => Point::new(x, a.y + m * (x - a.x)),
+            };
+            (*m, result)
+        }
+        _ => unreachable!("最多两条线"),
+    };
+    // 离锚点太近：各个方向都在容差内，没有明确的目标
+    if anchors
+        .iter()
+        .any(|anchor| anchor.dist(result) < 2.0 * threshold)
+    {
+        return None;
+    }
+    Some(AngleSnap {
+        point: result,
+        guide: Some(GuideLine::slanted(result, Point::new(1.0, slope), margin)),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -269,6 +368,7 @@ pub fn constrain_move(
                     axis,
                     at,
                     span: Some(extent),
+                    slant: None,
                 });
                 break;
             }
@@ -346,6 +446,15 @@ pub fn snap_resize(snap: Option<bool>, input: ResizeSnapInput<'_>) -> SnapResult
         lines_x.extend([bounds.min_x, center_x(*bounds), bounds.max_x]);
         lines_y.extend([bounds.min_y, center_y(*bounds), bounds.max_y]);
     }
+    // 尺寸吸附：被拖的边落到「固定边往拖动方向量一个静止元素的宽 / 高」处，缩出来的尺寸就与它相同
+    let (size_x, size_y) = size_lines(
+        input.originals,
+        input.handle,
+        input.stationary,
+        input.limits.locked,
+    );
+    lines_x.extend(size_x);
+    lines_y.extend(size_y);
     match input.originals {
         [single] if single.rotation.rem_euclid(360.) != 0. => snap_resize_single(
             single,
@@ -373,6 +482,78 @@ type GuideLines<'a> = (&'a [f64], &'a [f64]);
 /// 边手柄在某一根屏幕轴上的移动分量至少要有这么多（cos 45°）才吸那一轴：再小的话，
 /// 要把边拖出很远才能让手柄落到那根线上。
 const AXIS_REACH: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+/// 尺寸吸附的参考线（横线一组、竖线一组）：被拖的边落到「固定边往拖动方向量一个静止元素的
+/// 宽 / 高」处，缩出来的宽 / 高就等于那个静止元素的。旋转过的单个元素按它的真实朝向算：
+/// 只有转了 90° 的倍数时这些线才与屏幕轴平行（转 90° 时它的宽沿屏幕竖直方向量，吸的是横线）；
+/// 斜着的元素给不出画得出来的参考线，不参与。锁住的维度不给。
+fn size_lines(
+    originals: &[ElementBase],
+    handle: Handle,
+    stationary: &[Bounds],
+    locked: [bool; 2],
+) -> (Vec<f64>, Vec<f64>) {
+    let (mut lines_x, mut lines_y) = (Vec::new(), Vec::new());
+    let (dir_x, dir_y) = handle.drag_direction();
+    let (dir_x, dir_y) = (dir_x.filter(|_| !locked[0]), dir_y.filter(|_| !locked[1]));
+    if dir_x.is_none() && dir_y.is_none() {
+        return (lines_x, lines_y);
+    }
+    let fixed = handle.opposite().anchor();
+    match originals {
+        [single] => {
+            let rotation = single.rotation.rem_euclid(360.);
+            if (rotation / 90. - (rotation / 90.).round()).abs() > 1e-9 {
+                return (lines_x, lines_y);
+            }
+            let center = element_center(single);
+            let anchor = rotate_point(
+                Point::new(
+                    single.x + fixed.x * single.width,
+                    single.y + fixed.y * single.height,
+                ),
+                center,
+                rotation,
+            );
+            // 元素自己的 x / y 轴在屏幕上的方向
+            let along_x = rotate_vector(Point::new(1.0, 0.0), rotation);
+            let along_y = rotate_vector(Point::new(0.0, 1.0), rotation);
+            let mut push = |along: Point, at: Point| {
+                if along.x.abs() > 0.5 {
+                    lines_x.push(at.x);
+                } else {
+                    lines_y.push(at.y);
+                }
+            };
+            for bounds in stationary {
+                if let Some(dir) = dir_x {
+                    push(along_x, anchor.add(along_x.scale(dir * bounds.width())));
+                }
+                if let Some(dir) = dir_y {
+                    push(along_y, anchor.add(along_y.scale(dir * bounds.height())));
+                }
+            }
+        }
+        // 多选的外框（不旋转）
+        _ => {
+            if let Some(selection) = union_bounds(originals) {
+                let anchor = Point::new(
+                    selection.min_x + fixed.x * selection.width(),
+                    selection.min_y + fixed.y * selection.height(),
+                );
+                for bounds in stationary {
+                    if let Some(dir) = dir_x {
+                        lines_x.push(anchor.x + dir * bounds.width());
+                    }
+                    if let Some(dir) = dir_y {
+                        lines_y.push(anchor.y + dir * bounds.height());
+                    }
+                }
+            }
+        }
+    }
+    (lines_x, lines_y)
+}
 
 /// 单个未旋转元素或多选的外框，沿屏幕轴独立吸附。
 fn snap_resize_selection(
@@ -1393,5 +1574,225 @@ mod tests {
         let selection = union_bounds(&resized).expect("包围盒");
         assert_close(selection.max_x, 32.0, "选区右边");
         assert_close(selection.max_y, 37.0, "选区下边");
+    }
+
+    #[test]
+    fn resize_snaps_the_size_to_a_stationary_element() {
+        // 静止元素 120×70 离得远，它自己的边 / 中线都够不着：能吸上的只有「尺寸线」
+        let originals = [base(10.0, 10.0, 100.0, 50.0)];
+        let stationary = [bounds(400.0, 300.0, 120.0, 70.0)];
+        // 拖右边：固定边 x = 10，宽吸到 120 时右边在 130
+        let result = snap_resize(
+            None,
+            resize_input(&originals, Handle::E, Point::new(128.0, 20.0), &stationary),
+        );
+        assert_eq!(result.delta, Point::new(2.0, 0.0));
+        assert_eq!(result.guides, vec![GuideLine::new(Axis::X, 130.0)]);
+        // 拖左边：固定边是原来的右边 110，宽 120 时左边在 -10
+        let result = snap_resize(
+            None,
+            resize_input(&originals, Handle::W, Point::new(-13.0, 20.0), &stationary),
+        );
+        assert_eq!(result.delta, Point::new(3.0, 0.0));
+        // 拖下边：高吸到 70
+        let result = snap_resize(
+            None,
+            resize_input(&originals, Handle::S, Point::new(60.0, 75.0), &stationary),
+        );
+        assert_eq!(result.delta, Point::new(0.0, 5.0));
+        // 角手柄：宽高各自吸
+        let result = snap_resize(
+            None,
+            resize_input(&originals, Handle::Se, Point::new(128.0, 74.0), &stationary),
+        );
+        assert_eq!(result.delta, Point::new(2.0, 6.0));
+        assert_eq!(result.guides.len(), 2);
+        // 超出容差就不吸
+        let result = snap_resize(
+            None,
+            resize_input(&originals, Handle::E, Point::new(121.0, 20.0), &stationary),
+        );
+        assert_eq!(result, SnapResult::default());
+    }
+
+    #[test]
+    fn resize_of_a_quarter_turned_element_snaps_its_own_width() {
+        // 转了 90° 的元素：它的宽沿屏幕竖直方向量，尺寸线是横线，吸的仍是它自己的宽
+        let mut turned = base(10.0, 10.0, 100.0, 50.0);
+        turned.rotation = 90.0;
+        let stationary = [bounds(400.0, 300.0, 120.0, 70.0)];
+        let center = element_center(&turned);
+        let anchor = rotate_point(Point::new(10.0, 35.0), center, 90.0);
+        let along = rotate_vector(Point::new(1.0, 0.0), 90.0);
+        assert_close(along.x, 0.0, "转 90° 后它的 x 轴是竖直的");
+        let pointer = anchor.add(along.scale(117.0));
+        let result = snap_resize(
+            None,
+            resize_input(&[turned], Handle::E, pointer, &stationary),
+        );
+        let snapped = pointer.add(result.delta);
+        let local = rotate_point(snapped, anchor, -90.0).sub(anchor);
+        assert_close(local.x, 120.0, "吸附后元素自己的宽");
+        assert_close(local.y, 0.0, "边手柄只沿自己的方向走");
+        assert_eq!(result.guides, vec![GuideLine::new(Axis::Y, snapped.y)]);
+    }
+
+    #[test]
+    fn resize_of_a_tilted_element_gets_no_size_lines() {
+        // 斜着的元素：尺寸线是斜的，画不出参考线，不参与尺寸吸附
+        let mut tilted = base(10.0, 10.0, 100.0, 50.0);
+        tilted.rotation = 30.0;
+        let stationary = [bounds(400.0, 300.0, 120.0, 70.0)];
+        let pointer = rotate_point(Point::new(128.0, 35.0), element_center(&tilted), 30.0);
+        let result = snap_resize(
+            None,
+            resize_input(&[tilted], Handle::E, pointer, &stationary),
+        );
+        assert_eq!(result, SnapResult::default());
+    }
+
+    #[test]
+    fn resize_of_a_selection_snaps_the_selection_box_size() {
+        // 选区包围盒 (0,0)-(30,30)：拖右下角，缩出来的宽高吸到 120×70
+        let items = [base(0.0, 0.0, 10.0, 10.0), base(20.0, 20.0, 10.0, 10.0)];
+        let stationary = [bounds(400.0, 300.0, 120.0, 70.0)];
+        let result = snap_resize(
+            None,
+            resize_input(&items, Handle::Se, Point::new(116.0, 66.0), &stationary),
+        );
+        assert_eq!(result.delta, Point::new(4.0, 4.0));
+    }
+
+    #[test]
+    fn size_snaps_never_shrink_below_the_minimum() {
+        // 静止元素只有 0.5 宽：吸上去会比最小尺寸还小，这一下不吸
+        let originals = [base(10.0, 10.0, 100.0, 50.0)];
+        let stationary = [bounds(400.0, 300.0, 0.5, 70.0)];
+        let result = snap_resize(
+            None,
+            resize_input(&originals, Handle::E, Point::new(11.0, 20.0), &stationary),
+        );
+        assert_eq!(result, SnapResult::default());
+    }
+
+    #[test]
+    fn angle_snap_projects_onto_the_diagonal_through_the_anchor() {
+        let anchor = Point::new(100.0, 100.0);
+        // 斜率 +1 的对角线：取正交投影
+        let snap = snap_to_angles(
+            Point::new(150.0, 145.0),
+            (false, false),
+            &[anchor],
+            8.0,
+            12.0,
+        )
+        .expect("在容差内");
+        assert_eq!(snap.point, Point::new(147.5, 147.5));
+        // 参考线：过吸附点、沿 (1,1)，两头各留 12
+        let [from, to] = snap.guide.expect("参考线").slant.expect("斜线");
+        assert_eq!(
+            (from, to),
+            (Point::new(135.5, 135.5), Point::new(159.5, 159.5))
+        );
+        // 斜率 -1
+        let snap = snap_to_angles(
+            Point::new(150.0, 60.0),
+            (false, false),
+            &[anchor],
+            8.0,
+            12.0,
+        )
+        .expect("在容差内");
+        assert_eq!(snap.point, Point::new(145.0, 55.0));
+        // 超出容差不吸
+        assert_eq!(
+            snap_to_angles(
+                Point::new(150.0, 135.0),
+                (false, false),
+                &[anchor],
+                8.0,
+                12.0
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn angle_snap_keeps_a_coordinate_that_already_snapped() {
+        let anchor = Point::new(100.0, 100.0);
+        // x 已经吸到了别的点上：保留 x，把 y 挪到线上；y 吸过就反过来
+        let snap = snap_to_angles(
+            Point::new(150.0, 145.0),
+            (true, false),
+            &[anchor],
+            8.0,
+            12.0,
+        )
+        .expect("在容差内");
+        assert_eq!(snap.point, Point::new(150.0, 150.0));
+        let snap = snap_to_angles(
+            Point::new(150.0, 145.0),
+            (false, true),
+            &[anchor],
+            8.0,
+            12.0,
+        )
+        .expect("在容差内");
+        assert_eq!(snap.point, Point::new(145.0, 145.0));
+        // 两维都吸过了：只有本来就在线上才算
+        assert_eq!(
+            snap_to_angles(Point::new(150.0, 145.0), (true, true), &[anchor], 8.0, 12.0),
+            None
+        );
+        let snap = snap_to_angles(Point::new(150.0, 150.0), (true, true), &[anchor], 8.0, 12.0)
+            .expect("本来就在线上");
+        assert_eq!(snap.point, Point::new(150.0, 150.0));
+    }
+
+    #[test]
+    fn angle_snap_takes_the_intersection_of_two_diagonals() {
+        // 过 (0,0) 斜率 +1 与过 (200,0) 斜率 -1 交于 (100,100)
+        let anchors = [Point::new(0.0, 0.0), Point::new(200.0, 0.0)];
+        let snap = snap_to_angles(
+            Point::new(104.0, 100.0),
+            (false, false),
+            &anchors,
+            8.0,
+            12.0,
+        )
+        .expect("两条线都够得着");
+        assert_eq!(snap.point, Point::new(100.0, 100.0));
+        // 平行的两条线只留近的那条：离 y = x 近，落在它上面
+        let anchors = [Point::new(0.0, 0.0), Point::new(0.0, 20.0)];
+        let snap = snap_to_angles(Point::new(50.0, 59.0), (false, false), &anchors, 8.0, 12.0)
+            .expect("两条线都在容差内");
+        assert_eq!(snap.point, Point::new(54.5, 54.5));
+    }
+
+    #[test]
+    fn angle_snap_leaves_points_next_to_an_anchor_alone() {
+        // 离锚点不到两倍容差：各个方向都在容差内，没有明确的目标
+        assert_eq!(
+            snap_to_angles(
+                Point::new(108.0, 104.0),
+                (false, false),
+                &[Point::new(100.0, 100.0)],
+                8.0,
+                12.0
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn guide_lines_from_older_data_have_no_slant() {
+        let guide: GuideLine = serde_json::from_str(r#"{"axis":"x","at":10.0}"#).expect("旧数据");
+        assert_eq!((guide.slant, guide.span), (None, None));
+        let guide: GuideLine =
+            serde_json::from_str(r#"{"axis":"y","at":5.0,"span":[1.0,2.0]}"#).expect("旧数据");
+        assert_eq!(guide.span, Some([1.0, 2.0]));
+        // 没有斜线时不写这个键
+        let json = serde_json::to_string(&GuideLine::new(Axis::X, 3.0)).expect("serialize");
+        assert!(!json.contains("slant"), "{json}");
     }
 }

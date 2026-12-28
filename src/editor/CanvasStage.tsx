@@ -494,7 +494,18 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
         <g data-canvas="guides" pointerEvents="none" className="stroke-canvas-alignment"
           strokeDasharray={`${7 / zoom} ${1 / zoom}`}>
           {scene.guides.map((guide, index) =>
-            guide.axis === "x" ? (
+            guide.slant ? (
+              // 斜参考线（角度吸附的 45° 对角线）：两端点由引擎给，已含端部留白
+              <line
+                key={index}
+                data-axis="slant"
+                x1={guide.slant[0].x}
+                y1={guide.slant[0].y}
+                x2={guide.slant[1].x}
+                y2={guide.slant[1].y}
+                strokeWidth={1 / zoom}
+              />
+            ) : guide.axis === "x" ? (
               <line
                 key={index}
                 data-axis="x" x1={guide.at}
@@ -1045,7 +1056,7 @@ export function CanvasStage({
   const latestScene = useRef(session.scene);
   const doubled = useRef(false);
   const cycled = useRef<{ scene: SceneDto; at: Point } | null>(null);
-  const quickPress = useRef<{ pointerId: number; button: Element; source: string; side: number } | null>(null);
+  const quickPress = useRef<{ pointerId: number; button: Element; source: string; side: number; forceNew: boolean } | null>(null);
   const cancelRepeat = useCallback((event?: Event) => {
     if (quickPress.current && event instanceof KeyboardEvent && event.key === "Escape") {
       event.preventDefault();
@@ -2066,6 +2077,8 @@ export function CanvasStage({
         quickPress.current = {
           pointerId: event.pointerId, button: quickAdd, source: quickSource,
           side: Number(quickAdd.getAttribute("data-quick-add")),
+          // 按住 Alt：外侧已有图形也一定新建
+          forceNew: event.altKey,
         };
       }
       return;
@@ -2274,7 +2287,7 @@ export function CanvasStage({
           onQuickButton(quick.button, event) &&
           quick.button.getAttribute("data-for") === quick.source) {
         const item = sceneItem(scene.items, quick.source);
-        if (item) void session.quickAdd(quick.source, quick.side, nextShape(scene.doc.workspace, item.shape), zoom);
+        if (item) void session.quickAdd(quick.source, quick.side, nextShape(scene.doc.workspace, item.shape), zoom, undefined, quick.forceNew);
       }
       return;
     }

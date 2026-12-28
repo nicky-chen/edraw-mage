@@ -80,7 +80,11 @@ export function ruleValid(rule: StyleRule): boolean {
   }
   if (rule.scale) return false;
   const operand =
-    rule.op === "contains" ? rule.value.trim().length > 0 : ORDERED.includes(rule.op) ? numeric(rule.value) !== null : true;
+    rule.op === "contains"
+      ? rule.value.trim().length > 0
+      : ORDERED.includes(rule.op)
+        ? numeric(rule.value) !== null
+        : true;
   const style = rule.style ?? {};
   return (
     operand &&
@@ -113,7 +117,7 @@ export function sameRules(current: StyleRule[] | undefined, next: StyleRule[]): 
 export function touched(rule: StyleRule): string[] {
   if (rule.op === "scale") return rule.scale ? [rule.scale.target] : [];
   const style = rule.style ?? {};
-  return ["fill", "line", "text"].filter(
-    (key) => style[key as "fill" | "line" | "text"] !== undefined,
-  ).concat(style.bold === undefined ? [] : ["bold"]);
+  return ["fill", "line", "text"]
+    .filter((key) => style[key as "fill" | "line" | "text"] !== undefined)
+    .concat(style.bold === undefined ? [] : ["bold"]);
 }

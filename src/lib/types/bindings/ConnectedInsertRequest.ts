@@ -4,10 +4,15 @@ import type { ShapeKind } from "./ShapeKind";
 
 /**
  * `connected_shape_insert` 入参：在 `source` 第 `port` 条边的外侧插入一个相连的新图形，并从来源
- * 朝这条边的端口连到新图形。悬浮「+」快速添加用。
+ * 朝这条边的端口连到新图形。悬浮「+」快速添加用。外侧的落点附近已经有一个能连的图形时，
+ * 不新建、直接把来源连到它上面；`force_new` 为真才一定新建。
  */
 export type ConnectedInsertRequest = { source: string, 
 /**
  * 「+」所在的边：0=上，1=右，2=下，3=左——按图形画出来的样子数（镜像、旋转都已算进去）。
  */
-port: number, shape: ShapeKind, zoom: number, branch?: BranchAction, };
+port: number, shape: ShapeKind, zoom: number, branch?: BranchAction, 
+/**
+ * 一定新建图形：按住 Alt 点「+」时，外侧已有图形也不连过去。
+ */
+force_new?: boolean, };

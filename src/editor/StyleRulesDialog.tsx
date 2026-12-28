@@ -64,8 +64,7 @@ export function StyleRulesDialog({
     key === "fill" ? d("ruleFill") : key === "line" ? d("ruleLine") : d("ruleText");
   const patchRule = (next: StyleRule) => setRules(rules.map((rule, i) => (i === at ? next : rule)));
   const patch = (next: Partial<StyleRule>) => draft && patchRule({ ...draft, ...next });
-  const patchStyle = (next: Partial<RuleStyle>) =>
-    patch({ style: { ...draft?.style, ...next } });
+  const patchStyle = (next: Partial<RuleStyle>) => patch({ style: { ...draft?.style, ...next } });
   const patchScale = (next: Partial<ColorScale>) =>
     scale && patch({ scale: { ...scale, ...next } });
   const changeOperator = (op: RuleOperator) => draft && patchRule(withOperator(draft, op));
@@ -87,7 +86,9 @@ export function StyleRulesDialog({
     const head = NO_VALUE.includes(rule.op)
       ? `${rule.field} ${d(rule.op)}`
       : `${rule.field} ${d(rule.op)} ${rule.value}`;
-    const parts = touched(rule).map((key) => (key === "bold" ? d("ruleBold") : aspect(key as RuleTarget)));
+    const parts = touched(rule).map((key) =>
+      key === "bold" ? d("ruleBold") : aspect(key as RuleTarget),
+    );
     return parts.length ? `${head} → ${parts.join("、")}` : head;
   };
   const submit = async () => {
@@ -352,9 +353,7 @@ export function StyleRulesDialog({
               )}
             </div>
           )}
-          {!valid && draft && (
-            <p className="text-muted-foreground">{d("rulesInvalid")}</p>
-          )}
+          {!valid && draft && <p className="text-muted-foreground">{d("rulesInvalid")}</p>}
           {error && (
             <p role="alert" className="text-destructive">
               {d("rulesFailed")}

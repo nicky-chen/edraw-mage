@@ -1667,6 +1667,7 @@ fn check_new_connections(lock: bool) {
             port: 1,
             shape: ShapeKind::Rectangle,
             zoom: 1.0,
+            force_new: None,
         },
     )
     .expect_err("快速添加");

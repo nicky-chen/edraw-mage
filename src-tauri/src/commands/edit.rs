@@ -56,6 +56,8 @@ const CONNECT_SNAP_SCREEN: f64 = 10.0;
 const MIN_CONNECTOR_LENGTH: f64 = 4.0;
 /// 拖拐点时与两端 / 别的拐点对齐的容差（屏幕像素）。
 const WAYPOINT_SNAP_SCREEN: f64 = 6.0;
+/// 斜参考线两头各留出的长度（屏幕像素）：与横竖参考线的端部留白一致。
+const GUIDE_MARGIN_SCREEN: f64 = 12.0;
 /// 拐点离去掉它之后的路线不到这么远（pt）就算「拖回了线上」，收掉它。
 const WAYPOINT_MERGE: f64 = 3.0;
 
@@ -1811,17 +1813,26 @@ fn snap_free_end(
     routing::on_exit_axis(port, dir, point, SNAP_TOLERANCE_SCREEN / zoom.max(0.01))
 }
 
-/// 拖拐点时的吸附：和两端、别的拐点对齐（横平竖直的线才好看），容差按屏幕像素给。
+/// 拖拐点时的吸附：先和两端、别的拐点对齐（横平竖直的线才好看），再吸到相邻两点给出的
+/// 45° 对角线上；容差按屏幕像素给。`snap` 为假（参考线显示关着、或按住 Alt 临时关掉）就都不吸。
+/// 返回吸附后的点与要画的参考线。
 /// 自由曲线的采样点不吸附：手绘的点排得很密，吸到相邻点的横竖上会把线拧歪。
-fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f64) -> Point {
+fn snap_waypoint(
+    editor: &Editor,
+    id: &str,
+    index: usize,
+    point: Point,
+    zoom: f64,
+    snap: bool,
+) -> (Point, Vec<snap::GuideLine>) {
     let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
-        return point;
+        return (point, Vec::new());
     };
     let Ok(connector) = connector_element(page, id) else {
-        return point;
+        return (point, Vec::new());
     };
-    if connector.connector == ConnectorKind::Freehand {
-        return point;
+    if connector.connector == ConnectorKind::Freehand || !snap {
+        return (point, Vec::new());
     }
     let (start, end, _, _) = render::connector_ends(&page.elements, connector);
     let tolerance = WAYPOINT_SNAP_SCREEN / zoom.max(f64::MIN_POSITIVE);
@@ -1836,7 +1847,7 @@ fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f6
                 .map(|(_, waypoint)| *waypoint),
         )
         .collect();
-    let snap = |value: f64, pick: fn(Point) -> f64| {
+    let align = |value: f64, pick: fn(Point) -> f64| {
         others
             .iter()
             .map(|other| pick(*other))
@@ -1848,9 +1859,61 @@ fn snap_waypoint(editor: &Editor, id: &str, index: usize, point: Point, zoom: f6
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
     };
-    Point::new(
-        snap(point.x, |p| p.x).unwrap_or(point.x),
-        snap(point.y, |p| p.y).unwrap_or(point.y),
+    let aligned = Point::new(
+        align(point.x, |p| p.x).unwrap_or(point.x),
+        align(point.y, |p| p.y).unwrap_or(point.y),
+    );
+    // 角度吸附的锚点：路线上与它相邻的两点（前一个拐点，没有就是起点；后一个拐点，没有就是终点）
+    let route: Vec<Point> = std::iter::once(start)
+        .chain(connector.waypoints.iter().copied())
+        .chain(std::iter::once(end))
+        .collect();
+    let neighbours: Vec<Point> = [route.get(index), route.get(index + 2)]
+        .into_iter()
+        .flatten()
+        .copied()
+        .collect();
+    match snap::snap_to_angles(
+        aligned,
+        (aligned.x != point.x, aligned.y != point.y),
+        &neighbours,
+        tolerance,
+        GUIDE_MARGIN_SCREEN / zoom.max(f64::MIN_POSITIVE),
+    ) {
+        Some(result) => (result.point, result.guide.into_iter().collect()),
+        None => (aligned, Vec::new()),
+    }
+}
+
+/// 拖连接线的自由端时吸到相邻那一点给出的 45° 对角线上（直线、曲线、带拐点的折线）：
+/// 新拉的直角线走 `snap_free_end` 的出线轴，不在这里。
+fn snap_free_angle(
+    page: &Page,
+    id: &str,
+    start_side: bool,
+    point: Point,
+    zoom: f64,
+) -> Option<snap::AngleSnap> {
+    let line = connector_element(page, id).ok()?;
+    if matches!(
+        line.connector,
+        ConnectorKind::Orthogonal | ConnectorKind::Freehand
+    ) {
+        return None;
+    }
+    let (start, end, _, _) = render::connector_ends(&page.elements, line);
+    let neighbour = match (line.waypoints.first(), line.waypoints.last()) {
+        // 拖起点：相邻的是第一个拐点，没有就是终点
+        _ if start_side => line.waypoints.first().copied().unwrap_or(end),
+        (_, Some(last)) => *last,
+        _ => start,
+    };
+    snap::snap_to_angles(
+        point,
+        (false, false),
+        &[neighbour],
+        WAYPOINT_SNAP_SCREEN / zoom.max(f64::MIN_POSITIVE),
+        GUIDE_MARGIN_SCREEN / zoom.max(f64::MIN_POSITIVE),
     )
 }
 
@@ -2389,20 +2452,40 @@ fn apply_gesture_geometry(
                 }
             );
             let plain_line = matches!(gesture, Gesture::Connect { plain: true, .. });
+            // 角度吸附的斜参考线：自由端吸到相邻那一点的 45° 对角线上时画
+            let mut angle_guides = Vec::new();
             let (endpoint, glue) = match editor.doc.pages.get(editor.doc.active_page) {
                 // 线条工具的直线：终点就是指针所在的位置，不钉到图形上
-                Some(_) if plain_line => (Endpoint::Free { point }, Vec::new()),
+                Some(page) if plain_line => {
+                    let point = if modifiers.snap_allowed() {
+                        snap_free_angle(page, id, start_side, point, zoom)
+                            .inspect(|result| angle_guides.extend(result.guide))
+                            .map(|result| result.point)
+                            .unwrap_or(point)
+                    } else {
+                        point
+                    };
+                    (Endpoint::Free { point }, Vec::new())
+                }
                 Some(page) => {
                     let (mut end, glue) = connection_target(page, id, point, zoom);
                     if modifiers.snap_allowed() && matches!(end, Endpoint::Free { .. }) {
                         if let Some(point) = snap_free_end(page, id, start_side, point, zoom) {
                             end = Endpoint::Free { point };
+                        } else if let Some(result) =
+                            snap_free_angle(page, id, start_side, point, zoom)
+                        {
+                            end = Endpoint::Free {
+                                point: result.point,
+                            };
+                            angle_guides.extend(result.guide);
                         }
                     }
                     (end, glue)
                 }
                 None => return,
             };
+            editor.guides = angle_guides;
             let freehand_stroke = matches!(gesture, Gesture::Connect { .. })
                 .then(|| freehand_anchor(editor, id))
                 .flatten();
@@ -2444,12 +2527,21 @@ fn apply_gesture_geometry(
             index,
             grab_offset,
         } => {
-            let snapped = snap_waypoint(editor, &id, index, point.sub(grab_offset), zoom);
+            // 吸附关着（或按住 Alt）就什么都不吸、不画参考线
+            let (snapped, guides) = snap_waypoint(
+                editor,
+                &id,
+                index,
+                point.sub(grab_offset),
+                zoom,
+                modifiers.snap_allowed(),
+            );
             if let Some(target) = connector_of_mut(editor, &id)
                 .and_then(|connector| bend_points_mut(connector).get_mut(index))
             {
                 *target = snapped;
             }
+            editor.guides = guides;
             editor.dirty = true;
         }
         Gesture::TextBlock {
@@ -3418,6 +3510,93 @@ mod tests {
         assert_eq!(waypoints_of(&state, &id), vec![(260.0, 195.0)]);
         handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(waypoints_of(&state, &id), vec![(250.0, 175.0)]);
+    }
+
+    #[test]
+    fn dragging_a_waypoint_near_a_diagonal_snaps_onto_it_unless_alt_is_held() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        // 线从 (200,125) 到 (300,125)。在线上按下加一个拐点，再拖到 (260,180)：
+        // 离起点 (200,125) 那条斜率 +1 的对角线不到容差，吸到线上的投影 (257.5,182.5)
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: None,
+            },
+            250.0,
+            125.0,
+        );
+        handle_gesture_update(&mut state, at(260.0, 180.0)).expect("手势帧");
+        assert_eq!(waypoints_of(&state, &id), vec![(257.5, 182.5)]);
+        // 参考线是斜的：过吸附点、沿 (1,1)，两头各留 12
+        let scene = scene_snapshot(&state, 1.0).unwrap();
+        assert_eq!(scene.guides.len(), 1);
+        assert_eq!(
+            scene.guides[0].slant,
+            Some([Point::new(245.5, 170.5), Point::new(269.5, 194.5)])
+        );
+        handle_gesture_end(&mut state, at(260.0, 180.0)).expect("收尾");
+        assert_eq!(waypoints_of(&state, &id), vec![(257.5, 182.5)]);
+        assert!(scene_snapshot(&state, 1.0).unwrap().guides.is_empty());
+        // 按住 Alt：不吸、不画线
+        begin(
+            &mut state,
+            GestureKind::Bend {
+                connector: id.clone(),
+                index: Some(0),
+            },
+            257.5,
+            182.5,
+        );
+        let mut held = at(260.0, 186.0);
+        held.alt = Some(true);
+        handle_gesture_update(&mut state, held).expect("手势帧");
+        assert_eq!(waypoints_of(&state, &id), vec![(260.0, 186.0)]);
+        assert!(scene_snapshot(&state, 1.0).unwrap().guides.is_empty());
+        handle_gesture_end(&mut state, at(260.0, 186.0)).expect("收尾");
+    }
+
+    #[test]
+    fn dragging_a_free_end_near_a_diagonal_snaps_onto_it() {
+        let mut state = EngineState::in_memory();
+        let id = doc_with_a_line(&mut state);
+        // 把直线的终点拖离第二个图形：落点离起点 (200,125) 的对角线不到容差，吸到投影
+        begin(
+            &mut state,
+            GestureKind::Endpoint {
+                connector: id.clone(),
+                start_side: false,
+            },
+            300.0,
+            125.0,
+        );
+        handle_gesture_update(&mut state, at(350.0, 272.0)).expect("手势帧");
+        let scene = scene_snapshot(&state, 1.0).unwrap();
+        let line = scene.items.iter().find(|item| item.id == id).unwrap();
+        assert_eq!(
+            line.ends,
+            vec![Point::new(200.0, 125.0), Point::new(348.5, 273.5)]
+        );
+        assert_eq!(scene.guides.len(), 1);
+        assert_eq!(
+            scene.guides[0].slant,
+            Some([Point::new(336.5, 261.5), Point::new(360.5, 285.5)])
+        );
+        handle_gesture_end(&mut state, at(350.0, 272.0)).expect("收尾");
+        let Some(Element::Connector(connector)) = state.editor.as_ref().unwrap().doc.pages[0]
+            .elements
+            .iter()
+            .find(|element| element.base().id == id)
+        else {
+            unreachable!()
+        };
+        assert_eq!(
+            connector.end,
+            Endpoint::Free {
+                point: Point::new(348.5, 273.5),
+            }
+        );
     }
 
     #[test]

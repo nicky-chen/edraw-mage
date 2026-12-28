@@ -671,6 +671,7 @@ mod tests {
                 port: 1,
                 shape: ShapeKind::Ellipse,
                 zoom: 1.0,
+                force_new: None,
             },
         )
         .expect("快速添加");

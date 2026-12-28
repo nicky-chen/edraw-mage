@@ -2224,6 +2224,15 @@ fn connected_change(
     };
     let available = if direction > 0. { limit - at } else { at };
     let alongside = !page.auto_expand && workspace.is_none() && available < extent + 3.;
+    // 外侧的落点上已经有一个能连的图形：不新建，直接把来源连到它上面（按住 Alt 才一定新建）。
+    // 并排摆放（固定页放不下）与图种（branch）的插入不走这条：前者的落点在纸外，
+    // 后者的槽位有自己的规则
+    if !alongside && req.branch.is_none() && !req.force_new.unwrap_or(false) {
+        let probe = glue.add(normal.scale(gap));
+        if let Some(found) = connect_to_existing(page, element, port, normal, probe, zoom) {
+            return Ok(found);
+        }
+    }
     let center = if alongside {
         glue.sub(normal.scale(reach))
     } else {
@@ -2281,6 +2290,76 @@ fn connected_change(
         layers::assign_target(page, element);
     }
     Ok((ops::insert_elements(page, &new), shape_id))
+}
+
+/// 点「+」时落点周围这么大范围内（屏幕像素）最上层的那个能连的图形就是连接目标。
+const QUICK_ADD_REACH_SCREEN: f64 = 40.0;
+
+/// 快速添加的落点附近已经有一个能连的图形：不新建，返回「来源第 `port` 个端口 → 它」的连接线变更
+/// 与新连接线的 id。从上层往下找，要它就在落点附近、没锁定、没藏在层里、接受连接、不是来源自己
+/// 或来源的容器，且不与来源相交。目标上的端口取最朝着来源的那一个。
+fn connect_to_existing(
+    page: &Page,
+    source: &Element,
+    port: u32,
+    outward: Point,
+    probe: Point,
+    zoom: f64,
+) -> Option<(ops::ChangeSet, String)> {
+    let reach = QUICK_ADD_REACH_SCREEN / zoom.max(f64::MIN_POSITIVE);
+    let near = Bounds::from_rect(probe.x - reach, probe.y - reach, 2.0 * reach, 2.0 * reach);
+    let source_box = crate::engine::geom::element_bounds(source.base());
+    // 擦到边不算相交（与参考软件一致）：紧挨着来源并排贴着的图形不会被落点的搜索框扫到
+    let overlaps = |a: Bounds, b: Bounds| {
+        a.min_x < b.max_x && a.max_x > b.min_x && a.min_y < b.max_y && a.max_y > b.min_y
+    };
+    let target = page.elements.iter().rev().find(|candidate| {
+        let base = candidate.base();
+        let bounds = crate::engine::geom::element_bounds(base);
+        !matches!(candidate, Element::Connector(_))
+            && base.id != source.base().id
+            && !base.locked
+            && super::accepts_new_connection(page, candidate)
+            && source.base().container_id.as_deref() != Some(base.id.as_str())
+            && overlaps(bounds, near)
+            && !overlaps(bounds, source_box)
+    })?;
+    let base = target.base();
+    // 非图形（文本框、图片）按矩形的四个端口算
+    let table = match target {
+        Element::Shape(shape) => ports::PortTable::of(shape),
+        _ => ports::PortTable::from(crate::engine::model::ShapeKind::Rectangle),
+    };
+    let incoming = ports::port_facing(base, table, outward.scale(-1.0))
+        .map(|index| PortRef::Index { index })
+        .unwrap_or(PortRef::Auto);
+    let connector = ConnectorElement {
+        base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+        connector: ConnectorKind::Orthogonal,
+        start: Endpoint::Port {
+            element_id: source.base().id.clone(),
+            port: PortRef::Index { index: port },
+        },
+        end: Endpoint::Port {
+            element_id: base.id.clone(),
+            port: incoming,
+        },
+        waypoints: Vec::new(),
+        style: LineStyle::default(),
+        text: None,
+        avoid: true,
+        added: None,
+        lane_divider: None,
+        topic_relation: None,
+        detached_dirs: None,
+        parallel: None,
+        flow_animation: None,
+        samples: Vec::new(),
+    };
+    let connector_id = connector.base.id.clone();
+    let mut element = Element::Connector(connector);
+    layers::assign_target(page, &mut element);
+    Some((ops::insert_elements(page, &[element]), connector_id))
 }
 
 // ---------------------------------------------------------------------------
@@ -4367,6 +4446,7 @@ mod tests {
                         port: side,
                         shape: ShapeKind::Rectangle,
                         zoom: 1.,
+                        force_new: None,
                     },
                 )
                 .unwrap();
@@ -4408,6 +4488,7 @@ mod tests {
                         port: side,
                         shape: ShapeKind::Rectangle,
                         zoom: 1.,
+                        force_new: None,
                     },
                 )
                 .unwrap();
@@ -4449,7 +4530,7 @@ mod tests {
         obstacle.x = 90.;
         obstacle.layer_id = Some("hidden".into());
         let source = page.elements[0].base().id.clone();
-        let add = |state: &mut EngineState, port| {
+        let add = |state: &mut EngineState, port, force_new| {
             handle_connected_shape_insert(
                 state,
                 ConnectedInsertRequest {
@@ -4458,30 +4539,95 @@ mod tests {
                     port,
                     shape: ShapeKind::Rectangle,
                     zoom: 1.,
+                    force_new,
                 },
             )
-            .unwrap();
+            .unwrap()
         };
-        add(&mut state, 1);
+        add(&mut state, 1, None);
         // 默认层的新图形与线插在隐藏层之前。
         assert_xy(&snapshot(&state)[1], 90., 10.);
         handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         let obstacle = base_mut(&mut state.editor.as_mut().unwrap().doc.pages[0].elements[1]);
         obstacle.layer_id = None;
         obstacle.locked = true;
-        add(&mut state, 1);
+        // 锁定的障碍不当连接目标：照旧新建，级联让开它
+        add(&mut state, 1, None);
         assert_xy(&snapshot(&state)[2], 90., 56.);
         let before = snapshot(&state);
-        add(&mut state, 1);
+        // 外侧已经有一个能连的图形：不新建，只把来源连到它上面（选中的是这条新线）
+        add(&mut state, 1, None);
         let after = snapshot(&state);
-        assert_xy(&after[4], 90., 102.);
+        assert_eq!(after.len(), before.len() + 1, "只多一条连接线");
+        assert_xy(&after[4], 0., 0.);
+        let line = connector_at(&state, 4);
+        assert!(
+            matches!(line.start, Endpoint::Port { ref element_id, port: PortRef::Index { index: 1 } } if element_id == &source)
+        );
+        assert!(
+            matches!(line.end, Endpoint::Port { ref element_id, port: PortRef::Index { index: 3 } } if element_id == &after[2].id),
+            "连到 (90,56) 那个图形朝着来源的端口"
+        );
+        assert_eq!(state.editor.as_ref().unwrap().selection, vec![line.base.id]);
         handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert_eq!(snapshot(&state), before);
         handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert_eq!(snapshot(&state), after);
-        add(&mut state, 3);
+        // 按住 Alt（force_new）：一定新建，级联让开已有的图形
+        let count = page_len(&state);
+        add(&mut state, 1, Some(true));
+        assert_eq!(page_len(&state), count + 2, "新图形 + 连接线");
         let items = snapshot(&state);
-        assert!(items[6].x >= 0. && items[6].y > 50.);
+        assert!(
+            items.iter().any(|item| (item.x, item.y) == (90., 102.)),
+            "级联让开已有的图形"
+        );
+        add(&mut state, 3, None);
+        let items = snapshot(&state);
+        assert!(
+            items.iter().any(|item| item.x >= 0.
+                && item.y > 50.
+                && (item.width, item.height) == (40., 40.)),
+            "左侧的新图形留在纸内"
+        );
+    }
+
+    #[test]
+    fn quick_add_connects_to_the_topmost_shape_already_in_the_way() {
+        let mut state = state_with_rects(3);
+        // 来源 (10,10,40,40) 的右胶点在 (50,30)，落点在 (90,30)：另外两个矩形都挪到那儿，
+        // 后画的那个在上面
+        let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+        for at in [1, 2] {
+            let other = base_mut(&mut page.elements[at]);
+            other.x = 70.;
+            other.y = 20.;
+        }
+        let source = page.elements[0].base().id.clone();
+        let top = page.elements[2].base().id.clone();
+        let mut request = ConnectedInsertRequest {
+            branch: None,
+            source: source.clone(),
+            port: 1,
+            shape: ShapeKind::Rectangle,
+            zoom: 1.,
+            force_new: None,
+        };
+        handle_connected_shape_insert(&mut state, request.clone()).unwrap();
+        assert_eq!(page_len(&state), 4, "没有新建图形，只多一条连接线");
+        let line = connector_at(&state, 3);
+        assert!(
+            matches!(line.start, Endpoint::Port { ref element_id, port: PortRef::Index { index: 1 } } if element_id == &source)
+        );
+        assert!(
+            matches!(line.end, Endpoint::Port { ref element_id, port: PortRef::Index { index: 3 } } if element_id == &top),
+            "连到最上面那个图形朝着来源的端口"
+        );
+        // 按住 Alt：一定新建，级联让开
+        request.force_new = Some(true);
+        handle_connected_shape_insert(&mut state, request).unwrap();
+        assert_eq!(page_len(&state), 6, "新图形 + 连接线");
+        assert_xy(&snapshot(&state)[4], 90., 66.);
     }
 
     #[test]
@@ -4499,6 +4645,7 @@ mod tests {
                 port: 1,
                 shape: ShapeKind::RoundedRectangle,
                 zoom: 1.0,
+                force_new: None,
             },
         )
         .expect("快速添加");
@@ -5310,6 +5457,7 @@ mod tests {
                 port: 1,
                 shape: ShapeKind::RoundedRectangle,
                 zoom: 0.25,
+                force_new: None,
             },
         )
         .expect("快速添加");
@@ -5361,6 +5509,7 @@ mod tests {
                 port: 1,
                 shape: ShapeKind::Rectangle,
                 zoom: 1.0,
+                force_new: None,
             },
         )
         .expect("快速添加");
@@ -5405,6 +5554,7 @@ mod tests {
                 port: 2,
                 shape: ShapeKind::Rectangle,
                 zoom: 1.0,
+                force_new: None,
             },
         )
         .expect("快速添加");
@@ -5459,6 +5609,7 @@ mod tests {
                 port: 1,
                 shape: ShapeKind::Rectangle,
                 zoom: 1.0,
+                force_new: None,
             },
         )
         .expect("快速添加");

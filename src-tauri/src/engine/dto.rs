@@ -1614,7 +1614,8 @@ pub struct ConnectorInsertRequest {
 }
 
 /// `connected_shape_insert` 入参：在 `source` 第 `port` 条边的外侧插入一个相连的新图形，并从来源
-/// 朝这条边的端口连到新图形。悬浮「+」快速添加用。
+/// 朝这条边的端口连到新图形。悬浮「+」快速添加用。外侧的落点附近已经有一个能连的图形时，
+/// 不新建、直接把来源连到它上面；`force_new` 为真才一定新建。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(
     export,
@@ -1629,6 +1630,10 @@ pub struct ConnectedInsertRequest {
     #[serde(default)]
     #[ts(optional)]
     pub branch: Option<super::branches::BranchAction>,
+    /// 一定新建图形：按住 Alt 点「+」时，外侧已有图形也不连过去。
+    #[serde(default)]
+    #[ts(optional)]
+    pub force_new: Option<bool>,
 }
 
 // ---- 连接点工具（自定义连接点） ----

@@ -36,7 +36,12 @@ const items = (): RenderItem[] =>
 const listed = () => document.querySelector("[data-style-rules]")?.textContent ?? "";
 
 it("lists the page's rules and applies the whole list in one go", async () => {
-  const done: StyleRule = { field: "state", op: "equals", value: "done", style: { fill: "#2e7d32" } };
+  const done: StyleRule = {
+    field: "state",
+    op: "equals",
+    value: "done",
+    style: { fill: "#2e7d32" },
+  };
   const apply = vi.fn(async (_rules: StyleRule[]) => true);
   const close = vi.fn();
   render(<StyleRulesDialog page={page([done])} items={items()} apply={apply} close={close} />);
@@ -52,9 +57,7 @@ it("lists the page's rules and applies the whole list in one go", async () => {
   expect(listed()).toContain("state 不等于 done");
   expect(submit).toBeEnabled();
   fireEvent.click(submit);
-  await waitFor(() =>
-    expect(apply).toHaveBeenCalledWith([{ ...done, op: "not_equals" }]),
-  );
+  await waitFor(() => expect(apply).toHaveBeenCalledWith([{ ...done, op: "not_equals" }]));
   await waitFor(() => expect(close).toHaveBeenCalled());
 });
 

@@ -49,7 +49,9 @@ it("mirrors the engine's validity rules", () => {
   };
   expect(ruleValid(scale)).toBe(true);
   expect(ruleValid({ ...scale, scale: { ...scale.scale!, colors: ["#000000"] } })).toBe(false);
-  expect(ruleValid({ ...scale, scale: { ...scale.scale!, colors: ["black", "#ffffff"] } })).toBe(false);
+  expect(ruleValid({ ...scale, scale: { ...scale.scale!, colors: ["black", "#ffffff"] } })).toBe(
+    false,
+  );
   expect(
     ruleValid({ ...scale, scale: { ...scale.scale!, colors: Array(11).fill("#000000") } }),
   ).toBe(false);
@@ -92,8 +94,13 @@ it("collects property names across the page in first-seen order", () => {
         unit: "",
       })),
     }) as unknown as RenderItem;
-  expect(ruleNames([item("a", ["state", "load"]), item("b", ["State", "note"]), { id: "c" } as RenderItem]))
-    .toEqual(["state", "load", "State", "note"]);
+  expect(
+    ruleNames([
+      item("a", ["state", "load"]),
+      item("b", ["State", "note"]),
+      { id: "c" } as RenderItem,
+    ]),
+  ).toEqual(["state", "load", "State", "note"]);
   expect(ruleNames([])).toEqual([]);
 });
 
