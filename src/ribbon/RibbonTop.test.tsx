@@ -427,6 +427,8 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
     }
   });
 
+  // 这条要把每条可录制的快捷键录一遍、再在四种现场逐条分发：jsdom 里本来就要跑四秒上下，
+  // 全量并行时机器稍忙就越过默认的 5 秒线，单独放宽。
   it("快捷键逐行录制后均能分发，禁用项拦住按键且不发动作", async () => {
     const read = vi.spyOn(ipc, "appSettingsGet").mockResolvedValue({} as Awaited<ReturnType<typeof ipc.appSettingsGet>>);
     const write = vi.spyOn(ipc, "appSettingsSet").mockImplementation(async (settings) => settings);
@@ -486,7 +488,7 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
       read.mockRestore();
       write.mockRestore();
     }
-  });
+  }, 20_000);
 
   it("快捷键按 Esc 询问保存，取消回到录制行，写入失败保留修改再保存", async () => {
     const read = vi.spyOn(ipc, "appSettingsGet").mockResolvedValue({
