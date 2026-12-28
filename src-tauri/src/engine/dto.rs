@@ -111,6 +111,10 @@ pub struct PageSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ruler_guides: Option<Vec<super::snap::GuideLine>>,
+    /// 页面级的样式规则；`None` 是没有。旧场景没有这个字段时按没有算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub style_rules: Option<Vec<super::style_rules::StyleRule>>,
 }
 
 /// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
@@ -1353,6 +1357,11 @@ pub enum PageAction {
         setup: super::model::PageSetup,
         line_jump: Option<LineJumpStyle>,
         all: bool,
+    },
+    /// 设置当前页的样式规则（按图形属性的值在渲染时叠加样式，见 `engine::style_rules`）；
+    /// 空数组是清空。每条规则写进来之前校验，不合法整份不收。
+    SetStyleRules {
+        rules: Vec<super::style_rules::StyleRule>,
     },
 }
 

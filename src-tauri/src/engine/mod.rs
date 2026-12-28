@@ -68,6 +68,7 @@ pub mod smart_shape;
 pub mod snap;
 pub mod stencil;
 pub mod structure;
+pub mod style_rules;
 pub mod symbol_sheet;
 pub mod table;
 pub mod templates;

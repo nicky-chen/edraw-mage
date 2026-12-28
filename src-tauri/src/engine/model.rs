@@ -188,6 +188,11 @@ pub struct Page {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ruler_guides: Option<Vec<super::snap::GuideLine>>,
+    /// 页面级的样式规则（见 `engine::style_rules`）：按图形属性的值在渲染时叠加样式，不回写元素。
+    /// `None` 是没有；旧文档没有这个字段时按没有算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub style_rules: Option<Vec<super::style_rules::StyleRule>>,
 }
 
 impl Page {
@@ -210,6 +215,7 @@ impl Page {
             background_image: None,
             expansion_offset: None,
             ruler_guides: None,
+            style_rules: None,
         }
     }
 }
@@ -2436,6 +2442,48 @@ mod tests {
         let json = serde_json::to_string(&page).expect("serialize");
         let back: Page = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back.background_image, page.background_image);
+    }
+
+    #[test]
+    fn old_json_without_style_rules_loads_with_none_and_none_is_not_written() {
+        use crate::engine::style_rules::{RuleOperator, RuleStyle, StyleRule};
+        let page: Page = serde_json::from_str(
+            r#"{"id":"p1","name":"页面-1","size":{"width":842,"height":595},"elements":[]}"#,
+        )
+        .expect("缺 style_rules 的旧文档");
+        assert_eq!(page.style_rules, None);
+        let json = serde_json::to_string(&page).expect("serialize");
+        assert!(
+            !json.contains("style_rules"),
+            "没有规则时不写这个键：{json}"
+        );
+        // 有规则时整份往返；规则里没设的样式项不写
+        let page = Page {
+            style_rules: Some(vec![StyleRule {
+                field: "load".into(),
+                op: RuleOperator::Greater,
+                value: "80".into(),
+                style: RuleStyle {
+                    fill: Some("#d32f2f".into()),
+                    ..Default::default()
+                },
+                scale: None,
+            }]),
+            ..page
+        };
+        let json = serde_json::to_string(&page).expect("serialize");
+        assert!(
+            !json.contains("\"line\"") && !json.contains("\"bold\""),
+            "{json}"
+        );
+        let back: Page = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.style_rules, page.style_rules);
+        // 缺 value / style / scale 的写法读得回来：各自按没有算
+        let loose: StyleRule =
+            serde_json::from_str(r#"{"field":"a","op":"not_empty"}"#).expect("缺省字段");
+        assert!(
+            loose.value.is_empty() && loose.style == RuleStyle::default() && loose.scale.is_none()
+        );
     }
 
     #[test]

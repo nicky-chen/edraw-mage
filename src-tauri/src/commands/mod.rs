@@ -1089,6 +1089,7 @@ fn page_summary(
         auto_expand: page.auto_expand,
         expansion_offset: page.expansion_offset,
         ruler_guides: page.ruler_guides.clone(),
+        style_rules: page.style_rules.clone(),
         layers: LayerSummary::of_page(page),
         active_layer: page.active_layer.clone(),
         line_jump: page.line_jump,

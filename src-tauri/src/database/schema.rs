@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS pages (
     frame       TEXT,
     watermark   TEXT,
     background_image TEXT,
+    style_rules TEXT,
     UNIQUE (document_id, position)
 );
 
@@ -181,6 +182,8 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(conn, "pages", "watermark", "TEXT")?;
     // 页面背景图：整份设置的 JSON（资源 id、摆放方式、原始显示尺寸）
     ensure_column(conn, "pages", "background_image", "TEXT")?;
+    // 页面级的样式规则：规则数组的 JSON，结构与引擎的 serde 契约一致
+    ensure_column(conn, "pages", "style_rules", "TEXT")?;
     // 多文档标签：已有的开发库里原先的文档都当作「开着」
     ensure_column(conn, "documents", "open", "INTEGER NOT NULL DEFAULT 1")?;
     ensure_column(conn, "documents", "opened_at", "INTEGER NOT NULL DEFAULT 0")?;

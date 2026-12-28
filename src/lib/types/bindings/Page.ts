@@ -9,6 +9,7 @@ import type { PageFields } from "./PageFields";
 import type { PageFrame } from "./PageFrame";
 import type { PageSetup } from "./PageSetup";
 import type { PageSize } from "./PageSize";
+import type { StyleRule } from "./StyleRule";
 import type { Watermark } from "./Watermark";
 
 export type Page = { id: string, name: string, size: PageSize, 
@@ -55,4 +56,9 @@ watermark: Watermark | null,
 /**
  * 页面背景图：画在背景色之上、水印之前；`None` 是没有。旧文档没有这个字段时按没有算。
  */
-background_image?: BackgroundImage, setup?: PageSetup, fields?: PageFields, ruler_guides?: Array<GuideLine>, };
+background_image?: BackgroundImage, setup?: PageSetup, fields?: PageFields, ruler_guides?: Array<GuideLine>, 
+/**
+ * 页面级的样式规则（见 `engine::style_rules`）：按图形属性的值在渲染时叠加样式，不回写元素。
+ * `None` 是没有；旧文档没有这个字段时按没有算。
+ */
+style_rules?: Array<StyleRule>, };

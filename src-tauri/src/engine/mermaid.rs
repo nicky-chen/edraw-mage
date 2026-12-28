@@ -211,6 +211,7 @@ fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
     let page = Page {
         expansion_offset: None,
         ruler_guides: None,
+        style_rules: None,
         id: String::new(),
         name: String::new(),
         size: PageSize {

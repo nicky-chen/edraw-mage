@@ -1984,6 +1984,20 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
                 };
                 commit_change(editor, ops::update_page(&editor.doc, after)?, None)?;
             }
+            PageAction::SetStyleRules { rules } => {
+                // 页面属性：整页更新、一步撤销。空数组按没有规则存（不落空列）
+                crate::engine::style_rules::validate(&rules)?;
+                let after = Page {
+                    style_rules: (!rules.is_empty()).then_some(rules),
+                    ..active_page(editor)?.clone()
+                };
+                commit_change_as(
+                    editor,
+                    ops::update_page(&editor.doc, after)?,
+                    None,
+                    HistoryKind::ShapeData,
+                )?;
+            }
             PageAction::SetFrame { frame, session } => {
                 // 引擎侧收一遍：界面送来的越界值、画不出东西的组合在这里定形
                 let frame = frame.and_then(|frame| frame.sanitized());
@@ -7302,6 +7316,103 @@ mod tests {
         // 再设一次同样的值：什么都没变，不入撤销栈
         let depth = history_depth(&state);
         page(&mut state, PageAction::SetLineJump { style: None });
+        assert_eq!(history_depth(&state), depth);
+    }
+
+    #[test]
+    fn style_rules_are_a_page_property_applied_at_render_time() {
+        use crate::commands::shape_data::ShapeDataRequest;
+        use crate::engine::dto::TextCommitRequest;
+        use crate::engine::style_rules::{RuleOperator, RuleStyle, StyleRule};
+        use crate::error::AppError;
+
+        let mut state = state_with_rects(1);
+        let scene = page(&mut state, PageAction::Switch { index: 0 });
+        let id = scene.items[0].id.clone();
+        let base_fill = scene.items[0].fill.clone();
+        crate::commands::style::handle_text_commit(
+            &mut state,
+            TextCommitRequest {
+                id: id.clone(),
+                content: "OK".into(),
+                zoom: 1.0,
+            },
+        )
+        .expect("输入文字");
+        // 请求的字段是模块私有的：照 IPC 的样子经 JSON 构造
+        let set_state = |state: &mut EngineState, value: &str| {
+            let request: ShapeDataRequest = serde_json::from_value(serde_json::json!({
+                "id": &id,
+                "zoom": 1.0,
+                "fields": [{
+                    "name": "state", "kind": "list", "value": value, "prompt": "",
+                    "choices": ["doing", "done"], "format": "decimal", "decimals": 0,
+                    "grouping": false, "unit": "",
+                }],
+            }))
+            .expect("请求");
+            crate::commands::shape_data::handle_shape_data_set(state, request).expect("设置属性");
+        };
+        let done = StyleRule {
+            field: "state".into(),
+            op: RuleOperator::Equals,
+            value: "done".into(),
+            style: RuleStyle {
+                fill: Some("#2e7d32".into()),
+                line: Some("#1b5e20".into()),
+                text: Some("#ffffff".into()),
+                bold: Some(true),
+            },
+            scale: None,
+        };
+        // 属性不是 done：规则不命中，照元素自己的填充画
+        set_state(&mut state, "doing");
+        let scene = page(
+            &mut state,
+            PageAction::SetStyleRules {
+                rules: vec![done.clone()],
+            },
+        );
+        assert_eq!(scene.page.style_rules, Some(vec![done.clone()]));
+        assert_eq!(scene.items[0].fill, base_fill);
+        // 属性改成 done：元素没动，渲染项按规则换色；文字色与加粗也跟着规则走
+        set_state(&mut state, "done");
+        let scene = page(&mut state, PageAction::Switch { index: 0 });
+        assert_eq!(scene.items[0].fill, Some("#2e7d32".into()));
+        assert_eq!(scene.items[0].stroke, "#1b5e20");
+        let line = &scene.items[0].text[0];
+        assert_eq!(
+            (line.style.color.as_str(), line.style.bold),
+            ("#ffffff", true)
+        );
+        let echoed = scene.items[0].text_style.clone().expect("回显的文字样式");
+        assert_eq!((echoed.color.as_str(), echoed.bold), ("#ffffff", true));
+
+        // 不合法的规则整份不收，页面不变、不入撤销栈
+        let mut bad = done.clone();
+        bad.style.fill = Some("green".into());
+        let depth = history_depth(&state);
+        let error = handle_page(
+            &mut state,
+            PageRequest {
+                action: PageAction::SetStyleRules { rules: vec![bad] },
+                zoom: 1.0,
+            },
+        )
+        .expect_err("非法颜色");
+        assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
+        assert_eq!(history_depth(&state), depth);
+
+        // 清空：按没有规则存，画回原来的样子；撤销把规则找回来
+        let scene = page(&mut state, PageAction::SetStyleRules { rules: Vec::new() });
+        assert_eq!(scene.page.style_rules, None);
+        assert_eq!(scene.items[0].fill, base_fill);
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(scene.page.style_rules, Some(vec![done.clone()]));
+        assert_eq!(scene.items[0].fill, Some("#2e7d32".into()));
+        // 同样的规则再设一次：什么都没变，不入撤销栈
+        let depth = history_depth(&state);
+        page(&mut state, PageAction::SetStyleRules { rules: vec![done] });
         assert_eq!(history_depth(&state), depth);
     }
 

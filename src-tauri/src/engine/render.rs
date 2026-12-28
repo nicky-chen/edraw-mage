@@ -963,10 +963,17 @@ pub fn render_element(
                 .floor
                 .as_deref()
                 .map(|plan| Box::new(plan.current(base.width, base.height)));
+            // 页面的样式规则按属性值叠加填充 / 线条 / 文字样式（`page.style_rules`）；
+            // 图形自己的条件填色盖在它上面
+            let ruled =
+                super::style_rules::apply(page.style_rules.as_deref().unwrap_or_default(), shape);
             let conditional = super::shape_data::conditional_fill(shape);
             paint_fill(
                 &mut item,
-                conditional.as_ref().unwrap_or(&shape.style.fill),
+                conditional
+                    .as_ref()
+                    .or(ruled.fill.as_ref())
+                    .unwrap_or(&shape.style.fill),
                 base.width,
                 base.height,
             );
@@ -976,7 +983,10 @@ pub fn render_element(
                 super::sketch::draw(&mut item.path);
                 super::sketch::draw(&mut item.detail_path);
             }
-            paint_stroke(&mut item, &shape.style.stroke);
+            paint_stroke(
+                &mut item,
+                ruled.stroke.as_ref().unwrap_or(&shape.style.stroke),
+            );
             if let Some(photo) = super::org::visible_photo(shape) {
                 if super::timeline::photo_slot(shape) {
                     let (w, h) = (f64::from(photo.width), f64::from(photo.height));
@@ -1027,7 +1037,10 @@ pub fn render_element(
             item.text_box = frame;
             // 空文字（设了文字样式但还没输入）不排行；文字排在形状的文字区里
             // 文字样式不论有没有内容都带出去：功能区回显靠它（设了样式还没输入文字时 `text` 是空的）
-            item.text_style = shape.text.as_ref().map(|text| text.style.clone());
+            item.text_style = shape
+                .text
+                .as_ref()
+                .map(|text| ruled_text(text.style.clone(), &ruled));
             if let Some(text) = &shape.text {
                 item.text_wrap = text.wrap;
                 item.auto_fit = text.auto_fit;
@@ -1083,6 +1096,8 @@ pub fn render_element(
                     || prefix.is_some()
                     || !marker.is_empty()
                     || count.is_some()
+                    || ruled.text_color.is_some()
+                    || ruled.bold.is_some()
                 {
                     display = text.clone();
                     display.content = format!(
@@ -1090,6 +1105,8 @@ pub fn render_element(
                         prefix.unwrap_or_default(),
                         expanded.as_deref().unwrap_or(&text.content)
                     );
+                    // 页面规则改到的文字色 / 加粗：排版按改后的样式来（加粗会变宽）
+                    display.style = ruled_text(display.style.clone(), &ruled);
                     if let Some(n) = count {
                         display.content.push_str(&format!("  ·  {n}"));
                     }
@@ -1521,6 +1538,17 @@ fn vertical_lines(
         });
     }
     result
+}
+
+/// 页面规则改到的文字样式（文字色 / 加粗）套到排版与回显用的样式上；规则没管文字就原样返回。
+fn ruled_text(mut style: TextStyle, ruled: &super::style_rules::Ruled) -> TextStyle {
+    if let Some(color) = &ruled.text_color {
+        style.color = color.clone();
+    }
+    if let Some(bold) = ruled.bold {
+        style.bold = bold;
+    }
+    style
 }
 
 fn text_lines(
@@ -4744,6 +4772,96 @@ mod tests {
             gradient_endpoints(100.0, 50.0, 180.0),
             (100.0, 25.0, 0.0, 25.0)
         );
+    }
+
+    #[test]
+    fn page_rules_overlay_shapes_unless_the_shape_has_its_own_rule_or_is_locked() {
+        use crate::engine::placeholders::TextEnv;
+        use crate::engine::shape_data::{
+            DataCompare, DataRule, NumberFormat, PropertyType, ShapeProperty,
+        };
+        use crate::engine::style_rules::{RuleOperator, RuleStyle, StyleRule};
+        let field = |value: &str| ShapeProperty {
+            name: "state".into(),
+            kind: PropertyType::List,
+            value: value.into(),
+            prompt: String::new(),
+            choices: vec!["doing".into(), "done".into()],
+            format: NumberFormat::Decimal,
+            decimals: 0,
+            grouping: false,
+            unit: String::new(),
+            uppercase: None,
+        };
+        let with_state = |id: &str, y: f64| {
+            let mut element = shape(id, 0.0, y, 100.0, 50.0);
+            if let Element::Shape(s) = &mut element {
+                s.base.properties = Some(vec![field("done")]);
+            }
+            element
+        };
+        let plain = with_state("plain", 0.0);
+        // 自己带「条件填色」的图形：盖在页面规则之上
+        let mut own = with_state("own", 100.0);
+        if let Element::Shape(s) = &mut own {
+            s.data_rule = Some(Box::new(DataRule {
+                field: "state".into(),
+                compare: DataCompare::Equals,
+                value: "done".into(),
+                color: "#0000ff".into(),
+            }));
+        }
+        // 锁定的图形：样式受保护，页面规则不碰
+        let mut locked = with_state("locked", 200.0);
+        if let Element::Shape(s) = &mut locked {
+            s.base.locked = true;
+        }
+        // 属性不是 done 的图形：规则不命中
+        let mut other = shape("other", 0.0, 300.0, 100.0, 50.0);
+        if let Element::Shape(s) = &mut other {
+            s.base.properties = Some(vec![field("doing")]);
+        }
+        let mut page = page_with(vec![plain, own, locked, other]);
+        page.style_rules = Some(vec![StyleRule {
+            field: "state".into(),
+            op: RuleOperator::Equals,
+            value: "done".into(),
+            style: RuleStyle {
+                fill: Some("#2e7d32".into()),
+                ..Default::default()
+            },
+            scale: None,
+        }]);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
+        let fill_of = |id: &str| {
+            items
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap_or_else(|| panic!("元素 {id} 应当渲染"))
+                .fill
+                .clone()
+        };
+        assert_eq!(fill_of("plain"), Some("#2e7d32".into()));
+        assert_eq!(
+            fill_of("own"),
+            Some("#0000ff".into()),
+            "图形自己的条件填色优先"
+        );
+        assert_ne!(
+            fill_of("locked"),
+            Some("#2e7d32".into()),
+            "锁定的图形不被规则改动"
+        );
+        assert_ne!(fill_of("other"), Some("#2e7d32".into()), "属性不命中");
+        // 导出走同一条渲染链：SVG 里是规则色
+        let svg = page_svg_fragment(&page, &FakeMeasurer);
+        assert!(svg.contains("#2e7d32"), "SVG 里是规则色");
+        assert!(svg.contains("#0000ff"), "图形自己的条件填色照画");
+        // 元素本身没被改写：规则只在渲染时叠加
+        let Element::Shape(plain) = &page.elements[0] else {
+            unreachable!()
+        };
+        assert_eq!(plain.style.fill.color.as_deref(), Some("#ffffff"));
     }
 
     #[test]

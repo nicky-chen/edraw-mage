@@ -8,6 +8,7 @@ import type { PageFields } from "./PageFields";
 import type { PageFrame } from "./PageFrame";
 import type { PageSetup } from "./PageSetup";
 import type { Point } from "./Point";
+import type { StyleRule } from "./StyleRule";
 import type { Watermark } from "./Watermark";
 
 export type PageSummary = { id: string, name: string, index: number, width: number, height: number, 
@@ -46,4 +47,8 @@ decorations: Array<Decoration>,
 /**
  * 背景图；`None` 是没有。旧场景没有这个字段时按没有算。
  */
-background_image?: BackgroundImageRef, setup?: PageSetup, fields?: PageFields, expansion_offset?: Point, ruler_guides?: Array<GuideLine>, };
+background_image?: BackgroundImageRef, setup?: PageSetup, fields?: PageFields, expansion_offset?: Point, ruler_guides?: Array<GuideLine>, 
+/**
+ * 页面级的样式规则；`None` 是没有。旧场景没有这个字段时按没有算。
+ */
+style_rules?: Array<StyleRule>, };

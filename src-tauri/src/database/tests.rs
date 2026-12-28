@@ -58,6 +58,17 @@ fn sample_doc() -> Document {
         rotation: -45.0,
         layout: crate::engine::decoration::WatermarkLayout::Tile,
     });
+    // 第二页还有一组页面级的样式规则：同样整份落库、读回
+    doc.pages[1].style_rules = Some(vec![crate::engine::style_rules::StyleRule {
+        field: "state".into(),
+        op: crate::engine::style_rules::RuleOperator::Equals,
+        value: "done".into(),
+        style: crate::engine::style_rules::RuleStyle {
+            fill: Some("#2e7d32".into()),
+            ..Default::default()
+        },
+        scale: None,
+    }]);
     doc.active_page = 1;
     doc
 }
@@ -973,4 +984,74 @@ fn sparse_writes_survive_reopen_abort_and_page_compaction() {
         .unwrap();
     assert_ne!(base(&db), snapshot);
     assert_eq!(db.load_document(&doc.id).unwrap().unwrap(), doc);
+}
+
+#[test]
+fn an_older_database_without_style_rules_opens_and_saves_rules() {
+    // 样式规则落库之前建的库：pages 表没有 style_rules 列
+    let path = temp_db_path();
+    std::fs::create_dir_all(path.parent().expect("data dir")).expect("mkdir");
+    {
+        let conn = rusqlite::Connection::open(&path).expect("old db");
+        conn.execute_batch(
+            "CREATE TABLE documents (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, active_page INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                open INTEGER NOT NULL DEFAULT 1, opened_at INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'blank');
+             CREATE TABLE pages (
+                id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL, name TEXT NOT NULL, width REAL NOT NULL, height REAL NOT NULL,
+                content TEXT NOT NULL);
+             INSERT INTO documents VALUES ('old', '旧文档', 0, 1, 1, 1, 1, 'blank');
+             INSERT INTO pages VALUES ('p1', 'old', 0, '页面-1', 842.0, 595.0, '[]');
+             PRAGMA user_version = 1;",
+        )
+        .expect("old schema");
+    }
+
+    // 打开时补上这一列；旧文档读出来是「没有规则」
+    let mut db = Database::open(&path).expect("upgrade");
+    let mut doc = db.load_document("old").expect("load").expect("旧文档");
+    assert_eq!(doc.pages[0].style_rules, None, "旧库的页面没有样式规则");
+    let columns: Vec<String> = db
+        .conn
+        .prepare("PRAGMA table_info(pages)")
+        .expect("columns")
+        .query_map([], |row| row.get::<_, String>(1))
+        .expect("列")
+        .collect::<Result<_, _>>()
+        .expect("列名");
+    assert!(columns.iter().any(|name| name == "style_rules"));
+
+    // 写一组规则、存回去、读出来一致；清空之后列里不留空数组
+    doc.pages[0].style_rules = Some(vec![crate::engine::style_rules::StyleRule {
+        field: "load".into(),
+        op: crate::engine::style_rules::RuleOperator::Scale,
+        value: String::new(),
+        style: Default::default(),
+        scale: Some(crate::engine::style_rules::ColorScale {
+            min: 0.0,
+            max: 100.0,
+            colors: vec!["#ffffff".into(), "#d32f2f".into()],
+            target: crate::engine::style_rules::RuleTarget::Fill,
+        }),
+    }]);
+    db.save_document(&doc).expect("save");
+    let back = db.load_document("old").expect("load").expect("document");
+    assert_eq!(back, doc);
+    let stored: Option<String> = db
+        .conn
+        .query_row("SELECT style_rules FROM pages WHERE id = 'p1'", [], |r| {
+            r.get(0)
+        })
+        .expect("column");
+    assert!(stored.as_deref().is_some_and(|json| json.contains("scale")));
+
+    doc.pages[0].style_rules = None;
+    db.save_document(&doc).expect("save");
+    let back = db.load_document("old").expect("load").expect("document");
+    assert_eq!(back, doc);
+
+    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }

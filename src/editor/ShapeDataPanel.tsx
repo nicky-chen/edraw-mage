@@ -23,6 +23,8 @@ import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 import { CardMapping } from "./CardMapping";
 import { DataRuleDialog } from "./DataRuleDialog";
 import { PropertyExport } from "./PropertyExport";
+import { StyleRulesDialog } from "./StyleRulesDialog";
+import type { PageAction } from "@/lib/types/bindings/PageAction";
 
 const control =
   "h-6 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs focus:border-primary focus:outline-none";
@@ -375,11 +377,14 @@ export function ShapeDataPanel({
   scene,
   item,
   apply,
+  page,
   commit,
 }: {
   scene: SceneDto;
   item: RenderItem | null;
   apply: (action: ArrangeAction) => Promise<SceneDto | null>;
+  /** 发页面命令（样式规则是页面属性）。 */
+  page: (action: PageAction) => Promise<SceneDto | null>;
   commit: (id: string, fields: ShapeProperty[]) => Promise<void>;
 }) {
   const { t, d, display } = useLabels();
@@ -389,7 +394,7 @@ export function ShapeDataPanel({
   const at = Math.max(0, Math.min(selected, fields.length - 1));
   const [editing, setEditing] = useState<ShapeProperty | null>(null);
   const options = useMemo(()=>ruleFields(scene.items,scene.selection?.ids ?? []),[scene.items,scene.selection]);
-  const [dialog, setDialog] = useState<number | "export" | "map" | "refresh" | "rule" | null>(null);
+  const [dialog, setDialog] = useState<number | "export" | "map" | "refresh" | "rule" | "rules" | null>(null);
   const sourceKey = mappingKey(scene.doc.id, scene.page.id);
   const [source, setSource] = useState(() => readMapping(sourceKey));
   const [busy, setBusy] = useState(false);
@@ -557,9 +562,10 @@ export function ShapeDataPanel({
         </p>
       )}
       <footer className="space-y-2 border-t border-border px-4 py-3">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <Button variant="outline" size="sm" className="text-xs" disabled={busy} onClick={()=>setDialog("map")}>{t("cards.map")}</Button>
           <Button variant="outline" size="sm" className="text-xs" title={!options.names.length && !options.hasRule ? d("needFields") : undefined} disabled={busy || !options.names.length && !options.hasRule} onClick={()=>setDialog("rule")}>{d("rule")}</Button>
+          <Button variant="outline" size="sm" className="text-xs" disabled={busy} onClick={()=>setDialog("rules")}>{d("styleRules")}</Button>
         </div>
         {source && (
           <div className="flex items-center gap-1">
@@ -599,6 +605,11 @@ export function ShapeDataPanel({
               refresh={dialog === "refresh" && source ? source : undefined} />
           ) :
           dialog === "rule" ? <DataRuleDialog options={options} apply={apply} close={end}/> :
+          dialog === "rules" ? (
+            <StyleRulesDialog page={scene.page} items={scene.items}
+              apply={async (rules) => (await page({ kind: "set_style_rules", rules })) !== null}
+              close={end} />
+          ) :
           dialog === "export" ? (
             <PropertyExport scene={scene} display={display} close={end} />
           ) : (
