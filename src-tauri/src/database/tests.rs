@@ -214,16 +214,28 @@ fn database_from_a_newer_app_is_rejected() {
 }
 
 #[test]
-fn corrupt_page_content_is_reported_as_json_error() {
+fn corrupt_page_content_is_recovered_instead_of_blocking_the_document() {
     let mut db = Database::open_in_memory().expect("memory db");
     let doc = sample_doc();
     db.insert_document(&doc, SOURCE_BLANK).expect("insert");
 
+    // 一个完整元素都扫不出来的坏 JSON：页面空着打开，记一条给用户看，不再报错拦住整份文档
     db.conn
         .execute("UPDATE pages SET content = '{oops'", [])
         .expect("corrupt");
-    let err = db.load_document(&doc.id).expect_err("坏 JSON 应报错");
-    assert_eq!(err.code(), "json");
+    let loaded = db
+        .load_document(&doc.id)
+        .expect("坏 JSON 不让文档打不开")
+        .expect("文档还在");
+    // 样例文档有两页，两页都写坏了：各记一条
+    assert!(loaded.pages.iter().all(|page| page.elements.is_empty()));
+    assert_eq!(
+        loaded.repair_notes,
+        [
+            "「页面-1」页面内容不完整（可能写到一半中断）",
+            "「页面-2」页面内容不完整（可能写到一半中断）",
+        ]
+    );
 }
 
 #[test]

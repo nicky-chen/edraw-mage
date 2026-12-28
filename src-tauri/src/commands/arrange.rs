@@ -1700,6 +1700,7 @@ fn transfer_pages(
         title: String::new(),
         theme: doc.theme.clone(),
         template: doc.template.clone(),
+        repair_notes: Vec::new(),
     };
     let mut change = ops::ChangeSet::default();
     let remaining = if keep {

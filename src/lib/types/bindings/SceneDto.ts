@@ -71,6 +71,11 @@ slideshows: Array<SlideshowSummary>,
  */
 lasso?: Array<Point>, 
 /**
+ * 打开文档时页面里有个别元素坏了、已经跳过或修好的记录（宽松恢复）；随场景下发给界面，
+ * 第一次修改之后就不再带。
+ */
+repair_report?: Array<string>, 
+/**
  * 连接线工具与设计菜单回显同一份应用默认值。
  */
 connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, paper_preview?: Bounds, outline?: Array<OutlineRow>, };

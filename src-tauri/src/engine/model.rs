@@ -63,6 +63,11 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub template: Option<String>,
+    /// 打开时页面里有个别元素坏了、已经跳过或修好的记录（每条一句话）。只在本次编辑期间有效，
+    /// 不落库：随场景下发给界面，第一次修改之后就清掉。
+    #[serde(default, skip)]
+    #[ts(skip)]
+    pub repair_notes: Vec<String>,
 }
 
 impl Document {
@@ -72,6 +77,7 @@ impl Document {
             title: title.into(),
             pages: vec![Page::new("页面-1", size)],
             active_page: 0,
+            repair_notes: Vec::new(),
             theme: None,
             template: None,
         }

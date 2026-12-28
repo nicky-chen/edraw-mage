@@ -608,6 +608,7 @@ mod tests {
             active_page: 0,
             theme: None,
             template: None,
+            repair_notes: Vec::new(),
         }
     }
 

@@ -295,37 +295,56 @@ fn ordered_decode_matches_whole_array() {
 }
 
 impl PageRow {
-    fn into_page(self) -> AppResult<Page> {
+    /// 图层列读不出来按默认层算；元素内容整页解析失败才逐元素恢复（健康的页照旧一遍读出）。
+    /// 返回页面与处理记录（每条一句话）。两者都不让整份文档打不开。
+    fn into_page_recovered(self) -> AppResult<(Page, Vec<String>)> {
+        let mut notes = Vec::new();
         let (layers, default_layer, active_layer) = match self.layers {
-            Some(json) => {
-                let column: LayersColumn = serde_json::from_str(&json)?;
-                (column.layers, column.default_layer, column.active_layer)
-            }
+            Some(json) => match serde_json::from_str::<LayersColumn>(&json) {
+                Ok(column) => (column.layers, column.default_layer, column.active_layer),
+                Err(err) => {
+                    log::warn!("页面 {} 的图层设置读不出来，按默认层算: {err}", self.id);
+                    notes.push("图层设置读不出来，按默认层算".into());
+                    (Vec::new(), DefaultLayer::default(), None)
+                }
+            },
             None => (Vec::new(), DefaultLayer::default(), None),
         };
-        Ok(Page {
-            id: self.id,
-            name: self.name,
-            size: PageSize {
-                width: self.width,
-                height: self.height,
+        let (elements, content) = match decode_elements(&self.content) {
+            Ok(elements) => (elements, Vec::new()),
+            Err(err) => {
+                log::warn!("页面 {} 的元素内容读不出来，逐元素恢复: {err}", self.id);
+                let recovered = crate::engine::repair::recover(&self.content);
+                (recovered.elements, recovered.notes)
+            }
+        };
+        notes.extend(content);
+        Ok((
+            Page {
+                id: self.id,
+                name: self.name,
+                size: PageSize {
+                    width: self.width,
+                    height: self.height,
+                },
+                elements,
+                background: self.background,
+                auto_expand: self.auto_expand,
+                layers,
+                default_layer,
+                active_layer,
+                line_jump: self.line_jump,
+                setup: json_column(self.setup, "setup"),
+                fields: json_column(self.fields, "fields"),
+                ruler_guides: json_column(self.ruler_guides, "ruler_guides"),
+                style_rules: json_column(self.style_rules, "style_rules"),
+                frame: json_column(self.frame, "frame"),
+                watermark: json_column(self.watermark, "watermark"),
+                background_image: json_column(self.background_image, "background_image"),
+                expansion_offset: None,
             },
-            elements: decode_elements(&self.content)?,
-            background: self.background,
-            auto_expand: self.auto_expand,
-            layers,
-            default_layer,
-            active_layer,
-            line_jump: self.line_jump,
-            setup: json_column(self.setup, "setup"),
-            fields: json_column(self.fields, "fields"),
-            ruler_guides: json_column(self.ruler_guides, "ruler_guides"),
-            style_rules: json_column(self.style_rules, "style_rules"),
-            frame: json_column(self.frame, "frame"),
-            watermark: json_column(self.watermark, "watermark"),
-            background_image: json_column(self.background_image, "background_image"),
-            expansion_offset: None,
-        })
+            notes,
+        ))
     }
 }
 
@@ -628,22 +647,46 @@ impl Database {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         let mut pages = Vec::with_capacity(rows.len());
+        // 宽松恢复的记录：哪个页面跳过 / 修好了什么，打开文档时告诉用户一次
+        let mut repair_notes = Vec::new();
         for row in rows {
-            let mut page = row.into_page()?;
+            let (mut page, notes) = row.into_page_recovered()?;
+            let name = page.name.clone();
             let mut edits = self.conn.prepare_cached(
                 "SELECT slot,element FROM page_edits WHERE page_id=?1 ORDER BY slot",
             )?;
             let mut changes = edits.query([&page.id])?;
             while let Some(change) = changes.next()? {
                 let slot: usize = change.get(0)?;
-                let item: crate::engine::model::Element =
-                    serde_json::from_str(&change.get::<_, String>(1)?)?;
-                let current = page
+                let json = change.get::<_, String>(1)?;
+                // 差量读不出来、修不好，或者指向原页里对不上的位置：沿用原页里的那个元素
+                let item = match crate::engine::repair::recover_edit(&json) {
+                    Ok(item) => item,
+                    Err(reason) => {
+                        log::warn!("页面 {name} 的第 {slot} 条差量{reason}，沿用原页里的元素");
+                        repair_notes.push(format!(
+                            "「{name}」第 {} 条修改{reason}，沿用之前的版本",
+                            slot + 1
+                        ));
+                        continue;
+                    }
+                };
+                let Some(current) = page
                     .elements
                     .get_mut(slot)
                     .filter(|old| old.base().id == item.base().id)
-                    .ok_or_else(|| AppError::Database("图元差量与原页不一致".into()))?;
+                else {
+                    log::warn!("页面 {name} 的第 {slot} 条差量与原页不一致，沿用原页里的元素");
+                    repair_notes.push(format!(
+                        "「{name}」第 {} 条修改与原页对不上，沿用之前的版本",
+                        slot + 1
+                    ));
+                    continue;
+                };
                 *current = item;
+            }
+            for note in notes {
+                repair_notes.push(format!("「{name}」{note}"));
             }
             pages.push(page);
         }
@@ -657,6 +700,7 @@ impl Database {
                 source.strip_prefix("blank/").unwrap_or(&source),
             )
             .map(|w| w.template),
+            repair_notes,
         }))
     }
 }
@@ -664,6 +708,186 @@ impl Database {
 #[cfg(test)]
 mod transfer_tests {
     use super::*;
+
+    /// 一份三页元素的文档（一个图形、一个文本框、一条钉在图形上的线），返回它与库里那一页的 id。
+    fn document_with_elements() -> (Document, String) {
+        let size = PageSize {
+            width: 600.,
+            height: 400.,
+        };
+        let mut doc = Document::new("recover", size);
+        let mut shape = crate::engine::model::ShapeElement::new(
+            10.,
+            10.,
+            80.,
+            50.,
+            crate::engine::model::ShapeKind::Rectangle,
+        );
+        shape.text = Some(crate::engine::model::TextProps::new(
+            "订单",
+            crate::engine::model::TextStyle::default(),
+        ));
+        let page = &mut doc.pages[0];
+        page.elements.push(Element::Shape(shape));
+        let id = page.id.clone();
+        (doc, id)
+    }
+
+    fn content_of(db: &Database, page: &str) -> String {
+        db.conn
+            .query_row(
+                "SELECT content FROM pages WHERE id=?1",
+                params![page],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn set_content(db: &mut Database, page: &str, content: &str) {
+        db.conn
+            .execute(
+                "UPDATE pages SET content=?1 WHERE id=?2",
+                params![content, page],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_broken_element_does_not_take_the_document_down() {
+        let mut db = Database::open_in_memory().unwrap();
+        let (doc, page_id) = document_with_elements();
+        db.insert_document(&doc, SOURCE_BLANK).unwrap();
+        assert!(db
+            .load_document(&doc.id)
+            .unwrap()
+            .unwrap()
+            .repair_notes
+            .is_empty());
+        let good = content_of(&db, &page_id);
+        let single = serde_json::from_str::<Vec<serde_json::Value>>(&good)
+            .unwrap()
+            .remove(0);
+        let mut thin = single.clone();
+        thin["base"].as_object_mut().unwrap().remove("height");
+        let mut future = single.clone();
+        future["type"] = serde_json::json!("hologram");
+        let mut muted = single.clone();
+        muted["text"] = serde_json::json!({ "content": 7 });
+        set_content(
+            &mut db,
+            &page_id,
+            &format!(
+                "[{thin}, {future}, {muted}, {single}, \"oops\"]",
+                thin = thin,
+                future = future,
+                muted = muted,
+                single = single,
+            ),
+        );
+        let loaded = db.load_document(&doc.id).unwrap().expect("文档还能打开");
+        assert_eq!(loaded.pages[0].elements.len(), 3);
+        // 第一个元素补了高度、第三个丢掉了坏掉的文字、第四个原样
+        assert_eq!(loaded.pages[0].elements[0].base().height, 50.);
+        assert!(matches!(&loaded.pages[0].elements[1], Element::Shape(s) if s.text.is_none()));
+        assert_eq!(loaded.pages[0].elements[2], doc.pages[0].elements[0]);
+        let id = doc.pages[0].elements[0].base().id.as_str();
+        assert_eq!(
+            loaded.repair_notes,
+            [
+                format!("「页面-1」第 1 个元素（{id}）缺少 `height`，已按缺省值补上"),
+                "「页面-1」第 2 个元素的种类「hologram」这里不认识，已跳过".to_string(),
+                format!("「页面-1」第 3 个元素（{id}）的 `text` 读不出来，已丢掉这一项"),
+                "「页面-1」第 5 个元素不是对象，已跳过".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_truncated_page_keeps_its_complete_elements() {
+        let mut db = Database::open_in_memory().unwrap();
+        let (doc, page_id) = document_with_elements();
+        db.insert_document(&doc, SOURCE_BLANK).unwrap();
+        let good = content_of(&db, &page_id);
+        // 写到一半中断：后面的元素只剩个头，数组也没收尾
+        let cut = format!(
+            "{}{}",
+            &good[..good.len() - 1],
+            r#", {"type":"shape","base":{"id":"half"}}"#
+        );
+        set_content(&mut db, &page_id, &cut);
+        let loaded = db.load_document(&doc.id).unwrap().expect("文档还能打开");
+        assert_eq!(loaded.pages[0].elements.len(), 2);
+        assert_eq!(loaded.pages[0].elements[0], doc.pages[0].elements[0]);
+        assert_eq!(loaded.pages[0].elements[1].base().id, "half");
+        assert_eq!(loaded.repair_notes.len(), 2, "{:?}", loaded.repair_notes);
+        assert!(
+            loaded.repair_notes[0].contains("页面内容不完整"),
+            "{}",
+            loaded.repair_notes[0]
+        );
+        // 整页连一个完整对象都没有：页面空着打开，也记一条
+        set_content(&mut db, &page_id, r#"[{"type":"sha"#);
+        let loaded = db.load_document(&doc.id).unwrap().expect("文档还能打开");
+        assert!(loaded.pages[0].elements.is_empty());
+        assert_eq!(
+            loaded.repair_notes,
+            ["「页面-1」页面内容不完整（可能写到一半中断）"]
+        );
+    }
+
+    #[test]
+    fn a_bad_delta_falls_back_to_the_element_in_the_page() {
+        let mut db = Database::open_in_memory().unwrap();
+        let (doc, page_id) = document_with_elements();
+        db.insert_document(&doc, SOURCE_BLANK).unwrap();
+        let baseline = db.load_document(&doc.id).unwrap().unwrap();
+        let good = content_of(&db, &page_id);
+        // 差量读不出来：沿用原页里的元素
+        db.conn
+            .execute(
+                "INSERT INTO page_edits(page_id,slot,element) VALUES (?1,0,?2)",
+                params![page_id, "{not json"],
+            )
+            .unwrap();
+        let loaded = db.load_document(&doc.id).unwrap().expect("文档还能打开");
+        assert_eq!(loaded.pages[0].elements, baseline.pages[0].elements);
+        assert_eq!(loaded.repair_notes.len(), 1, "{:?}", loaded.repair_notes);
+        assert!(
+            loaded.repair_notes[0].contains("第 1 条修改"),
+            "{}",
+            loaded.repair_notes[0]
+        );
+        // 指向原页里没有的位置：同样沿用
+        db.conn
+            .execute(
+                "INSERT INTO page_edits(page_id,slot,element) VALUES (?1,7,?2)",
+                // 一个完好无损的元素，只是原页里没有第 8 个位置
+                params![page_id, &good[1..good.len() - 1]],
+            )
+            .unwrap();
+        let loaded = db.load_document(&doc.id).unwrap().expect("文档还能打开");
+        assert_eq!(loaded.pages[0].elements, baseline.pages[0].elements);
+        assert_eq!(loaded.repair_notes.len(), 2, "{:?}", loaded.repair_notes);
+        assert!(
+            loaded.repair_notes[1].contains("对不上"),
+            "{}",
+            loaded.repair_notes[1]
+        );
+        // 图层列坏了：按默认层算，元素照旧
+        db.conn
+            .execute(
+                "UPDATE pages SET layers=?1 WHERE id=?2",
+                params!["{broken", page_id],
+            )
+            .unwrap();
+        let loaded = db.load_document(&doc.id).unwrap().expect("文档还能打开");
+        assert!(loaded.pages[0].layers.is_empty());
+        assert_eq!(loaded.pages[0].elements.len(), 1);
+        assert!(loaded
+            .repair_notes
+            .iter()
+            .any(|note| note.contains("图层设置读不出来")));
+    }
 
     #[test]
     fn transfer_pages_rolls_back_source_if_destination_write_fails() {

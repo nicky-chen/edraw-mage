@@ -2329,6 +2329,9 @@
       "circle": "圆形"
     }
   },
+  "repair": {
+    "banner": "文档里有 {{count}} 处内容损坏，已自动处理；悬停查看明细"
+  },
   "recovery": {
     "search": "搜索文件",
     "empty": "暂无可恢复的文件",

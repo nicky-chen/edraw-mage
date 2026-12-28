@@ -272,6 +272,8 @@ fn commit_change_record(
     if change.is_empty() {
         return Ok(());
     }
+    // 改过一下，打开时「跳过了几个坏元素」的提示就不用再挂着了
+    editor.doc.repair_notes.clear();
     // 统一拦住插入、粘贴、绘制等逐元素新增。图层操作本身仍须能解锁或显示图层。
     if change
         .elements
@@ -643,6 +645,9 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         custom_ports: frame.custom_ports,
         // 自定义放映方案随场景下发：页面增删之后，方案里的页面下标总是当下有效的
         slideshows: crate::engine::slideshow::summaries(&editor.doc, &editor.slideshows),
+        // 打开时的恢复记录：界面提示一次，第一次修改之后就清掉
+        repair_report: (!editor.doc.repair_notes.is_empty())
+            .then(|| editor.doc.repair_notes.clone()),
     })
 }
 

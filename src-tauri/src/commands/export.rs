@@ -206,6 +206,7 @@ pub fn handle_export_pdf(state: &EngineState, req: Option<ExportPdfRequest>) -> 
             active_page: 0,
             theme: doc.theme.clone(),
             template: doc.template.clone(),
+            repair_notes: Vec::new(),
             pages: indices
                 .iter()
                 .map(|&n| {

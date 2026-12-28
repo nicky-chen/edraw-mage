@@ -352,6 +352,82 @@ mod tests {
     use crate::engine::dto::{InsertShapeRequest, PageAction, PageRequest};
     use crate::engine::model::ShapeKind;
 
+    fn insert_rectangle(state: &mut EngineState, x: f64, y: f64) -> SceneDto {
+        crate::commands::edit::handle_element_insert(
+            state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x,
+                y,
+                width: 80.0,
+                height: 50.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: None,
+                onto: None,
+            },
+        )
+        .expect("插入")
+    }
+
+    #[test]
+    fn opening_a_damaged_document_reports_what_was_recovered_until_the_first_edit() {
+        let mut state = EngineState::in_memory();
+        let first = handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        insert_rectangle(&mut state, 10.0, 10.0);
+        insert_rectangle(&mut state, 200.0, 10.0);
+        let page_id = state.editor.as_ref().unwrap().doc.pages[0].id.clone();
+        let content = state
+            .db
+            .test_text(&format!("SELECT content FROM pages WHERE id = '{page_id}'"));
+        // 第二个元素的字段缺了一半、末尾又多出一个认不出种类的元素
+        let mut elements: serde_json::Value = serde_json::from_str(&content).unwrap();
+        elements[1]["base"].as_object_mut().unwrap().remove("width");
+        let damaged = format!(
+            "{}{}",
+            elements.to_string().trim_end_matches(']'),
+            r#", {"type":"hologram", "base": {"id": "x"}}]"#
+        );
+        assert!(serde_json::from_str::<Vec<crate::engine::model::Element>>(&damaged).is_err());
+        state.db.test_execute(&format!(
+            "UPDATE pages SET content = '{damaged}' WHERE id = '{page_id}'"
+        ));
+        // 换到别的文档再切回来：重新从库里读
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("第二份");
+        let opened = handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: first.doc.id.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("坏了一份元素的文档照样能打开");
+        assert_eq!(
+            opened.scene.items.len(),
+            2,
+            "{:?}",
+            opened.scene.repair_report
+        );
+        let id = elements[1]["base"]["id"].as_str().unwrap();
+        assert_eq!(
+            opened.scene.repair_report,
+            Some(vec![
+                format!("「页面-1」第 2 个元素（{id}）缺少 `width`，已按缺省值补上"),
+                "「页面-1」第 3 个元素的种类「hologram」这里不认识，已跳过".to_string(),
+            ])
+        );
+        // 改一下之后提示就收起
+        let edited = insert_rectangle(&mut state, 10.0, 200.0);
+        assert_eq!(edited.repair_report, None);
+        assert_eq!(
+            scene_snapshot(&state, 1.0).unwrap().repair_report,
+            None,
+            "不落库：重新取场景也不再带"
+        );
+    }
+
     /// 使用浏览器回归生成的同一批工程，隔离 SQLite 读取、场景计算和 IPC 编码耗时。
     #[test]
     #[ignore = "由 scripts/smoke/complex-documents.mjs 提供临时工程"]

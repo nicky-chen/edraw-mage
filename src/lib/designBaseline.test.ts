@@ -354,6 +354,7 @@ describe("设计基线 · 海拔", () => {
     const allowed: Record<string, RegExp> = {
       "src/components/ui/Modal.tsx": /^shadow-lg$/,
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
+      "src/editor/RepairBanner.tsx": /^shadow-lg$/, // 宽松恢复提示：同错误提示一类的悬浮横幅
       "src/ribbon/RibbonMenu.tsx": /^shadow-md$/,
       "src/ribbon/Ribbon.tsx": /^shadow-md$/, // 折叠后临时展开的浮层
       "src/components/PropertyFields.tsx": /^shadow-md$/,

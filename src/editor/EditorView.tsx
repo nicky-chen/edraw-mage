@@ -131,6 +131,7 @@ import { readQrSpec, type QrSpec } from "./qrSpec";
 import { QrCodeDialog } from "./QrCodeDialog";
 import { useQrCodeInsert } from "./qrCodeActions";
 import { ErrorBanner } from "./ErrorBanner";
+import { RepairBanner } from "./RepairBanner";
 import { FrameTitleDialog } from "./FrameTitleDialog";
 import { WatermarkDialog } from "./WatermarkDialog";
 import { MermaidDialog } from "./MermaidDialog";
@@ -478,6 +479,8 @@ export function EditorView({
   const [noteDialogOpen, setNoteDialogOpen] = useState(false);
   /** 编辑器自己直接调后端的动作（插入带样式的文本框）出的错：会话的 `error` 管不到，单独出横幅。 */
   const [actionError, setActionError] = useState<string | null>(null);
+  /** 关掉的恢复提示（按内容认）：同一份报告不再弹，换了一份照旧。 */
+  const [dismissedRepair, setDismissedRepair] = useState<string | null>(null);
   /** 右侧面板：null 表示收起。没记过时默认打开操作指南。 */
   const workspace = session.scene?.doc.workspace;
   const guideKey=workspace ? "editor.guideCollapsed."+workspace.template : undefined;
@@ -598,6 +601,12 @@ export function EditorView({
   const [qrOpen, setQrOpen] = useState<{ id: string; spec: QrSpec } | "new">();
 
   const scene = session.scene;
+  /** 打开时页面里有个别坏元素、已跳过或修好：提示一次，改过一下后端就不再带。 */
+  const repairKey = scene?.repair_report?.join("\n") ?? null;
+  const repairBanner =
+    scene?.repair_report && repairKey !== dismissedRepair ? (
+      <RepairBanner notes={scene.repair_report} onClose={() => setDismissedRepair(repairKey)} />
+    ) : null;
   const [flowPaused, setFlowPaused] = usePageFlow(scene);
   const [selectionBar, setSelectionBar] = useState<ToolbarPlacement>({compact:false});
   const autoFitTemplate = useRef(!!workspace && !!scene?.items.length && !rememberedView);
@@ -2121,6 +2130,7 @@ export function EditorView({
           {metaDialogs}
           {slideshow && <Slideshow {...slideshow} onClose={() => setSlideshow(null)} />}
           {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
+          {repairBanner}
         </div>
       </EditorActionsContext.Provider>
     );
@@ -2579,6 +2589,7 @@ export function EditorView({
         )}
         {printDialog}
         {session.error && <ErrorBanner message={session.error} onClose={session.clearError} />}
+        {repairBanner}
         {!session.error && actionError && (
           <ErrorBanner message={actionError} onClose={() => setActionError(null)} />
         )}

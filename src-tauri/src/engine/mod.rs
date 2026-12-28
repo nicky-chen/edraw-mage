@@ -55,6 +55,7 @@ pub mod precision;
 pub mod protection;
 pub mod qrcode;
 pub mod render;
+pub mod repair;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;
 pub(crate) mod scene;

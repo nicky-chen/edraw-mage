@@ -173,6 +173,11 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub lasso: Option<Vec<Point>>,
+    /// 打开文档时页面里有个别元素坏了、已经跳过或修好的记录（宽松恢复）；随场景下发给界面，
+    /// 第一次修改之后就不再带。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub repair_report: Option<Vec<String>>,
     /// 连接线工具与设计菜单回显同一份应用默认值。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

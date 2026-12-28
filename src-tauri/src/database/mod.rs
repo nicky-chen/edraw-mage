@@ -67,6 +67,17 @@ impl Database {
         Self::init(Connection::open_in_memory()?)
     }
 
+    /// 单测里直接读写库（模拟写坏的内容）；只给命令层的测试用，库层自己的测试在模块内。
+    #[cfg(test)]
+    pub(crate) fn test_text(&self, sql: &str) -> String {
+        self.conn.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_execute(&self, sql: &str) {
+        self.conn.execute(sql, []).unwrap();
+    }
+
     fn init(conn: Connection) -> AppResult<Self> {
         conn.execute_batch(
             "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;",

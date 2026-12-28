@@ -2320,6 +2320,9 @@
     "spread": "Spread overlaps",
     "spreadHint": "Push apart only the shapes that overlap, leaving the spacing above between them; the overall layout stays unchanged."
   },
+  "repair": {
+    "banner": "{{count}} damaged item(s) in this document were handled automatically; hover for details"
+  },
   "recovery": {
     "search": "Search files",
     "empty": "No files to recover",
