@@ -80,6 +80,8 @@ export interface CanvasMenuActions {
   page: (action: PageAction) => void;
   /** 视图回到居中：平移归零。 */
   recenterView: () => void;
+  /** 页面级的排列（分散重叠：没选东西时按整页算）。 */
+  arrange: (action: ArrangeAction) => void;
 }
 
 export interface CanvasMenuContext {
@@ -327,6 +329,8 @@ export function buildElementMenu({
       ],
     },
     actions.openLayout&&{kind:"item",id:"layout",label:t("autoLayout.title"),onPick:actions.openLayout,disabled: !scene.items.length},
+    // 分散重叠：只推开压着的图形，不重排；选区为空时按整页算
+    arrangeItem("spread",t("autoLayout.spread"),{kind:"spread"},!scene.items.length),
     actions.openAi && {
       kind:"submenu",id:"local-ai",label:t("tabs.ai"),
       items: (["agent","diagram","analyze","rewrite","cutout","erase","enhance","ocr"] as const).map(task=>({
@@ -569,6 +573,12 @@ export function buildCanvasMenu({
       icon: "fitToDrawing",
       disabled: !hasContent,
       onPick: () => actions.page({ kind: "fit_to_drawing" }),
+    },
+    {
+      // 分散重叠：没选东西时按整页算，只推开压着的图形
+      kind: "item", id: "spread", label: t("autoLayout.spread"),
+      disabled: !hasContent,
+      onPick: () => actions.arrange({ kind: "spread" }),
     },
     {
       kind: "item",

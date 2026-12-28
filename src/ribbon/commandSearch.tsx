@@ -322,6 +322,14 @@ const COMMANDS: CommandEntry[] = [
     labelKey: "autoLayout.title",
     run: ({ actions }) => actions.openLayout(),
   },
+  {
+    id: "home.spread",
+    available: ({ scene }) => !!scene?.items.length,
+    tab: "home",
+    groupKey: "ribbon.groups.arrange",
+    labelKey: "autoLayout.spread",
+    run: ({ actions }) => actions.arrange({ kind: "spread" }),
+  },
   // 插入
   {
     id: "insert.formula",

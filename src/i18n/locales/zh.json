@@ -1831,6 +1831,7 @@
     "arrange": {
       "align": "对齐",
       "distribute": "分布",
+      "spread": "分散重叠",
       "group": "组合",
       "ungroup": "取消组合",
       "flip": "翻转",
@@ -2312,6 +2313,8 @@
   "autoLayout": {
     "title": "自动布局",
     "tidy": "一键整理",
+    "spread": "分散重叠",
+    "spreadHint": "只把互相压着的图形推开，两两之间留出上面的间距，整体布局不变。",
     "scope": "默认整理当前页，有选区时仅整理选区。锁定的对象保持原位。",
     "gap": "间距 (pt)",
     "count": "将移动 {{count}} 个对象",

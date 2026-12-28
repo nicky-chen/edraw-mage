@@ -75,6 +75,18 @@ export function LayoutDialog({ close }: { close: () => void }) {
                 ? t("autoLayout.count", { count: current.count })
                 : t("autoLayout.none")}
         </p>
+        <Button
+          variant="outline"
+          title={t("autoLayout.spreadHint")}
+          disabled={!scene?.items.length}
+          onClick={() => {
+            // 不重排：只把互相压着的图形推开，间距用同一把滑杆的值
+            arrange({ kind: "spread", gap: plan.gap });
+            close();
+          }}
+        >
+          {t("autoLayout.spread")}
+        </Button>
         <Button variant="outline" onClick={close}>
           {t("common.cancel")}
         </Button>

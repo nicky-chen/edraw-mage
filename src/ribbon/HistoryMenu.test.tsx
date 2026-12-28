@@ -371,6 +371,7 @@ const ALL_KINDS = {
   edit: true,
   "arrange.align": true,
   "arrange.distribute": true,
+  "arrange.spread": true,
   "arrange.group": true,
   "arrange.ungroup": true,
   "arrange.flip": true,

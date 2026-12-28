@@ -20,10 +20,13 @@
 //! 开销：整页每次渲染求一次交叉（[`PageJumps::of`]）。先按路线的外接框粗筛，只对框相交的
 //! 两条线逐段求交；求交叉得把全页的连接线都布出来，渲染连接线时就复用这一份路线。
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::geom::hit;
 use super::geom::{Bounds, Point};
+use super::label_place::segment_hits_rect;
+use super::layers;
 use super::model::{
     ConnectorElement, ConnectorKind, Element, Endpoint, JumpRule, LineJumpStyle, LineStyle, Page,
 };
@@ -48,6 +51,10 @@ pub struct PageJumps {
     routes: HashMap<String, Route>,
     /// 要画记号的连接线（按元素 id）与它的记号。
     marks: HashMap<String, Vec<Span>>,
+    /// 标注找空位用：页面上每条连接线摊平后的折线与包围盒（按元素 id，第一次问到才布、算一次）。
+    lines: RefCell<HashMap<String, (Bounds, Vec<Point>)>>,
+    /// 已经落位的标注块（按连接线 id，文档坐标）：同一轮渲染里后面的标注躲开它们。
+    labels: RefCell<HashMap<String, Bounds>>,
 }
 
 /// 一条线段上让给记号的区间：从 `from` 到 `to`，是沿这条线段量出来的距离（pt）。
@@ -107,7 +114,9 @@ impl PageJumps {
         subset: Option<Vec<(usize, Route)>>,
         mut preview: HashMap<usize, Route>,
     ) -> Self {
+        let fresh = || (RefCell::new(HashMap::new()), RefCell::new(HashMap::new()));
         let Some(style) = page.line_jump else {
+            let (lines, labels) = fresh();
             return Self {
                 index,
                 style: None,
@@ -117,6 +126,8 @@ impl PageJumps {
                     .map(|(i, r)| (page.elements[i].base().id.clone(), r))
                     .collect(),
                 marks: HashMap::new(),
+                lines,
+                labels,
             };
         };
         // 保留页面真实下标来决定跨线归属。手势帧只访问变化集合，复用查询相交邻居时算出的路线。
@@ -171,12 +182,57 @@ impl PageJumps {
             .into_iter()
             .map(|(slot, route)| (page.elements[slot].base().id.clone(), route))
             .collect();
+        let (lines, labels) = fresh();
         Self {
             index,
             style: Some(style),
             routes,
             marks,
+            lines,
+            labels,
         }
+    }
+
+    /// 有没有别的连接线（`skip` 以外、没藏在层里）穿过 `area`：别的线的标注块不让再压在别的线上。
+    /// 每条线的折线按 id 记住，同一轮渲染里只摊平一次；包围盒不相交的线不逐段判。
+    pub fn line_blocked(&self, page: &Page, skip: &str, area: Bounds) -> bool {
+        for element in &page.elements {
+            let Element::Connector(other) = element else {
+                continue;
+            };
+            if other.base.id == skip || layers::is_hidden(page, element) {
+                continue;
+            }
+            let route = self.routes.get(other.base.id.as_str()).cloned();
+            let mut lines = self.lines.borrow_mut();
+            let line = lines.entry(other.base.id.clone()).or_insert_with(|| {
+                let route = route
+                    .unwrap_or_else(|| render::indexed_route(page, other, self.index.as_deref()));
+                let points = routing::flatten(&route, ARC_CHORDS);
+                let bounds = Bounds::from_points(points.iter().copied())
+                    .unwrap_or_else(|| Bounds::from_rect(0.0, 0.0, 0.0, 0.0));
+                (bounds, points)
+            });
+            if line.0.intersects(area)
+                && line
+                    .1
+                    .windows(2)
+                    .any(|pair| segment_hits_rect(pair[0], pair[1], area))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// 这一轮渲染里已经落位的标注块（文档坐标）。
+    pub fn labels(&self) -> Vec<Bounds> {
+        self.labels.borrow().values().copied().collect()
+    }
+
+    /// 记下一个落位的标注块：后面渲染的标注找空位时躲开它。
+    pub fn place_label(&self, id: &str, block: Bounds) {
+        self.labels.borrow_mut().insert(id.to_string(), block);
     }
 
     /// 这条连接线的路线：开了跳线样式时，全页的路线在上面求交叉时已经布好，直接复用。

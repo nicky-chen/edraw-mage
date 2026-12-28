@@ -1551,6 +1551,7 @@ export function CanvasStage({
         setView: actions.setView,
         page: actions.page,
         recenterView: actions.recenterView,
+        arrange: actions.arrange,
       },
     });
   }, [menu, canPaste, mod, t, actions, view, scene, onToolChange, openAi]);

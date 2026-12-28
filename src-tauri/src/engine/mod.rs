@@ -33,6 +33,7 @@ pub mod gantt;
 pub mod history;
 pub mod history_kind;
 pub mod image;
+pub mod label_place;
 pub mod lanes;
 mod layered;
 pub mod layers;

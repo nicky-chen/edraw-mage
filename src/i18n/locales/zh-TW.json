@@ -1828,7 +1828,8 @@
       "reorder": "調整圖層",
       "lock": "鎖定",
       "unlock": "解除鎖定",
-      "replace_shape": "取代圖形"
+      "replace_shape": "取代圖形",
+      "spread": "分散重疊"
     },
     "connector": {
       "insert": "插入連接線",
@@ -2314,7 +2315,9 @@
       "layered": "分層",
       "grid": "網格",
       "circle": "圓形"
-    }
+    },
+    "spread": "分散重疊",
+    "spreadHint": "只把互相壓著的圖形推開，兩兩之間留出上面的間距，整體版面不變。"
   },
   "recovery": {
     "search": "搜尋檔案",

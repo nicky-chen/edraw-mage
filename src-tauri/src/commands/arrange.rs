@@ -54,6 +54,8 @@ const QUICK_ADD_GAP: f64 = 40.0;
 /// 新图形离来源至少这么多个屏幕像素：「+」画在离图形边缘 18 屏幕像素处，缩得很小时
 /// 40pt 撑不到一个按钮，新图形要再让开，才不会正好压在「+」上。
 const QUICK_ADD_CLEAR_SCREEN: f64 = 40.0;
+/// 「分散重叠」不给间距时两两之间留的间距（pt）。
+const SPREAD_GAP: f64 = 16.0;
 
 /// 全选当前页的未锁定元素（成组的按整组选）；藏着的层里的不算；「阻止选中」的也跳过——
 /// 它对拾取而言等同于隐藏，全选不该把点不到的东西选中（程序设置的选择集 `selection_set` 不受此限）。
@@ -555,6 +557,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                     | ArrangeAction::Distribute { .. }
                     | ArrangeAction::SetGap { .. }
                     | ArrangeAction::Flip { .. }
+                    | ArrangeAction::Spread { .. }
             );
         let (mut change, merge_key) = plan_arrange(editor, page, req.action)?;
         if transform {
@@ -1077,6 +1080,10 @@ fn plan_arrange(
         }
         ArrangeAction::AutoLayout { ref plan } => {
             crate::engine::layout::arrange(page, &selected, plan)?
+        }
+        // 分散重叠只推压着的单元：连接线不占位置，钉在两端上的线待节点落位后重新布线
+        ArrangeAction::Spread { gap } => {
+            crate::engine::layout::spread(page, &selected, gap.unwrap_or(SPREAD_GAP))?
         }
         ArrangeAction::Nudge { dx, dy, target } => {
             let limits = arrangement_page_bounds(page, target.unwrap_or_default())?
@@ -2461,6 +2468,7 @@ mod tests {
         FrameDate, FrameSides, PageFrame, TitlePosition, Watermark, WatermarkLayout,
     };
     use crate::engine::dto::ConnectorInsertRequest;
+    use crate::engine::dto::HistoryEntry;
     use crate::engine::dto::{
         GestureBeginRequest, GestureKind, GesturePoint, InsertShapeRequest, NewDocRequest,
         PickRequest,
@@ -3455,6 +3463,161 @@ mod tests {
             },
         );
         assert_eq!(snapshot(&state)[1].x, 10.0);
+    }
+
+    /// 在 (x, y) 处放一个 80×50 的矩形，不找空位（要的就是压在一起）。
+    fn stack_rect(state: &mut EngineState, x: f64, y: f64) {
+        handle_element_insert(
+            state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x,
+                y,
+                width: 80.0,
+                height: 50.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: None,
+                onto: None,
+            },
+        )
+        .expect("插入");
+    }
+
+    /// 两个矩形只要有一条轴上留出至少 `gap` 就算分开。
+    fn apart(a: &ElementBase, b: &ElementBase, gap: f64) -> bool {
+        let (a, b) = (
+            crate::engine::geom::element_bounds(a),
+            crate::engine::geom::element_bounds(b),
+        );
+        let room = |lo: f64, hi: f64, other_lo: f64, other_hi: f64| {
+            if hi <= other_lo {
+                other_lo - hi
+            } else if other_hi <= lo {
+                lo - other_hi
+            } else {
+                -(hi - lo).min(other_hi - other_lo).max(0.0)
+            }
+        };
+        room(a.min_x, a.max_x, b.min_x, b.max_x) >= gap - 1e-6
+            || room(a.min_y, a.max_y, b.min_y, b.max_y) >= gap - 1e-6
+    }
+
+    #[test]
+    fn spread_pushes_overlapping_shapes_apart_as_one_undo_step() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 甲、乙压在一起，丙离得远：只有甲乙要动
+        stack_rect(&mut state, 100.0, 100.0);
+        stack_rect(&mut state, 140.0, 120.0);
+        stack_rect(&mut state, 500.0, 100.0);
+        handle_selection_all(&mut state, SceneRequest { zoom: 1.0 }).expect("全选");
+        let scene = arrange(&mut state, ArrangeAction::Spread { gap: None });
+        let after = snapshot(&state);
+        assert!(
+            apart(&after[0], &after[1], 16.0),
+            "缺省间距 16：{:?} / {:?}",
+            after[0],
+            after[1]
+        );
+        assert_xy(&after[2], 500.0, 100.0);
+        assert_eq!(
+            scene.history.as_ref().expect("历史").undo[0],
+            HistoryEntry {
+                kind: HistoryKind::ArrangeSpread,
+                count: 2
+            }
+        );
+        // 再分散一次：已经分开了，是空变更、不入撤销栈
+        let depth = scene
+            .history
+            .as_ref()
+            .map_or(0, |history| history.undo.len());
+        let scene = arrange(&mut state, ArrangeAction::Spread { gap: None });
+        assert_eq!(scene.history.unwrap().undo.len(), depth);
+        handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        let undone = snapshot(&state);
+        assert_xy(&undone[0], 100.0, 100.0);
+        assert_xy(&undone[1], 140.0, 120.0);
+    }
+
+    #[test]
+    fn spread_leaves_locked_shapes_and_lone_connectors_alone_and_rejects_an_odd_gap() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        stack_rect(&mut state, 100.0, 100.0);
+        stack_rect(&mut state, 140.0, 120.0);
+        stack_rect(&mut state, 120.0, 140.0);
+        // 丙上钉着一条连到甲的线：线不占位置，跟着两端走
+        handle_connector_insert(
+            &mut state,
+            ConnectorInsertRequest {
+                start: Point::new(160.0, 165.0),
+                end: Point::new(140.0, 125.0),
+                connector: ConnectorKind::Straight,
+                zoom: 1.0,
+            },
+        )
+        .expect("连接线");
+        {
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            let [.., Element::Shape(a), Element::Shape(c), Element::Connector(line)] =
+                page.elements.as_mut_slice()
+            else {
+                panic!("顺序不对");
+            };
+            let (a, c) = (a.base.id.clone(), c.base.id.clone());
+            line.start = Endpoint::Port {
+                element_id: c,
+                port: PortRef::Index { index: 0 },
+            };
+            line.end = Endpoint::Port {
+                element_id: a,
+                port: PortRef::Index { index: 0 },
+            };
+        }
+        select(&mut state, &[2]);
+        arrange(&mut state, ArrangeAction::Lock);
+        handle_selection_all(&mut state, SceneRequest { zoom: 1.0 }).expect("全选");
+        let scene = arrange(&mut state, ArrangeAction::Spread { gap: Some(20.0) });
+        let after = snapshot(&state);
+        assert_xy(&after[2], 120.0, 140.0);
+        assert!(apart(&after[0], &after[2], 20.0) && apart(&after[1], &after[2], 20.0));
+        let Element::Connector(line) = &state.editor.as_ref().unwrap().doc.pages[0].elements[3]
+        else {
+            panic!()
+        };
+        assert!(
+            matches!(
+                (&line.start, &line.end),
+                (Endpoint::Port { .. }, Endpoint::Port { .. })
+            ),
+            "线还钉在两头"
+        );
+        let count = scene.history.as_ref().unwrap().undo[0].count;
+        assert!(count >= 2, "至少动了甲乙两个：{count}");
+
+        // 只选连接线：没有占位置的单元，空变更、不入撤销栈
+        let depth = scene
+            .history
+            .as_ref()
+            .map_or(0, |history| history.undo.len());
+        select(&mut state, &[3]);
+        let scene = arrange(&mut state, ArrangeAction::Spread { gap: None });
+        assert_eq!(scene.history.unwrap().undo.len(), depth);
+
+        let error = handle_arrange(
+            &mut state,
+            ArrangeRequest {
+                transform_target: None,
+                action: ArrangeAction::Spread { gap: Some(-1.0) },
+                zoom: 1.0,
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
     }
 
     /// 当前页各元素的 x（按页面顺序）。

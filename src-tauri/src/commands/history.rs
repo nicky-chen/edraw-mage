@@ -95,6 +95,7 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
         ArrangeAction::Distribute { .. } | ArrangeAction::SetGap { .. } => {
             Some(HistoryKind::ArrangeDistribute)
         }
+        ArrangeAction::Spread { .. } => Some(HistoryKind::ArrangeSpread),
         _ => None,
     }
 }

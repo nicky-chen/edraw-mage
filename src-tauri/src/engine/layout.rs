@@ -89,54 +89,12 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
     if !plan.gap.is_finite() || !(4.0..=400.).contains(&plan.gap) {
         return Err(AppError::InvalidInput("间距必须在 4 到 400 之间".into()));
     }
-    let wanted: HashSet<_> = ids.iter().map(String::as_str).collect();
     let by_id: HashMap<_, _> = page
         .elements
         .iter()
         .map(|e| (e.base().id.as_str(), e))
         .collect();
-    let grouped: HashSet<_> = page
-        .elements
-        .iter()
-        .filter(|e| wanted.contains(e.base().id.as_str()))
-        .filter_map(|e| e.base().group_id.as_deref())
-        .collect();
-    let candidates: Vec<_> = page
-        .elements
-        .iter()
-        .filter(|e| !matches!(e, Element::Connector(_)) || e.base().group_id.is_some())
-        .map(|e| e.base().id.as_str())
-        .collect();
-    let mut units = Vec::new();
-    let mut taken = Vec::new();
-    let (blocks, following) =
-        super::containers::layout_units(page, &by_id, ops::arrange_units(page, &candidates)?);
-    for u in blocks {
-        let members = u
-            .ids
-            .iter()
-            .map(|id| by_id[id.as_str()])
-            .collect::<Vec<_>>();
-        let movable = members
-            .iter()
-            .any(|e| !following.contains(e.base().id.as_str()))
-            && members.iter().all(|e| {
-                let b = e.base();
-                !layers::is_hidden(page, e)
-                    && !layers::is_locked(page, e)
-                    && !b.protects(ProtectionAspect::X)
-                    && !b.protects(ProtectionAspect::Y)
-                    && (wanted.is_empty()
-                        || following.contains(b.id.as_str())
-                        || wanted.contains(b.id.as_str())
-                        || b.group_id.as_deref().is_some_and(|id| grouped.contains(id)))
-            });
-        if movable {
-            units.push(u);
-        } else if members.iter().any(|e| !layers::is_hidden(page, e)) {
-            taken.push(u.bounds);
-        }
-    }
+    let (units, mut taken) = movable_units(page, ids, &by_id)?;
     if units.len() < 2 {
         return Ok(ops::ChangeSet::default());
     }
@@ -227,6 +185,171 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
             if dx.abs() > 1e-7 || dy.abs() > 1e-7 {
                 updates.push(ops::move_element(by_id[id.as_str()], dx, dy));
             }
+        }
+    }
+    ops::update_elements(page, &updates)
+}
+
+/// 自动布局与分散重叠共用的排列单元：能动的那几个（`units`），加上不能动（锁定、受保护、藏在
+/// 层里）但别的单元要绕开的那些的外接框（`taken`）。`ids` 是选区，为空就是整页：选区外的图形
+/// 不动，跟着选中的容器走的成员除外。
+fn movable_units(
+    page: &Page,
+    ids: &[String],
+    by_id: &HashMap<&str, &Element>,
+) -> AppResult<(Vec<ops::ArrangeUnit>, Vec<Bounds>)> {
+    let wanted: HashSet<_> = ids.iter().map(String::as_str).collect();
+    let grouped: HashSet<_> = page
+        .elements
+        .iter()
+        .filter(|e| wanted.contains(e.base().id.as_str()))
+        .filter_map(|e| e.base().group_id.as_deref())
+        .collect();
+    let candidates: Vec<_> = page
+        .elements
+        .iter()
+        .filter(|e| !matches!(e, Element::Connector(_)) || e.base().group_id.is_some())
+        .map(|e| e.base().id.as_str())
+        .collect();
+    let mut units = Vec::new();
+    let mut taken = Vec::new();
+    let (blocks, following) =
+        super::containers::layout_units(page, by_id, ops::arrange_units(page, &candidates)?);
+    for u in blocks {
+        let members = u
+            .ids
+            .iter()
+            .map(|id| by_id[id.as_str()])
+            .collect::<Vec<_>>();
+        let movable = members
+            .iter()
+            .any(|e| !following.contains(e.base().id.as_str()))
+            && members.iter().all(|e| {
+                let b = e.base();
+                !layers::is_hidden(page, e)
+                    && !layers::is_locked(page, e)
+                    && !b.protects(ProtectionAspect::X)
+                    && !b.protects(ProtectionAspect::Y)
+                    && (wanted.is_empty()
+                        || following.contains(b.id.as_str())
+                        || wanted.contains(b.id.as_str())
+                        || b.group_id.as_deref().is_some_and(|id| grouped.contains(id)))
+            });
+        if movable {
+            units.push(u);
+        } else if members.iter().any(|e| !layers::is_hidden(page, e)) {
+            taken.push(u.bounds);
+        }
+    }
+    Ok((units, taken))
+}
+
+/// 分散重叠时最多推几轮：每轮把当前压着的对各自推开一点，一般的图十几轮就散开。
+const SPREAD_PASSES: usize = 120;
+/// 一轮里推力的衰减：几个单元同时互相压着时不至于推过头、来回荡。
+const SPREAD_EASE: f64 = 0.8;
+
+/// 两个离得比 `gap` 近的框该往哪边分：沿重叠少的那条轴，`a` 要挪的方向（单位向量）与这一轮
+/// 要分开的距离（重叠量，已经把间距算进去）。
+fn apart(a: Bounds, b: Bounds, gap: f64) -> Option<(Point, f64)> {
+    // 两边各让出半个间距再比：挨着不到 `gap` 也算压着
+    let overlap_x = a.max_x.min(b.max_x) - a.min_x.max(b.min_x) + gap;
+    let overlap_y = a.max_y.min(b.max_y) - a.min_y.max(b.min_y) + gap;
+    if overlap_x <= 0.0 || overlap_y <= 0.0 {
+        return None;
+    }
+    let (axis, overlap, leading) = if overlap_x <= overlap_y {
+        (
+            Point::new(1.0, 0.0),
+            overlap_x,
+            a.center().x <= b.center().x,
+        )
+    } else {
+        (
+            Point::new(0.0, 1.0),
+            overlap_y,
+            a.center().y <= b.center().y,
+        )
+    };
+    // 左（上）边的往左（上）让
+    Some((axis.scale(if leading { -1.0 } else { 1.0 }), overlap))
+}
+
+/// 分散重叠：把互相压着的排列单元沿重叠少的那条轴推开，直到两两之间留出 `gap`。只动压着的、
+/// 各自挪最短的路，图的大致形状不变；锁定、受保护与选区外的单元不动，别的单元绕开它们。
+/// 连接线不动，跟着两端重新布线。固定页上推出去的部分按纸边截住。
+pub fn spread(page: &Page, ids: &[String], gap: f64) -> AppResult<ops::ChangeSet> {
+    if !gap.is_finite() || !(0.0..=200.0).contains(&gap) {
+        return Err(AppError::InvalidInput("间距必须在 0 到 200 之间".into()));
+    }
+    let by_id: HashMap<_, _> = page
+        .elements
+        .iter()
+        .map(|e| (e.base().id.as_str(), e))
+        .collect();
+    let (units, fixed) = movable_units(page, ids, &by_id)?;
+    if units.is_empty() || units.len() > 2000 {
+        return Ok(ops::ChangeSet::default());
+    }
+    let origin: Vec<Bounds> = units.iter().map(|u| u.bounds).collect();
+    let mut boxes = origin.clone();
+    for _ in 0..SPREAD_PASSES {
+        let mut push = vec![Point::ZERO; boxes.len()];
+        let mut pressed = false;
+        // 按 x 排序只比左缘还在前一个右缘之内的：压着的对两条轴上都重叠
+        let mut order: Vec<usize> = (0..boxes.len()).collect();
+        order.sort_by(|&i, &j| boxes[i].min_x.total_cmp(&boxes[j].min_x));
+        for (position, &i) in order.iter().enumerate() {
+            for &j in &order[position + 1..] {
+                if boxes[j].min_x >= boxes[i].max_x + gap {
+                    break;
+                }
+                if let Some((direction, distance)) = apart(boxes[i], boxes[j], gap) {
+                    // 谁在左边（上边）不确定：`apart` 给的是 i 的方向
+                    push[i] = push[i].add(direction.scale(distance / 2.0));
+                    push[j] = push[j].sub(direction.scale(distance / 2.0));
+                    pressed = true;
+                }
+            }
+            for other in &fixed {
+                if let Some((direction, distance)) = apart(boxes[i], *other, gap) {
+                    push[i] = push[i].add(direction.scale(distance));
+                    pressed = true;
+                }
+            }
+        }
+        if !pressed {
+            break;
+        }
+        for slot in 0..boxes.len() {
+            let moved = boxes[slot].translate(push[slot].scale(SPREAD_EASE));
+            // 固定页：推出去的部分按纸边截住，后面的轮次接着把它往纸里推
+            boxes[slot] = if page.auto_expand {
+                moved
+            } else {
+                Bounds::from_rect(
+                    moved
+                        .min_x
+                        .clamp(0.0, (page.size.width - moved.width()).max(0.0)),
+                    moved
+                        .min_y
+                        .clamp(0.0, (page.size.height - moved.height()).max(0.0)),
+                    moved.width(),
+                    moved.height(),
+                )
+            };
+        }
+    }
+    let mut updates = Vec::new();
+    for (unit, (from, to)) in units.iter().zip(origin.iter().zip(&boxes)) {
+        let dx = to.min_x - from.min_x;
+        let dy = to.min_y - from.min_y;
+        // 两位小数以内不算动
+        if dx.abs() < 0.005 && dy.abs() < 0.005 {
+            continue;
+        }
+        for id in &unit.ids {
+            updates.push(ops::move_element(by_id[id.as_str()], dx, dy));
         }
     }
     ops::update_elements(page, &updates)
@@ -535,6 +658,144 @@ pub fn pack_container(
 mod tests {
     use super::*;
     use crate::engine::model::{PageSize, ShapeElement, ShapeKind};
+
+    fn page_with(shapes: &[(f64, f64, f64, f64)]) -> (Page, Vec<String>) {
+        let mut page = Page::new("test", PageSize::A4_LANDSCAPE);
+        let ids = shapes
+            .iter()
+            .map(|(x, y, w, h)| {
+                let shape = ShapeElement::new(*x, *y, *w, *h, ShapeKind::Rectangle);
+                let id = shape.base.id.clone();
+                page.elements.push(Element::Shape(shape));
+                id
+            })
+            .collect();
+        (page, ids)
+    }
+
+    fn apply(page: &mut Page, change: &ops::ChangeSet) -> Vec<(f64, f64, f64, f64)> {
+        ops::apply_elements(&mut page.elements, &change.elements);
+        page.elements
+            .iter()
+            .map(|element| {
+                let base = element.base();
+                (base.x, base.y, base.width, base.height)
+            })
+            .collect()
+    }
+
+    fn overlaps(shapes: &[(f64, f64, f64, f64)]) -> usize {
+        shapes
+            .iter()
+            .enumerate()
+            .filter(|(i, a)| {
+                shapes.iter().skip(i + 1).any(|b| {
+                    a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1
+                })
+            })
+            .count()
+    }
+
+    #[test]
+    fn spread_pushes_overlapping_shapes_apart_along_the_thinner_overlap() {
+        // 两个矩形横向压着 20、纵向完全重合：沿横向分开，各让一半，顺序不变
+        let (mut page, _) = page_with(&[(10., 10., 40., 40.), (30., 10., 40., 40.)]);
+        let change = spread(&page, &[], 0.).unwrap();
+        let shapes = apply(&mut page, &change);
+        assert_eq!(overlaps(&shapes), 0, "{shapes:?}");
+        assert!(
+            shapes[0].0 + shapes[0].2 <= shapes[1].0 + 1e-6,
+            "{shapes:?}"
+        );
+        assert!(
+            (shapes[0].0 - (10. - 10.)).abs() < 0.6 && (shapes[1].0 - (30. + 10.)).abs() < 0.6,
+            "{shapes:?}"
+        );
+        assert!((shapes[0].1 - 10.).abs() < 1e-6, "纵向没压着就不动");
+        // 竖向压着：沿竖向分开
+        let (mut page, _) = page_with(&[(10., 10., 40., 40.), (10., 30., 40., 40.)]);
+        let change = spread(&page, &[], 0.).unwrap();
+        let shapes = apply(&mut page, &change);
+        assert_eq!(overlaps(&shapes), 0);
+        assert!(
+            (shapes[0].0 - 10.).abs() < 1e-6 && shapes[0].1 + shapes[0].3 <= shapes[1].1 + 1e-6,
+            "{shapes:?}"
+        );
+        // 留出间距
+        let (mut page, _) = page_with(&[(10., 10., 40., 40.), (30., 10., 40., 40.)]);
+        let change = spread(&page, &[], 8.).unwrap();
+        let shapes = apply(&mut page, &change);
+        assert!(
+            shapes[1].0 - (shapes[0].0 + shapes[0].2) >= 8. - 1.5,
+            "{shapes:?}"
+        );
+    }
+
+    #[test]
+    fn spread_moves_only_the_selection_and_leaves_locked_and_apart_shapes_alone() {
+        // 没压着的图形：空变更
+        let (page, _) = page_with(&[(10., 10., 40., 40.), (200., 10., 40., 40.)]);
+        assert!(spread(&page, &[], 0.).unwrap().is_empty());
+        // 选区只有第二个：第一个不动，选中的那个整个让开
+        let (mut page, ids) = page_with(&[(10., 10., 40., 40.), (30., 10., 40., 40.)]);
+        let change = spread(&page, std::slice::from_ref(&ids[1]), 0.).unwrap();
+        let shapes = apply(&mut page, &change);
+        assert_eq!(overlaps(&shapes), 0, "{shapes:?}");
+        assert_eq!(shapes[0].0, 10., "选区外的不动");
+        assert!(shapes[1].0 >= 50. - 1e-6, "{shapes:?}");
+        // 锁定的不动
+        let (mut page, _) = page_with(&[(10., 10., 40., 40.), (30., 10., 40., 40.)]);
+        let Element::Shape(locked) = &mut page.elements[0] else {
+            unreachable!()
+        };
+        locked.base.locked = true;
+        let change = spread(&page, &[], 0.).unwrap();
+        let shapes = apply(&mut page, &change);
+        assert_eq!(overlaps(&shapes), 0, "{shapes:?}");
+        assert_eq!(shapes[0].0, 10., "锁定的不动");
+        assert!(shapes[1].0 >= 50. - 1e-6, "{shapes:?}");
+    }
+
+    #[test]
+    fn spread_resolves_a_pile_and_keeps_a_fixed_page_inside_its_paper() {
+        // 四个叠在一起
+        let (mut page, _) = page_with(&[(50., 50., 40., 40.); 4]);
+        let change = spread(&page, &[], 4.).unwrap();
+        let shapes = apply(&mut page, &change);
+        assert_eq!(overlaps(&shapes), 0, "{shapes:?}");
+        // 固定页靠边的两个：推出去的部分按纸边截住，但照样散开
+        let mut page = Page::new(
+            "fixed",
+            PageSize {
+                width: 200.,
+                height: 100.,
+            },
+        );
+        page.auto_expand = false;
+        for x in [140., 150.] {
+            page.elements.push(Element::Shape(ShapeElement::new(
+                x,
+                30.,
+                40.,
+                40.,
+                ShapeKind::Rectangle,
+            )));
+        }
+        let change = spread(&page, &[], 0.).unwrap();
+        let shapes = apply(&mut page, &change);
+        assert_eq!(overlaps(&shapes), 0, "{shapes:?}");
+        assert!(
+            shapes.iter().all(|s| s.0 >= 0. && s.0 + s.2 <= 200. + 1e-6),
+            "{shapes:?}"
+        );
+    }
+
+    #[test]
+    fn spread_rejects_an_odd_gap() {
+        let (page, _) = page_with(&[(10., 10., 40., 40.)]);
+        assert!(spread(&page, &[], f64::NAN).is_err());
+        assert!(spread(&page, &[], 300.).is_err());
+    }
     #[test]
     fn fixed_page_keeps_fitted_frames_and_repacked_children_inside_each_corner() {
         use super::super::geom::element_bounds;

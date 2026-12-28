@@ -397,7 +397,7 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
       fireEvent.click(screen.getByRole("button", { name: "自定义快捷键" }));
       const dialog = within(await screen.findByRole("dialog", { name: "自定义快捷键" }));
       const rows = () => dialog.getAllByRole("button", { pressed: false });
-      expect(rows()).toHaveLength(140);
+      expect(rows()).toHaveLength(141);
       const search = dialog.getByRole("searchbox");
       const filter = (value: string) => fireEvent.change(search, { target: { value } });
       filter("EMF");

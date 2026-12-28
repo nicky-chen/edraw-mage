@@ -953,6 +953,13 @@ pub enum ArrangeAction {
         repeated_symbol: super::smart_shape::SmartSymbol,
         main_symbol: Option<super::smart_shape::SmartSymbol>,
     },
+    /// 分散重叠：把选区里互相压着的排列单元沿重叠少的那条轴推开，图形的大致布局不变。
+    /// `gap` 是两两之间留出的间距，不给按 16。
+    Spread {
+        #[serde(default)]
+        #[ts(optional)]
+        gap: Option<f64>,
+    },
 }
 
 /// 排列的参照物：选择集、整张纸，或当前视图的页边距框。

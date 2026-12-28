@@ -188,6 +188,14 @@ describe("buildElementMenu · 出项", () => {
     const rows=elementMenu([rect,item("b","text")],{ids:["a","b"]},{actions:{openLayout}});
     pick(rows,"layout");expect(openLayout).toHaveBeenCalled();
   });
+  it("分散重叠只发 spread、不重排",()=>{
+    const arrange=vi.fn();
+    const rows=elementMenu([rect,item("b","text")],{ids:["a","b"]},{actions:{arrange}});
+    pick(rows,"spread");expect(arrange).toHaveBeenCalledWith({kind:"spread"});
+    // 画布空白处的右键菜单也有它：没选东西时按整页算
+    const canvas=canvasMenu();
+    pick(canvas.entries,"spread");expect(canvas.actions.arrange).toHaveBeenCalledWith({kind:"spread"});
+  });
   it("本地任务只在对象匹配时可用",()=>{
    const openAi=vi.fn();
    const submenu=byId(elementMenu([rect],{ids:["a"]},{actions:{openAi}}),"local-ai");
@@ -234,6 +242,7 @@ describe("buildElementMenu · 出项", () => {
       "paste",
       "delete",
       "edit-text",
+      "spread",
       "group",
       "align",
       "flip",
@@ -356,6 +365,7 @@ describe("buildElementMenu · 出项", () => {
       "copy",
       "paste",
       "delete",
+      "spread",
       "group",
       "align",
       "flip",
@@ -634,6 +644,7 @@ function canvasActions(): CanvasMenuActions {
     setView: vi.fn(),
     page: vi.fn(),
     recenterView: vi.fn(),
+    arrange: vi.fn(),
   };
 }
 
@@ -683,6 +694,7 @@ describe("buildCanvasMenu", () => {
       "toggle-guides",
       "toggle-snap",
       "fit-to-drawing",
+      "spread",
       "recenter",
     ]);
     expect(byId(entries, "select-tool")).toMatchObject({ label: "选择" });
@@ -716,9 +728,11 @@ describe("buildCanvasMenu", () => {
     const { entries } = canvasMenu({ canPaste: false, hasContent: false });
     expect(byId(entries, "paste").disabled).toBe(true);
     expect(byId(entries, "fit-to-drawing").disabled).toBe(true);
+    expect(byId(entries, "spread").disabled).toBe(true);
     const ok = canvasMenu({ canPaste: true, hasContent: true }).entries;
     expect(byId(ok, "paste").disabled).toBe(false);
     expect(byId(ok, "fit-to-drawing").disabled).toBe(false);
+    expect(byId(ok, "spread").disabled).toBe(false);
   });
 
   it("点下去发的动作", () => {

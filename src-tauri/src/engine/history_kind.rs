@@ -72,6 +72,8 @@ history_kinds! {
     Edit => "edit",
     ArrangeAlign => "arrange.align",
     ArrangeDistribute => "arrange.distribute",
+    /// 分散重叠（把压着的图形推开）。
+    ArrangeSpread => "arrange.spread",
     ArrangeGroup => "arrange.group",
     ArrangeUngroup => "arrange.ungroup",
     ArrangeFlip => "arrange.flip",

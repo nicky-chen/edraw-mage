@@ -1828,7 +1828,8 @@
       "reorder": "Reorder",
       "lock": "Lock",
       "unlock": "Unlock",
-      "replace_shape": "Replace shape"
+      "replace_shape": "Replace shape",
+      "spread": "Spread overlaps"
     },
     "connector": {
       "insert": "Insert connector",
@@ -2314,7 +2315,9 @@
       "layered": "Layered",
       "grid": "Grid",
       "circle": "Circle"
-    }
+    },
+    "spread": "Spread overlaps",
+    "spreadHint": "Push apart only the shapes that overlap, leaving the spacing above between them; the overall layout stays unchanged."
   },
   "recovery": {
     "search": "Search files",

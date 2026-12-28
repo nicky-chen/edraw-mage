@@ -541,6 +541,8 @@ pub const HIGHLIGHT_PAD: f64 = 1.0;
 const LABEL_MIN_WIDTH: f64 = 120.0;
 /// 连接线普通标注的最小留白（pt）。
 const LABEL_SIDE_GAP: f64 = 6.0;
+/// 标注块之间至少隔开这么多（找空位时别的标注按外扩了它的框算）。
+const LABEL_GAP: f64 = 4.0;
 /// 连接线的路线按弧长取中点时的采样数（曲线）。
 const CONNECTOR_LABEL_SAMPLES: usize = 24;
 
@@ -1803,12 +1805,8 @@ fn render_connector(
     // 位置就是将来标注的位置。宽度取排版宽度（不小于 LABEL_MIN_WIDTH：竖线自身的宽度是 0），
     // 左缘贴着标注块的左缘——编辑框从这里往右长、长到这个宽度折行，输完的字不用再挪位置。
     // 标注的占位符按显示文本展开（`%length%` 是这条线的路线长度），`raw_text` 保持原文。
-    let env = env.with_length(
-        routing::flatten(&route, CONNECTOR_LABEL_SAMPLES)
-            .windows(2)
-            .map(|pair| pair[0].dist(pair[1]))
-            .sum(),
-    );
+    let flat = routing::flatten(&route, CONNECTOR_LABEL_SAMPLES);
+    let env = env.with_length(flat.windows(2).map(|pair| pair[0].dist(pair[1])).sum());
     let expanded = connector
         .text
         .as_ref()
@@ -1845,24 +1843,69 @@ fn render_connector(
     let block_h = (if upright { laid.width } else { laid.height }) + 2.0 * TEXT_PADDING;
     let gap = LABEL_SIDE_GAP.max(item.stroke_width * 0.5);
     let anchor = center.sub(origin);
-    let (block_x, block_y) = if vertical {
-        // 从两个端点左侧绕行时，文字放在外侧，给框内文字和内侧的并行线留出空间。
-        let outside = center.x < start.x.min(end.x) - 1e-6
-            && matches!(
-                connector.start,
-                Endpoint::Port {
-                    port: super::model::PortRef::Flow { .. },
-                    ..
-                }
-            );
-        let x = if outside && center.x >= block_w + gap {
-            anchor.x - gap - block_w
-        } else {
-            anchor.x + gap
+    // 标注找空位（[`label_place`]）：有字、不沿线排的标注在路线上找一段放得下的地方（不骑拐角、
+    // 不压箭头），横段先上方、竖段先右侧，那一侧被图形、别的标注或别的线挡住就换边；空的编辑框
+    // 与沿线排的字照旧在中点上。落位的块登记回 `jumps`，同一轮里后面渲染的标注躲开它。
+    let size = super::label_place::LabelSize {
+        width: block_w,
+        height: block_h,
+    };
+    let placed = (label.is_some() && label_style.text_path.is_none()).then(|| {
+        let arrows = arrow_sizes(&connector.style);
+        let labels = jumps.labels();
+        let blocked = |area: Bounds| {
+            shape_blocks(page, jumps.index.as_deref(), area)
+                || labels
+                    .iter()
+                    .any(|block| block.expand(LABEL_GAP).intersects(area))
+                || jumps.line_blocked(page, base.id.as_str(), area)
         };
-        (x, anchor.y - block_h / 2.0)
-    } else {
-        (anchor.x - block_w / 2.0, anchor.y - block_h - gap)
+        // 曲线摊平后的顶点不是拐角：只在弧长中点上定锚点，不挪
+        let curve = matches!(route, Route::Cubic(_));
+        // 从两个端点左侧绕行时，文字放在外侧，给框内文字和内侧的并行线留出空间。
+        let mut preferred = super::label_place::Side::Right;
+        if !curve {
+            let at =
+                super::label_place::seek(&flat, size, gap, arrows, preferred, curve, &|_| false);
+            let outside = at.anchor.point.x < start.x.min(end.x) - 1e-6
+                && matches!(
+                    connector.start,
+                    Endpoint::Port {
+                        port: super::model::PortRef::Flow { .. },
+                        ..
+                    }
+                );
+            if outside {
+                preferred = super::label_place::Side::Left;
+            }
+        }
+        super::label_place::seek(&flat, size, gap, arrows, preferred, curve, &blocked)
+    });
+    let (block_x, block_y) = match placed {
+        Some(placed) => {
+            let block = placed.block(size, gap);
+            jumps.place_label(&base.id, block);
+            (block.min_x - origin.x, block.min_y - origin.y)
+        }
+        // 没有标注（空编辑框）或沿线排的字：弧长中点，横段上方、竖段右侧
+        _ if vertical => {
+            // 从两个端点左侧绕行时，文字放在外侧，给框内文字和内侧的并行线留出空间。
+            let outside = center.x < start.x.min(end.x) - 1e-6
+                && matches!(
+                    connector.start,
+                    Endpoint::Port {
+                        port: super::model::PortRef::Flow { .. },
+                        ..
+                    }
+                );
+            let x = if outside && center.x >= block_w + gap {
+                anchor.x - gap - block_w
+            } else {
+                anchor.x + gap
+            };
+            (x, anchor.y - block_h / 2.0)
+        }
+        _ => (anchor.x - block_w / 2.0, anchor.y - block_h - gap),
     };
     item.text_box = Bounds {
         min_x: block_x,
@@ -2026,6 +2069,24 @@ impl RouteIndex {
         }
         &[]
     }
+    /// `area` 附近的障碍框（图形 / 文本 / 图片的外接框），标注找空位用；正在挪的那个元素按它
+    /// 现在的位置算。
+    pub(super) fn shapes_near(&self, page: &Page, area: Bounds) -> Vec<Bounds> {
+        let mut found: Vec<Bounds> = self
+            .obstacles
+            .query(area)
+            .into_iter()
+            .filter(|(slot, _)| Some(*slot) != self.moving)
+            .map(|(_, bounds)| bounds)
+            .collect();
+        if let Some(slot) = self.moving {
+            let bounds = super::geom::element_bounds(page.elements[slot].base());
+            if bounds.intersects(area) {
+                found.push(bounds);
+            }
+        }
+        found
+    }
     fn near(&self, page: &Page, c: &ConnectorElement, a: Point, b: Point) -> Vec<Bounds> {
         let mut candidates =
             if let (Some(&first), Some(&last)) = (c.waypoints.first(), c.waypoints.last()) {
@@ -2045,6 +2106,23 @@ impl RouteIndex {
         }
         candidates.retain(|(i,_)|![&c.start,&c.end].iter().any(|e|matches!(e,Endpoint::Port{element_id,..} if element_id==&page.elements[*i].base().id)));
         candidates.into_iter().map(|(_, b)| b).collect()
+    }
+}
+
+/// 标注块 `area`（已收边）是不是压在图形 / 文本 / 图片上：页面大有空间索引（[`RouteIndex`]）就只
+/// 查附近的，没有就挨个看。
+fn shape_blocks(page: &Page, index: Option<&RouteIndex>, area: Bounds) -> bool {
+    match index {
+        Some(index) => index
+            .shapes_near(page, area)
+            .iter()
+            .any(|b| b.intersects(area)),
+        None => page.elements.iter().any(|element| {
+            !matches!(element, Element::Connector(_))
+                && !layers::is_hidden(page, element)
+                && Bounds::from_points(super::geom::element_corners(element.base()))
+                    .is_some_and(|bounds| bounds.intersects(area))
+        }),
     }
 }
 
@@ -3795,6 +3873,118 @@ mod tests {
             item.width.max(LABEL_MIN_WIDTH) + 2.0 * TEXT_PADDING,
         );
         assert_close(item.y + item.text_box.max_y, midpoint.y - LABEL_SIDE_GAP);
+    }
+
+    #[test]
+    fn a_label_goes_below_the_line_where_a_shape_sits_above_it() {
+        // 甲 → 乙的横线在 y = 30 上：平时标注在线上方；线上方压着一个图形就换到下方
+        let horizontal = |text: &str| {
+            let mut connector = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+            connector.connector = ConnectorKind::Orthogonal;
+            connector.text = Some(centered_text(text));
+            connector
+        };
+        let centre = |item: &RenderItem| {
+            (
+                item.x + item.text[0].x + item.text[0].width / 2.0,
+                item.y + item.text[0].y,
+            )
+        };
+        let open = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 300.0, 0.0, 100.0, 60.0),
+            Element::Connector(horizontal("否")),
+        ]);
+        let (x, y) = centre(&render_page(&open, &FakeMeasurer, &TextEnv::bare())[2]);
+        assert!(
+            (x - 200.0).abs() < 0.01 && y < 30.0 - LABEL_SIDE_GAP,
+            "({x}, {y})"
+        );
+        let blocked = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 300.0, 0.0, 100.0, 60.0),
+            shape("c", 150.0, 0.0, 100.0, 20.0),
+            Element::Connector(horizontal("否")),
+        ]);
+        let (x, y) = centre(&render_page(&blocked, &FakeMeasurer, &TextEnv::bare())[3]);
+        assert!(
+            (x - 200.0).abs() < 0.01 && y > 30.0 + LABEL_SIDE_GAP,
+            "({x}, {y})"
+        );
+        // 藏在层里的图形不挡
+        let mut hidden = blocked.clone();
+        let Element::Shape(c) = &mut hidden.elements[2] else {
+            unreachable!()
+        };
+        c.base.layer_id = Some("away".into());
+        hidden.layers.push(super::super::model::Layer {
+            id: "away".into(),
+            name: "藏".into(),
+            visible: false,
+            locked: false,
+            printable: None,
+        });
+        let (x, y) = centre(&render_page(&hidden, &FakeMeasurer, &TextEnv::bare())[2]);
+        assert!(
+            (x - 200.0).abs() < 0.01 && y < 30.0 - LABEL_SIDE_GAP,
+            "({x}, {y})"
+        );
+    }
+
+    #[test]
+    fn labels_of_two_connectors_between_the_same_pair_go_to_opposite_sides() {
+        // 甲 → 乙与乙 → 甲的两条线重叠在同一横段上：两个标注原本都落在线上方的中点，后渲染的躲到下方
+        let mut there = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        there.text = Some(centered_text("是"));
+        let mut back = connector_between(port_endpoint("b", 3), port_endpoint("a", 1));
+        back.text = Some(centered_text("否"));
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 300.0, 0.0, 100.0, 60.0),
+            Element::Connector(there),
+            Element::Connector(back),
+        ]);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
+        assert!(items[2].y + items[2].text[0].y < 30.0, "先渲染的在上方");
+        assert!(items[3].y + items[3].text[0].y > 30.0, "后渲染的在下方");
+    }
+
+    #[test]
+    fn a_label_keeps_clear_of_a_bend_and_slides_away_from_a_crossing_line() {
+        // 折线 50 / 100 / 150：弧长中点正落在第一个拐角 (150,230) 上——标注沿着竖段往上退，
+        // 不骑在拐角上
+        let mut bent = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        bent.connector = ConnectorKind::Orthogonal;
+        bent.waypoints = vec![Point::new(150.0, 130.0), Point::new(150.0, 230.0)];
+        bent.text = Some(centered_text("否"));
+        let page = page_with(vec![
+            shape("a", 0.0, 100.0, 100.0, 60.0),
+            shape("b", 300.0, 200.0, 100.0, 60.0),
+            Element::Connector(bent),
+        ]);
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[2];
+        let (x, y) = (item.x + item.text[0].x, item.y + item.text[0].y);
+        assert!(
+            x > 150.0 + LABEL_SIDE_GAP && y < 230.0 - crate::engine::label_place::BEND_MARGIN,
+            "({x}, {y})"
+        );
+
+        // 甲 → 乙的横线中点处被一条竖线穿过：两侧都被穿过的落点不用，沿横段挪到最近的空位
+        let mut labelled = connector_between(port_endpoint("a", 1), port_endpoint("b", 3));
+        labelled.connector = ConnectorKind::Orthogonal;
+        labelled.text = Some(centered_text("否"));
+        let crossing = connector_between(port_endpoint("d", 0), free_endpoint(200.0, -40.0));
+        let page = page_with(vec![
+            shape("a", 0.0, 0.0, 100.0, 60.0),
+            shape("b", 300.0, 0.0, 100.0, 60.0),
+            shape("d", 180.0, 100.0, 40.0, 40.0),
+            Element::Connector(labelled),
+            Element::Connector(crossing),
+        ]);
+        let item = &render_page(&page, &FakeMeasurer, &TextEnv::bare())[3];
+        let x = item.x + item.text[0].x + item.text[0].width / 2.0;
+        assert!(x < 200.0 - 20.0, "挪开了交叉点：{x}");
+        assert!(item.y + item.text[0].y < 30.0, "仍在上方");
     }
 
     #[test]
