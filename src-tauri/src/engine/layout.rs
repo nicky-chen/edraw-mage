@@ -20,6 +20,94 @@ pub enum LayoutMode {
     Layered,
     Circle,
     Grid,
+    /// 自动：下面几种都排一遍，按连线交叉、逆向连线、连线总长与占的面积打分，取分最低的。
+    Auto,
+}
+
+/// `Auto` 参与试算的排法（同分时排在前面的算）。
+const CANDIDATES: &[LayoutMode] = &[
+    LayoutMode::TreeDown,
+    LayoutMode::TreeRight,
+    LayoutMode::Layered,
+    LayoutMode::Circle,
+    LayoutMode::Grid,
+];
+/// `Auto` 试算的上限：再多就退回分层排法（试算要两两比连线）。
+const AUTO_MAX_UNITS: usize = 400;
+const AUTO_MAX_LINKS: usize = 600;
+
+/// 按 `mode` 排出各单元的中心；`Auto` 几种都试、取分最低的，并把选中的排法一起返回。
+pub fn resolve(
+    mode: LayoutMode,
+    sizes: &[(f64, f64)],
+    links: &[(usize, usize)],
+    gap: f64,
+) -> (LayoutMode, Vec<(f64, f64)>) {
+    if mode != LayoutMode::Auto {
+        return (mode, positions(mode, sizes, links, gap));
+    }
+    if sizes.len() > AUTO_MAX_UNITS || links.len() > AUTO_MAX_LINKS {
+        let layered = LayoutMode::Layered;
+        return (layered, positions(layered, sizes, links, gap));
+    }
+    CANDIDATES
+        .iter()
+        .map(|&candidate| {
+            let coords = positions(candidate, sizes, links, gap);
+            (score(&coords, links, candidate), candidate, coords)
+        })
+        .min_by(|(a, _, _), (b, _, _)| a.total_cmp(b))
+        .map(|(_, candidate, coords)| (candidate, coords))
+        .unwrap_or_else(|| {
+            (
+                LayoutMode::Layered,
+                positions(LayoutMode::Layered, sizes, links, gap),
+            )
+        })
+}
+
+/// 一种排法的分数，越低越好：连线交叉一条 1000 分、逆向（逆着主方向走）一条 50 分、
+/// 连线平均长度（按节点对角线归一）10 分、松散度（占的面积 ÷ 节点面积之和）1 分。
+/// 圆形与网格没有主方向，不算逆向。
+fn score(coords: &[(f64, f64)], links: &[(usize, usize)], mode: LayoutMode) -> f64 {
+    let vertical = matches!(mode, LayoutMode::TreeDown | LayoutMode::Layered);
+    let horizontal = mode == LayoutMode::TreeRight;
+    let mut backward = 0.0;
+    let mut length = 0.0;
+    for &(a, b) in links {
+        let (p, q) = (coords[a], coords[b]);
+        length += ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt();
+        if vertical && q.1 < p.1 - 1e-6 || horizontal && q.0 < p.0 - 1e-6 {
+            backward += 1.0;
+        }
+    }
+    let mut crossings = 0.0;
+    for (index, &(a, b)) in links.iter().enumerate() {
+        for &(c, d) in &links[index + 1..] {
+            if a != c
+                && a != d
+                && b != c
+                && b != d
+                && crosses(coords[a], coords[b], coords[c], coords[d])
+            {
+                crossings += 1.0;
+            }
+        }
+    }
+    1000.0 * crossings + 50.0 * backward + 10.0 * length
+}
+
+/// 两条线段是否真正相交（端点相接不算）。
+fn crosses(p: (f64, f64), q: (f64, f64), r: (f64, f64), s: (f64, f64)) -> bool {
+    let orient = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
+    };
+    let d1 = orient(r, s, p);
+    let d2 = orient(r, s, q);
+    let d3 = orient(p, q, r);
+    let d4 = orient(p, q, s);
+    ((d1 > 1e-6 && d2 < -1e-6) || (d1 < -1e-6 && d2 > 1e-6))
+        && ((d3 > 1e-6 && d4 < -1e-6) || (d3 < -1e-6 && d4 > 1e-6))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -85,19 +173,31 @@ pub(super) fn positions(
     }
 }
 
-pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops::ChangeSet> {
-    if !plan.gap.is_finite() || !(4.0..=400.).contains(&plan.gap) {
-        return Err(AppError::InvalidInput("间距必须在 4 到 400 之间".into()));
-    }
+/// 自动布局实际用的排法：`Auto` 时是试算选中的那一个，其余就是它自己。预览照它告诉用户。
+pub fn resolved_mode(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<LayoutMode> {
+    let (units, _, links, _) = graph(page, ids)?;
+    let sizes = units
+        .iter()
+        .map(|u| (u.bounds.width(), u.bounds.height()))
+        .collect::<Vec<_>>();
+    Ok(resolve(plan.mode, &sizes, &links, plan.gap).0)
+}
+
+/// 一页的布局输入：排列单元、不能动的占位框、单元之间的连线（去重、按出现的先后）与按 id 找元素的表。
+type Graph<'a> = (
+    Vec<ops::ArrangeUnit>,
+    Vec<Bounds>,
+    Vec<(usize, usize)>,
+    HashMap<&'a str, &'a Element>,
+);
+
+fn graph<'a>(page: &'a Page, ids: &[String]) -> AppResult<Graph<'a>> {
     let by_id: HashMap<_, _> = page
         .elements
         .iter()
         .map(|e| (e.base().id.as_str(), e))
         .collect();
-    let (units, mut taken) = movable_units(page, ids, &by_id)?;
-    if units.len() < 2 {
-        return Ok(ops::ChangeSet::default());
-    }
+    let (units, taken) = movable_units(page, ids, &by_id)?;
     let index: HashMap<_, _> = units
         .iter()
         .enumerate()
@@ -122,10 +222,21 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
     }
     links.sort_unstable();
     links.dedup();
+    Ok((units, taken, links, by_id))
+}
+
+pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops::ChangeSet> {
+    if !plan.gap.is_finite() || !(4.0..=400.).contains(&plan.gap) {
+        return Err(AppError::InvalidInput("间距必须在 4 到 400 之间".into()));
+    }
+    let (units, mut taken, links, by_id) = graph(page, ids)?;
+    if units.len() < 2 {
+        return Ok(ops::ChangeSet::default());
+    }
     if units.len() > 3000
         || (matches!(
             plan.mode,
-            LayoutMode::Layered | LayoutMode::TreeRight | LayoutMode::TreeDown
+            LayoutMode::Layered | LayoutMode::TreeRight | LayoutMode::TreeDown | LayoutMode::Auto
         ) && (units.len() > 1000 || units.len() * links.len() > 600000))
     {
         return Err(AppError::InvalidInput("请缩小自动布局的选区".into()));
@@ -134,7 +245,7 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
         .iter()
         .map(|u| (u.bounds.width(), u.bounds.height()))
         .collect::<Vec<_>>();
-    let coords = positions(plan.mode, &sizes, &links, plan.gap);
+    let coords = resolve(plan.mode, &sizes, &links, plan.gap).1;
     let from = units
         .iter()
         .map(|u| u.bounds)
@@ -1149,5 +1260,135 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// 一串连成环的节点：圆形排法没有交叉也没有逆向，自动应当选它。
+    type Sizes = Vec<(f64, f64)>;
+    type Links = Vec<(usize, usize)>;
+
+    fn ring(count: usize) -> (Sizes, Links) {
+        (
+            vec![(80.0, 50.0); count],
+            (0..count).map(|i| (i, (i + 1) % count)).collect(),
+        )
+    }
+
+    #[test]
+    fn auto_scores_every_candidate_and_picks_the_cheapest() {
+        // 一条链：纵向树形零交叉零逆向、比横向短，排在前面的它胜出
+        let sizes = vec![(80.0, 50.0); 4];
+        let chain = vec![(0, 1), (1, 2), (2, 3)];
+        let (mode, coords) = resolve(LayoutMode::Auto, &sizes, &chain, 32.0);
+        assert_eq!(mode, LayoutMode::TreeDown);
+        assert_eq!(
+            coords,
+            positions(LayoutMode::TreeDown, &sizes, &chain, 32.0)
+        );
+        for candidate in CANDIDATES {
+            let other = positions(*candidate, &sizes, &chain, 32.0);
+            assert!(
+                score(&coords, &chain, mode) <= score(&other, &chain, *candidate) + 1e-9,
+                "{candidate:?} 不该比选中的更便宜"
+            );
+        }
+        // 成环：最后一条连回首节点，树形排法里它是逆向的；圆形排法没有逆向、也没有交叉
+        let (sizes, links) = ring(5);
+        let (mode, coords) = resolve(LayoutMode::Auto, &sizes, &links, 32.0);
+        assert_eq!(
+            mode,
+            LayoutMode::Circle,
+            "{:?}",
+            CANDIDATES
+                .iter()
+                .map(|c| score(&coords, &links, *c))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            score(&coords, &links, LayoutMode::Circle),
+            10.0 * links
+                .iter()
+                .map(|&(a, b)| ((coords[a].0 - coords[b].0).powi(2)
+                    + (coords[a].1 - coords[b].1).powi(2))
+                .sqrt())
+                .sum::<f64>()
+        );
+        // 没有连线时谁都一样：排在前面的算
+        let (mode, _) = resolve(LayoutMode::Auto, &sizes, &[], 32.0);
+        assert_eq!(mode, LayoutMode::TreeDown);
+        // 指定排法就照指定的来
+        let (mode, coords) = resolve(LayoutMode::Grid, &sizes, &links, 32.0);
+        assert_eq!(mode, LayoutMode::Grid);
+        assert_eq!(coords, positions(LayoutMode::Grid, &sizes, &links, 32.0));
+    }
+
+    #[test]
+    fn auto_falls_back_to_layered_beyond_its_budget() {
+        let sizes = vec![(80.0, 50.0); AUTO_MAX_UNITS + 1];
+        let links: Vec<_> = (0..sizes.len() - 1).map(|i| (i, i + 1)).collect();
+        let (mode, coords) = resolve(LayoutMode::Auto, &sizes, &links, 32.0);
+        assert_eq!(mode, LayoutMode::Layered);
+        assert_eq!(coords, positions(LayoutMode::Layered, &sizes, &links, 32.0));
+    }
+
+    #[test]
+    fn auto_arranges_the_page_and_reports_the_mode_it_picked() {
+        // 甲乙丙丁顺次相连、丁再连回甲：成一环
+        let (mut page, ids) = page_with(&[
+            (10.0, 10.0, 80.0, 50.0),
+            (300.0, 40.0, 80.0, 50.0),
+            (120.0, 300.0, 80.0, 50.0),
+            (30.0, 160.0, 80.0, 50.0),
+        ]);
+        for (from, to) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+            let connector = crate::engine::model::ConnectorElement {
+                base: crate::engine::model::ElementBase::new(0.0, 0.0, 0.0, 0.0),
+                connector: crate::engine::model::ConnectorKind::Straight,
+                start: Endpoint::Port {
+                    element_id: ids[from].clone(),
+                    port: crate::engine::model::PortRef::Auto,
+                },
+                end: Endpoint::Port {
+                    element_id: ids[to].clone(),
+                    port: crate::engine::model::PortRef::Auto,
+                },
+                waypoints: Vec::new(),
+                style: crate::engine::model::LineStyle::default(),
+                text: None,
+                avoid: true,
+                samples: Vec::new(),
+                added: None,
+                lane_divider: None,
+                topic_relation: None,
+                detached_dirs: None,
+                parallel: None,
+                flow_animation: None,
+            };
+            page.elements.push(Element::Connector(connector));
+        }
+        let plan = LayoutPlan {
+            mode: LayoutMode::Auto,
+            gap: 32.0,
+        };
+        assert_eq!(
+            resolved_mode(&page, &ids, &plan).unwrap(),
+            LayoutMode::Circle
+        );
+        let change = arrange(&page, &ids, &plan).unwrap();
+        assert_eq!(change.elements.len(), 4, "四个图形都动了");
+        assert_eq!(
+            apply(&mut page, &change),
+            apply(
+                &mut page.clone(),
+                &arrange(
+                    &page,
+                    &ids,
+                    &LayoutPlan {
+                        mode: LayoutMode::Circle,
+                        gap: 32.0
+                    }
+                )
+                .unwrap()
+            )
+        );
     }
 }

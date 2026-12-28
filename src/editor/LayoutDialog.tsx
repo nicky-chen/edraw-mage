@@ -39,7 +39,7 @@ export function LayoutDialog({ close }: { close: () => void }) {
     <Modal title={t("autoLayout.title")} onClose={close} className="w-dialog-w h-dialog-h">
       <div className="flex min-h-0 flex-1">
         <div className="flex w-48 shrink-0 flex-col gap-2 p-4 text-xs">
-          {(["tree_down", "tree_right", "layered", "circle", "grid"] as const).map((mode) => (
+          {(["auto", "tree_down", "tree_right", "layered", "circle", "grid"] as const).map((mode) => (
             <Button
               key={mode}
               variant={mode === plan.mode ? "default" : "ghost"}
@@ -72,7 +72,12 @@ export function LayoutDialog({ close }: { close: () => void }) {
             : current === null
               ? t("autoLayout.error")
               : current.count
-                ? t("autoLayout.count", { count: current.count })
+                ? t("autoLayout.count", { count: current.count }) +
+                  // 「自动」是试算后择优的：把选中的排法告诉用户
+                  (plan.mode === "auto" && current.resolved
+                    ? " · " +
+                      t("autoLayout.autoChosen", { mode: t(`autoLayout.mode.${current.resolved}`) })
+                    : "")
                 : t("autoLayout.none")}
         </p>
         <Button

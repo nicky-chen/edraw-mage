@@ -2315,10 +2315,12 @@
       "tree_right": "Horizontal tree",
       "layered": "Layered",
       "grid": "Grid",
-      "circle": "Circle"
+      "circle": "Circle",
+      "auto": "Auto (best of several)"
     },
     "spread": "Spread overlaps",
-    "spreadHint": "Push apart only the shapes that overlap, leaving the spacing above between them; the overall layout stays unchanged."
+    "spreadHint": "Push apart only the shapes that overlap, leaving the spacing above between them; the overall layout stays unchanged.",
+    "autoChosen": "auto picked \"{{mode}}\""
   },
   "repair": {
     "banner": "{{count}} damaged item(s) in this document were handled automatically; hover for details"

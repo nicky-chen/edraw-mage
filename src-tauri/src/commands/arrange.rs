@@ -147,6 +147,10 @@ pub fn handle_selection_by_kind(
 pub struct LayoutPreview {
     pub page: crate::engine::dto::PagePreview,
     pub count: u32,
+    /// 「自动」排法试算后选中的那一种；指定了排法时不带。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resolved: Option<crate::engine::layout::LayoutMode>,
 }
 pub fn handle_smart_preview(
     state: &mut EngineState,
@@ -382,7 +386,11 @@ pub fn handle_layout_preview(
         .as_ref()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
     let mut page = active_page(editor)?.clone();
-    let changes = crate::engine::layout::arrange(&page, &expanded_selection(&page, editor), &req)?;
+    let ids = expanded_selection(&page, editor);
+    let resolved = (req.mode == crate::engine::layout::LayoutMode::Auto)
+        .then(|| crate::engine::layout::resolved_mode(&page, &ids, &req))
+        .transpose()?;
+    let changes = crate::engine::layout::arrange(&page, &ids, &req)?;
     let count = changes.elements.len() as u32;
     if !changes.is_empty() {
         super::apply_routed_elements(&mut page, &changes);
@@ -398,6 +406,7 @@ pub fn handle_layout_preview(
             super::field_context(state, &editor.doc)?,
         ),
         count,
+        resolved,
     })
 }
 #[tauri::command]
@@ -3504,6 +3513,77 @@ mod tests {
         };
         room(a.min_x, a.max_x, b.min_x, b.max_x) >= gap - 1e-6
             || room(a.min_y, a.max_y, b.min_y, b.max_y) >= gap - 1e-6
+    }
+
+    #[test]
+    fn the_layout_preview_reports_which_candidate_auto_picked() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 四个图形顺次相连、最后一个连回第一个：成一环
+        let mut ids = Vec::new();
+        for (x, y) in [(40.0, 40.0), (320.0, 40.0), (140.0, 300.0), (40.0, 180.0)] {
+            stack_rect(&mut state, x, y);
+            ids.push(
+                state.editor.as_ref().unwrap().doc.pages[0]
+                    .elements
+                    .last()
+                    .unwrap()
+                    .base()
+                    .id
+                    .clone(),
+            );
+        }
+        for index in 0..4 {
+            handle_connector_insert(
+                &mut state,
+                ConnectorInsertRequest {
+                    start: Point::new(80.0, 65.0),
+                    end: Point::new(160.0, 65.0),
+                    connector: ConnectorKind::Straight,
+                    zoom: 1.0,
+                },
+            )
+            .expect("连接线");
+            let page = &mut state.editor.as_mut().unwrap().doc.pages[0];
+            let last = page.elements.len() - 1;
+            let (Element::Connector(line), true) = (&mut page.elements[last], true) else {
+                panic!()
+            };
+            line.start = Endpoint::Port {
+                element_id: ids[index].clone(),
+                port: PortRef::Auto,
+            };
+            line.end = Endpoint::Port {
+                element_id: ids[(index + 1) % 4].clone(),
+                port: PortRef::Auto,
+            };
+        }
+        handle_selection_all(&mut state, SceneRequest { zoom: 1.0 }).expect("全选");
+        let auto = handle_layout_preview(
+            &mut state,
+            crate::engine::layout::LayoutPlan {
+                mode: crate::engine::layout::LayoutMode::Auto,
+                gap: 32.0,
+            },
+        )
+        .expect("预览");
+        assert_eq!(
+            auto.resolved,
+            Some(crate::engine::layout::LayoutMode::Circle)
+        );
+        assert_eq!(
+            auto.count, 4,
+            "动的是四个图形；线跟着两端重新布线，不算在里面"
+        );
+        let explicit = handle_layout_preview(
+            &mut state,
+            crate::engine::layout::LayoutPlan {
+                mode: crate::engine::layout::LayoutMode::Grid,
+                gap: 32.0,
+            },
+        )
+        .expect("预览");
+        assert_eq!(explicit.resolved, None, "指定了排法就不带");
     }
 
     #[test]
