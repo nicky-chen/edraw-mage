@@ -546,6 +546,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 | ArrangeAction::ReleaseContents
                 | ArrangeAction::DetachMember
                 | ArrangeAction::SetAutoMembers { .. }
+                | ArrangeAction::SetChildLayout { .. }
                 | ArrangeAction::Lock
                 | ArrangeAction::Unlock
                 | ArrangeAction::SetProtection { .. }
@@ -1060,6 +1061,7 @@ fn plan_arrange(
         }
         ArrangeAction::BindContents
         | ArrangeAction::SetAutoMembers { .. }
+        | ArrangeAction::SetChildLayout { .. }
         | ArrangeAction::ReleaseContents
         | ArrangeAction::DetachMember => crate::engine::containers::edit(page, &selected, &action)?,
         ArrangeAction::PackContainer { mode } => {
@@ -3584,6 +3586,115 @@ mod tests {
         )
         .expect("预览");
         assert_eq!(explicit.resolved, None, "指定了排法就不带");
+    }
+
+    /// 一个容器框（200×100，在 (200, 100)）带着三个 60×40 的成员。
+    fn frame_with_members(state: &mut EngineState) -> (String, Vec<String>) {
+        handle_doc_new(state, NewDocRequest::default()).expect("新建");
+        let frame = crate::engine::model::ShapeElement::new(
+            200.0,
+            100.0,
+            200.0,
+            100.0,
+            ShapeKind::Container,
+        );
+        let frame_id = frame.base.id.clone();
+        let mut ids = Vec::new();
+        for (x, y) in [(80.0, 30.0), (420.0, 70.0), (260.0, 380.0)] {
+            let mut member =
+                crate::engine::model::ShapeElement::new(x, y, 60.0, 40.0, ShapeKind::Rectangle);
+            member.base.container_id = Some(frame_id.clone());
+            ids.push(member.base.id.clone());
+            state.editor.as_mut().unwrap().doc.pages[0]
+                .elements
+                .push(Element::Shape(member));
+        }
+        state.editor.as_mut().unwrap().doc.pages[0]
+            .elements
+            .push(Element::Shape(frame));
+        (frame_id, ids)
+    }
+
+    /// 把选中的那个元素挪到 (x, y)（左上角）。
+    fn move_selected(state: &mut EngineState, x: f64, y: f64) {
+        let (cx, cy) = {
+            let editor = state.editor.as_ref().unwrap();
+            let id = &editor.selection[0];
+            let e = editor.doc.pages[0]
+                .elements
+                .iter()
+                .find(|e| e.base().id == *id)
+                .unwrap();
+            (e.base().x, e.base().y)
+        };
+        arrange(state, ArrangeAction::nudge(x - cx, y - cy));
+    }
+
+    #[test]
+    fn a_layout_container_reflows_its_members_on_every_change() {
+        let mut state = EngineState::in_memory();
+        let (frame, members) = frame_with_members(&mut state);
+        let base = |state: &EngineState, id: &str| {
+            let e = state.editor.as_ref().unwrap().doc.pages[0]
+                .elements
+                .iter()
+                .find(|e| e.base().id == id)
+                .unwrap();
+            let b = e.base();
+            (b.x, b.y, b.width, b.height)
+        };
+        select(&mut state, &[3]);
+        let laid = arrange(
+            &mut state,
+            ArrangeAction::SetChildLayout {
+                layout: Some(crate::engine::model::ChildLayout::Row { gap: 10.0 }),
+            },
+        );
+        assert_eq!(
+            laid.selection.unwrap().child_layout,
+            Some(crate::engine::model::ChildLayout::Row { gap: 10.0 })
+        );
+        // 按现在的 x 排：80 的最左；留白 16、间隔 10、竖直居中 100 + 16 + (68 - 40) / 2
+        assert_eq!(base(&state, &members[0]), (216.0, 130.0, 60.0, 40.0));
+        assert_eq!(base(&state, &members[2]), (286.0, 130.0, 60.0, 40.0));
+        assert_eq!(base(&state, &members[1]), (356.0, 130.0, 60.0, 40.0));
+        // 装不下（16 + 60 × 3 + 10 × 2 + 16 = 232 > 200）：容器长大了
+        assert_eq!(base(&state, &frame), (200.0, 100.0, 232.0, 100.0));
+        // 之后每次修改提交完都重排：把中间的成员拖到最右边，松手后排到末尾
+        select(&mut state, &[2]);
+        move_selected(&mut state, 900.0, 400.0);
+        assert_eq!(
+            base(&state, &members[1]),
+            (286.0, 130.0, 60.0, 40.0),
+            "拖走的那个排到了最后，后面的往前补"
+        );
+        assert_eq!(base(&state, &members[2]), (356.0, 130.0, 60.0, 40.0));
+        // 锁定的成员不参与、不占位：它留在原地，别的成员当它不存在
+        select(&mut state, &[0]);
+        arrange(&mut state, ArrangeAction::Lock);
+        select(&mut state, &[2]);
+        move_selected(&mut state, 40.0, 400.0);
+        assert_eq!(
+            base(&state, &members[0]),
+            (216.0, 130.0, 60.0, 40.0),
+            "锁着的不动"
+        );
+        assert_eq!(
+            base(&state, &members[2]),
+            (216.0, 130.0, 60.0, 40.0),
+            "不占位：别的成员照常从最左排起"
+        );
+        assert_eq!(base(&state, &members[1]), (286.0, 130.0, 60.0, 40.0));
+        // 关掉排布：成员留在原地，之后不再跟着排
+        select(&mut state, &[3]);
+        arrange(&mut state, ArrangeAction::SetChildLayout { layout: None });
+        select(&mut state, &[1]);
+        move_selected(&mut state, 40.0, 400.0);
+        assert_eq!(
+            base(&state, &members[1]).0,
+            40.0,
+            "没有排布了，挪到哪就在哪"
+        );
     }
 
     #[test]

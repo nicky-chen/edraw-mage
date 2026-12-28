@@ -325,6 +325,17 @@ fn commit_change_record(
     } else {
         history_count(&change)
     };
+    // 布局容器：子项排布开着的容器，成员增减、挪动、改大小之后按排布重排，并进同一步修改
+    if change.pages.is_empty() {
+        let page = active_page(editor)?;
+        if crate::engine::containers::has_child_layout(page) {
+            let mut updated = page.clone();
+            apply_elements(&mut updated.elements, &change.elements);
+            if crate::engine::containers::reflow(&mut updated) {
+                change = ops::diff_elements(&page.id, &page.elements, &updated.elements);
+            }
+        }
+    }
     if change.pages.is_empty() && change.elements.iter().any(|c|[c.before.as_ref(),c.after.as_ref()].into_iter().flatten().any(|e|matches!(e,Element::Shape(s) if s.part.as_ref().is_some_and(|p|matches!(p.role,crate::engine::diagram_parts::PartRole::Column|crate::engine::diagram_parts::PartRole::Card))))) {
         let page=active_page(editor)?;
         let mut updated=page.clone();
@@ -774,6 +785,15 @@ fn scene_frame(
         } else {
             None
         };
+        // 选中的是布局容器时带它的子项排布，右键菜单照它打勾
+        let child_layout = if bound_members.is_some() {
+            match selected[0] {
+                Element::Shape(s) => s.child_layout.as_deref().copied(),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let container_hints = match &editor.gesture {
             Some(Gesture::Move {
                 containers: Some(drop),
@@ -865,6 +885,7 @@ fn scene_frame(
                 )
             }),
             auto_members,
+            child_layout,
             container_hints,
             bound_members,
             can_detach,

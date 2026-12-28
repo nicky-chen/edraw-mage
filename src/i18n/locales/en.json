@@ -3677,7 +3677,12 @@
     "expandTools": "Expand toolbar",
     "sketch": "Sketch style",
     "deselect": "Deselect all",
-    "reducedFlow": "Reduced motion is on"
+    "reducedFlow": "Reduced motion is on",
+    "childLayout": "Arrange members",
+    "childLayoutRow": "Row",
+    "childLayoutColumn": "Column",
+    "childLayoutGrid": "Grid",
+    "childLayoutNone": "No auto arrange"
   },
   "structure": {
     "fork": "Add two branches",

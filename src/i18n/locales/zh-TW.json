@@ -3677,7 +3677,12 @@
     "expandTools": "展開工具列",
     "sketch": "手繪風格",
     "deselect": "取消選取",
-    "reducedFlow": "系統已減少動態效果"
+    "reducedFlow": "系統已減少動態效果",
+    "childLayout": "子項排佈",
+    "childLayoutRow": "橫排",
+    "childLayoutColumn": "直排",
+    "childLayoutGrid": "網格",
+    "childLayoutNone": "不自動排"
   },
   "structure": {
     "fork": "產生雙出口",

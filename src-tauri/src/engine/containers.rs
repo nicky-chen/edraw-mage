@@ -1,5 +1,6 @@
 //! 容器归属在显式绑定或自动接纳的拖放结束时写入，平移只读父子关系。
 mod drop;
+mod layout;
 use super::{
     dto::ArrangeAction,
     geom::element_bounds,
@@ -10,6 +11,7 @@ use super::{
 };
 use crate::error::AppResult;
 pub(crate) use drop::{automatic, body, DropPlan};
+pub(crate) use layout::{any as has_child_layout, reflow};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) fn lane_workspace(template: Option<&str>) -> bool {
@@ -103,6 +105,26 @@ pub(crate) fn edit(
     }
     if count.is_none() {
         return empty();
+    }
+    if let (ArrangeAction::SetChildLayout { layout }, Element::Shape(s)) = (action, root) {
+        if s.child_layout.as_deref() == layout.as_ref() {
+            return empty();
+        }
+        // 设上排布的同时就按它排一遍：关掉时只是记下，成员留在原地
+        let mut updated = page.clone();
+        for e in &mut updated.elements {
+            if e.base().id == *id {
+                if let Element::Shape(s) = e {
+                    s.child_layout = layout.map(std::boxed::Box::new);
+                }
+            }
+        }
+        layout::reflow(&mut updated);
+        return Ok(ops::diff_elements(
+            &page.id,
+            &page.elements,
+            &updated.elements,
+        ));
     }
     if let (ArrangeAction::SetAutoMembers { on }, Element::Shape(s)) = (action, root) {
         if s.auto_members.unwrap_or(false) == *on {

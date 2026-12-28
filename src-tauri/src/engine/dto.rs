@@ -410,6 +410,10 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub auto_members: Option<bool>,
+    /// 选中的布局容器的子项排布；不是布局容器就不带。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub child_layout: Option<super::model::ChildLayout>,
     // 各落点的正文范围及是否移出。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -964,6 +968,10 @@ pub enum ArrangeAction {
         #[serde(default)]
         #[ts(optional)]
         gap: Option<f64>,
+    },
+    /// 布局容器的子项排布（横排 / 竖排 / 网格）；`None` 关掉。设上的同时就按它排一遍。
+    SetChildLayout {
+        layout: Option<super::model::ChildLayout>,
     },
 }
 

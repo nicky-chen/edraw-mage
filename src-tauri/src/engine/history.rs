@@ -813,6 +813,7 @@ mod tests {
                 gantt_header: None,
                 auto_members: None,
                 sheet_formulas: None,
+                child_layout: None,
             }));
         }
         doc

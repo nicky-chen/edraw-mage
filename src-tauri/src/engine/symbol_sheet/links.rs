@@ -439,7 +439,7 @@ fn calculate(page: &mut Page, index: &Index, before: Option<&[Element]>) -> AppR
     for (i, e) in page.elements.iter().enumerate() {
         if let Element::Shape(s) = e {
             if let Some(links) = &s.sheet_formulas {
-                for (key, raw) in links {
+                for (key, raw) in links.iter() {
                     formulas.insert((i, key.clone()), raw.clone());
                 }
             }
@@ -651,7 +651,7 @@ pub(crate) fn remove_ports(
                 Some((key, formula))
             })
             .collect();
-        if &next == links {
+        if next == **links {
             continue;
         }
         let updated = if local {
@@ -661,7 +661,7 @@ pub(crate) fn remove_ports(
             changes.last_mut().unwrap()
         };
         if let Element::Shape(s) = updated {
-            s.sheet_formulas = (!next.is_empty()).then_some(next);
+            s.sheet_formulas = (!next.is_empty()).then(|| std::boxed::Box::new(next));
         }
     }
 }

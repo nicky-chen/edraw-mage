@@ -513,6 +513,20 @@ impl Element {
 
 pub use super::shapes::ShapeKind;
 
+/// 布局容器的子项排布：开着时成员增减、挪动、改大小之后自动按它重排，装不下时容器长大
+/// （见 `containers::layout`）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/ChildLayout.ts")]
+pub enum ChildLayout {
+    /// 横排：从左到右排成一行，成员之间留 `gap`，竖直居中。
+    Row { gap: f64 },
+    /// 竖排：从上到下排成一列，水平居中。
+    Column { gap: f64 },
+    /// 网格：每行 `columns` 个，格子里左上对齐。
+    Grid { columns: u32, gap: f64 },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ShapeElement.ts")]
 pub struct ShapeElement {
@@ -577,7 +591,18 @@ pub struct ShapeElement {
     pub auto_members: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub sheet_formulas: Option<std::collections::BTreeMap<String, String>>,
+    // 装箱不是为了上堆（映射本来就在堆上），是把图形里的句柄从 24 字节缩到 8 字节：
+    // 元素枚举对变体大小的差别有门禁（`clippy::large_enum_variant`），图形正好在门槛上。
+    #[allow(
+        clippy::box_collection,
+        reason = "装箱是为了缩小图形的内联体积，不是为了上堆"
+    )]
+    pub sheet_formulas: Option<std::boxed::Box<std::collections::BTreeMap<String, String>>>,
+    /// 布局容器的子项排布；没开过就不带（旧文档读得回来）。装在箱子里：图形是页面里最多的
+    /// 东西，元素枚举对大小差别有门禁。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub child_layout: Option<std::boxed::Box<ChildLayout>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub map_part: Option<Box<super::data_map::MapPart>>,
@@ -629,6 +654,7 @@ impl ShapeElement {
             gantt_header: None,
             auto_members: None,
             sheet_formulas: None,
+            child_layout: None,
         }
     }
 

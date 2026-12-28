@@ -475,6 +475,7 @@ impl<'a, 'i> Cell<'a, 'i> {
             gantt_header: None,
             auto_members: None,
             sheet_formulas: None,
+            child_layout: None,
         };
         if self
             .style("points")

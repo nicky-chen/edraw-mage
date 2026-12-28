@@ -3028,6 +3028,7 @@ mod tests {
                 gantt_header: None,
                 auto_members: None,
                 sheet_formulas: None,
+                child_layout: None,
             }));
         }
         (doc, "p1".to_string())
@@ -3544,6 +3545,7 @@ mod tests {
                 gantt_header: None,
                 auto_members: None,
                 sheet_formulas: None,
+                child_layout: None,
             }));
         }
         (doc, "p1".to_string())
@@ -3726,6 +3728,7 @@ mod tests {
                 gantt_header: None,
                 auto_members: None,
                 sheet_formulas: None,
+                child_layout: None,
             }));
         }
         (doc, "p1".to_string())

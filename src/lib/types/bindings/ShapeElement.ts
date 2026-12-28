@@ -3,6 +3,7 @@ import type { Bounds } from "./Bounds";
 import type { BranchRestore } from "./BranchRestore";
 import type { CardPhoto } from "./CardPhoto";
 import type { CellSpan } from "./CellSpan";
+import type { ChildLayout } from "./ChildLayout";
 import type { CustomPort } from "./CustomPort";
 import type { DataRule } from "./DataRule";
 import type { DiagramPart } from "./DiagramPart";
@@ -38,4 +39,9 @@ text_frame?: Bounds,
 /**
  * 图形自带的单位框路径，优先于库符号和内置替身。
  */
-outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, photo?: CardPhoto, part?: DiagramPart, branch_restore?: BranchRestore, data_rule?: DataRule, gantt_header?: GanttHeader, auto_members?: boolean, sheet_formulas?: { [key in string]: string }, map_part?: MapPart, floor?: FloorPlan, };
+outline?: string, task?: TaskBar, numbering?: TopicNumbering, smart?: SmartMember, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, photo?: CardPhoto, part?: DiagramPart, branch_restore?: BranchRestore, data_rule?: DataRule, gantt_header?: GanttHeader, auto_members?: boolean, sheet_formulas?: { [key in string]: string }, 
+/**
+ * 布局容器的子项排布；没开过就不带（旧文档读得回来）。装在箱子里：图形是页面里最多的
+ * 东西，元素枚举对大小差别有门禁。
+ */
+child_layout?: ChildLayout, map_part?: MapPart, floor?: FloorPlan, };

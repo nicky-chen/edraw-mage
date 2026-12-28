@@ -311,6 +311,33 @@ export function buildElementMenu({
       disabled: locked,
       onPick: () => actions.arrange({ kind: "set_auto_members", on: !selection.auto_members }),
     },
+    // 布局容器：成员增减、挪动之后自动按横排 / 竖排 / 网格重排
+    selection.auto_members != null && {
+      kind: "submenu",
+      id: "child-layout",
+      label: t("interaction.childLayout"),
+      disabled: locked,
+      items: [
+        ["row", t("interaction.childLayoutRow")],
+        ["column", t("interaction.childLayoutColumn")],
+        ["grid", t("interaction.childLayoutGrid")],
+      ].map(([kind, label]) => ({
+        kind: "checkbox" as const,
+        id: `child-layout-${kind}`,
+        label,
+        checked: selection.child_layout?.kind === kind,
+        onPick: () => actions.arrange({
+          kind: "set_child_layout",
+          layout: kind === "row" ? { kind: "row", gap: 16 } : kind === "column" ? { kind: "column", gap: 16 } : { kind: "grid", columns: 3, gap: 16 },
+        }),
+      })).concat([{
+        kind: "checkbox" as const,
+        id: "child-layout-none",
+        label: t("interaction.childLayoutNone"),
+        checked: selection.child_layout == null,
+        onPick: () => actions.arrange({ kind: "set_child_layout", layout: null }),
+      }]),
+    },
     selection.can_detach &&
       arrangeItem("detach-member", t("interaction.detachMember"), { kind: "detach_member" }),
     !!selection.bound_members &&

@@ -196,6 +196,22 @@ describe("buildElementMenu · 出项", () => {
     const canvas=canvasMenu();
     pick(canvas.entries,"spread");expect(canvas.actions.arrange).toHaveBeenCalledWith({kind:"spread"});
   });
+  it("布局容器的右键菜单有子项排布子菜单，照现状打勾",()=>{
+    const arrange=vi.fn();
+    const scene=sceneWith([rect],{ids:["a"],auto_members:true,child_layout:{kind:"row",gap:16}});
+    const rows=buildElementMenu({scene,canPaste:false,at,mod:"⌘",t,actions:elementActions({arrange})});
+    const menu=byId(rows,"child-layout");
+    if(menu.kind!=="submenu")throw Error("submenu");
+    const items=rowsOf(menu.items);
+    expect(items.map(i=>i.id)).toEqual(["child-layout-row","child-layout-column","child-layout-grid","child-layout-none"]);
+    expect(items.filter(i=>i.kind==="checkbox"&&i.checked).map(i=>i.id)).toEqual(["child-layout-row"]);
+    pick(menu.items,"child-layout-grid");
+    expect(arrange).toHaveBeenCalledWith({kind:"set_child_layout",layout:{kind:"grid",columns:3,gap:16}});
+    pick(menu.items,"child-layout-none");
+    expect(arrange).toHaveBeenCalledWith({kind:"set_child_layout",layout:null});
+    // 不是布局容器就没有这个子菜单
+    expect(idsOf(elementMenu([rect],{ids:["a"]}))).not.toContain("child-layout");
+  });
   it("本地任务只在对象匹配时可用",()=>{
    const openAi=vi.fn();
    const submenu=byId(elementMenu([rect],{ids:["a"]},{actions:{openAi}}),"local-ai");
