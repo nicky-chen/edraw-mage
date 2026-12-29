@@ -72,6 +72,12 @@ try {
         await p.getByRole("button", { name: t.qat.export, exact: true }).click();
         await p.getByRole("menuitem", { name: t.qat.fileMenu.exportImage, exact: true }).click();
         await dialog.waitFor();
+        // 对话框记住上次的格式 / 清晰度 / 透明背景：每条流程从默认（PNG、2×、不透明）开始
+        if ((await radio("PNG").getAttribute("aria-checked")) !== "true") await radio("PNG").click();
+        const two = radio(t.export.scale.replace("{{times}}", "2"));
+        if ((await two.getAttribute("aria-checked")) !== "true") await two.click();
+        const box = dialog.getByRole("checkbox", { name: t.export.transparent });
+        if ((await box.getAttribute("aria-checked")) === "true") await box.click();
       };
       const save = dialog.getByRole("button", { name: t.export.confirm, exact: true });
       const preview = dialog.getByRole("img", { name: t.export.preview });

@@ -68,7 +68,9 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { TextStyle } from "@/lib/types/bindings/TextStyle";
 import type { TextStylePatch } from "@/lib/types/bindings/TextStylePatch";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
-import { imageFilesOf, isFileDrag, isImageFile, type ImagePick } from "@/lib/imageAssets";
+import { isFileDrag, isImageFile, type ImagePick } from "@/lib/imageAssets";
+import { splitDroppedFiles, splitDroppedPaths } from "@/lib/droppedFiles";
+import { ProjectContext } from "@/components/Projects";
 import {
   ACTUAL_SIZE,
   gridSpacing,
@@ -1019,6 +1021,8 @@ export function CanvasStage({
   const mod = useModifier();
   // 拖文件进画布与功能区插入走同一个动作
   const { insertImage } = actions;
+  // 工程文件拖进窗口时经它打开（打开 / 保存那一套在 components/Projects）
+  const projects = useContext(ProjectContext);
 
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 悬浮中的图形：给它显示四向快速添加箭头。 */
@@ -1701,12 +1705,15 @@ export function CanvasStage({
     scene && libraryDrop.ghost?.split ? sceneItem(scene.items, libraryDrop.ghost.split) : undefined;
 
   /**
-   * 桌面端把文件拖进窗口：只挑得出图片的路径，逐个插到松开处（系统给的是物理像素，已换算成 CSS 像素）。
-   * 松开处不在画布里（落在功能区这类地方）就插到可视区正中；一个图片都没有就不响应。
+   * 桌面端把文件拖进窗口：工程文件（.emage / draw.io）打开成文档；图片的路径逐个插到松开处（系统给的是物理像素，已换算成 CSS 像素）。
+   * 松开处不在画布里（落在功能区这类地方）就插到可视区正中；两类都没有就不响应。
+   * 导出的 SVG / PNG 里即使嵌着源数据也仍按图片插——要还原走「打开」。
    */
   const onNativeImageDrop = useCallback(
     (paths: string[], client: { x: number; y: number }) => {
-      const picks: ImagePick[] = paths
+      const { projects: archives, rest } = splitDroppedPaths(paths);
+      archives.forEach((path) => projects?.openPath(path));
+      const picks: ImagePick[] = rest
         .filter((path) => isImageFile({ name: path, type: "" }))
         .map((path) => ({ kind: "path", path }));
       if (picks.length === 0) return;
@@ -1719,7 +1726,7 @@ export function CanvasStage({
         client.y <= rect.bottom;
       insertImage(picks, inside ? dropPoint(client.x, client.y) : undefined);
     },
-    [insertImage, dropPoint],
+    [insertImage, dropPoint, projects],
   );
   useNativeImageDrop(onNativeImageDrop);
 
@@ -2843,8 +2850,11 @@ export function CanvasStage({
                 if (isFileDrag(event.dataTransfer?.types)) {
                   event.preventDefault();
                   const files = Array.from(event.dataTransfer.files);
+                  // 工程文件（.emage / draw.io）打开成文档；图片照旧插到松开处。
                   // 一个图片都不是：把头一个文件照样交过去，由引擎报出「认不出这个图片」
-                  const dropped = files.some(isImageFile) ? imageFilesOf(files) : files.slice(0, 1);
+                  const { projects: archives, images, rest } = splitDroppedFiles(files);
+                  archives.forEach((file) => projects?.openFile(file));
+                  const dropped = images.length ? images : archives.length ? [] : rest.slice(0, 1);
                   if (dropped.length > 0) {
                     insertImage(
                       dropped.map((file) => ({ kind: "file", file })),

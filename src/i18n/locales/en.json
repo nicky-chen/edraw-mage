@@ -1985,7 +1985,8 @@
       "dxf": "CAD drawing",
       "vsdx": "Visio drawing",
       "emf": "Enhanced Metafile",
-      "gif": "Animated GIF"
+      "gif": "Animated GIF",
+      "zip": "ZIP archive"
     },
     "error": {
       "asset": "Missing or unreadable image. Check the page and asset",
@@ -2041,7 +2042,10 @@
     "fitScale": "Drawing scale",
     "ratio": "Slide aspect ratio",
     "showTitle": "Show document title",
-    "navigation": "Show page navigation"
+    "navigation": "Show page navigation",
+    "copySvg": "Copy SVG",
+    "tileOversize": "Export in strips past the canvas limit",
+    "tileHint": "Large pages keep full quality: cut into strips, one image each, zipped with a layout manifest."
   },
   "mermaid": {
     "mindmap": "Mind map",

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { changeLanguage } from "@/i18n";
 import { EditorActionsContext } from "@/lib/editorActions";
 import type { ImageExportOptions } from "@/lib/export";
+import { preferences } from "@/preferences";
 
 import { ExportImageDialog, ExportMenuButton } from "./ExportMenu";
 import { makeActions } from "./testActions";
@@ -16,6 +17,8 @@ type ExportHandler = (
 
 beforeEach(async () => {
   await changeLanguage("zh");
+  // 导出选项记在本地：每条用例从默认开始
+  preferences.removeItem("editor.export.image");
 });
 
 function renderWithActions(ui: ReactElement) {
@@ -194,5 +197,56 @@ describe("「导出为图片」选项浮层", () => {
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     expect(onExport).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("改过的选项记在本地：关掉再开还是上次的（清晰度、分带）", () => {
+    const props = {
+      pageCount: 3,
+      onExport: vi.fn<ExportHandler>(() => Promise.resolve(1)),
+      onClose: vi.fn(),
+    };
+    const first = render(<ExportImageDialog {...props} />);
+    const tile = screen.getByRole("checkbox", { name: "超出上限时分带导出" });
+    expect(tile).not.toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "3×" }));
+    fireEvent.click(tile);
+    expect(tile).toBeChecked();
+    first.unmount();
+    render(<ExportImageDialog {...props} />);
+    expect(screen.getByRole("radio", { name: "3×" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("checkbox", { name: "超出上限时分带导出" })).toBeChecked();
+  });
+
+  it("开了分带才把它交给导出流程；选区与 TIFF 没有这个开关", async () => {
+    const { onExport } = open();
+    expect(screen.queryByRole("checkbox", { name: "超出上限时分带导出" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "超出上限时分带导出" }));
+    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    await waitFor(() =>
+      expect(onExport).toHaveBeenCalledWith(
+        { scope: "current", scale: 2, transparent: false, tile_oversize: true },
+        expect.any(Function),
+      ),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "TIFF" }));
+    expect(screen.queryByRole("checkbox", { name: "超出上限时分带导出" })).not.toBeInTheDocument();
+  });
+
+  it("「复制 SVG」与「复制图片」并排，只有出一个文件时才有", () => {
+    const view = render(
+      <ExportImageDialog
+        pageCount={3}
+        onExport={vi.fn(() => Promise.resolve(1))}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "复制 SVG" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "复制图片" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("radio", { name: "JPG" }));
+    expect(screen.queryByRole("button", { name: "复制图片" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "复制 SVG" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("radio", { name: "全部页" }));
+    expect(screen.queryByRole("button", { name: "复制 SVG" })).not.toBeInTheDocument();
+    view.unmount();
   });
 });

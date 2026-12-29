@@ -29,4 +29,9 @@ grid?: Point,
 /**
  * 按设计页宽高平铺超出纸面的内容。
  */
-paginate?: boolean, };
+paginate?: boolean, 
+/**
+ * 把整份文档（.emage）内嵌进 SVG 的 `<metadata>`，打开这个文件就能还原。
+ * 只给单文件导出用：多页、打包、缩略图、选区都不要，免得每份各塞一遍。
+ */
+embed_source?: boolean, };

@@ -112,7 +112,25 @@ pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResul
         }
         svg.push_str("</svg>");
     }
+    if req.embed_source == Some(true) {
+        svg = embed_source(state, &doc.id, svg);
+    }
     Ok(svg.into_bytes())
+}
+
+/// 单文件导出时把整份文档（.emage）嵌进 SVG：打开这个文件就能还原。取不到源数据（资源损坏）
+/// 或嵌进去超过上限，就照常导出、只是不嵌——导出不该因为这一步失败。
+fn embed_source(state: &EngineState, id: &str, svg: String) -> String {
+    let Ok(project) = super::project::capture(state, id) else {
+        return svg;
+    };
+    let Ok(bytes) = project.encode() else {
+        return svg;
+    };
+    if bytes.len() > crate::engine::file_format::EMBED_LIMIT {
+        return svg;
+    }
+    crate::engine::file_format::embed_in_svg(&svg, &bytes)
 }
 
 /// 一次取指定页底图和运动帧，避免逐帧跨 IPC 或混入另一个版本的路线。
@@ -765,6 +783,37 @@ mod tests {
             !transparent.contains("<rect width=\"842\""),
             "{transparent}"
         );
+    }
+
+    #[test]
+    fn export_svg_can_embed_the_project_for_round_trip() {
+        use crate::engine::file_format::{embedded_in, Project};
+        let state = state_with_content();
+        let plain = handle_export_svg(&state, ExportSvgRequest::default()).expect("svg");
+        assert!(
+            !String::from_utf8_lossy(&plain).contains("<metadata"),
+            "缺省不嵌"
+        );
+        let embedded = handle_export_svg(
+            &state,
+            ExportSvgRequest {
+                embed_source: Some(true),
+                ..ExportSvgRequest::default()
+            },
+        )
+        .expect("svg");
+        let embedded = String::from_utf8(embedded).expect("UTF-8");
+        assert!(
+            embedded.contains(r#"<metadata id="edraw-mage" encoding="base64">"#),
+            "内嵌在根元素开头：{embedded}"
+        );
+        assert!(embedded.ends_with("</svg>"));
+        let project =
+            Project::decode(&embedded_in(embedded.as_bytes()).expect("内嵌的工程")).expect("工程");
+        let current = state.editor.as_ref().expect("编辑器").doc.clone();
+        assert_eq!(project.doc.id, current.id);
+        assert_eq!(project.doc.pages, current.pages);
+        assert_eq!(project.doc, current);
     }
 
     #[test]

@@ -1985,7 +1985,8 @@
       "dxf": "CAD 線稿",
       "vsdx": "Visio 繪圖",
       "emf": "增強型中繼檔",
-      "gif": "GIF 動圖"
+      "gif": "GIF 動圖",
+      "zip": "ZIP 壓縮檔"
     },
     "error": {
       "asset": "圖片遺失或無法解碼，請檢查對應頁面與資源",
@@ -2041,7 +2042,10 @@
     "fitScale": "圖形縮放",
     "ratio": "投影片比例",
     "showTitle": "顯示文件標題",
-    "navigation": "顯示頁面導覽"
+    "navigation": "顯示頁面導覽",
+    "copySvg": "複製 SVG",
+    "tileOversize": "超出上限時分帶匯出",
+    "tileHint": "大頁面不降清晰度，切成幾塊各出一張，連同拼法說明打成一個 zip。"
   },
   "mermaid": {
     "mindmap": "心智圖",

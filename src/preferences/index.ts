@@ -19,6 +19,7 @@ const knownKeys = new Set([
   "editor.vertical.rtl",
   "editor.ribbonCollapsed",
   "editor.size.display",
+  "editor.export.image",
 ]);
 let cache: Map<string, string> | undefined =
   import.meta.env.MODE === "test" ? undefined : new Map();

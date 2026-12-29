@@ -1602,6 +1602,8 @@ export function EditorView({
     title: scene?.doc.title ?? "",
     pageCount: scene?.doc.page_count ?? 1,
     currentPage: scene?.page.index,
+    // 单文件导出（SVG、当前页 PNG）把整份文档嵌进去，打开那个文件就能还原
+    documentId: scene?.doc.id,
     labels: {
       untitled: t("doc.untitled"),
       filterName: (extension) => t(`export.filter.${extension}`),

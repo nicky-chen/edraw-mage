@@ -32,6 +32,97 @@ fn bad() -> AppError {
     AppError::InvalidInput("工程文件无效、版本不支持或超过 50 MB".into())
 }
 
+// ---------------------------------------------------------------------------
+// 导出物里内嵌的源数据
+// ---------------------------------------------------------------------------
+
+/// SVG 的 `<metadata>` 与 PNG 的 `tEXt` 块共用的标识，两边都写它、打开时按它找。
+pub const EMBED_ID: &str = "edraw-mage";
+/// 内嵌的工程超过这个大小就不嵌：导出文件不该因此多出几十 MB。
+pub const EMBED_LIMIT: usize = 20 * 1024 * 1024;
+
+/// 把工程字节（.emage）以 base64 写进 SVG 根元素的开头。根元素找不到或是自闭合的原样返回。
+pub fn embed_in_svg(svg: &str, project: &[u8]) -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let Some(open) = svg.find("<svg") else {
+        return svg.to_string();
+    };
+    let Some(end) = svg[open..].find('>').map(|at| open + at + 1) else {
+        return svg.to_string();
+    };
+    if svg[..end].ends_with("/>") {
+        return svg.to_string();
+    }
+    format!(
+        "{}<metadata id=\"{EMBED_ID}\" encoding=\"base64\">{}</metadata>{}",
+        &svg[..end],
+        STANDARD.encode(project),
+        &svg[end..]
+    )
+}
+
+/// 取出导出物里内嵌的工程字节：SVG 的 `<metadata id="edraw-mage">`，或 PNG 的 `tEXt` 块（关键字同名）。
+/// 不是图片、或里面没嵌就回 `None`；嵌了但解不出 base64 也回 `None`，由调用方按普通文件处理。
+pub fn embedded_in(bytes: &[u8]) -> Option<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let (format, _) = image::probe(bytes)?;
+    let text = if format.mime == "image/png" {
+        png_text(bytes, EMBED_ID)?
+    } else if format.mime == "image/svg+xml" {
+        svg_metadata(bytes)?
+    } else {
+        return None;
+    };
+    STANDARD.decode(text.trim()).ok()
+}
+
+/// 是一张图片（PNG / JPEG / GIF / WebP / SVG）。「打开」碰到这种文件会说明里面没有可还原的文档，
+/// 而不是报「工程文件无效」。
+pub fn looks_like_image(bytes: &[u8]) -> bool {
+    image::probe(bytes).is_some()
+}
+
+/// PNG 里关键字为 `keyword` 的第一个 `tEXt` 块的文字。只认不压缩的 `tEXt`（我们只写这一种）。
+fn png_text(bytes: &[u8], keyword: &str) -> Option<String> {
+    let mut at = 8;
+    while let Some(header) = bytes.get(at..at + 8) {
+        let len = u32::from_be_bytes(header[..4].try_into().ok()?) as usize;
+        let kind = &header[4..];
+        let data = bytes.get(at + 8..at + 8 + len)?;
+        if kind == b"tEXt" {
+            let sep = data.iter().position(|&byte| byte == 0)?;
+            if &data[..sep] == keyword.as_bytes() {
+                return Some(String::from_utf8_lossy(&data[sep + 1..]).into_owned());
+            }
+        }
+        if kind == b"IEND" {
+            return None;
+        }
+        at += 8 + len + 4;
+    }
+    None
+}
+
+/// SVG 里 `<metadata id="edraw-mage">…</metadata>` 的内容。属性顺序、单双引号都认。
+fn svg_metadata(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut rest = text;
+    loop {
+        let start = rest.find("<metadata")?;
+        let tag = &rest[start..];
+        let open_end = tag.find('>')? + 1;
+        let marked = [format!("id=\"{EMBED_ID}\""), format!("id='{EMBED_ID}'")]
+            .iter()
+            .any(|needle| tag[..open_end].contains(needle));
+        if marked {
+            let body = &tag[open_end..];
+            let end = body.find("</metadata>")?;
+            return Some(body[..end].to_string());
+        }
+        rest = &tag[open_end..];
+    }
+}
+
 pub fn references(doc: &Document) -> BTreeSet<String> {
     let mut ids = image_ids(doc);
     ids.extend(attachments(doc).map(|f| f.asset_id.clone()));
@@ -403,5 +494,110 @@ mod tests {
         );
         assert!(Project::decode(&bytes[..bytes.len() / 2]).is_err());
         assert!(Project::decode(b"bad").is_err());
+    }
+
+    fn sample() -> Project {
+        Project {
+            doc: Document::new("内嵌", PageSize::A4_LANDSCAPE),
+            assets: BTreeMap::new(),
+            shows: vec![],
+        }
+    }
+
+    #[test]
+    fn embedded_source_round_trips_through_svg() {
+        use base64::Engine as _;
+        let project = sample();
+        let bytes = project.encode().unwrap();
+        for svg in [
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect/></svg>"#,
+            r#"<?xml version="1.0"?><svg viewBox="0 0 1 1"></svg>"#,
+        ] {
+            let embedded = embed_in_svg(svg, &bytes);
+            assert!(embedded.starts_with(&svg[..svg.find('>').unwrap() + 1]));
+            assert!(embedded.contains(r#"<metadata id="edraw-mage" encoding="base64">"#));
+            assert!(embedded.ends_with("</svg>"));
+            assert_eq!(embedded_in(embedded.as_bytes()).unwrap(), bytes);
+            assert_eq!(
+                Project::decode(&embedded_in(embedded.as_bytes()).unwrap())
+                    .unwrap()
+                    .doc,
+                project.doc
+            );
+        }
+        // 前端重新序列化后属性顺序变了、引号换了，照样认；别的 metadata 不碰
+        let reordered = format!(
+            r#"<svg><metadata class="x" id='edraw-mage'>{}</metadata><metadata id="other">x</metadata></svg>"#,
+            base64::engine::general_purpose::STANDARD.encode(&bytes)
+        );
+        assert_eq!(embedded_in(reordered.as_bytes()).unwrap(), bytes);
+        // 自闭合的根、没有根、坏 base64：嵌不进去或取不出来，都不崩
+        let self_closed = "<svg xmlns=\"x\"/>";
+        assert_eq!(embed_in_svg(self_closed, &bytes), self_closed);
+        assert_eq!(embed_in_svg("not svg", &bytes), "not svg");
+        assert!(
+            embedded_in(b"<svg><metadata id=\"edraw-mage\">not base64!</metadata></svg>").is_none()
+        );
+        assert!(embedded_in(b"<svg><rect/></svg>").is_none());
+        assert!(
+            embedded_in(b"PK\x03\x04zip").is_none(),
+            "工程文件不是图片，不走内嵌检测"
+        );
+    }
+
+    #[test]
+    fn embedded_source_is_read_from_png_text_chunks() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        fn crc32(data: &[u8]) -> u32 {
+            let mut crc = 0xffff_ffffu32;
+            for &byte in data {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+                }
+            }
+            !crc
+        }
+        fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            bytes.extend_from_slice(kind);
+            bytes.extend_from_slice(data);
+            let mut crc = Vec::new();
+            crc.extend_from_slice(kind);
+            crc.extend_from_slice(data);
+            bytes.extend_from_slice(&crc32(&crc).to_be_bytes());
+            bytes
+        }
+        let png = |texts: &[(&[u8], &[u8])]| -> Vec<u8> {
+            let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+            // 1×1 的 IHDR：认文件头时要读得出正的宽高
+            bytes.extend(chunk(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]));
+            for (keyword, text) in texts {
+                let mut data = keyword.to_vec();
+                data.push(0);
+                data.extend_from_slice(text);
+                bytes.extend(chunk(b"tEXt", &data));
+            }
+            bytes.extend(chunk(b"IEND", &[]));
+            bytes
+        };
+        let project = sample();
+        let bytes = project.encode().unwrap();
+        let encoded = STANDARD.encode(&bytes);
+        let file = png(&[
+            (b"Software", b"edraw-mage"),
+            (b"edraw-mage", encoded.as_bytes()),
+        ]);
+        assert_eq!(embedded_in(&file).unwrap(), bytes);
+        assert!(embedded_in(&png(&[(b"other", encoded.as_bytes())])).is_none());
+        assert!(embedded_in(&png(&[])).is_none());
+        assert!(
+            embedded_in(&file[..file.len() - 20]).is_none(),
+            "半截文件读不出"
+        );
+        assert!(looks_like_image(&file));
+        assert!(looks_like_image(b"<svg xmlns=\"x\"/>"));
+        assert!(!looks_like_image(&bytes));
     }
 }

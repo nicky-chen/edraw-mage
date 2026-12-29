@@ -551,6 +551,7 @@ describe("功能区顶部 · 命令搜索", () => {
     const files = {
       save: vi.fn(), savePage: vi.fn(), pick: vi.fn(), manage: vi.fn(),
       recover: vi.fn(), protect: vi.fn(), adopt: vi.fn(),
+      openPath: vi.fn(), openFile: vi.fn(),
     };
     render(
       <ProjectContext.Provider value={files}>
@@ -1097,6 +1098,7 @@ describe("快速访问工具栏", () => {
     const files = {
       save: vi.fn(), savePage: vi.fn(), pick: vi.fn(), manage: vi.fn(),
       recover: vi.fn(), protect: vi.fn(), adopt: vi.fn(),
+      openPath: vi.fn(), openFile: vi.fn(),
     };
     render(
       <ProjectContext.Provider value={files}>

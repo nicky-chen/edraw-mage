@@ -23,7 +23,7 @@ function renderTab(tab: RibbonTabId, overrides: Record<string, unknown> = {}) {
   const actions = makeActions(overrides);
   const Content = RIBBON_TAB_CONTENT[tab];
   if (!Content) throw new Error(`选项卡 ${tab} 没有功能区内容`);
-  const files = { savePage: vi.fn(), protect:vi.fn(), manage: vi.fn(), recover: vi.fn(), save: vi.fn(), adopt: vi.fn(), pick: vi.fn() };
+  const files = { savePage: vi.fn(), protect:vi.fn(), manage: vi.fn(), recover: vi.fn(), save: vi.fn(), adopt: vi.fn(), pick: vi.fn(), openPath: vi.fn(), openFile: vi.fn() };
   const ai = {task: null, open: vi.fn(), onApply: vi.fn(), preview: () => null};
   const view = render(
     <AiContext.Provider value={ai}>

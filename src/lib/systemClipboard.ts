@@ -294,14 +294,26 @@ export async function copyPlainText(text: string): Promise<boolean> {
 
 /** 在点击时发起系统写入，允许 WebKit 等待本地渲染完成。失败时不覆盖内部图形。 */
 export async function copyPng(render: () => Promise<Uint8Array<ArrayBuffer>>): Promise<boolean> {
+  return copyImage("image/png", render);
+}
+
+/** 选区的 SVG 写进系统剪贴板：能直接贴进支持矢量图的软件。 */
+export async function copySvg(render: () => Promise<Uint8Array<ArrayBuffer>>): Promise<boolean> {
+  return copyImage("image/svg+xml", render);
+}
+
+async function copyImage(
+  mime: "image/png" | "image/svg+xml",
+  render: () => Promise<Uint8Array<ArrayBuffer>>,
+): Promise<boolean> {
   try {
     const clipboard = navigator.clipboard;
     if (!clipboard?.write || typeof ClipboardItem === "undefined") return false;
-    const image = render().then((data) => new Blob([data], { type: "image/png" }));
+    const image = render().then((data) => new Blob([data], { type: mime }));
     // 构造器或权限检查可能先于图像完成就拒绝请求。
     void image.catch(() => undefined);
     return await withinTimeout(async () => {
-      await clipboard.write([new ClipboardItem({ "image/png": image })]);
+      await clipboard.write([new ClipboardItem({ [mime]: image })]);
       return true;
     }, false, newDeadline());
   } catch {

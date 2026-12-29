@@ -14,7 +14,10 @@ import type { ExportSvgRequest } from "./types/bindings/ExportSvgRequest";
 import type { ExportPdfRequest } from "./types/bindings/ExportPdfRequest";
 import { isTauri } from "@tauri-apps/api/core";
 
-import { assetGet, exportDxf, exportPdf, exportSvg, fileSave } from "@/lib/ipc";
+import { assetGet, exportDxf, exportPdf, exportSvg, fileSave, project } from "@/lib/ipc";
+
+import { withSource } from "./pngText";
+import { MAX_TILES, needsTiling, tileManifest, tilePlan, tileSvg } from "./exportTiles";
 
 /** 文件菜单、快捷导出、格式选项和命令搜索使用相同的顺序及作用范围。 */
 export const IMAGE_FORMATS = [
@@ -67,6 +70,8 @@ export interface ImageExportOptions extends PaperOptions {
   gridFor?: (index: number) => NonNullable<PaperOptions["grid"]>;
   /** 透明背景：去掉页面底色。 */
   transparent: boolean;
+  /** 超出 canvas 上限的大页面不降清晰度，切成几块各出一张、打成一个 zip（只对 PNG / JPG）。 */
+  tile_oversize?: boolean;
 }
 
 /** 图片导出的默认选项。 */
@@ -146,8 +151,8 @@ function stemOf(title: string, labels: ExportLabels, number: number | string | n
 // ---------------------------------------------------------------------------
 
 /** canvas 的尺寸上限：一边不超过 16384 像素、总面积不超过 6700 万像素（再大浏览器直接画不出来）。 */
-const MAX_CANVAS_SIDE = 16384;
-const MAX_CANVAS_PIXELS = 67_108_864;
+export const MAX_CANVAS_SIDE = 16384;
+export const MAX_CANVAS_PIXELS = 67_108_864;
 /** SVG 以 `image/svg+xml` 的 Blob 交给 `<img>`：同源、不引外部资源，画到 canvas 上不会污染它。 */
 const SVG_MIME = "image/svg+xml;charset=utf-8";
 
@@ -157,7 +162,7 @@ export interface PageSize {
   height: number;
 }
 
-function parseSvg(source: string): XMLDocument {
+export function parseSvg(source: string): XMLDocument {
   const doc = new DOMParser().parseFromString(source, "image/svg+xml");
   const root = doc.documentElement;
   // 解析失败时各家给的不一样：根是 <parsererror>，或者里面夹一个
@@ -305,20 +310,47 @@ export async function rasterizeJpeg(svg: string, scale = 1): Promise<Uint8Array<
 export async function rasterCanvas(svg: string, scale: number, limit = MAX_CANVAS_PIXELS) {
   const size = pixelSize(svgPageSize(svg), scale);
   if (size.width * size.height > limit) throw new ExportError("packageLimit");
-  const source = svgAtPixelSize(svg, size);
+  return rasterSized(svgAtPixelSize(svg, size), size.width, size.height);
+}
+
+/** 把宽高已是像素尺寸的 SVG 按原大小画到 canvas 上（分带的每一块走这里）。 */
+async function rasterSized(source: string, width: number, height: number) {
   const url = URL.createObjectURL(new Blob([source], { type: SVG_MIME }));
   try {
     const image = await loadImage(url);
     const canvas = document.createElement("canvas");
-    canvas.width = size.width;
-    canvas.height = size.height;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) throw new ExportError("rasterize");
-    context.drawImage(image, 0, 0, size.width, size.height);
+    context.drawImage(image, 0, 0, width, height);
     return canvas;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/**
+ * 分带导出一页：按原清晰度切成几块、各画一张，连同一份说明拼法的 tiles.json 打成一个 zip。
+ * 块数超过上限就报「文件太大」，不悄悄降清晰度。
+ */
+async function tileArchive(svg: string, scale: number, jpeg: boolean): Promise<Uint8Array<ArrayBuffer>> {
+  const page = svgPageSize(svg);
+  const plan = tilePlan(page, scale);
+  if (plan.tiles.length > MAX_TILES) throw new ExportError("packageLimit");
+  const { default: JSZip } = await import("jszip");
+  const zip = new JSZip();
+  const extension = jpeg ? "jpg" : "png";
+  for (const [index, tile] of plan.tiles.entries()) {
+    const canvas = await rasterSized(tileSvg(svg, plan, tile), tile.width, tile.height);
+    try {
+      zip.file(`${index + 1}.${extension}`, await canvasBytes(canvas, `image/${extension}`));
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  }
+  zip.file("tiles.json", tileManifest(page, plan));
+  return new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
 }
 
 // ---------------------------------------------------------------------------
@@ -370,6 +402,7 @@ const MIME_TYPES: Record<string, string> = {
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   pdf: "application/pdf",
   svg: "image/svg+xml;charset=utf-8",
+  zip: "application/zip",
 };
 
 /** 直接写库内字节。画布的尺寸、阴影和旋转都不参与编码。 */
@@ -494,6 +527,24 @@ export interface ExportContext {
   pageCount: number;
   currentPage?: number;
   labels: ExportLabels;
+  /** 当前文档的 id：给了才在单文件导出（SVG、当前页 PNG）里内嵌源数据。 */
+  documentId?: string;
+}
+
+/** 内嵌的工程（base64 之前）超过 20 MB 就不嵌：导出文件不该因此多出几十 MB。与引擎的上限一致。 */
+const EMBED_LIMIT = 20 * 1024 * 1024;
+
+/** 整份文档（.emage）的 base64，给单文件导出内嵌用。没给文档 id、取不到或超过上限都回 `null`，导出照常。 */
+async function embeddedSource(context: ExportContext): Promise<string | null> {
+  if (!context.documentId) return null;
+  try {
+    const reply = await project({ kind: "export", id: context.documentId });
+    return reply.kind === "file" && reply.data.length <= Math.ceil(EMBED_LIMIT / 3) * 4
+      ? reply.data
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export function imagePageIndices(
@@ -607,26 +658,32 @@ export async function exportImages(
       : 0;
   }
   let written = 0;
+  const jpeg = options.format === "jpg";
+  const tiling = !!options.tile_oversize && options.scope !== "selection";
+  // 只出一个 PNG 文件时才内嵌源数据（打开它就能还原）；多页每份各塞一遍太大
+  const embedded = !jpeg && pages.length === 1 ? await embeddedSource(context) : null;
   for (const [index, page] of pages.entries()) {
     const views = sheetViews(await imageSource(options, page, context.currentPage));
     for (let j = 0; j < views.count; j++) {
       const source = views.at(j);
-      const data =
-        options.format === "jpg"
-          ? await rasterizeJpeg(source, options.scale)
-          : await rasterizePage(source, options.scale);
       const number =
         views.count > 1
           ? String((page ?? context.currentPage ?? 0) + 1) + "-" + (j + 1)
           : numbered && page !== undefined
             ? page + 1
             : null;
-      const file = {
-        stem: stemOf(context.title, context.labels, number),
-        extension: options.format ?? "png",
-        number,
-        data,
-      };
+      const stem = stemOf(context.title, context.labels, number);
+      if (tiling && needsTiling(svgPageSize(source), options.scale)) {
+        const archive = { stem, extension: "zip", number, data: await tileArchive(source, options.scale, jpeg) };
+        if (!(await (written ? sink.write(archive) : sink.open(archive)))) return 0;
+        written++;
+        continue;
+      }
+      let data = jpeg
+        ? await rasterizeJpeg(source, options.scale)
+        : await rasterizePage(source, options.scale);
+      if (embedded && views.count === 1) data = withSource(data, embedded);
+      const file = { stem, extension: options.format ?? "png", number, data };
       if (!(await (written ? sink.write(file) : sink.open(file)))) return 0;
       written++;
     }
@@ -663,9 +720,12 @@ export async function exportSvgFile(
   signal?: AbortSignal,
   req: ExportSvgRequest = { transparent: false },
   write = pageWriter(context, false, signal),
+  /** 单文件导出：把整份文档嵌进 `<metadata>`，打开这个 SVG 就能还原。多页逐个导出时不嵌。 */
+  embed = false,
 ): Promise<boolean> {
+  const source = embed && context.documentId ? { ...req, embed_source: true } : req;
   const svg = await inlineAssetImages(
-    new TextDecoder().decode(await exportSvg(req)),
+    new TextDecoder().decode(await exportSvg(source)),
     req.page ?? context.currentPage,
   );
   signal?.throwIfAborted();

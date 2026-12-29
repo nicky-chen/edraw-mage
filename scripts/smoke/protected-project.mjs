@@ -52,7 +52,7 @@ try {
       [second, secret],
     ]) {
       await p
-        .locator('input[accept=".emage,.drawio,.xml"]')
+        .locator('input[accept*=".emage"]')
         .setInputFiles({ name: "private.emage", mimeType: "application/octet-stream", buffer });
       await input.fill(password);
       await b("打开加密副本", dialog).click();

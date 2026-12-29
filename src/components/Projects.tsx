@@ -16,6 +16,10 @@ type Projects = {
   save: (saveAs?: boolean) => void;
   savePage: (page: string) => void;
   pick: (copy: boolean) => void;
+  /** 桌面端把工程文件拖进窗口：按路径读副本打开。 */
+  openPath: (path: string) => void;
+  /** 浏览器里把工程文件拖进页面：读成 data URL 走「导入」。 */
+  openFile: (file: File) => void;
   manage: (templates: boolean) => void;
   recover: () => void;
   protect: () => void;
@@ -117,6 +121,22 @@ export function useProjectFiles(
     if (!copy && isTauri()) void project({ kind: "open" }).then(adopt).catch(report);
     else input.current?.click();
   };
+  /** 浏览器里的文件（选择框选的、拖进来的都一样）：读成 data URL 走「导入」。导出的 SVG / PNG 里嵌着源数据也认。 */
+  const readFile = (file: File) => {
+    if (file.size > 50 * 1024 * 1024) {
+      report(t("project.tooLarge"));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () =>
+      void project({ kind: "import", data: String(reader.result).split(",")[1] ?? "" })
+        .then(adopt)
+        .catch(report);
+    reader.onerror = () => report(t("project.readError"));
+    reader.readAsDataURL(file);
+  };
+  const openPath = (path: string) =>
+    void project({ kind: "open_path", path }).then(adopt).catch(report);
   const beforeClose = useCallback(
     async (id: string, title: string, proceed: () => void) => {
       if (!isTauri()) {
@@ -178,6 +198,8 @@ export function useProjectFiles(
         .catch(report);
     },
     pick,
+    openPath,
+    openFile: readFile,
     manage: (templates) => setManager(templates ? "templates" : "versions"),
   };
   return {
@@ -191,22 +213,11 @@ export function useProjectFiles(
           hidden
           type="file"
           ref={input}
-          accept=".emage,.drawio,.xml"
+          accept=".emage,.drawio,.xml,.png,.svg"
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
-            if (!file) return;
-            if (file.size > 50 * 1024 * 1024) {
-              report(t("project.tooLarge"));
-              return;
-            }
-            const reader = new FileReader();
-            reader.onload = () =>
-              void project({ kind: "import", data: String(reader.result).split(",")[1] ?? "" })
-                .then(adopt)
-                .catch(report);
-            reader.onerror = () => report(t("project.readError"));
-            reader.readAsDataURL(file);
+            if (file) readFile(file);
           }}
         />
         {manager && scene && (

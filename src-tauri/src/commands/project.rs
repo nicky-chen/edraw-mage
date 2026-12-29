@@ -38,6 +38,8 @@ pub enum ProjectRequest {
     RecoveryList,
     DismissRecovery { entries: Vec<(String, f64)> },
     RecoverMany { copies: Vec<(String, String)> },
+    // 桌面端把文件拖进窗口：按路径读一份副本打开（拖放给不出文件选择框）。联调桥里回「已取消」。
+    OpenPath { path: String },
 }
 #[derive(Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -72,7 +74,8 @@ pub enum ProjectReply {
 fn missing() -> AppError {
     AppError::NotFound("找不到文档或资源".into())
 }
-fn capture(state: &EngineState, id: &str) -> AppResult<Project> {
+/// 把一份文档连同它引用的资源与放映方案装成工程（导出 .emage、内嵌进 SVG、存个人模板都从这取）。
+pub(super) fn capture(state: &EngineState, id: &str) -> AppResult<Project> {
     capture_selection(state, id, None)
 }
 fn capture_selection(state: &EngineState, id: &str, page: Option<&str>) -> AppResult<Project> {
@@ -104,6 +107,15 @@ fn open_copy(state: &mut EngineState, bytes: &[u8], path: Option<&str>) -> AppRe
         return Ok(ProjectReply::Protected {
             data: STANDARD.encode(bytes),
         });
+    }
+    // 导出的 SVG / PNG 里嵌着源数据：先认它。SVG 也以 `<` 开头，再往下会被当成 draw.io 的 XML。
+    // 还原出来的是新文档，不登记源文件的写回路径。
+    if let Some(bytes) = file_format::embedded_in(bytes) {
+        let project = Project::decode(&bytes)?;
+        return adopt(state, project, None, vec![]);
+    }
+    if file_format::looks_like_image(bytes) {
+        return Err(AppError::InvalidInput("这张图片里没有可还原的文档".into()));
     }
     // XML 只按副本打开，不能登记成原生工程的保存路径。
     if crate::engine::drawio::is_xml(bytes) {
@@ -254,10 +266,22 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
             }
             ProjectReply::Done
         }
-        SaveProtected { .. } | Open | Save { .. } | Location { .. } | Reveal { .. } => {
-            ProjectReply::Cancelled
-        }
+        SaveProtected { .. }
+        | Open
+        | OpenPath { .. }
+        | Save { .. }
+        | Location { .. }
+        | Reveal { .. } => ProjectReply::Cancelled,
     })
+}
+
+/// 桌面端按路径读一份工程文件：超过上限或读不出来都明说。
+fn read_project(path: &std::path::Path) -> AppResult<Vec<u8>> {
+    let error = |e: std::io::Error| AppError::Io(e.to_string());
+    if path.metadata().map_err(error)?.len() > LIMIT as u64 {
+        return Err(AppError::InvalidInput("工程文件超过 50 MB".into()));
+    }
+    std::fs::read(path).map_err(error)
 }
 
 async fn project_target(name: &str) -> AppResult<Option<super::export::SaveTarget>> {
@@ -318,20 +342,24 @@ pub async fn project(
             .ok_or_else(|| AppError::Io("无法打开文件夹".into()))
         }
         Open => {
+            // 导出的 SVG / PNG 里嵌着源数据，也列进「打开」里
             let Some(file) = rfd::AsyncFileDialog::new()
-                .add_filter("emage / draw.io", &["emage", "drawio", "xml"])
+                .add_filter(
+                    "emage / draw.io / image",
+                    &["emage", "drawio", "xml", "svg", "png"],
+                )
                 .pick_file()
                 .await
             else {
                 return Ok(ProjectReply::Cancelled);
             };
             let path = file.path();
-            let error = |e: std::io::Error| AppError::Io(e.to_string());
-            if path.metadata().map_err(error)?.len() > LIMIT as u64 {
-                return Err(AppError::InvalidInput("工程文件超过 50 MB".into()));
-            }
-            let bytes = std::fs::read(path).map_err(error)?;
+            let bytes = read_project(path)?;
             open_copy(&mut *lock()?, &bytes, Some(&path.to_string_lossy()))
+        }
+        OpenPath { path } => {
+            let bytes = read_project(std::path::Path::new(&path))?;
+            open_copy(&mut *lock()?, &bytes, Some(&path))
         }
         SaveProtected { id, data } => {
             if data.len() > LIMIT.div_ceil(3) * 4 {
@@ -474,4 +502,63 @@ fn single_page_archive_is_detached_and_filters_slides_and_assets() {
     assert_eq!(result.shows[0].regions, Some(vec![None, None]));
     assert_eq!(state.db.load_document(id).unwrap().unwrap(), doc);
     assert_eq!(state.db.load_slideshows(id).unwrap().len(), 2);
+}
+
+#[test]
+fn exported_images_with_embedded_source_open_as_new_documents() {
+    use crate::engine::dto::ExportSvgRequest;
+    use ProjectRequest::*;
+    let mut state = EngineState::in_memory();
+    let id = doc::handle_doc_new(&mut state, Default::default())
+        .unwrap()
+        .doc
+        .id;
+    handle_project(
+        &mut state,
+        RenameDocument {
+            id: id.clone(),
+            name: "内嵌源".into(),
+        },
+    )
+    .unwrap();
+    fn export(state: &EngineState, embed: bool) -> Vec<u8> {
+        super::export::handle_export_svg(
+            state,
+            ExportSvgRequest {
+                embed_source: embed.then_some(true),
+                ..ExportSvgRequest::default()
+            },
+        )
+        .unwrap()
+    }
+    // 嵌了源数据的 SVG：还原成一份新文档，内容是导出时的样子
+    let embedded = export(&state, true);
+    let reply = open_copy(&mut state, &embedded, None).unwrap();
+    assert!(matches!(reply, ProjectReply::Opened { warnings, .. } if warnings.is_empty()));
+    let opened = state.editor.as_ref().unwrap();
+    assert_ne!(opened.doc.id, id);
+    assert_eq!(opened.doc.title, "内嵌源");
+    assert_eq!(opened.doc.pages.len(), 1);
+    assert_eq!(
+        state.db.load_document(&id).unwrap().unwrap().title,
+        "内嵌源"
+    );
+    // 没嵌源数据的 SVG / PNG：说清楚里面没有可还原的文档，不报「工程文件无效」
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&13u32.to_be_bytes());
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1]);
+    let plain = export(&state, false);
+    for plain in [plain, png] {
+        match open_copy(&mut state, &plain, None) {
+            Err(AppError::InvalidInput(message)) => {
+                assert_eq!(message, "这张图片里没有可还原的文档")
+            }
+            other => panic!("没嵌源数据的图片应当报错，却成功了：{}", other.is_ok()),
+        }
+    }
+    assert!(matches!(
+        handle_project(&mut state, ProjectRequest::OpenPath { path: "x".into() }),
+        Ok(ProjectReply::Cancelled)
+    ));
 }

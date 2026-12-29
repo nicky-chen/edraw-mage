@@ -1,4 +1,4 @@
-import { copyPng } from "@/lib/systemClipboard";
+import { copyPng, copySvg } from "@/lib/systemClipboard";
 import {
   PRIMARY_FORMATS,
   MORE_FORMATS,
@@ -9,6 +9,7 @@ import {
   type ExportContext,
 } from "@/lib/export";
 import { exportBook } from "@/lib/exportBook";
+import { readImageOptions, writeImageOptions } from "@/lib/exportOptions";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import {
   FileImage,
@@ -283,6 +284,14 @@ function Check({
   );
 }
 
+/** 交给导出流程的选项里不带没用的项：没挑格式、没开分带就不写这两项。 */
+function tidy(options: ImageExportOptions): ImageExportOptions {
+  const next = { ...options };
+  if (!next.format) delete next.format;
+  if (!next.tile_oversize) delete next.tile_oversize;
+  return next;
+}
+
 function usePaper(
   gridFor: ExportControls["gridFor"],
   busy: boolean,
@@ -290,6 +299,7 @@ function usePaper(
   canPaginate = false,
 ) {
   const { t } = useTranslation();
+  // 纸面选项跟着具体页面走（去底 / 裁边 / 分页 / 网格），不记上次，每次从关开始
   const [omit, setOmit] = useState(false);
   const [paginate, setPaginate] = useState(false);
   const [crop, setCrop] = useState(false);
@@ -433,10 +443,21 @@ export function ExportImageDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [options, setOptions] = useState<ImageExportOptions>({
+  // 格式、清晰度、透明背景、分带记住上次的；范围按入口定，页清单更不记
+  const [options, setOptions] = useState<ImageExportOptions>(() => ({
     ...DEFAULT_IMAGE_OPTIONS,
+    ...readImageOptions(),
     scope: initialScope,
-  });
+  }));
+  const { format: pickedFormat, scale, transparent, tile_oversize } = options;
+  useEffect(() => {
+    writeImageOptions({
+      format: pickedFormat,
+      scale,
+      transparent,
+      tile_oversize,
+    });
+  }, [pickedFormat, scale, transparent, tile_oversize]);
   const [picked, setPicked] = useState([currentPage]);
   const format = options.format ?? "png";
   const spec = IMAGE_FORMATS.find((item) => item.extension === format)!;
@@ -446,7 +467,7 @@ export function ExportImageDialog({
   const paper = usePaper(gridFor, busy, true, format === "png" || format === "jpg");
   const [custom, setCustom] = useState<string | null>(null);
   const validScale = custom === null || (Number(custom) >= 0.25 && Number(custom) <= 8);
-  const target: ImageExportOptions = {
+  const target: ImageExportOptions = tidy({
     ...(options.scope === "selection" ? {} : paper.options),
     ...options,
     ...(custom !== null && validScale ? { scale: Number(custom) } : {}),
@@ -454,7 +475,7 @@ export function ExportImageDialog({
     ...(!spec.multi && options.scope !== "selection" ? { scope: "current" as const } : {}),
     ...(options.scope === "selection" ? { selection } : {}),
     ...(options.scope === "pages" && spec.multi ? { pages: picked } : {}),
-  };
+  });
   const indices = imagePageIndices(target, pageCount);
   const ready =
     validScale &&
@@ -474,6 +495,24 @@ export function ExportImageDialog({
     setBusy(false);
     if (ok) onClose();
     else setError(t("export.copyFailed"));
+  };
+
+  /** 把这一页（或选区）的 SVG 写进系统剪贴板：能直接贴进支持矢量图的软件。 */
+  const copyAsSvg = async () => {
+    if (busy || indices.length !== 1 || target.paginate) return;
+    setBusy(true);
+    setProgress(null);
+    setError(null);
+    try {
+      const svg = await imageSource(target, indices[0], currentPage);
+      const ok = await copySvg(async () => new TextEncoder().encode(svg));
+      setBusy(false);
+      if (ok) onClose();
+      else setError(t("export.copyFailed"));
+    } catch (err) {
+      setBusy(false);
+      setError(exportErrorMessage(err, (key) => t(key)));
+    }
   };
 
   const submit = async () => {
@@ -618,6 +657,17 @@ export function ExportImageDialog({
                 )}
               </p>
             </div>
+            {(format === "png" || format === "jpg") && target.scope !== "selection" && (
+              <div className="flex flex-col gap-1">
+                <Check
+                  label={t("export.tileOversize")}
+                  checked={!!target.tile_oversize}
+                  change={(on) => setOptions((current) => ({ ...current, tile_oversize: on }))}
+                  disabled={busy}
+                />
+                <p className="px-1.5 text-xs text-tertiary">{t("export.tileHint")}</p>
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-xs text-destructive">
                 {error}
@@ -648,16 +698,18 @@ export function ExportImageDialog({
           )}
         </div>
         <div className="flex h-12 shrink-0 items-center justify-end gap-2 border-t border-border px-4">
-          {format === "png" && !target.paginate && indices.length === 1 && (
-            <Button
-              variant="outline"
-              className="mr-auto"
-              disabled={busy || !ready}
-              onClick={() => void copy()}
-            >
-              {t("export.copy")}
-            </Button>
-          )}
+          <div className="mr-auto flex gap-2">
+            {format === "png" && !target.paginate && indices.length === 1 && (
+              <Button variant="outline" disabled={busy || !ready} onClick={() => void copy()}>
+                {t("export.copy")}
+              </Button>
+            )}
+            {!target.paginate && indices.length === 1 && (
+              <Button variant="outline" disabled={busy || !ready} onClick={() => void copyAsSvg()}>
+                {t("export.copySvg")}
+              </Button>
+            )}
+          </div>
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </Button>
@@ -774,12 +826,12 @@ export function BookDialog({
             write,
           );
         } else {
-          ok = await (format === "svg" ? exportSvgFile : exportEmfFile)(
-            context,
-            signal,
-            { page: scope === "current" ? undefined : page, transparent: false },
-            write,
-          );
+          const req = { page: scope === "current" ? undefined : page, transparent: false };
+          // 只导出一个 SVG 文件时把整份文档嵌进去（打开它就能还原）；多页逐个导出时不嵌
+          ok =
+            format === "svg"
+              ? await exportSvgFile(context, signal, req, write, scope === "current")
+              : await exportEmfFile(context, signal, req, write);
         }
         if (!ok) return false;
       }
