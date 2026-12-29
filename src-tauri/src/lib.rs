@@ -2,7 +2,8 @@
 //!
 //! 引擎逻辑全在 `engine/`（纯 Rust，不依赖 tauri），持久化在 `database/`（本地 SQLite）。
 //! 这里是装配层：打开数据库、托管引擎状态、把命令挂到 Tauri IPC；
-//! 浏览器联调桥（`ipc_bridge`）复用同一批命令处理函数。
+//! 桌面窗口与桌面端自带的浏览器入口（WebUI）共享同一份引擎状态，
+//! `--webui` 联调桥（`ipc_bridge`）复用同一批命令处理函数。
 
 mod bindings_export;
 mod canvas;
@@ -158,7 +159,10 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
 /// 换一条路径就可能出现「测试里能调、桌面里调不通」。
 fn manage_engine<R: tauri::Runtime>(app: &impl tauri::Manager<R>, state: EngineState) {
     // 重复托管会被 Tauri 静默忽略；装配层只该调一次，重复即编程错误。
-    assert!(app.manage(Mutex::new(state)), "引擎状态已被托管过");
+    assert!(
+        app.manage(Arc::new(Mutex::new(state))),
+        "引擎状态已被托管过"
+    );
 }
 
 /// 桌面版状态：库文件放在应用数据目录（`<应用数据目录>/edraw-mage.db`），
@@ -194,6 +198,62 @@ fn build_app() -> tauri::Builder<tauri::Wry> {
     )
 }
 
+/// 桌面端启动时顺带在本机开一个浏览器入口（WebUI）：与桌面窗口共用同一份引擎状态和数据库。
+/// 端口被占用只在日志里说明，不影响桌面窗口启动。
+fn start_desktop_webui(app: &tauri::App<tauri::Wry>) {
+    use ipc_bridge::FrontendFile;
+    let shared: store::SharedState = app.state::<store::SharedState>().inner().clone();
+    let handle = app.handle().clone();
+    // 发布构建的前端是编译期内嵌的；开发构建（devUrl）下资产表为空，按路径直接从 dist 目录读。
+    // 发布构建先核对路径是否真的在资产表里——Tauri 的 get 在缺文件时会回退到 index.html，
+    // 那会把已删除的旧 chunk 伪装成 200 HTML（前端 import() 解析失败）。
+    let embedded: std::collections::HashSet<String> = app
+        .asset_resolver()
+        .iter()
+        .map(|(key, _)| key.trim_start_matches('/').to_string())
+        .collect();
+    let port = ipc_bridge::DEFAULT_WEBUI_PORT;
+    std::thread::spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(runtime) => runtime,
+            Err(err) => {
+                eprintln!("WebUI 启动失败: {err}");
+                return;
+            }
+        };
+        runtime.block_on(async move {
+            let listener = match ipc_bridge::bind(port).await {
+                Ok(listener) => listener,
+                Err(err) => {
+                    eprintln!("WebUI 端口 {port} 未启动（可能已被占用）: {err}");
+                    return;
+                }
+            };
+            println!("edraw-mage WebUI 已启动: http://127.0.0.1:{port}");
+            let result = ipc_bridge::serve_frontend(listener, shared, move |path| {
+                let decoded = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
+                if !embedded.is_empty() && !embedded.contains(decoded.as_ref()) {
+                    return None;
+                }
+                handle
+                    .asset_resolver()
+                    .get(path.to_string())
+                    .map(|asset| FrontendFile {
+                        bytes: asset.bytes().to_vec(),
+                        mime_type: asset.mime_type().to_string(),
+                    })
+            })
+            .await;
+            if let Err(err) = result {
+                eprintln!("WebUI 服务结束: {err}");
+            }
+        });
+    });
+}
+
 pub fn run() {
     let app = build_app()
         .build(tauri::generate_context!())
@@ -205,6 +265,7 @@ pub fn run() {
     // 先开库、再进事件循环：此刻窗口还没建，不可能有命令进来；开库失败在进事件循环前就能明确报错。
     let state = desktop_state(app.handle()).expect("failed to open database");
     manage_engine(&app, state);
+    start_desktop_webui(&app);
     // `App::run` 不返回 Result：事件循环出错时由 Tauri 自己结束进程。
     app.run(|_, _| {});
 }
@@ -1212,7 +1273,7 @@ mod tests {
                 panic!("应进入联调桥模式: {args:?}")
             }
         };
-        let default = "127.0.0.1:4213".parse().unwrap();
+        let default = "127.0.0.1:21680".parse().unwrap();
 
         assert_eq!(webui(&["--webui"]), (default, None));
         assert_eq!(
@@ -1318,7 +1379,7 @@ mod tests {
     #[test]
     fn bridge_state_is_independent_of_tauri() {
         // 联调桥不经过 Tauri：同一份处理函数在裸状态上也能跑通。
-        let state: SharedState = Mutex::new(EngineState::in_memory());
+        let state: SharedState = Arc::new(Mutex::new(EngineState::in_memory()));
         ipc_bridge::call(&state, "doc_new", json!({ "req": {} })).expect("doc_new");
         let scene = ipc_bridge::call(&state, "scene_get", json!({ "req": { "zoom": 1.0 } }))
             .expect("scene_get");

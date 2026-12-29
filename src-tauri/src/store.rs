@@ -1,4 +1,4 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::database::Database;
 use crate::engine::dto::AppSettings;
@@ -327,4 +327,5 @@ impl EngineState {
     }
 }
 
-pub type SharedState = Mutex<EngineState>;
+/// 引擎状态在 Tauri IPC 与桌面端自带的 WebUI HTTP 服务之间共享：两边拿到的是同一个 `Arc`。
+pub type SharedState = Arc<Mutex<EngineState>>;

@@ -1,8 +1,9 @@
-//! 浏览器联调桥：让同一套前端在普通浏览器里（开发调试、Playwright e2e）也能驱动真实的 Rust 引擎。
+//! 浏览器入口：让同一套前端在普通浏览器里也能驱动真实的 Rust 引擎。
 //!
-//! 引擎在 Rust 后端，浏览器页面里没有它；这里用 axum 提供静态 `dist/` 与
+//! 引擎在 Rust 后端，浏览器页面里没有它；这里用 axum 提供静态前端与
 //! `POST /ipc/:command`，请求体就是 Tauri `invoke` 的参数对象，处理函数与桌面端完全相同。
-//! 只监听 127.0.0.1，不做鉴权——仅限开发与 e2e，不是产品功能。
+//! 桌面端启动时在同一端口（[`DEFAULT_WEBUI_PORT`]）用内嵌前端起这份服务，共享同一份引擎状态与数据库；
+//! `--webui` 联调模式则从 `dist/` 取前端、可指定独立数据库。只监听 127.0.0.1，没有登录鉴权。
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -674,8 +675,8 @@ pub fn call_binary(state: &SharedState, command: &str, body: Value) -> AppResult
     }
 }
 
-/// 日常 WebUI 预览固定使用此端口。绑定失败时不探测或切换到其他端口。
-pub const DEFAULT_WEBUI_PORT: u16 = 4213;
+/// 日常 WebUI 预览（以及桌面端自带的浏览器入口）固定使用此端口。绑定失败时不探测或切换到其他端口。
+pub const DEFAULT_WEBUI_PORT: u16 = 21680;
 
 /// 前端构建产物目录：仓库根的 `dist/`。
 pub fn dist_dir() -> PathBuf {
@@ -690,8 +691,72 @@ pub fn dist_dir() -> PathBuf {
     dir.canonicalize().unwrap_or(dir)
 }
 
+/// 桌面端自带的 WebUI 从内嵌前端里取出的一个文件：字节与 MIME 类型。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontendFile {
+    pub bytes: Vec<u8>,
+    pub mime_type: String,
+}
+
+/// 带内嵌前端的路由：`/ipc/:command` 之外的请求交给 `lookup`（路径不带前导 `/`）。
+/// 只有 `/` 与显式的 `index.html` 返回入口页；缺失的静态文件一律 404——不能把入口 HTML
+/// 当成 JS/CSS 返回，重建前端后旧标签页会要已删除的 chunk，解析 HTML 会失败。
+fn frontend_router<F>(state: SharedState, lookup: F) -> Router
+where
+    F: Fn(&str) -> Option<FrontendFile> + Send + Sync + 'static,
+{
+    use axum::{
+        body::Body,
+        http::{header, HeaderValue},
+    };
+
+    let lookup = Arc::new(lookup);
+    ipc_router(state).fallback(move |uri: axum::http::Uri| {
+        let lookup = lookup.clone();
+        async move {
+            let path = uri.path().trim_start_matches('/');
+            let rel = if path.is_empty() { "index.html" } else { path };
+            let Some(file) = lookup(rel) else {
+                return (StatusCode::NOT_FOUND, "Not Found").into_response();
+            };
+            // 入口 HTML 必须每次回源校验（重建前端后要拿到新的 chunk 名字）；
+            // `assets/` 下的文件名带内容哈希，可以永久缓存。
+            let cache_control = if rel.starts_with("assets/") {
+                "public, max-age=31536000, immutable"
+            } else {
+                "no-cache"
+            };
+            let mut response = Response::new(Body::from(file.bytes));
+            *response.status_mut() = StatusCode::OK;
+            response.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_str(&file.mime_type)
+                    .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
+            );
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(cache_control),
+            );
+            response
+        }
+    })
+}
+
+/// 启动带内嵌前端的 HTTP 服务（桌面端启动时顺带开的 WebUI 入口）：
+/// 与联调桥共用同一批命令处理函数与同一份引擎状态。
+pub async fn serve_frontend<F>(
+    listener: tokio::net::TcpListener,
+    state: SharedState,
+    lookup: F,
+) -> std::io::Result<()>
+where
+    F: Fn(&str) -> Option<FrontendFile> + Send + Sync + 'static,
+{
+    axum::serve(listener, frontend_router(state, lookup)).await
+}
+
 /// 只有 IPC 路由的 router（不含静态文件），`serve` 与 HTTP 层测试共用。
-fn ipc_router(state: Arc<SharedState>) -> Router {
+fn ipc_router(state: SharedState) -> Router {
     Router::new()
         .route("/ipc/{command}", post(ipc))
         // 50 MiB 工程的 Base64 包装；更细的单项限制在解码前检查。
@@ -707,7 +772,7 @@ pub async fn bind(port: u16) -> std::io::Result<tokio::net::TcpListener> {
 /// 启动联调桥（阻塞直到进程结束）：`edraw-mage --webui [port]`，监听由 [`bind`] 建好。
 pub async fn serve(
     listener: tokio::net::TcpListener,
-    state: Arc<SharedState>,
+    state: SharedState,
     dist_dir: PathBuf,
 ) -> std::io::Result<()> {
     let app = ipc_router(state)
@@ -723,7 +788,7 @@ enum Reply {
 
 async fn ipc(
     Path(command): Path<String>,
-    State(state): State<Arc<SharedState>>,
+    State(state): State<SharedState>,
     // 无请求体（如 scene_get）时为 None；有则必须是合法 JSON。
     body: Option<Json<Value>>,
 ) -> Response {
@@ -768,7 +833,7 @@ mod tests {
     use super::*;
 
     fn fresh() -> SharedState {
-        std::sync::Mutex::new(EngineState::in_memory())
+        Arc::new(std::sync::Mutex::new(EngineState::in_memory()))
     }
 
     #[test]
@@ -950,7 +1015,7 @@ mod tests {
     }
 
     fn app() -> Router {
-        ipc_router(Arc::new(fresh()))
+        ipc_router(fresh())
     }
 
     /// 对真实 axum 路由发一次 HTTP 请求（不监听端口），返回状态码与 JSON 体。
@@ -1179,5 +1244,113 @@ mod tests {
             http_raw(&app, "/ipc/export_svg", r#"{ "req": "opaque" }"#).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(content_type.as_deref(), Some("application/json"));
+    }
+
+    #[test]
+    fn cloned_shared_state_sees_the_same_engine() {
+        let state = fresh();
+        let other = state.clone();
+        call(&other, "doc_new", json!({ "req": {} })).expect("doc_new");
+        let scene =
+            call(&state, "scene_get", json!({ "req": { "zoom": 1.0 } })).expect("scene_get");
+        assert_eq!(scene["doc"]["title"], "未命名文档");
+    }
+
+    #[tokio::test]
+    async fn embedded_frontend_serves_files_and_404s_missing_chunks() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let app = frontend_router(fresh(), |path| match path {
+            "index.html" => Some(FrontendFile {
+                bytes: b"<html>index</html>".to_vec(),
+                mime_type: "text/html".into(),
+            }),
+            "assets/app.js" => Some(FrontendFile {
+                bytes: b"console.log(1)".to_vec(),
+                mime_type: "application/javascript".into(),
+            }),
+            _ => None,
+        });
+        let get = |uri: &'static str| {
+            let app = app.clone();
+            async move {
+                let response = app
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .uri(uri)
+                            .body(Body::empty())
+                            .expect("request"),
+                    )
+                    .await
+                    .expect("response");
+                let status = response.status();
+                let content_type = response
+                    .headers()
+                    .get(axum::http::header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or_default()
+                    .to_string();
+                let cache_control = response
+                    .headers()
+                    .get(axum::http::header::CACHE_CONTROL)
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or_default()
+                    .to_string();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .expect("body")
+                    .to_vec();
+                (status, content_type, cache_control, bytes)
+            }
+        };
+
+        // 根路径回入口页，且入口 HTML 不让浏览器缓存
+        let (status, content_type, cache, body) = get("/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type, "text/html");
+        assert_eq!(cache, "no-cache");
+        assert_eq!(body, b"<html>index</html>");
+
+        // 内容带哈希的 assets 长缓存
+        let (status, content_type, cache, body) = get("/assets/app.js").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type, "application/javascript");
+        assert!(cache.contains("immutable"), "{cache}");
+        assert_eq!(body, b"console.log(1)");
+
+        // 缺失的静态文件绝不能回入口页：旧标签页要已删除的 chunk 时拿到 HTML 会解析失败
+        let (status, _, _, _) = get("/assets/deadbeef.js").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn embedded_frontend_keeps_ipc_routes_working() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+
+        let app = frontend_router(fresh(), |path| {
+            (path == "index.html").then(|| FrontendFile {
+                bytes: b"<html></html>".to_vec(),
+                mime_type: "text/html".into(),
+            })
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/ipc/app_info")
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let info: Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
     }
 }

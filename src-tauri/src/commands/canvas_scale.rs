@@ -7,7 +7,10 @@ use crate::{
     store::EngineState,
 };
 use serde_json::{from_value, json};
-use std::{sync::Mutex, time::Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 #[test]
 #[ignore = "需要硬件 GPU 与大图内存"]
@@ -108,7 +111,7 @@ fn large_canvas_pipeline() {
         .token;
         let begin = start.elapsed();
         let point = |i| json!({"x":base.x+i as f64,"y":base.y+10.,"zoom":1,"snap":true});
-        let shared = Mutex::new(state);
+        let shared = Arc::new(Mutex::new(state));
         let mut frames = Vec::new();
         let mut gpu = Vec::new();
         for i in 1..=15 {
@@ -129,7 +132,11 @@ fn large_canvas_pipeline() {
         }
         frames.sort();
         gpu.sort();
-        let mut state = shared.into_inner().unwrap();
+        let mut state = Arc::try_unwrap(shared)
+            .ok()
+            .expect("共享状态只有本测试持有")
+            .into_inner()
+            .unwrap();
         let start = Instant::now();
         let done =
             edit::handle_scene_interaction(&mut state, interaction(&token, "end", point(15)))

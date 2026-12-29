@@ -184,9 +184,9 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 
 ## 浏览器联调桥
 
-`pnpm dev:webui`（先构建前端，再以 `--webui --stencils design/stencils` 启动后端）在 `http://127.0.0.1:4213` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。用途是不装桌面壳的调试，以及将来的 Playwright e2e；只监听本机，不是产品功能。
+`pnpm dev:webui`（先构建前端，再以 `--webui --stencils design/stencils` 启动后端）在 `http://127.0.0.1:21680` 同时提供页面与 `POST /ipc/:command`，处理函数与桌面端相同。桌面端启动时也会在同一端口（`DEFAULT_WEBUI_PORT`）用内嵌前端起这份 HTTP 服务，与桌面窗口共享同一份引擎状态与数据库；端口被占用只记日志，不影响窗口启动。`pnpm dev:webui` 用于不装桌面壳的调试与将来的 Playwright e2e，默认内存库、前端取 `dist/`。这些服务只监听本机，没有登录鉴权。
 
-- 日常预览统一使用 `http://127.0.0.1:4213/`。启动前先检查并复用已有实例。更新后端时保留原数据库、符号库和前端目录，在原端口重启。端口被其他服务占用时报告冲突，不另开预览地址。隔离自动化测试结束时关闭测试进程。
+- 日常预览统一使用 `http://127.0.0.1:21680/`。启动前先检查并复用已有实例。更新后端时保留原数据库、符号库和前端目录，在原端口重启。端口被其他服务占用时报告冲突，不另开预览地址。隔离自动化测试结束时关闭测试进程。
 - 数据库：不带 `--db` 时用内存库，每次启动都是干净现场（e2e 要的就是可重复）；要跨重启保留数据就指定库文件：`cargo run -p edraw-mage -- --webui [port] --stencils design/stencils --db <path>`。
 - 多文档（`doc_list` / `doc_open` / `doc_close`）与启动恢复（`doc_restore`：开着的那几份里最近打开的一份）在联调桥里走同一条 `POST /ipc/:command`；内存库每次启动都是空的，要试跨重启的恢复就带 `--db`。
 - 前端改完只要 `pnpm exec vite build`（联调桥按请求读 `dist/`，再刷新页面）；改了 Rust 才要重启联调桥。`pnpm build` 是桌面打包，不要拿它重建前端。
@@ -247,11 +247,11 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
+- edraw-mage 的默认 WebUI 端口是 21680（`ipc_bridge::DEFAULT_WEBUI_PORT`）；桌面端启动时也会自动在 127.0.0.1:21680 起 HTTP 服务，与 Tauri 窗口共享同一份 `…
 - RibbonTop.test.tsx 的「快捷键逐行录制后均能分发」是负载敏感用例(裸跑约 3.6–4.1s、贴 5 秒超时线),CPU 一被抢就越线,与功能改动无关——遇到它超时先查机器负载再查代码。
 - edraw-mage 冒烟脚本里 withBridge 的 call(command, body) 已自动把入参包成 { req: body }，脚本里传扁平对象即可（再包一层会报「参数 req 缺失或格式不正确: missing fiel…
 - edraw-mage 的 pnpm verify 里「bindings 新鲜度」要求 ts-rs 生成物已提交：新增或修改带 #[ts(export)] 的类型后，提交前 verify 必在这一步失败（提示「不同步或有未提交的生成物」），属…
 - edraw-mage 的 target/debug/incremental 会话同样无界堆积（实测 12-25 单日堆到 10G、31 个旧会话、每个 0.3–1.4G，cargo 自身 GC 跟不上）：安全清法是每个 crate 前缀只保…
-- edraw-mage 打 Apple Silicon 的 Mac 包：在仓库根执行 pnpm tauri build（本机 arm64，依赖有更新时约 3–5 分钟），产物在 target/release/bundle/macos/句芒图示…
 
 （受管块：gromang 自动维护，手改会被覆盖）
 <!-- gromang:project-memory:end -->
