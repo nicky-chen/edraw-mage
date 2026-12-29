@@ -107,6 +107,8 @@ try {
 
     // ---- 只读查看模式 ----
     await call("selection_set", { ids: [rect], zoom });
+    // 先做一步可撤销的修改（换文档会清掉撤销栈）：只读下 ⌘Z 得有东西可拦
+    await call("arrange", { action: { kind: "nudge", dx: 10, dy: 0 }, zoom });
     // 状态栏的「只读」开关
     const readOnlyButton = p.getByRole("button", { name: t.status.readOnly, exact: true });
     await readOnlyButton.click();
@@ -148,6 +150,42 @@ try {
       await p.waitForTimeout(100);
     }
     assert.deepEqual((await scene()).selection?.ids, [rect], "只读下框选照常");
+    // 只读下 ⌘Z 不撤销：快捷键在界面自己拦下（引擎的增量撤销通道也拦，两边都要有）
+    const undoDepth = (await scene()).history.undo.length;
+    assert.ok(undoDepth > 0, "进只读前有可撤销的步骤");
+    await p.locator("[data-canvas-viewport]").focus();
+    await p.keyboard.press(`${mod}+z`);
+    await p.waitForTimeout(300);
+    assert.equal((await scene()).history.undo.length, undoDepth, "只读下 ⌘Z 不撤销");
+    // 「设计」里改页面属性的三个入口（背景图片 / 边框和标题 / 水印）灰着：主体与箭头都是
+    const more = (name) => t.ribbon.moreOptionsNamed.replace("{{name}}", name);
+    await p.getByRole("tab", { name: t.tabs.design, exact: true }).click();
+    for (const label of [t.ribbon.bgImage, t.ribbon.borderTitle, t.ribbon.watermark]) {
+      const main = p.getByRole("button", { name: label, exact: true });
+      assert.equal(await main.count(), 1, `「设计」里有「${label}」`);
+      assert(await main.isDisabled(), `只读下「${label}」灰着`);
+      const arrow = p.getByRole("button", { name: more(label), exact: true });
+      if ((await arrow.count()) > 0) assert(await arrow.isDisabled(), `只读下「${label}」的箭头也灰着`);
+    }
+    await p.getByRole("tab", { name: t.tabs.home, exact: true }).click();
+    // 橡皮擦：划过矩形，只读下元素还在、不入历史（预览照画，松手不删）
+    const toolMenu = async () => {
+      await p.getByRole("button", { name: more(t.ribbon.select), exact: true }).click();
+      const menu = p.getByRole("menu", { name: t.ribbon.select, exact: true });
+      await menu.waitFor();
+      return menu;
+    };
+    await (await toolMenu()).getByRole("menuitem", { name: t.ribbon.tools.eraser, exact: true }).click();
+    const strokeFrom = await xy(before.x - 10, before.y + before.height / 2);
+    const strokeTo = await xy(before.x + before.width + 10, before.y + before.height / 2);
+    await p.mouse.move(...strokeFrom);
+    await p.mouse.down();
+    await p.mouse.move(strokeTo[0], strokeTo[1], { steps: 8 });
+    await p.mouse.up();
+    await p.waitForTimeout(300);
+    assert.ok((await scene()).items.some((i) => i.id === rect), "只读下橡皮擦删不掉元素");
+    assert.equal((await scene()).history.undo.length, undoDepth, "只读下橡皮擦不入历史");
+    await (await toolMenu()).getByRole("menuitem", { name: t.ribbon.select, exact: true }).click();
     // 切页照常
     await p.locator('[data-page-tab="2"]').click();
     await waitActive(2);
@@ -200,7 +238,7 @@ try {
     assert.equal((await item(rect)).shape, "rectangle");
 
     assert.deepEqual(errors, [], "没有页面错误");
-    console.log("nav-readonly 通过：后退/前进与页面链接、只读横幅与置灰、能选不能拖、框选与切页、换文档可写、Tab 轮换");
+    console.log("nav-readonly 通过：后退/前进与页面链接、只读横幅与置灰（色带、设计组、⌘Z、橡皮擦）、能选不能拖、框选与切页、换文档可写、Tab 轮换");
   });
 } finally {
   await browser.close();

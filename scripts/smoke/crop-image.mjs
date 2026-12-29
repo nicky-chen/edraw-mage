@@ -1,7 +1,8 @@
 // 第 4 批「图片非破坏裁剪」：右键进裁剪模式（八个手柄），拖手柄改裁剪区（Shift 等比、Alt 中心），
-// Enter 应用（一步撤销、种类 Crop）、Esc 整段还原；画布上只露裁剪区、导出 SVG / PDF 同法；
-// 换图保留裁剪。
+// Enter 应用（一步撤销、种类 Crop）、Esc 整段还原；画布上只露裁剪区、导出 SVG / PDF 同法
+// （PDF 用 Poppler 栅格化复核裁剪窗口）；翻转过的图片上手柄跟着指针走；换图保留裁剪。
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -177,8 +178,26 @@ try {
       }
     }
     assert.ok(content.includes("0 0 1 1 re"), "PDF 里先把画布夹在元素框：" + content.slice(0, 400));
-    // 裁剪区是拖出来的（≈0.5），窗口变换 ≈ 2 倍、平移 −0 左右
-    assert.match(content, /1\.99\d+ 0 0 1\.99\d+ /, "PDF 里图片放大两倍（0.5 的裁剪窗口）");
+    // 裁剪区是拖出来的（≈0.5），窗口变换 ≈ 2 倍；裁剪区贴着图片顶边时纵向平移 ≈ −1
+    // （平移按「裁剪区的底边」算，不是按 crop.y：按 crop.y 会把图片的下半截露出来）
+    assert.match(content, /1\.99\d+ 0 0 1\.99\d+ 0 -\d/, "PDF 里图片放大两倍、窗口落在图片的上半截");
+    // Poppler 栅格化复核：整张图框都是红的（左上四分之一被拉满）；平移错了会在右上露绿、左下露蓝
+    const ppm = execFileSync("pdftoppm", ["-singlefile", "-r", "72", "-"], {
+      input: pdfBytes,
+      maxBuffer: 4000000,
+    });
+    const [header, width] = ppm.toString("ascii", 0, 40).match(/^P6\s+(\d+)\s+\d+\s+255\s/);
+    const pdfColor = (x, y) => {
+      const offset = header.length + 3 * (Math.round(y) * Number(width) + Math.round(x));
+      return Array.from(ppm.subarray(offset, offset + 3));
+    };
+    for (const [fx, fy] of [
+      [0.8, 0.2],
+      [0.2, 0.8],
+    ]) {
+      const rgb = pdfColor(inserted.x + inserted.width * fx, inserted.y + inserted.height * fy);
+      assert.ok(reddish(rgb), `PDF 里图片只露左上四分之一（${fx}, ${fy} 处是红）：${rgb}`);
+    }
 
     // 撤销一步回到整张图；重做又回来
     await call("undo", { zoom });
@@ -217,8 +236,47 @@ try {
     const replaced = await waitImage((item) => item.crop && near(item.crop.width, 0.5), "换图后裁剪还在");
     assert.ok(replaced.crop, "替换图片不动裁剪");
 
+    // 翻转过的图片：覆盖层与手柄画在镜像过的组里，W 手柄（裁剪区的左边）落在框的右半边；
+    // 往屏幕左边拖它，裁剪区的左边跟着指针往里走（位移按镜像后的局部坐标算，不按文档坐标）
+    await call("selection_set", { ids: [id], zoom });
+    await call("arrange", { action: { kind: "flip", horizontal: true }, zoom });
+    await waitImage((item) => item.flip_h, "水平翻转");
+    await enterCrop();
+    const west = await p.locator('[data-crop-handle="w"]').boundingBox();
+    assert.ok(west.x + west.width / 2 > center.x, "翻转后 W 手柄在框的右半边");
+    const westTo = await at(inserted.x + inserted.width * 0.75, inserted.y + inserted.height * 0.25);
+    await p.mouse.move(west.x + west.width / 2, west.y + west.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(westTo.x, westTo.y, { steps: 8 });
+    await p.mouse.up();
+    const inward = await waitImage(
+      (item) => item.crop && item.crop.x > 0.2 && item.crop.width < 0.35,
+      "翻转后拖 W 手柄：裁剪区的左边往里走、右边不动",
+    );
+    assert.ok(
+      near(inward.crop.x, 0.25, 0.04) &&
+        near(inward.crop.width, 0.25, 0.04) &&
+        near(inward.crop.height, 0.5, 0.04),
+      "裁剪区：左边进到 0.25、宽 0.25：" + JSON.stringify(inward.crop),
+    );
+    // Esc 整段还原
+    await p.keyboard.press("Escape");
+    await p.waitForFunction(() => !document.querySelector("[data-crop-overlay]"));
+    for (let i = 0; i < 40; i++) {
+      const now = await cropOf();
+      if (now && near(now.x, 0) && near(now.width, 0.5)) break;
+      await sleep(100);
+    }
+    const restored = await cropOf();
+    assert.ok(
+      restored && near(restored.x, 0) && near(restored.width, 0.5) && near(restored.height, 0.5),
+      "翻转图片上 Esc 也整段还原：" + JSON.stringify(restored),
+    );
+
     assert.deepEqual(errors, [], "没有页面错误");
-    console.log("crop-image 通过：裁剪模式、手柄、Enter / Esc、画布像素、SVG / PDF 导出、撤销重做、换图保留");
+    console.log(
+      "crop-image 通过：裁剪模式、手柄、Enter / Esc、画布像素、SVG / PDF 导出（Poppler 复核裁剪窗口）、翻转图片上的手柄、撤销重做、换图保留",
+    );
   });
 } finally {
   await browser.close();
