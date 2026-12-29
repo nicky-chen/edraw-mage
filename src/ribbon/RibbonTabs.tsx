@@ -607,6 +607,13 @@ function ViewTab() {
             active={view.background}
             onClick={() => showBackground(actions)}
           />
+          {/* 只读查看：能选择、缩放平移、切页与放映，改文档的按钮都置灰；换文档恢复可写 */}
+          <BigButton
+            icon="eye"
+            label={b("readOnly")}
+            active={!!scene?.read_only}
+            onClick={() => actions.setReadOnly(!scene?.read_only)}
+          />
         </RibbonGroup>
         <RibbonGroup label={g("display")} launcher={{
           label: b("gridSettings.open"),

@@ -113,6 +113,10 @@ pub fn handle_redo_to(state: &mut EngineState, req: HistoryJumpRequest) -> AppRe
 /// 也不报错（与栈空时按一次撤销一致）。收尾与一步的撤销 / 重做相同：回到发生修改的那一页、
 /// 选择集换成最早那一步改动之后还在页上的元素、落库一次。
 fn jump(state: &mut EngineState, req: HistoryJumpRequest, redo: bool) -> AppResult<SceneDto> {
+    // 只读查看模式：多步撤销 / 重做同样不动文档
+    if state.editor.as_ref().is_some_and(|editor| editor.read_only) {
+        return scene_snapshot(state, req.zoom);
+    }
     let modified = {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);

@@ -78,4 +78,13 @@ repair_report?: Array<string>,
 /**
  * 连接线工具与设计菜单回显同一份应用默认值。
  */
-connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, paper_preview?: Bounds, outline?: Array<OutlineRow>, };
+connector_defaults?: DefaultConnectorSettings, date_labels?: Array<string>, gesture_token?: string, scene_key?: string, instances?: Array<SceneInstance>, paper_preview?: Bounds, outline?: Array<OutlineRow>, 
+/**
+ * 页面导航：后退 / 前进栈里还有这一份文档里还在的页（状态栏的后退 / 前进按钮照它置灰）。
+ * 旧场景没有这个字段时按没有算。
+ */
+nav_back: boolean, nav_forward: boolean, 
+/**
+ * 只读查看模式（会话级）：编辑都拦下，只能选择、缩放平移、切页与放映。旧场景按可写算。
+ */
+read_only: boolean, };

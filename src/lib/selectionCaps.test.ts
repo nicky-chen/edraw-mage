@@ -483,3 +483,36 @@ it("批量图片只展示可以单独更换的图像，排除带照片的图形�
   expect(editableImages(selectionCaps(mixed))).toEqual([a,b]);
   expect(editableImages(selectionCaps(sceneOf([a])))).toEqual([]);
 });
+
+describe("只读查看模式下的可用条件", () => {
+  it("选中还在，但改文档的条件全关：排列 / 样式 / 字体 / 剪贴板剪切粘贴", async () => {
+    const { clipboardCaps, pasteCaps, fontCaps } = await import("./selectionCaps");
+    const scene = sceneOf([shape()]);
+    // 可写时全都开着
+    expect(arrangeCaps(selectionCaps(scene)).position).toBe(true);
+    expect(styleCaps(selectionCaps(scene)).fill).toBe(true);
+    expect(clipboardCaps(scene).cut).toBe(true);
+    // 只读是场景上的新标志（真引擎每次快照都是新场景）
+    const readOnlyScene = { ...scene, read_only: true } as typeof scene;
+    const caps = selectionCaps(readOnlyScene);
+    expect(caps.readOnly).toBe(true);
+    expect(caps.count).toBe(1);
+    // 选择集还在（回显照样读得到当前值）
+    expect(caps.focus?.kind).toBe("shape");
+    // 排列 / 样式 / 字体：全关
+    const arrange = arrangeCaps(caps);
+    for (const key of ["position", "group", "flip", "rotate", "align", "alignToSelection", "distribute", "size", "rotation", "makeSame", "lock", "replaceShape"] as const) {
+      expect(arrange[key], key).toBe(false);
+    }
+    const style = styleCaps(caps);
+    expect(style).toEqual({ fill: false, line: false, quickStyle: false, shadow: false });
+    expect(fontCaps(readOnlyScene)).toEqual({ hasSelection: false, canFormat: false, pathLabel: false });
+    // 剪贴板：能复制（只读），不能剪切、不能粘贴
+    expect(clipboardCaps(readOnlyScene).copy).toBe(true);
+    expect(clipboardCaps(readOnlyScene).cut).toBe(false);
+    expect(pasteCaps(readOnlyScene, true)).toEqual({ here: false, paste: false });
+    // 不能派发排列命令
+    expect(canArrange(readOnlyScene, { kind: "nudge", dx: 1, dy: 0, target: null } as never)).toBe(false);
+    expect(canArrange(readOnlyScene, { kind: "replace_shape", shape: "rounded_rectangle", stencil: null })).toBe(false);
+  });
+});

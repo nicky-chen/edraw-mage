@@ -242,6 +242,10 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       // 历史下拉的多步跳转（撤销 / 重做到某一步）
       undoToScene: vi.fn(scene),
       redoToScene: vi.fn(scene),
+      // 页面导航后退 / 前进与只读查看开关
+      navBack: vi.fn(scene),
+      navForward: vi.fn(scene),
+      setReadOnly: vi.fn(scene),
       restoreDocument: vi.fn<typeof RestoreDocument>().mockResolvedValue(null),
       // 多文档：文档列表 / 切到一份 / 收起一份。默认替身是「库里只有当前这一份」的最简情形，
       // 多文档的用例（文件末尾那一块）会换成按引擎语义记账的替身
@@ -5206,6 +5210,7 @@ describe("设置 / 操作指南 / 放映", () => {
       backspace: "Backspace",
       enter: "Enter",
       escape: "Escape",
+      tab: "Tab",
     };
     const nudge: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0],
@@ -5341,6 +5346,26 @@ describe("设置 / 操作指南 / 放映", () => {
           case "fitSelection":
             // jsdom 没有可测视口，缩放和还原在真实浏览器专项中验证。
             expect(unhandled).toBe(false);
+            break;
+          case "navBack":
+            expect(unhandled).toBe(false);
+            expect(mocks.navBack).toHaveBeenLastCalledWith({ zoom: 1 });
+            break;
+          case "navForward":
+            expect(unhandled).toBe(false);
+            expect(mocks.navForward).toHaveBeenLastCalledWith({ zoom: 1 });
+            break;
+          case "cycleShape":
+            // 单个矩形在自己的符号分类（基本形状：rectangle / rounded_rectangle / cylinder）里轮换
+            expect(unhandled).toBe(false);
+            expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
+              action: {
+                kind: "replace_shape",
+                shape: combo.includes("shift") ? "cylinder" : "rounded_rectangle",
+                stencil: null,
+              },
+              zoom: 1,
+            });
             break;
           case "deselect":
             expect(mocks.setSelection).toHaveBeenLastCalledWith({ ids: [], zoom: 1 });

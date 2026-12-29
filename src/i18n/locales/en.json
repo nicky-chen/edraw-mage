@@ -698,7 +698,8 @@
     "viewScrollBack": "Scroll view tools left",
     "viewScrollNext": "Scroll view tools right",
     "csvDiagram": "CSV to diagram",
-    "tooltip": "Hover tip…"
+    "tooltip": "Hover tip…",
+    "readOnly": "Read-only view"
   },
   "branchPattern": {
     "brace": "Brace map",
@@ -1109,7 +1110,10 @@
       "print": "Print",
       "quickSearch": "Search commands",
       "neighbor": "Select the nearest element in that direction",
-      "addNeighbor": "Add a connected shape in that direction"
+      "addNeighbor": "Add a connected shape in that direction",
+      "navBack": "Page back",
+      "navForward": "Page forward",
+      "cycleShape": "Switch to the next shape in its category"
     },
     "option": {
       "dashSolid": "Solid",
@@ -1225,7 +1229,12 @@
     "shapeId": "Shape ID",
     "focusShort": "Focus",
     "customZoom": "Custom zoom",
-    "zoomRange": "Enter a whole number from {{min}}% to {{max}}%"
+    "zoomRange": "Enter a whole number from {{min}}% to {{max}}%",
+    "navBack": "Back",
+    "navForward": "Forward",
+    "readOnly": "Read-only",
+    "readOnlyOn": "Read-only view",
+    "readOnlyOff": "Leave read-only view"
   },
   "start": {
     "settingsShortcut": "Home settings",
@@ -3917,5 +3926,9 @@
     "waiting": "Pick the columns to see a preview.",
     "failed": "Layout failed: the bridge is not running or the engine is busy.",
     "insert": "Insert"
+  },
+  "readOnly": {
+    "banner": "Read-only view",
+    "exit": "Exit"
   }
 }

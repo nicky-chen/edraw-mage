@@ -356,6 +356,7 @@ describe("设计基线 · 海拔", () => {
       "src/editor/ErrorBanner.tsx": /^shadow-lg$/,
       "src/editor/RepairBanner.tsx": /^shadow-lg$/, // 宽松恢复提示：同错误提示一类的悬浮横幅
       "src/editor/UndoHintBar.tsx": /^shadow-lg$/, // 删除 / 剪切后的撤销提示条：同上
+      "src/editor/EditorView.tsx": /^shadow-lg$/, // 只读查看的顶部横幅：同上
       "src/editor/HoverCard.tsx": /^shadow-lg$/, // 悬停提示卡片（与符号预览卡同一海拔）
       "src/ribbon/RibbonMenu.tsx": /^shadow-md$/,
       "src/ribbon/Ribbon.tsx": /^shadow-md$/, // 折叠后临时展开的浮层

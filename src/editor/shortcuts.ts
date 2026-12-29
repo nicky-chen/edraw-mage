@@ -39,6 +39,9 @@ export const SHORTCUTS = {
   fitSelection: { key: "2", shift: true },
   /** 专注模式。 */
   focusMode: { key: "f", mod: true, ctrl: true },
+  /** 页面导航：后退 / 前进一页（跨页跳转）。⌘[ / ⌘] 已归「下移 / 上移一层」，这一对用 ⌥ 补位。 */
+  navBack: { key: "ArrowLeft", mod: true, alt: true },
+  navForward: { key: "ArrowRight", mod: true, alt: true },
 } as const satisfies Record<string, ShortcutSpec>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

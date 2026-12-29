@@ -10,7 +10,7 @@ use crate::commands::scene_snapshot;
 use crate::database::SOURCE_BLANK;
 use crate::engine::dto::{
     DocCloseRequest, DocCloseResult, DocOpenRequest, DocOpenResult, DocumentMeta, NewDocRequest,
-    PagePreview, SceneDto, SceneInstance, SceneRequest,
+    PagePreview, ReadOnlyRequest, SceneDto, SceneInstance, SceneRequest,
 };
 use crate::engine::model::Document;
 use crate::engine::render::render_page;
@@ -222,6 +222,27 @@ pub fn pages_render(
     let guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_pages_render(&guard, printing.unwrap_or_default())
 }
+/// 只读查看模式（会话级）：打开时把悬着的手势收尾落定，再改标志；关掉就恢复可写。
+/// 换文档会重建编辑器（`read_only` 回到可写），所以它是「这一次查看」的状态，不是文档属性。
+pub fn handle_set_read_only(state: &mut EngineState, req: ReadOnlyRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    {
+        let editor = state
+            .editor
+            .as_mut()
+            .ok_or_else(|| AppError::NotFound("尚未打开文档".into()))?;
+        crate::commands::edit::abandon_gesture(editor);
+        editor.read_only = req.on;
+    }
+    scene_snapshot(state, zoom)
+}
+
+#[tauri::command]
+pub fn set_read_only(state: State<'_, SharedState>, req: ReadOnlyRequest) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_set_read_only(&mut guard, req)
+}
+
 /// 启动恢复：读回标签条上最后打开的那一份文档并打开它（修改都已自动落库，没有单独的「草稿」）。
 /// 没有开着的文档返回 `None`；恢复失败不该挡住启动，前端照常进首页。
 pub fn handle_doc_restore(state: &mut EngineState) -> AppResult<Option<SceneDto>> {
@@ -923,5 +944,312 @@ mod tests {
         assert_eq!(scene.items.len(), 1);
         assert!(scene.selection.is_some());
         assert_eq!(scene.selection.unwrap().ids.len(), 1);
+    }
+
+    // ---- 第 5 批：页面导航栈与只读查看模式 ----
+
+    use crate::commands::arrange::{
+        handle_arrange, handle_nav_back, handle_nav_forward, handle_page,
+    };
+    use crate::commands::edit::{
+        handle_element_delete, handle_gesture_begin, handle_gesture_end, handle_gesture_update,
+        handle_selection_set, handle_undo,
+    };
+    use crate::engine::dto::{
+        ArrangeRequest, DeleteRequest, GestureBeginRequest, GestureKind, GesturePoint,
+        SelectionSetRequest, TextCommitRequest,
+    };
+
+    fn page_cmd(state: &mut EngineState, action: PageAction) -> SceneDto {
+        handle_page(state, PageRequest { action, zoom: 1.0 }).expect("页面操作")
+    }
+    fn nav_back(state: &mut EngineState) -> SceneDto {
+        handle_nav_back(state, SceneRequest { zoom: 1.0 }).expect("后退")
+    }
+    fn nav_forward(state: &mut EngineState) -> SceneDto {
+        handle_nav_forward(state, SceneRequest { zoom: 1.0 }).expect("前进")
+    }
+    fn active_page(state: &EngineState) -> usize {
+        state.editor.as_ref().unwrap().doc.active_page
+    }
+    fn page_id(state: &EngineState, index: usize) -> String {
+        state.editor.as_ref().unwrap().doc.pages[index].id.clone()
+    }
+    fn read_only(state: &mut EngineState, on: bool) -> SceneDto {
+        handle_set_read_only(state, ReadOnlyRequest { on, zoom: 1.0 }).expect("只读开关")
+    }
+
+    #[test]
+    fn switching_pages_pushes_the_nav_stack_and_back_forward_walk_it_without_history() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 加两页（每次加页都切到新页）：p0 → p1 → p2
+        page_cmd(&mut state, PageAction::Add);
+        let mut scene = page_cmd(&mut state, PageAction::Add);
+        let p1 = page_id(&state, 1);
+        let p2 = page_id(&state, 2);
+        assert_eq!(active_page(&state), 2);
+        assert!(scene.nav_back, "加过页就能后退");
+        assert!(!scene.nav_forward, "还没退过不能前进");
+        // 切回第一页：后退栈里又多一页（p2）
+        scene = page_cmd(&mut state, PageAction::Switch { index: 0 });
+        assert_eq!(active_page(&state), 0);
+        assert!(scene.nav_back && !scene.nav_forward);
+        let undo_before = state.editor.as_ref().unwrap().history.summary().undo.len();
+        // 后退两次：p0 → p2 → p1
+        let scene = nav_back(&mut state);
+        assert_eq!(page_id(&state, active_page(&state)), p2);
+        assert!(scene.nav_forward, "退过之后能前进");
+        let scene = nav_back(&mut state);
+        assert_eq!(page_id(&state, active_page(&state)), p1);
+        assert!(scene.nav_back, "还有 p0 可退");
+        // 前进一次回 p2；再后退一次还是 p1
+        nav_forward(&mut state);
+        assert_eq!(page_id(&state, active_page(&state)), p2);
+        nav_back(&mut state);
+        assert_eq!(page_id(&state, active_page(&state)), p1);
+        // 导航不动撤销栈
+        assert_eq!(
+            state.editor.as_ref().unwrap().history.summary().undo.len(),
+            undo_before
+        );
+        // 在 p1 上换页（切到 p0）：前进栈作废
+        page_cmd(&mut state, PageAction::Switch { index: 0 });
+        let scene = nav_forward(&mut state);
+        assert!(!scene.nav_forward, "换过页之后前进栈作废");
+        assert_eq!(active_page(&state), 0, "没有前进可走就不动");
+        // 退到头了再退：无事发生
+        let scene = {
+            for _ in 0..10 {
+                nav_back(&mut state);
+            }
+            nav_back(&mut state)
+        };
+        assert!(!scene.nav_back);
+        // 导航栈不进撤销栈：历史条数始终没变
+        assert_eq!(
+            state.editor.as_ref().unwrap().history.summary().undo.len(),
+            undo_before
+        );
+    }
+
+    #[test]
+    fn nav_skips_deleted_pages_and_is_capped() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        page_cmd(&mut state, PageAction::Add);
+        page_cmd(&mut state, PageAction::Add);
+        let p1 = page_id(&state, 1);
+        page_cmd(&mut state, PageAction::Switch { index: 0 });
+        // 删掉 p2（当前停在 p0，没换页）：后退栈里的 p2 已经不在了
+        page_cmd(&mut state, PageAction::Delete { index: 2 });
+        assert_eq!(state.editor.as_ref().unwrap().doc.pages.len(), 2);
+        let scene = nav_back(&mut state);
+        assert_eq!(
+            page_id(&state, active_page(&state)),
+            p1,
+            "直接跳过删掉的 p2"
+        );
+        assert!(scene.nav_forward, "退过之后有前进（p0）");
+        // 栈上限：一路 push 只留最近 50 条
+        {
+            let editor = state.editor.as_mut().unwrap();
+            for n in 0..60 {
+                editor.nav.push(&format!("gone{n}"));
+            }
+            assert_eq!(editor.nav.back.len(), crate::store::NAV_LIMIT);
+            assert!(
+                !editor.nav.can_back(&editor.doc),
+                "栈里都是不存在的页：退不了"
+            );
+        }
+        // 栈里都是不存在的页：一路跳过，什么也不动（push 也把前进栈清空了）
+        let scene = nav_back(&mut state);
+        assert!(!scene.nav_back, "跳过不存在的页之后不能再退");
+        assert!(!scene.nav_forward);
+        assert_eq!(active_page(&state), 1, "哪也没去");
+    }
+
+    #[test]
+    fn read_only_blocks_every_edit_but_keeps_selection_marquee_and_page_switch() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        page_cmd(&mut state, PageAction::Add);
+        page_cmd(&mut state, PageAction::Switch { index: 0 });
+        let scene = insert_rectangle(&mut state, 100.0, 100.0);
+        let id = scene.selection.unwrap().ids[0].clone();
+        let before = state.editor.as_ref().unwrap().doc.clone();
+        let undo_before = state.editor.as_ref().unwrap().history.summary().undo.len();
+
+        let scene = read_only(&mut state, true);
+        assert!(scene.read_only);
+        assert!(read_only(&mut state, true).read_only, "重复打开不报错");
+
+        // 1）排列微调、删除、插入、文字提交、撤销：全都不动文档
+        let scene = handle_arrange(
+            &mut state,
+            ArrangeRequest {
+                action: crate::engine::dto::ArrangeAction::Nudge {
+                    dx: 25.0,
+                    dy: 0.0,
+                    target: None,
+                },
+                zoom: 1.0,
+                transform_target: None,
+            },
+        )
+        .expect("排列");
+        assert_eq!(scene.items[0].x, 100.0, "只读下微调不动");
+        let scene = handle_element_delete(&mut state, DeleteRequest { zoom: 1.0 }).expect("删除");
+        assert_eq!(scene.items.len(), 1, "只读下删不掉");
+        let scene = insert_rectangle(&mut state, 300.0, 300.0);
+        assert_eq!(scene.items.len(), 1, "只读下插不进");
+        crate::commands::style::handle_text_commit(
+            &mut state,
+            TextCommitRequest {
+                id: id.clone(),
+                content: "改字".into(),
+                zoom: 1.0,
+            },
+        )
+        .expect("文字提交");
+        let scene = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(
+            scene.history.as_ref().unwrap().undo.len(),
+            undo_before,
+            "只读下撤销不动"
+        );
+        assert_eq!(scene.items.len(), 1);
+
+        // 2）起不了改图的手势：移动被拒，后续帧与松手都无事
+        let scene = handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Move { target: None },
+                x: 120.0,
+                y: 120.0,
+                zoom: 1.0,
+                copy: None,
+            },
+        )
+        .expect("移动手势");
+        assert!(scene.gesture_token.is_none(), "只读下移动手势不起");
+        let scene = handle_gesture_end(
+            &mut state,
+            GesturePoint {
+                x: 200.0,
+                y: 200.0,
+                zoom: 1.0,
+                shift: false,
+                alt: None,
+                snap: None,
+                hide_ruler_guides: None,
+            },
+        )
+        .expect("松手");
+        assert_eq!(scene.items[0].x, 100.0);
+        // 3）框选照常：起手势、出框、松手选中
+        let scene = handle_gesture_begin(
+            &mut state,
+            GestureBeginRequest {
+                kind: GestureKind::Marquee {
+                    nested: None,
+                    contains: None,
+                },
+                x: 50.0,
+                y: 50.0,
+                zoom: 1.0,
+                copy: None,
+            },
+        )
+        .expect("框选手势");
+        assert!(scene.gesture_token.is_some(), "只读下框选照常");
+        let point = GesturePoint {
+            x: 260.0,
+            y: 260.0,
+            zoom: 1.0,
+            shift: false,
+            alt: None,
+            snap: None,
+            hide_ruler_guides: None,
+        };
+        let scene = handle_gesture_update(&mut state, point.clone()).expect("框选帧");
+        assert!(scene.marquee.is_some(), "框选矩形画着");
+        let scene = handle_gesture_end(&mut state, point).expect("框选松手");
+        assert_eq!(
+            scene.selection.as_ref().unwrap().ids,
+            vec![id.clone()],
+            "框选零头选中了那个矩形"
+        );
+        // 4）显式选择照常
+        let scene = handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![id.clone()],
+                zoom: 1.0,
+                nested: None,
+            },
+        )
+        .expect("选中");
+        assert_eq!(scene.selection.unwrap().ids, vec![id.clone()]);
+        // 5）切页照常
+        page_cmd(&mut state, PageAction::Switch { index: 1 });
+        assert_eq!(active_page(&state), 1);
+        // 整段只读下来文档内容一点没变（页面切换不算内容）
+        let after = state.editor.as_ref().unwrap().doc.clone();
+        assert_eq!(after.pages[0], before.pages[0], "第一页内容原封不动");
+
+        // 6）关掉只读：恢复可写（切页会把不在当前页的选择集收掉，先重新选中）
+        let scene = read_only(&mut state, false);
+        assert!(!scene.read_only);
+        page_cmd(&mut state, PageAction::Switch { index: 0 });
+        handle_selection_set(
+            &mut state,
+            SelectionSetRequest {
+                ids: vec![id.clone()],
+                zoom: 1.0,
+                nested: None,
+            },
+        )
+        .expect("选中");
+        handle_arrange(
+            &mut state,
+            ArrangeRequest {
+                action: crate::engine::dto::ArrangeAction::Nudge {
+                    dx: 25.0,
+                    dy: 0.0,
+                    target: None,
+                },
+                zoom: 1.0,
+                transform_target: None,
+            },
+        )
+        .expect("排列");
+        assert_eq!(
+            state.editor.as_ref().unwrap().doc.pages[0].elements[0]
+                .base()
+                .x,
+            125.0
+        );
+    }
+
+    #[test]
+    fn opening_a_different_document_clears_read_only_and_nav() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        page_cmd(&mut state, PageAction::Add);
+        assert!(state
+            .editor
+            .as_ref()
+            .unwrap()
+            .nav
+            .can_back(&state.editor.as_ref().unwrap().doc));
+        read_only(&mut state, true);
+        assert!(state.editor.as_ref().unwrap().read_only);
+        // 新文档占住编辑器：会话状态重置（恢复可写、导航栈清空）
+        let scene = handle_doc_new(&mut state, NewDocRequest::default()).expect("再建");
+        assert!(!scene.read_only);
+        assert!(!scene.nav_back);
+        assert!(!scene.nav_forward);
     }
 }

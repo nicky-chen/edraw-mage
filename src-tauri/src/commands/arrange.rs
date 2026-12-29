@@ -1854,7 +1854,86 @@ fn transfer_pages(
     Ok(())
 }
 
+/// 页面命令（加页 / 切页 / 重命名 / 删除 / 复制 / 移动 / 尺寸 / 背景 / 装饰 / 传入）。
+/// 凡换过当前页（切页、加页、复制页、删当前页、传入页……），换之前那一页记进导航栈——状态栏的
+/// 后退能退回来；`nav_back` / `nav_forward` 自己切页时不经过这里，不再压栈。
 pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<SceneDto> {
+    let before = state
+        .editor
+        .as_ref()
+        .and_then(|editor| editor.doc.pages.get(editor.doc.active_page))
+        .map(|page| page.id.clone());
+    let mut scene = handle_page_inner(state, req)?;
+    if let (Some(before), Some(editor)) = (before, state.editor.as_mut()) {
+        let now = editor
+            .doc
+            .pages
+            .get(editor.doc.active_page)
+            .map(|page| page.id.clone());
+        if now.is_some() && now.as_deref() != Some(before.as_str()) {
+            editor.nav.push(&before);
+            // 场景是压栈之前拍的快照：导航的可用状态要按压栈之后补上
+            scene.nav_back = editor.nav.can_back(&editor.doc);
+            scene.nav_forward = editor.nav.can_forward(&editor.doc);
+        }
+    }
+    Ok(scene)
+}
+
+/// 页面导航：后退（`back` 为真）或前进一页。按页面 id 认；已经删掉的页跳过。
+/// 自己切页不压栈（反向压进另一条栈）。切到哪里就停在那里、落库记一下上次所在页。
+pub fn handle_nav(state: &mut EngineState, back: bool, req: SceneRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    let editor = editor_of_mut(state)?;
+    abandon_gesture(editor);
+    let Some(current) = editor
+        .doc
+        .pages
+        .get(editor.doc.active_page)
+        .map(|page| page.id.clone())
+    else {
+        return scene_snapshot(state, zoom);
+    };
+    let mut target = None;
+    {
+        let stack = if back {
+            &mut editor.nav.back
+        } else {
+            &mut editor.nav.forward
+        };
+        while let Some(id) = stack.pop() {
+            if id == current {
+                continue;
+            }
+            if let Some(index) = editor.doc.pages.iter().position(|page| page.id == id) {
+                target = Some(index);
+                break;
+            }
+        }
+    }
+    if let Some(index) = target {
+        if back {
+            editor.nav.forward.push(current);
+        } else {
+            editor.nav.back.push(current);
+        }
+        editor.doc.active_page = index;
+        after_structural_change(editor);
+        let id = editor.doc.id.clone();
+        state.db.remember_page(&id, index)?;
+    }
+    scene_snapshot(state, zoom)
+}
+
+pub fn handle_nav_back(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
+    handle_nav(state, true, req)
+}
+
+pub fn handle_nav_forward(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
+    handle_nav(state, false, req)
+}
+
+fn handle_page_inner(state: &mut EngineState, req: PageRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
     let page_defaults = state.settings.page.clone();
     {
@@ -2525,6 +2604,8 @@ scene_command!(
 scene_command!(arrange, handle_arrange, ArrangeRequest);
 scene_command!(clipboard, handle_clipboard, ClipboardRequest);
 scene_command!(page, handle_page, PageRequest);
+scene_command!(nav_back, handle_nav_back, SceneRequest);
+scene_command!(nav_forward, handle_nav_forward, SceneRequest);
 scene_command!(
     connector_insert,
     handle_connector_insert,

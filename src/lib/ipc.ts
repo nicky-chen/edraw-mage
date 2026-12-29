@@ -73,6 +73,7 @@ import type { OutlineParseResult } from "@/lib/types/bindings/OutlineParseResult
 import type { OutlineTextRequest } from "@/lib/types/bindings/OutlineTextRequest";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
+import type { ReadOnlyRequest } from "@/lib/types/bindings/ReadOnlyRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
 import type { SavedThemeRequest } from "@/lib/types/bindings/SavedThemeRequest";
 import type { SavedTheme } from "@/lib/types/bindings/SavedTheme";
@@ -381,6 +382,19 @@ export function commitElementText(req: TextCommitRequest): Promise<SceneDto> {
 /** 页面操作：加页 / 切换 / 重命名 / 删除 / 复制 / 移动。 */
 export function pageAction(req: PageRequest): Promise<SceneDto> {
   return call<SceneDto>("page", { req });
+}
+
+/** 页面导航：后退 / 前进一页（跨页跳转的后退栈；已删掉的页跳过）。 */
+export function navBack(req: SceneRequest): Promise<SceneDto> {
+  return call<SceneDto>("nav_back", { req });
+}
+export function navForward(req: SceneRequest): Promise<SceneDto> {
+  return call<SceneDto>("nav_forward", { req });
+}
+
+/** 只读查看模式开关（会话级）：开着时改文档的命令一律空变更。 */
+export function setReadOnly(req: ReadOnlyRequest): Promise<SceneDto> {
+  return call<SceneDto>("set_read_only", { req });
 }
 
 /** 格式刷：把 `source` 的样式套到 `targets`。 */

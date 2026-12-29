@@ -266,6 +266,7 @@
     "slideshowCustom": "自定义幻灯片",
     "normalView": "普通视图",
     "backgroundView": "背景视图",
+    "readOnly": "只读查看",
     "showRuler": "标尺",
     "pageBreak": "分页符",
     "guides": "参考线",
@@ -1109,7 +1110,10 @@
       "fitContent": "适应全部内容",
       "fitSelection": "放大到选区",
       "print": "打印",
-      "quickSearch": "搜索命令"
+      "quickSearch": "搜索命令",
+      "navBack": "页面后退",
+      "navForward": "页面前进",
+      "cycleShape": "换成同类的下一个形状"
     },
     "option": {
       "dashSolid": "实线",
@@ -1221,6 +1225,11 @@
     "quickShapes": "快速形状",
     "focusOn": "进入专注模式",
     "focusOff": "退出专注模式",
+    "navBack": "后退",
+    "navForward": "前进",
+    "readOnly": "只读",
+    "readOnlyOn": "只读查看",
+    "readOnlyOff": "退出只读查看",
     "customZoom": "自定义缩放",
     "zoomRange": "请输入 {{min}}% 至 {{max}}% 之间的整数",
     "zoomMenu": "缩放菜单",
@@ -3917,5 +3926,9 @@
     "waiting": "选好列就有预览。",
     "failed": "排版失败：联调桥没起或引擎正忙。",
     "insert": "插入"
+  },
+  "readOnly": {
+    "banner": "只读查看中",
+    "exit": "退出"
   }
 }

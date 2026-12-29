@@ -96,6 +96,9 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "text_style_set",
     "text_commit",
     "page",
+    "nav_back",
+    "nav_forward",
+    "set_read_only",
     "glue_points_get",
     "doc_restore",
     "doc_list",
@@ -274,6 +277,10 @@ fn commit_change_record(
     kind: Option<HistoryKind>,
     preserve_selection: bool,
 ) -> AppResult<()> {
+    // 只读查看模式：一律空变更，不入栈、不落库
+    if editor.read_only {
+        return Ok(());
+    }
     edit::abandon_gesture(editor);
     if change.is_empty() {
         return Ok(());
@@ -393,6 +400,10 @@ pub(crate) fn commit_change_with_theme(
     mut change: ChangeSet,
     theme: crate::engine::history::ThemeChange,
 ) -> AppResult<()> {
+    // 只读查看模式：套主题也拦下
+    if editor.read_only {
+        return Ok(());
+    }
     edit::abandon_gesture(editor);
     if !(change.is_empty() || change.is_noop()) {
         crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
@@ -665,6 +676,9 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         // 打开时的恢复记录：界面提示一次，第一次修改之后就清掉
         repair_report: (!editor.doc.repair_notes.is_empty())
             .then(|| editor.doc.repair_notes.clone()),
+        nav_back: editor.nav.can_back(&editor.doc),
+        nav_forward: editor.nav.can_forward(&editor.doc),
+        read_only: editor.read_only,
     })
 }
 

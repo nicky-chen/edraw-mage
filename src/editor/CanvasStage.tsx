@@ -2659,6 +2659,8 @@ export function CanvasStage({
       return;
     }
     if (!scene || editing || tool !== "select") return;
+    // 只读查看模式：双击不进文字编辑、也不放文本框
+    if (scene.read_only) return;
     // 刚用绘图 / 文本工具画过：紧跟着的双击是那一下点快了，不再放文本框 / 进文字编辑
     if (Date.now() - placedAt.current < AFTER_PLACE_DBLCLICK_MS) return;
     const target = pressTarget.current;

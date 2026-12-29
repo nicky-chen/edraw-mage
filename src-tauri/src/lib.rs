@@ -43,6 +43,9 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::arrange::connected_shape_insert,
         commands::arrange::connector_insert,
         commands::arrange::page,
+        commands::arrange::nav_back,
+        commands::arrange::nav_forward,
+        commands::doc::set_read_only,
         commands::arrange::selection_all,
         commands::edit::element_insert,
         commands::edit::selection_set,
@@ -497,6 +500,14 @@ mod tests {
             (
                 "page",
                 json!({ "req": { "action": { "kind": "switch", "index": 0 }, "zoom": 1.0 } }),
+            ),
+            // 页面导航前进 / 后退：没有导航栈时无事发生（只验证命令可达）
+            ("nav_back", json!({ "req": { "zoom": 1.0 } })),
+            ("nav_forward", json!({ "req": { "zoom": 1.0 } })),
+            // 只读查看开关：样例里关着（不影响后面的命令）
+            (
+                "set_read_only",
+                json!({ "req": { "on": false, "zoom": 1.0 } }),
             ),
             (
                 "style_copy",

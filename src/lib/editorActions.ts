@@ -472,6 +472,11 @@ export interface EditorActions {
   openCsvDiagram: () => void;
   /** 进入图片的裁剪模式（非破坏裁剪：拖手柄改裁剪区，Enter 应用、Esc 还原）。 */
   cropImage: (id: string) => void;
+  /** 页面导航：后退 / 前进到上一页 / 下一页（跨页跳转，含页面链接）。 */
+  navBack: () => void;
+  navForward: () => void;
+  /** 只读查看模式：开着时只能选择、缩放平移、切页与放映；换文档恢复可写。 */
+  setReadOnly: (on: boolean) => void;
 }
 
 const noop = () => undefined;
@@ -637,6 +642,9 @@ const EMPTY_ACTIONS: EditorActions = {
   openTooltipDialog: noop,
   openCsvDiagram: noop,
   cropImage: noop,
+  navBack: noop,
+  navForward: noop,
+  setReadOnly: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

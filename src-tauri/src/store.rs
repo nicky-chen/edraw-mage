@@ -36,6 +36,11 @@ pub struct Editor {
     /// 正在裁剪的图片（裁剪模式从第一次拖手柄开始、到 `image_crop` 收尾）：两次拖动之间没有
     /// 进行中的手势，但历史里的快照还开着——整段会话落成一步撤销。
     pub crop_session: Option<String>,
+    /// 页面导航的后退 / 前进栈：跨页跳转用，不进撤销栈。
+    pub nav: NavHistory,
+    /// 只读查看模式（会话级）：改文档的命令一律空变更；选项、缩放平移、切页与放映照常。
+    /// 换文档会重建编辑器，即恢复可写。
+    pub read_only: bool,
     /// 吸附命中的参考线（手势帧里更新，手势结束清空）。
     pub guides: Vec<GuideLine>,
     /// 连接线手势当前的吸附目标元素的胶点（手势帧里更新，手势结束清空）。
@@ -75,6 +80,8 @@ impl Editor {
             render_plan: None,
             gesture_before: None,
             crop_session: None,
+            nav: NavHistory::default(),
+            read_only: false,
             guides: Vec::new(),
             snap_glue: Vec::new(),
             slideshows: Vec::new(),
@@ -92,6 +99,44 @@ impl Editor {
     pub fn with_history_limit(mut self, limit: usize) -> Self {
         self.history.set_limit(limit);
         self
+    }
+}
+
+/// 跨页导航的后退 / 前进栈（页面 id）：切页（含点页面链接）把换之前的那一页压进 `back`，
+/// `nav_back` / `nav_forward` 自己切页不压栈。会话级（换文档重建编辑器）、不进撤销栈、不落库。
+#[derive(Debug, Default, Clone)]
+pub struct NavHistory {
+    pub back: Vec<String>,
+    pub forward: Vec<String>,
+}
+
+/// 导航栈最多记这么多页：更早的丢掉。
+pub const NAV_LIMIT: usize = 50;
+
+impl NavHistory {
+    /// 换到新页：换之前那一页进后退栈，前进栈作废。
+    pub fn push(&mut self, from: &str) {
+        if self.back.last().is_some_and(|last| last == from) {
+            return;
+        }
+        self.back.push(from.to_string());
+        if self.back.len() > NAV_LIMIT {
+            self.back.remove(0);
+        }
+        self.forward.clear();
+    }
+
+    /// 栈里还有没被删掉的页吗（`nav_back` / `nav_forward` 会跳过已经删掉的页）。
+    fn reachable(stack: &[String], pages: &[crate::engine::model::Page]) -> bool {
+        stack
+            .iter()
+            .any(|id| pages.iter().any(|page| page.id == *id))
+    }
+    pub fn can_back(&self, doc: &crate::engine::model::Document) -> bool {
+        Self::reachable(&self.back, &doc.pages)
+    }
+    pub fn can_forward(&self, doc: &crate::engine::model::Document) -> bool {
+        Self::reachable(&self.forward, &doc.pages)
     }
 }
 

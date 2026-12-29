@@ -4,6 +4,7 @@ import { useMacMenu } from "./useMacMenu";
 import { TableInsertDialog } from "@/ribbon/TablePicker";
 import { ZoomDialog } from "./ZoomDialog";
 import { rememberTemplate } from "@/lib/templateLists";
+import { cycleShape } from "@/lib/shapeCycle";
 import type { LinkClick } from "@/lib/types/bindings/LinkClick";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
@@ -193,7 +194,7 @@ import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
 import { sceneItem, sceneShapeCount } from "@/lib/sceneItems";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
-import { clipboardAction as clipboardRequest, imageCrop, qrcodeEncode, styleDefaultSet } from "@/lib/ipc";
+import { clipboardAction as clipboardRequest, imageCrop, navBack as navBackRequest, navForward as navForwardRequest, qrcodeEncode, setReadOnly as setReadOnlyRequest, styleDefaultSet } from "@/lib/ipc";
 
 import { deferredDialog } from "./deferredDialog";
 
@@ -842,6 +843,30 @@ export function EditorView({
     const timer = window.setTimeout(() => void finishCrop(true), 0);
     return () => window.clearTimeout(timer);
   }, [cropId, cropActive, finishCrop]);
+  // ---- 页面导航（跨页跳转的后退 / 前进）与只读查看模式 ----
+  /** 后退 / 前进一页：引擎的导航栈自己切页（不压栈），回来只重读场景。 */
+  const navTo = useCallback(async (back: boolean) => {
+    try {
+      await (back ? navBackRequest({ zoom }) : navForwardRequest({ zoom }));
+      await session.loadScene(zoom);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error));
+    }
+  }, [session, zoom]);
+  /** 只读查看开关：打开时先收掉悬着的编辑现场（文字编辑 / 裁剪模式 / 格式刷）。 */
+  const changeReadOnly = useCallback(async (on: boolean) => {
+    if (on) {
+      endEditing(null);
+      setCropId(null);
+      setFormatBrush(null);
+    }
+    try {
+      await setReadOnlyRequest({ on, zoom });
+      await session.loadScene(zoom);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error));
+    }
+  }, [endEditing, session, zoom]);
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
   // 回车 / F2 进入文字编辑（输入框里不拦截）；排列类快捷键（层级、锁定、旋转、对齐 / 等间距、翻转）
   // 要选中了元素才响应
@@ -882,6 +907,16 @@ export function EditorView({
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const mac = isMacPlatform();
+      // ⌘⌥← / ⌘⌥→（其他平台 Ctrl+Alt+← / →）：跨页跳转的后退 / 前进——⌘[ / ⌘] 已经是
+      // 「下移 / 上移一层」，Alt + 方向键是接图形，这一对用 ⌘ / Ctrl + Alt + 方向键
+      if (!event.defaultPrevented && !event.isComposing && !session.inGesture() && mod && event.altKey) {
+        const back = matchesEditorShortcut(event, "navBack", mac);
+        if (back || matchesEditorShortcut(event, "navForward", mac)) {
+          event.preventDefault();
+          if (!event.repeat) void navTo(back);
+          return;
+        }
+      }
       if (!event.defaultPrevented && !event.altKey && !event.isComposing && !session.inGesture()
           && !(target instanceof Element && target.closest("select,[role=listbox],[role=menu]"))) {
         if (matchesEditorShortcut(event, "print", mac)) {
@@ -919,6 +954,13 @@ export function EditorView({
           : null;
       const currentItem = editTarget && session.scene ? sceneItem(session.scene.items, editTarget) : undefined;
       const editKind = currentItem?.kind;
+      // Tab / Shift + Tab：单个图形在自己的符号分类里轮换（同分类内置形状或同一个符号包）；
+      // 输入框 / 文字编辑框 / 放映 / 大纲面板里（不在画布上）不接管，Tab 照常走焦点
+      const tabChoice = event.key === "Tab" && !mod && !event.altKey && !event.isComposing && !editingId &&
+        tool === "select" && editTarget && currentItem?.kind === "shape" &&
+        (!(target instanceof Element) || target === document.body || target.closest("[data-canvas-viewport]"))
+          ? cycleShape(currentItem, session.symbols, event.shiftKey)
+          : null;
       const branch = branchShortcut(workspace?.category,event.key,event.shiftKey);
       if (branch && editTarget && editKind==="shape" && tool==="select" && !session.inGesture()
         && !mod && !event.altKey && !event.isComposing && !event.defaultPrevented
@@ -927,6 +969,9 @@ export function EditorView({
         event.preventDefault();
         if((branch==="sibling"||branch==="before")&&!session.scene?.selection?.structure?.parent) return;
         if(!event.repeat)void addBranch(editTarget,branch);
+      } else if (tabChoice && canArrange(session.scene, { kind: "replace_shape", ...tabChoice })) {
+        event.preventDefault();
+        if (!event.repeat) arrange({ kind: "replace_shape", shape: tabChoice.shape, stencil: tabChoice.stencil });
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         if (session.scene?.selection?.can_remove !== false) void session.remove(zoom);
@@ -1039,6 +1084,7 @@ export function EditorView({
       } else if (
         !mod && !event.altKey && !event.isComposing && event.key.length === 1 && event.key !== " " &&
         editTarget && tool === "select" && currentItem && canEditText(currentItem) &&
+        !session.scene?.read_only &&
         (!(target instanceof Element) || target === document.body || target.closest("[data-canvas-viewport]"))
       ) {
         // 打字即编辑：唯一选中一个带文字的元素、画布有焦点，直接敲字就进编辑——敲的那一下替换原文
@@ -1051,7 +1097,8 @@ export function EditorView({
       } else if (
         (event.key === "Enter" || event.key === "F2") &&
         !mod &&
-        editTarget
+        editTarget &&
+        !session.scene?.read_only
       ) {
         // 回车落在按钮 / 链接等控件上是「激活它」，不抢；F2 没有默认动作，哪里按都算。
         // 默认动作一并拦下：这一下回车不能被刚聚焦的输入框当成换行
@@ -1116,6 +1163,8 @@ export function EditorView({
     attachmentId,
     cropId,
     finishCrop,
+    navTo,
+    editingId,
     setTool,
     focusMode,
     frameView,
@@ -2029,6 +2078,9 @@ export function EditorView({
     openTooltipDialog: () => setTooltipDialogOpen(true),
     openCsvDiagram: () => setCsvOpen(true),
     cropImage: startCrop,
+    navBack: () => void navTo(true),
+    navForward: () => void navTo(false),
+    setReadOnly: (on) => void changeReadOnly(on),
     openSmartShape: () => setSmartOpen(true),
     frameView,
     canRestoreView,
@@ -2254,6 +2306,20 @@ export function EditorView({
         item={selectionCount === 1 ? selectionFocus ?? undefined : undefined}
       />
       <UndoHintBar hint={undoHint} onUndo={() => void session.undo(zoom)} />
+      {scene.read_only && (
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center">
+          <div
+            role="status"
+            data-read-only-bar=""
+            className="pointer-events-auto flex items-center gap-3 rounded-md border border-border bg-background px-3 py-1.5 text-xs text-foreground shadow-lg"
+          >
+            <span>{t("readOnly.banner")}</span>
+            <Button size="sm" variant="ghost" onClick={() => void changeReadOnly(false)}>
+              {t("readOnly.exit")}
+            </Button>
+          </div>
+        </div>
+      )}
       {pageNav && scene && viewport.width > 0 && viewport.height > 0 && (
         <PageNavigator
           viewport={viewport}

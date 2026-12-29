@@ -1060,6 +1060,10 @@ fn brush_changes_layout(before: &Element, after: &Element) -> bool {
 /// - 图形：开了「根据文字调整」且文字装不下时长高。
 pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    // 只读查看模式：文字提交（含空内容收走草稿）一律不动
+    if state.editor.as_ref().is_some_and(|editor| editor.read_only) {
+        return scene_snapshot(state, zoom);
+    }
     let content = req.content.strip_suffix('\n').unwrap_or(&req.content);
     let empty = content.trim().is_empty();
     // 图形 / 连接线第一次输入文字：新建的文字用「默认文字」的样式

@@ -142,6 +142,15 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("page", |state, body| {
             bridge(state, body, "req", commands::arrange::handle_page)
         }),
+        ("nav_back", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_nav_back)
+        }),
+        ("nav_forward", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_nav_forward)
+        }),
+        ("set_read_only", |state, body| {
+            bridge(state, body, "req", commands::doc::handle_set_read_only)
+        }),
         ("element_style_set", |state, body| {
             bridge(
                 state,

@@ -614,6 +614,10 @@ pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> App
 /// 剪切与删除共用目标。保留局部表格的边线、样式、连接和地址。
 pub(crate) fn delete_selection(editor: &mut Editor, page: &Page, cut: bool) -> AppResult<bool> {
     use crate::engine::{history_kind::HistoryKind, table};
+    // 只读查看模式：删不了，选择集也不动
+    if editor.read_only {
+        return Ok(false);
+    }
     let (remove, clear) = table::removal_targets(page, &editor.selection);
     let ids = ops::with_attached_connectors(page, &remove);
     let refs: Vec<_> = ids.iter().map(String::as_str).collect();
@@ -666,6 +670,18 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
     let history_kind = super::history::gesture_history_kind(&req);
     {
         let editor = editor_of_mut(state)?;
+        // 只读查看模式：只放行不改图的框选 / 套索（别的都起不了手势——移动、缩放、旋转、拉线、
+        // 拖端点、拖拐点、文字框、连接点、裁剪）
+        if editor.read_only
+            && !matches!(
+                req.kind,
+                GestureKind::Marquee { .. } | GestureKind::Lasso { .. }
+            )
+        {
+            editor.gesture = None;
+            editor.render_plan = None;
+            return Ok(());
+        }
         let point = Point::new(req.x, req.y);
         let gesture = match req.kind {
             GestureKind::Move { target } => {
@@ -1256,6 +1272,15 @@ pub fn handle_scene_interaction(
             r.zoom
         }
         InteractionAction::Begin(r) => {
+            // 只读查看模式：改图的手势不走进路（退回全量路径，那边同样拒绝）
+            if editor.read_only
+                && !matches!(
+                    r.kind,
+                    GestureKind::Marquee { .. } | GestureKind::Lasso { .. }
+                )
+            {
+                return Ok(None);
+            }
             // 复制、新线、编辑拐点等可能改变起手快照的内容，必须走完整建场。
             if r.copy.unwrap_or(false)
                 || !matches!(
@@ -1528,6 +1553,10 @@ pub(crate) fn abandon_gesture(editor: &mut Editor) {
 }
 
 pub fn handle_undo(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
+    // 只读查看模式：撤销 / 重做同样不动文档
+    if editor_of_mut(state)?.read_only {
+        return scene_snapshot(state, req.zoom);
+    }
     let modified = {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
@@ -1544,6 +1573,9 @@ pub fn handle_undo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
 }
 
 pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<SceneDto> {
+    if editor_of_mut(state)?.read_only {
+        return scene_snapshot(state, req.zoom);
+    }
     let modified = {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);

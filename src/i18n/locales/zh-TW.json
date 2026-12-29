@@ -698,7 +698,8 @@
     "viewScrollBack": "向左捲動檢視工具",
     "viewScrollNext": "向右捲動檢視工具",
     "csvDiagram": "CSV 轉成圖",
-    "tooltip": "懸停提示…"
+    "tooltip": "懸停提示…",
+    "readOnly": "唯讀檢視"
   },
   "branchPattern": {
     "brace": "括號結構",
@@ -1109,7 +1110,10 @@
       "print": "列印",
       "quickSearch": "搜尋指令",
       "neighbor": "選取這個方向的鄰近元素",
-      "addNeighbor": "朝這個方向接一個新圖形"
+      "addNeighbor": "朝這個方向接一個新圖形",
+      "navBack": "頁面後退",
+      "navForward": "頁面前進",
+      "cycleShape": "換成同類的下一個形狀"
     },
     "option": {
       "dashSolid": "實線",
@@ -1225,7 +1229,12 @@
     "shapeId": "圖形ID",
     "focusShort": "專注",
     "customZoom": "自訂縮放",
-    "zoomRange": "請輸入 {{min}}% 至 {{max}}% 之間的整數"
+    "zoomRange": "請輸入 {{min}}% 至 {{max}}% 之間的整數",
+    "navBack": "後退",
+    "navForward": "前進",
+    "readOnly": "唯讀",
+    "readOnlyOn": "唯讀檢視",
+    "readOnlyOff": "結束唯讀檢視"
   },
   "start": {
     "settingsShortcut": "首頁設定",
@@ -3917,5 +3926,9 @@
     "waiting": "選好欄位就有預覽。",
     "failed": "排版失敗：聯調橋沒起或引擎正忙。",
     "insert": "插入"
+  },
+  "readOnly": {
+    "banner": "唯讀檢視中",
+    "exit": "結束"
   }
 }

@@ -203,6 +203,23 @@ pub struct SceneDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub outline: Option<Vec<super::tree::OutlineRow>>,
+    /// 页面导航：后退 / 前进栈里还有这一份文档里还在的页（状态栏的后退 / 前进按钮照它置灰）。
+    /// 旧场景没有这个字段时按没有算。
+    #[serde(default)]
+    pub nav_back: bool,
+    #[serde(default)]
+    pub nav_forward: bool,
+    /// 只读查看模式（会话级）：编辑都拦下，只能选择、缩放平移、切页与放映。旧场景按可写算。
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+/// `set_read_only` 入参：只读查看模式开关（会话级，换文档即恢复可写）与视口缩放。
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ReadOnlyRequest.ts")]
+pub struct ReadOnlyRequest {
+    pub on: bool,
+    pub zoom: f64,
 }
 
 /// 样本下标、id、位置、绘制范围、页内编号、单行原文与排版结果。位置和文字宽度均由引擎提供。

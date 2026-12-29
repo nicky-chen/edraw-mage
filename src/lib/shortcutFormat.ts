@@ -15,6 +15,8 @@ export interface ShortcutSpec {
   shift?: boolean;
   /** 再多按一个键：macOS 上是 ⌃；其他平台的主修饰键本来就是 Ctrl，改认 Shift。 */
   ctrl?: boolean;
+  /** 再多按 Alt（macOS 上是 ⌥）。 */
+  alt?: boolean;
 }
 
 /** 一次按键里与匹配有关的那几个字段（`KeyboardEvent` 的子集，方便测试）。 */
@@ -23,6 +25,8 @@ export interface ShortcutKeyState {
   metaKey: boolean;
   ctrlKey: boolean;
   shiftKey: boolean;
+  /** 有没有按 Alt（不给按没按算：老调用方没有这个字段）。 */
+  altKey?: boolean;
 }
 
 /** macOS 上的符号写法。 */
@@ -84,6 +88,8 @@ export function keyLabel(key: string, mac: boolean, symbolArrows = true): string
 export function matchesSpec(event: ShortcutKeyState, spec: ShortcutSpec, mac: boolean): boolean {
   if (event.key.toLowerCase() !== spec.key.toLowerCase()) return false;
   if (Boolean(spec.mod) !== (event.metaKey || event.ctrlKey)) return false;
+  // Alt 只在快捷键自己要求时才算数（排列类快捷键多按了 Alt 照旧命中，见 styleOptions 的测试）
+  if (spec.alt && !event.altKey) return false;
   const shift = Boolean(spec.shift) || Boolean(spec.ctrl && !mac);
   if (shift !== event.shiftKey) return false;
   // ⌃⌘F：macOS 上 Ctrl 与 ⌘ 要一起按着
@@ -98,10 +104,12 @@ export function matchesSpec(event: ShortcutKeyState, spec: ShortcutSpec, mac: bo
 export function formatSpec(spec: ShortcutSpec, mac: boolean): string {
   const key = keyLabel(spec.key, mac);
   if (mac) {
-    return `${spec.ctrl ? "⌃" : ""}${spec.shift ? "⇧" : ""}${spec.mod ? "⌘" : ""}${key}`;
+    return `${spec.ctrl ? "⌃" : ""}${spec.alt ? "⌥" : ""}${spec.shift ? "⇧" : ""}${spec.mod ? "⌘" : ""}${key}`;
   }
-  const parts = [spec.mod ? "Ctrl" : null, spec.shift || spec.ctrl ? "Shift" : null].filter(
-    Boolean,
-  );
+  const parts = [
+    spec.mod ? "Ctrl" : null,
+    spec.alt ? "Alt" : null,
+    spec.shift || spec.ctrl ? "Shift" : null,
+  ].filter(Boolean);
   return [...parts, key].join("+");
 }

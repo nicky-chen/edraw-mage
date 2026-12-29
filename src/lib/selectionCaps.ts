@@ -45,17 +45,20 @@ export interface SelectionCaps {
   groupActions?: NonNullable<SceneDto["selection"]>["group_actions"];
   /** 全部锁定。 */
   allLocked: boolean;
+  /** 只读查看模式：改文档的按钮全部置灰（选择、缩放平移、切页与放映照常）。 */
+  readOnly: boolean;
 }
 
 // 同一帧的工具栏、右栏和快捷键共用摘要。渲染项或选中顺序变化就重新计算。
 // 只保留各场景数组最近的一组 id，避免框选过程中累积旧范围。
-const summaries = new WeakMap<RenderItem[], { ids: string[]; caps: SelectionCaps }>();
+const summaries = new WeakMap<RenderItem[], { ids: string[]; readOnly: boolean; caps: SelectionCaps }>();
 
 export function selectionCaps(scene: SceneDto | null): SelectionCaps {
   const ids = scene?.selection?.ids;
+  const readOnly = scene?.read_only === true;
   if (scene && ids) {
     const cached = summaries.get(scene.items);
-    if (cached?.ids === ids) return cached.caps;
+    if (cached?.ids === ids && cached.readOnly === readOnly) return cached.caps;
   }
   const items: RenderItem[] = [];
   const groups = new Set<string>();
@@ -96,31 +99,33 @@ export function selectionCaps(scene: SceneDto | null): SelectionCaps {
     hasGroup: groups.size > 0,
     groupActions: scene?.selection?.group_actions,
     allLocked: items.length > 0 && movableCount === 0,
+    readOnly: scene?.read_only === true,
   };
-  if (scene && ids) summaries.set(scene.items, { ids, caps });
+  if (scene && ids) summaries.set(scene.items, { ids, readOnly, caps });
   return caps;
 }
 
-/** 未执行复制或剪切时，不能将上次的应用内剪贴板写回系统。 */
+/** 未执行复制或剪切时，不能将上次的应用内剪贴板写回系统。只读查看时只能复制、不能剪切。 */
 export function clipboardCaps(scene: SceneDto | null) {
   const selection = scene?.selection;
   const copy = !!selection?.ids.length && !(selection.all_locked ?? selectionCaps(scene).allLocked);
-  return { copy, cut: copy && (selection?.can_remove ?? true) };
+  return { copy, cut: copy && (selection?.can_remove ?? true) && scene?.read_only !== true };
 }
 
-/** 普通粘贴与选择性粘贴还可读取系统内容。定点粘贴使用应用内图形。 */
+/** 普通粘贴与选择性粘贴还可读取系统内容。定点粘贴使用应用内图形。只读查看时都不给。 */
 export function pasteCaps(scene: SceneDto | null, systemReadable: boolean) {
+  if (scene?.read_only === true) return { here: false, paste: false };
   const here = !!scene?.doc?.can_paste;
   return { here, paste: !!scene && (here || systemReadable) };
 }
 
 export function canSmartShape(scene: SceneDto | null) {
-  return !!scene && (!scene.selection || !!scene.selection.smart);
+  return !!scene && scene.read_only !== true && (!scene.selection || !!scene.selection.smart);
 }
 
-/** 闭合轮廓、同层与保护状态由引擎一起判定。 */
+/** 闭合轮廓、同层与保护状态由引擎一起判定。只读查看时不能改。 */
 export function canBoolean(scene: SceneDto | null) {
-  return scene?.selection?.can_boolean === true;
+  return scene?.selection?.can_boolean === true && scene.read_only !== true;
 }
 
 /** 符号库只接受单个图形的轮廓。 */
@@ -158,6 +163,7 @@ export function allowsStyle(item: RenderItem, count: number, field: "style" | "f
 /** 字体、段落与命令搜索共同的选择条件，全部只读时不能改写新文字预设。 */
 export function fontCaps(scene: SceneDto | null) {
   const caps = selectionCaps(scene);
+  if (caps.readOnly) return { hasSelection: false, canFormat: false, pathLabel: false };
   const hasSelection = caps.items.some(item => allowsStyle(item, caps.count, "text"));
   return {
     hasSelection,
@@ -181,6 +187,7 @@ export function verticalTextCaps(caps: SelectionCaps) {
 }
 
 export function styleCaps(caps: SelectionCaps): StyleCaps {
+  if (caps.readOnly) return { fill: false, line: false, quickStyle: false, shadow: false };
   const any = caps.items.some((item) => allowsStyle(item, caps.count));
   return {
     fill: caps.items.some((item) => allowsStyle(item, caps.count, "fill")),
@@ -312,6 +319,24 @@ export function canMatch(caps: SelectionCaps, what: SameWhat) {
 export function arrangeCaps(caps: SelectionCaps): ArrangeCaps {
   const any = caps.count > 0;
   const movable = caps.movableCount > 0;
+  if (caps.readOnly) {
+    return {
+      position: false,
+      group: false,
+      grouped: caps.groupActions?.[1] ?? caps.hasGroup,
+      flip: false,
+      rotate: false,
+      align: false,
+      alignToSelection: false,
+      distribute: false,
+      size: false,
+      rotation: false,
+      makeSame: false,
+      lock: false,
+      locked: any && caps.allLocked,
+      replaceShape: false,
+    };
+  }
   return {
     position: movable,
     group: caps.groupActions?.[0] ?? caps.unitCount >= 2,

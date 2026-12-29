@@ -68,6 +68,10 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
   { id: "quickSearch", combo: ["mod", "k"] },
   { id: "fitContent", combo: ["shift", "1"] },
   { id: "fitSelection", combo: ["shift", "2"] },
+  { id: "navBack", combo: ["mod", "alt", "arrowleft"] },
+  { id: "navForward", combo: ["mod", "alt", "arrowright"] },
+  { id: "cycleShape", combo: ["tab"] },
+  { id: "cycleShape", combo: ["shift", "tab"] },
   { id: "wakeAi", combo: ["space", "space"] },
 ];
 

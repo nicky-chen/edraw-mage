@@ -1,4 +1,4 @@
-import { ScanSearch, Undo2, CirclePlay, Map, Minus, Plus, GalleryHorizontal, Scan, Layers2, Maximize } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, ScanSearch, Undo2, CirclePlay, Map, Minus, Plus, GalleryHorizontal, Scan, Layers2, Maximize } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -42,6 +42,9 @@ const statusIcons = {
   focus: Scan,
   selection: ScanSearch,
   restore: Undo2,
+  navBack: ChevronLeft,
+  navForward: ChevronRight,
+  readOnly: Eye,
 };
 
 /** 状态栏的小按钮（24 高）。`pressed` 有值时是开关（专注模式、页面导航）。 */
@@ -50,6 +53,7 @@ function StatusButton({
   title = label,
   icon,
   pressed,
+  disabled,
   onClick,
   children,
 }: {
@@ -59,6 +63,8 @@ function StatusButton({
   icon: keyof typeof statusIcons;
   /** 开关的当前状态；不是开关时不给。 */
   pressed?: boolean;
+  /** 灰掉（比如导航栈里没有可退 / 可进的页）。 */
+  disabled?: boolean;
   onClick?: () => void;
   children?: ReactNode;
 }) {
@@ -69,8 +75,9 @@ function StatusButton({
       title={title}
       aria-label={label}
       aria-pressed={pressed}
+      disabled={disabled}
       onClick={onClick}
-      className="flex h-6 items-center gap-1 rounded-sm px-1 text-menu text-foreground hover:bg-background"
+      className="flex h-6 items-center gap-1 rounded-sm px-1 text-menu text-foreground hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent"
     >
       <Glyph aria-hidden size={16} />
       {children}
@@ -416,7 +423,7 @@ export function StatusBar({
   const mod = useModifier();
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { view, setView, scene, frameView, canRestoreView, pagePreview, togglePagePreview } = useEditorActions();
+  const { view, setView, scene, frameView, canRestoreView, pagePreview, togglePagePreview, navBack, navForward, setReadOnly } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -435,8 +442,9 @@ export function StatusBar({
   }, [pagePreview]);
   const currentPage = pages[activePage];
   /** 提示里带上快捷键：「进入专注模式（⌃⌘F）」。 */
-  const withShortcut = (text: string, id: "present" | "focusMode") =>
+  const withShortcut = (text: string, id: "present" | "focusMode" | "navBack" | "navForward") =>
     `${text}（${shortcutLabel(id, mod)}）`;
+  const readOnly = !!scene?.read_only;
 
   const pageItems: ContextMenuEntry[] = [
     ...pages.map((page, index) =>
@@ -570,6 +578,27 @@ export function StatusBar({
             </div>
           )}
         </div>
+        <StatusButton
+          label={t("status.navBack")}
+          title={withShortcut(t("status.navBack"), "navBack")}
+          icon="navBack"
+          disabled={!scene?.nav_back}
+          onClick={navBack}
+        />
+        <StatusButton
+          label={t("status.navForward")}
+          title={withShortcut(t("status.navForward"), "navForward")}
+          icon="navForward"
+          disabled={!scene?.nav_forward}
+          onClick={navForward}
+        />
+        <StatusButton
+          label={t("status.readOnly")}
+          title={readOnly ? t("status.readOnlyOff") : t("status.readOnlyOn")}
+          icon="readOnly"
+          pressed={readOnly}
+          onClick={() => setReadOnly(!readOnly)}
+        />
         <StatusButton
           label={t("status.focus")}
           title={
