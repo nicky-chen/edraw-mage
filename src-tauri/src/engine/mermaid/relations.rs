@@ -66,6 +66,7 @@ impl Diagram<'_> {
         if i >= flowchart::MAX_NODES {
             return Err("图太大：节点超过 400 个");
         }
+        let node_id = key.clone();
         self.ids.insert(key, i);
         let (shape, text) = if terminal {
             (ShapeKind::Circle, if target { "◉" } else { "●" }.to_owned())
@@ -75,6 +76,7 @@ impl Diagram<'_> {
             (ShapeKind::Rectangle, id.to_owned())
         };
         self.graph.nodes.push(Node {
+            id: node_id,
             paint: Default::default(),
             text,
             shape,

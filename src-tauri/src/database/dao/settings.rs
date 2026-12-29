@@ -71,6 +71,7 @@ impl Database {
         let mut merged = serde_json::to_value(&settings)?;
         merged["key_bindings"] = Value::Null;
         merged["dictionary"] = Value::Null;
+        merged["mcp_token"] = Value::Null;
         for (key, raw) in setting_rows(&self.conn)? {
             // 值不是合法 JSON：当成没有这一行
             let Ok(value) = serde_json::from_str::<Value>(&raw) else {
@@ -179,6 +180,8 @@ mod tests {
             key_bindings: None,
             dictionary: None,
             freehand_smoothing: false,
+            mcp_enabled: false,
+            mcp_token: None,
         }
     }
 
@@ -208,7 +211,7 @@ mod tests {
         // 还没写过设置：表是空的，读出来的默认值不是从表里来的
         assert_eq!(row_count(&db), 0);
         db.save_app_settings(&AppSettings::default()).expect("save");
-        assert_eq!(row_count(&db), 16, "一行一个设置项");
+        assert_eq!(row_count(&db), 17, "一行一个设置项");
         assert_eq!(
             db.load_app_settings().expect("load"),
             AppSettings::default()
@@ -256,10 +259,10 @@ mod tests {
                 [],
             )
             .expect("stale row");
-        assert_eq!(row_count(&db), 17);
+        assert_eq!(row_count(&db), 18);
 
         db.save_app_settings(&AppSettings::default()).expect("save");
-        assert_eq!(row_count(&db), 16, "整体写回：表里只剩这次的设置项");
+        assert_eq!(row_count(&db), 17, "整体写回：表里只剩这次的设置项");
         let stale: Option<String> = db
             .conn
             .query_row(

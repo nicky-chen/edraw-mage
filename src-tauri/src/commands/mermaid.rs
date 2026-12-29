@@ -158,7 +158,7 @@ pub fn handle_mermaid_insert(
             "Mermaid 代码里没有可绘制的内容".to_string(),
         ));
     }
-    mermaid::attach_source(&mut diagram.elements, req.code);
+    mermaid::attach_source_with_keys(&mut diagram.elements, req.code, &diagram.keys);
     if let Some(owner) = req.replace {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
@@ -246,6 +246,90 @@ fn elements_center(elements: &[Element]) -> Option<Point> {
         view_drill: None,
     };
     ops::elements_center(&page, elements)
+}
+
+/// 按选区局部改图落地：把模型返回的子图合回原图（保留位置与手工样式、更新源码），一步撤销。
+pub(super) fn apply_edit(
+    state: &mut EngineState,
+    plan: &mermaid::EditPlan,
+    code: &str,
+    zoom: f64,
+) -> AppResult<(SceneDto, String, String)> {
+    let style = MermaidStyle::from_settings(&state.settings);
+    let diagram = mermaid::build(code, &state.fonts, &style);
+    if let Some(issue) = diagram.issues.first() {
+        return Err(AppError::InvalidInput(format!(
+            "第 {} 行：{}",
+            issue.line, issue.message
+        )));
+    }
+    if diagram.elements.is_empty() {
+        return Err(AppError::InvalidInput(
+            "Mermaid 代码里没有可绘制的内容".to_string(),
+        ));
+    }
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?.clone();
+    let outcome = mermaid::apply_selection_edit(&page, plan, &diagram.elements, &diagram.keys)
+        .ok_or_else(|| AppError::InvalidInput("选区已改变或包含受保护的元素".into()))?;
+    commit_change(editor, outcome.change, None)?;
+    editor.selection = outcome.selection;
+    commit_autosave(state)?;
+    let scene = scene_snapshot(state, zoom)?;
+    Ok((scene, outcome.owner, outcome.code))
+}
+
+/// 按所有者把整张代码图替换成给定代码（历史版本套用），一步撤销。
+pub(super) fn replace_owned_diagram(
+    state: &mut EngineState,
+    owner: &str,
+    code: &str,
+    zoom: f64,
+) -> AppResult<SceneDto> {
+    let style = MermaidStyle::from_settings(&state.settings);
+    let mut diagram = mermaid::build(code, &state.fonts, &style);
+    if let Some(issue) = diagram.issues.first() {
+        return Err(AppError::InvalidInput(format!(
+            "第 {} 行：{}",
+            issue.line, issue.message
+        )));
+    }
+    if diagram.elements.is_empty() {
+        return Err(AppError::InvalidInput(
+            "Mermaid 代码里没有可绘制的内容".to_string(),
+        ));
+    }
+    mermaid::attach_source_with_keys(&mut diagram.elements, code.to_string(), &diagram.keys);
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?;
+    let members: Vec<String> = page
+        .elements
+        .iter()
+        .filter(|element| {
+            element
+                .base()
+                .mermaid
+                .as_ref()
+                .is_some_and(|member| member.owner == owner)
+        })
+        .map(|element| element.base().id.clone())
+        .collect();
+    if members.is_empty() {
+        return Err(AppError::NotFound(format!(
+            "要更新的图（{owner}）不在当前页上"
+        )));
+    }
+    let (changes, ids) = mermaid::regenerate(&editor.doc, page, &members, owner, &diagram.elements)
+        .or_else(|| mermaid::regenerate_any(page, owner, &diagram.elements))
+        .ok_or_else(|| {
+            AppError::InvalidInput(
+                "这张图已受保护或存在外部关联，不能更新；可以插入一张新图".into(),
+            )
+        })?;
+    commit_change(editor, changes, None)?;
+    editor.selection = ids;
+    commit_autosave(state)?;
+    scene_snapshot(state, zoom)
 }
 
 #[tauri::command]

@@ -56,7 +56,22 @@ pub fn handle_app_settings_set(
         .key_bindings
         .as_ref()
         .is_some_and(|keys| !keys.is_empty());
-    let settings = settings.normalized();
+    let mut settings = settings.normalized();
+    if settings.mcp_enabled {
+        if settings
+            .mcp_token
+            .as_deref()
+            .is_none_or(|token| token.len() < 16)
+        {
+            settings.mcp_token = Some(format!(
+                "{}{}",
+                uuid::Uuid::new_v4().simple(),
+                uuid::Uuid::new_v4().simple()
+            ));
+        }
+    } else {
+        settings.mcp_token = None;
+    }
     // 读取旧库时容错，写入不合法的自定义键位时则保留上一份，不能误当作恢复默认。
     if has_bindings && settings.key_bindings.is_none() {
         return Err(crate::error::AppError::InvalidInput(
@@ -68,6 +83,7 @@ pub fn handle_app_settings_set(
     if let Some(editor) = state.editor.as_mut() {
         editor.history.set_limit(settings.history_limit as usize);
     }
+    crate::mcp::sync_desktop(settings.mcp_enabled, settings.mcp_token.clone());
     Ok(settings)
 }
 
@@ -161,6 +177,8 @@ mod tests {
             key_bindings: None,
             dictionary: None,
             freehand_smoothing: false,
+            mcp_enabled: false,
+            mcp_token: None,
         }
     }
 
@@ -661,5 +679,36 @@ mod tests {
             state.editor.as_ref().expect("编辑器").history.limit(),
             crate::engine::history::DEFAULT_HISTORY_LIMIT
         );
+    }
+
+    #[test]
+    fn mcp_switch_generates_a_token_on_enable_and_clears_it_on_disable() {
+        let mut state = EngineState::in_memory();
+        let mut want = state.settings.clone();
+        want.mcp_enabled = true;
+        want.mcp_token = None;
+        let saved = handle_app_settings_set(&mut state, want).expect("打开 MCP");
+        let token = saved.mcp_token.clone().expect("自动生成访问令牌");
+        assert!(token.len() >= 32, "{token}");
+        assert_eq!(
+            state.db.load_app_settings().unwrap().mcp_token,
+            Some(token.clone())
+        );
+        // 已开着时保留同一个令牌（界面保存其它设置不会换令牌）
+        let mut again = saved.clone();
+        again.history_limit = 40;
+        let saved = handle_app_settings_set(&mut state, again).expect("保存其它设置");
+        assert_eq!(saved.mcp_token, Some(token.clone()));
+        // 关闭即清掉令牌；再打开会换一个新的
+        let mut off = saved.clone();
+        off.mcp_enabled = false;
+        let saved = handle_app_settings_set(&mut state, off).expect("关闭 MCP");
+        assert!(saved.mcp_token.is_none());
+        assert!(state.db.load_app_settings().unwrap().mcp_token.is_none());
+        let mut on = saved;
+        on.mcp_enabled = true;
+        let next = handle_app_settings_set(&mut state, on).unwrap();
+        assert!(next.mcp_token.is_some());
+        assert_ne!(next.mcp_token, Some(token));
     }
 }

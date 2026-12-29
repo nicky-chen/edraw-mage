@@ -36,4 +36,12 @@ key_bindings?: Array<[string, string]>, dictionary?: Array<[string, string]>,
 /**
  * 手绘笔迹平滑：自由曲线收尾时对采样点做一遍高斯平滑（默认开）。
  */
-freehand_smoothing: boolean, };
+freehand_smoothing: boolean, 
+/**
+ * 桌面端「外部 agent（MCP）」开关：打开后另起一个只挂 /mcp 的本机监听（默认关）。
+ */
+mcp_enabled: boolean, 
+/**
+ * 外部 agent 的访问令牌（固定回归测试可注入；缺省 / 太短时打开开关会随机生成，关闭时清掉）。
+ */
+mcp_token?: string, };

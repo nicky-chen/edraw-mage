@@ -226,6 +226,9 @@ export function GeneralSection({
   onHistoryLimit,
   freehandSmoothing,
   onFreehandSmoothing,
+  mcpEnabled,
+  onMcpEnabled,
+  mcpToken,
 }: {
   currentLanguage: Language;
   onPickLanguage: (language: Language) => void;
@@ -235,6 +238,11 @@ export function GeneralSection({
   /** 手绘笔迹平滑开关；还没读到设置时为 null。 */
   freehandSmoothing: boolean | null;
   onFreehandSmoothing: (on: boolean) => void;
+  /** 外部 agent（MCP）开关；还没读到设置时为 null。 */
+  mcpEnabled: boolean | null;
+  onMcpEnabled: (on: boolean) => void;
+  /** 打开后生成的访问令牌（保存在应用设置里）。 */
+  mcpToken?: string | null;
 }) {
   const { t } = useTranslation();
   const languageId = useId();
@@ -309,6 +317,36 @@ export function GeneralSection({
           </label>
         )}
         <p className="col-start-2 text-xs text-tertiary">{t("settings.freehandSmoothingHint")}</p>
+      </div>
+      <div className="mt-5 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
+        <span className="text-xs leading-6 text-foreground">{t("settings.mcp")}</span>
+        {mcpEnabled === null ? (
+          <p className="text-xs leading-6 text-tertiary">{t("settings.loading")}</p>
+        ) : (
+          <label className="flex h-6 items-center gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              aria-label={t("settings.mcp")}
+              className="size-3.5 accent-primary"
+              checked={mcpEnabled}
+              onChange={(event) => onMcpEnabled(event.target.checked)}
+            />
+            {t("settings.mcpOn")}
+          </label>
+        )}
+        <p className="col-start-2 text-xs text-tertiary">{t("settings.mcpHint")}</p>
+        {mcpEnabled && (
+          <div className="col-start-2 flex flex-col gap-1 text-xs text-muted-foreground">
+            <code>{t("settings.mcpEndpoint")}</code>
+            {mcpToken ? (
+              <code data-mcp-token={mcpToken} className="select-all break-all">
+                {t("settings.mcpToken", { token: mcpToken })}
+              </code>
+            ) : (
+              <span>{t("settings.mcpTokenPending")}</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -87,6 +87,7 @@ const settings: AppSettings = {
   page: { size: "Letter", orientation: "portrait" },
   history_limit: 120,
   freehand_smoothing: false,
+  mcp_enabled: false,
 };
 
 /** 替身 fetch：只实现 ipc.ts 用到的 ok / status / json。 */

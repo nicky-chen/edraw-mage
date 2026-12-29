@@ -109,6 +109,7 @@ pub(super) fn compile(
             font.font_size = (font.font_size * 1.25).min(400.);
         }
         let node = Node {
+            id: format!("m{index}"),
             paint: Default::default(),
             shape,
             text,

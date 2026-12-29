@@ -12,6 +12,7 @@ mod database;
 mod engine;
 mod error;
 mod ipc_bridge;
+mod mcp;
 mod store;
 
 use std::{
@@ -254,6 +255,98 @@ fn start_desktop_webui(app: &tauri::App<tauri::Wry>) {
     });
 }
 
+/// 桌面端的「外部 agent（MCP）」开关：打开时另起一个只挂 `/mcp` 的本机监听（带令牌）。
+struct DesktopMcpSwitch {
+    app: tauri::AppHandle<tauri::Wry>,
+    running: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>>,
+}
+
+impl crate::mcp::DesktopSwitch for DesktopMcpSwitch {
+    fn apply(&self, enabled: bool, token: Option<String>) {
+        let Ok(mut slot) = self.running.lock() else {
+            return;
+        };
+        if enabled
+            && slot
+                .as_ref()
+                .is_some_and(|(current, _)| token.as_deref() == Some(current.as_str()))
+        {
+            return;
+        }
+        if let Some((_, tx)) = slot.take() {
+            let _ = tx.send(());
+        }
+        if !enabled {
+            return;
+        }
+        let Some(token) = token else {
+            return;
+        };
+        let app = self.app.clone();
+        let router_token = token.clone();
+        let dispatch = move |body: &str| {
+            use tauri::Manager;
+            let state = app.state::<store::SharedState>();
+            let mut guard = state.lock().ok()?;
+            crate::mcp::dispatch_body(&mut guard, body)
+        };
+        let app_router = crate::mcp::router(dispatch, Some(router_token));
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            let runtime = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(runtime) => runtime,
+                Err(err) => {
+                    eprintln!("MCP 监听启动失败: {err}");
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let listener = match tokio::net::TcpListener::bind((
+                    "127.0.0.1",
+                    crate::mcp::DEFAULT_MCP_PORT,
+                ))
+                .await
+                {
+                    Ok(listener) => listener,
+                    Err(err) => {
+                        eprintln!(
+                            "MCP 端口 {} 未启动（可能已被占用）: {err}",
+                            crate::mcp::DEFAULT_MCP_PORT
+                        );
+                        return;
+                    }
+                };
+                println!(
+                    "edraw-mage MCP 已启动: http://127.0.0.1:{}/mcp",
+                    crate::mcp::DEFAULT_MCP_PORT
+                );
+                let _ = axum::serve(listener, app_router)
+                    .with_graceful_shutdown(async move {
+                        let _ = rx.await;
+                    })
+                    .await;
+            });
+        });
+        *slot = Some((token, tx));
+    }
+}
+
+fn start_desktop_mcp(app: &tauri::App<tauri::Wry>) {
+    let (enabled, token) = {
+        let shared = app.state::<store::SharedState>();
+        let guard = shared.lock().expect("engine state lock");
+        (guard.settings.mcp_enabled, guard.settings.mcp_token.clone())
+    };
+    crate::mcp::install_desktop(Box::new(DesktopMcpSwitch {
+        app: app.handle().clone(),
+        running: Mutex::new(None),
+    }));
+    crate::mcp::sync_desktop(enabled, token);
+}
+
 pub fn run() {
     let app = build_app()
         .build(tauri::generate_context!())
@@ -266,6 +359,7 @@ pub fn run() {
     let state = desktop_state(app.handle()).expect("failed to open database");
     manage_engine(&app, state);
     start_desktop_webui(&app);
+    start_desktop_mcp(&app);
     // `App::run` 不返回 Result：事件循环出错时由 Tauri 自己结束进程。
     app.run(|_, _| {});
 }

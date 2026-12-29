@@ -447,16 +447,28 @@ export function buildElementMenu({
       id: "local-ai",
       label: t("tabs.ai"),
       items: (
-        ["agent", "diagram", "analyze", "rewrite", "cutout", "erase", "enhance", "ocr"] as const
+        [
+          "agent",
+          "edit_selection",
+          "diagram",
+          "analyze",
+          "rewrite",
+          "cutout",
+          "erase",
+          "enhance",
+          "ocr",
+        ] as const
       ).map((task) => ({
         kind: "item" as const,
         id: "ai-" + task,
         label: t(`ai.task.${task}`),
         disabled:
-          task === "rewrite"
-            ? locked || !only?.raw_text || only.protection?.text
-            : ["cutout", "erase", "enhance", "ocr"].includes(task) &&
-              (locked || only?.kind !== "image"),
+          task === "edit_selection"
+            ? !selection.mermaid_source
+            : task === "rewrite"
+              ? locked || !only?.raw_text || only.protection?.text
+              : ["cutout", "erase", "enhance", "ocr"].includes(task) &&
+                (locked || only?.kind !== "image"),
         onPick: () => actions.openAi?.(task),
       })),
     },

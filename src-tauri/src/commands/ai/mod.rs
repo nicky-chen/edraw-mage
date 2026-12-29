@@ -47,6 +47,8 @@ impl Default for AiConfig {
 pub enum AiTask {
     Probe,
     Agent,
+    /// 按选区局部改图：只发改成代码图的选中子图（带稳定编号），结果合回原图保留位置与样式。
+    EditSelection,
     Diagram,
     Generate,
     Analyze,
@@ -65,10 +67,18 @@ impl AiTask {
         )
     }
     fn diagram(self) -> bool {
-        matches!(self, Self::Diagram | Self::Agent)
+        matches!(self, Self::Diagram | Self::Agent | Self::EditSelection)
     }
 }
-#[derive(Serialize, Deserialize, TS)]
+/// 应用到文档时那张代码图的快照：Mermaid 原文与它在页面上的所有者元素 id（图重生成后所有者会变）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/AiSnapshot.ts")]
+pub struct AiSnapshot {
+    pub code: String,
+    pub owner: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/AiExchange.ts")]
 pub struct AiExchange {
     task: AiTask,
@@ -83,6 +93,10 @@ pub struct AiExchange {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     labels: Option<Vec<String>>,
+    /// 当时应用的 Mermaid 与图的所有者：历史卡片套用 / 对比 / 高亮改动用。旧记录没有这个字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    snapshot: Option<AiSnapshot>,
 }
 #[derive(Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -115,6 +129,11 @@ pub enum AiRequest {
         #[serde(default)]
         #[ts(optional)]
         corrected_text: Option<String>,
+    },
+    /// 套用历史卡片里的一个版本（按快照原地更新图，所有者不在了就插一张新图；同时重置墓碑）。
+    ApplyVersion {
+        entry: AiExchange,
+        zoom: f64,
     },
 }
 #[derive(Serialize, TS)]
@@ -181,6 +200,8 @@ struct Job {
     fixes: Vec<String>,
     /// Agent 的选区落在一张 Mermaid 画出来的图里：那张图的原文所在的元素，结果原位重生成。
     replace: Option<String>,
+    /// 按选区局部改图的计划（稳定编号与旧元素 id 的对应）。
+    edit: Option<engine_mermaid::EditPlan>,
     preview: Arc<std::sync::Mutex<String>>,
     result: Arc<OnceLock<Result<String, &'static str>>>,
     worker: tauri::async_runtime::JoinHandle<()>,
@@ -390,18 +411,16 @@ fn tombstone_note(state: &EngineState, doc: &str, page: &Page) -> AppResult<Stri
     })
 }
 
-/// 刚落进当前页的那张图（选中的元素）里的节点文字，去重、保序。
-fn diagram_labels(state: &EngineState) -> AppResult<Vec<String>> {
-    let Some(editor) = state.editor.as_ref() else {
-        return Ok(Vec::new());
-    };
-    let page = active_page(editor)?;
+/// 一张代码图（按所有者认出全部成员）里的节点文字，去重、保序。
+fn labels_for_owner(page: &Page, owner: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for element in page
-        .elements
-        .iter()
-        .filter(|e| editor.selection.contains(&e.base().id))
-    {
+    for element in page.elements.iter().filter(|element| {
+        element
+            .base()
+            .mermaid
+            .as_ref()
+            .is_some_and(|member| member.owner == owner)
+    }) {
         if matches!(element, Element::Connector(_)) {
             continue;
         }
@@ -410,7 +429,20 @@ fn diagram_labels(state: &EngineState) -> AppResult<Vec<String>> {
             out.push(text.to_string());
         }
     }
-    Ok(out)
+    out
+}
+
+/// 当前页上源码正好是 `code` 的那张图：返回（所有者 id，存着的源码）。
+fn diagram_with_code(page: &Page, code: &str) -> Option<(String, String)> {
+    let member = page.elements.iter().find(|element| {
+        element
+            .base()
+            .mermaid
+            .as_ref()
+            .is_some_and(|member| member.code.as_deref() == Some(code))
+    })?;
+    let source = member.base().mermaid.as_ref()?;
+    Some((source.owner.clone(), source.code.clone()?))
 }
 
 fn valid(state: &EngineState, source: &Snapshot) -> bool {
@@ -535,7 +567,22 @@ fn start(
     // 这一段是画布上下文，跟在用户原话后面；服务说上下文太长时客户端会去掉它只留原话重发一次
     let mut canvas = String::new();
     let mut replace = None;
-    if task == Agent {
+    let mut edit = None;
+    if task == EditSelection {
+        let Some(s) = &source else {
+            return Ok(fail("selection"));
+        };
+        let Some((plan, code)) = engine_mermaid::edit_subgraph(&s.page, &s.selection) else {
+            return Ok(fail("selection"));
+        };
+        canvas.push_str("\n\nSelected subgraph (Mermaid), the part to change:\n");
+        canvas.push_str(&code);
+        canvas.push_str(
+            "\n\nKeep the stable node ids (n1, n2, ...) for nodes that remain, use new unique ids for added nodes, omit removed nodes. Return only the complete replacement Mermaid flowchart subgraph, without fences or explanation.",
+        );
+        canvas.push_str(&tombstone_note(state, &s.doc, &s.page)?);
+        edit = Some(plan);
+    } else if task == Agent {
         if let Some(s) = &source {
             let selected: Vec<&Element> = s
                 .page
@@ -593,6 +640,7 @@ fn start(
         attempt: 0,
         fixes: Vec::new(),
         replace,
+        edit,
         result,
         preview,
         worker,
@@ -787,6 +835,7 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
                         answer: code.clone(),
                         doc: None,
                         labels: None,
+                        snapshot: None,
                     })?))?;
             if let Some(job) = state.ai.job.as_mut().filter(|j| j.id == id) {
                 job.recorded = true;
@@ -812,6 +861,7 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
             },
             doc: None,
             labels: None,
+            snapshot: None,
         };
         let recorded_id = state
             .db
@@ -901,6 +951,35 @@ fn apply(
         .cloned()
         .unwrap_or_default();
     let replace = job.replace.clone();
+    let edit_plan = job.edit.clone();
+    if task == EditSelection {
+        if new_document {
+            return Ok(fail("selection"));
+        }
+        let Some(plan) = edit_plan else {
+            return Ok(fail("selection"));
+        };
+        let code = engine_mermaid::tidy(&answer).code;
+        let (scene, owner, full_code) = match mermaid::apply_edit(state, &plan, &code, zoom) {
+            Ok(result) => result,
+            Err(_) => return Ok(fail("response")),
+        };
+        if let (Some(row), Some(editor)) = (recorded_id, state.editor.as_ref()) {
+            let page = active_page(editor)?;
+            let labels = labels_for_owner(page, &owner);
+            let doc = editor.doc.id.clone();
+            state.db.tag_ai_exchange(
+                row,
+                &doc,
+                &labels,
+                Some((full_code.as_str(), owner.as_str())),
+            )?;
+        }
+        state.ai.job = None;
+        return Ok(AiReply::Applied {
+            scene: Box::new(scene),
+        });
+    }
     if new_document {
         doc::handle_doc_new(
             state,
@@ -910,13 +989,18 @@ fn apply(
             },
         )?;
     }
+    let applied_answer = if task.diagram() {
+        engine_mermaid::tidy(&answer).code
+    } else {
+        answer.clone()
+    };
     let scene = match task {
         // Agent 的选区在一张 Mermaid 图里：结果原位重生成（手工改过的地方留着）；其余插成新图
         Diagram | Agent => mermaid::handle_mermaid_insert(
             state,
             mermaid::MermaidInsertRequest {
                 replace: if new_document { None } else { replace },
-                code: answer,
+                code: applied_answer.clone(),
                 zoom,
                 at: None,
             },
@@ -971,12 +1055,20 @@ fn apply(
             },
         )?,
     };
-    // 图示落到文档上了：记下是哪份文档、图里有哪些节点文字（下次 Agent 请求算墓碑用）
+    // 图示落到文档上了：记下是哪份文档、图里有哪些节点文字与当时的源码 / 所有者
     if task.diagram() {
         if let (Some(row), Some(editor)) = (recorded_id, state.editor.as_ref()) {
-            state
-                .db
-                .tag_ai_exchange(row, &editor.doc.id, &diagram_labels(state)?)?;
+            let page = active_page(editor)?;
+            let doc = editor.doc.id.clone();
+            if let Some((owner, stored)) = diagram_with_code(page, &applied_answer) {
+                let labels = labels_for_owner(page, &owner);
+                state.db.tag_ai_exchange(
+                    row,
+                    &doc,
+                    &labels,
+                    Some((stored.as_str(), owner.as_str())),
+                )?;
+            }
         }
     }
     state.ai.job = None;
@@ -1046,7 +1138,68 @@ pub fn handle_local_ai(state: &mut EngineState, req: AiRequest) -> AppResult<AiR
             zoom,
             corrected_text,
         } => apply(state, id, new_document, zoom, corrected_text),
+        AiRequest::ApplyVersion { entry, zoom } => apply_version(state, entry, zoom),
     }
+}
+
+/// 套用历史卡片里的一个版本：当前文档里所有者还在就原地替换那张图（保留不了就按错误返回），
+/// 否则当新图插到当前页；随后把这一版记成最新历史，重置「删掉的别补回来」的墓碑。
+fn apply_version(state: &mut EngineState, mut entry: AiExchange, zoom: f64) -> AppResult<AiReply> {
+    let Some(snapshot) = entry.snapshot.clone() else {
+        return Ok(fail("response"));
+    };
+    let doc_id = state.editor.as_ref().map(|editor| editor.doc.id.clone());
+    let replace = doc_id.is_some()
+        && entry.doc.as_deref() == doc_id.as_deref()
+        && state.editor.as_ref().is_some_and(|editor| {
+            active_page(editor).is_ok_and(|page| {
+                page.elements.iter().any(|element| {
+                    element.base().id == snapshot.owner
+                        && element
+                            .base()
+                            .mermaid
+                            .as_ref()
+                            .is_some_and(|member| member.owner == snapshot.owner)
+                })
+            })
+        });
+    let scene = if replace {
+        mermaid::replace_owned_diagram(state, &snapshot.owner, &snapshot.code, zoom)?
+    } else {
+        mermaid::handle_mermaid_insert(
+            state,
+            mermaid::MermaidInsertRequest {
+                replace: None,
+                code: snapshot.code.clone(),
+                zoom,
+                at: None,
+            },
+        )?
+    };
+    state.ai.job = None;
+    let (owner, stored, labels, doc) = {
+        let editor = state
+            .editor
+            .as_ref()
+            .ok_or_else(|| AppError::NotFound("document".into()))?;
+        let page = active_page(editor)?;
+        let (owner, stored) = diagram_with_code(page, &snapshot.code)
+            .ok_or_else(|| AppError::InvalidInput("套用后找不到图".into()))?;
+        let labels = labels_for_owner(page, &owner);
+        (owner, stored, labels, editor.doc.id.clone())
+    };
+    entry.doc = Some(doc);
+    entry.labels = Some(labels);
+    entry.snapshot = Some(AiSnapshot {
+        code: stored,
+        owner,
+    });
+    state
+        .db
+        .record_ai_exchange(Some(&serde_json::to_string(&entry)?))?;
+    Ok(AiReply::Applied {
+        scene: Box::new(scene),
+    })
 }
 
 #[tauri::command]
@@ -1912,5 +2065,274 @@ mod recorded_tests {
             }
         }
         assert!(saw_preview, "写出第一段时就有预览");
+    }
+
+    #[test]
+    fn edit_selection_sends_only_the_subgraph_and_merges_the_reply_in_place() {
+        let mut state = EngineState::in_memory();
+        let server = record(vec![Step::sse(vec![(
+            "flowchart TD\n  n1@{ shape: \"rectangle\", label: \"开始\" }\n  n2@{ shape: \"rectangle\", label: \"复核\" }\n  n3@{ shape: \"rectangle\", label: \"归档\" }\n  n1 --> n2\n  n2 --> n3",
+            Duration::ZERO,
+        )])]);
+        configure(&mut state, &server);
+        page_with_diagram(
+            &mut state,
+            "flowchart TD\n  a[开始] --> b[审核]\n  b --> c[结束]\n",
+        );
+        let (a, b, ab) = {
+            let editor = state.editor.as_mut().unwrap();
+            let page = &mut editor.doc.pages[0];
+            let id_of = |text: &str| {
+                page.elements
+                    .iter()
+                    .find(|e| text_of(e).trim() == text)
+                    .map(|e| e.base().id.clone())
+                    .unwrap()
+            };
+            let a = id_of("开始");
+            let b = id_of("审核");
+            let ab = page
+                .elements
+                .iter()
+                .find(|e| {
+                    let Element::Connector(c) = e else {
+                        return false;
+                    };
+                    let ids = |end: &Endpoint| match end {
+                        Endpoint::Port { element_id, .. } => Some(element_id.clone()),
+                        _ => None,
+                    };
+                    ids(&c.start) == Some(a.clone()) && ids(&c.end) == Some(b.clone())
+                })
+                .map(|e| e.base().id.clone())
+                .expect("a->b 连线");
+            editor.selection = vec![a.clone(), b.clone(), ab.clone()];
+            (a, b, ab)
+        };
+        // 选区只发子图（带稳定编号），不带没选中的节点
+        let id = start(&mut state, AiTask::EditSelection);
+        let AiReply::Ready { .. } = settle(&mut state, &id) else {
+            panic!("录播回复应就绪");
+        };
+        let request = server.requests.lock().unwrap().clone();
+        assert_eq!(request.len(), 1);
+        assert!(
+            request[0].contains("n1@{") && request[0].contains("开始"),
+            "{}",
+            request[0]
+        );
+        assert!(request[0].contains("审核"), "{}", request[0]);
+        assert!(
+            !request[0].contains("结束"),
+            "未选中的节点不发给模型：{}",
+            request[0]
+        );
+        let AiReply::Applied { scene } = apply(&mut state, &id) else {
+            panic!("应选中的子图应能落回原图");
+        };
+        // 原节点 id 保留、文字更新；未选中的节点不动；新节点插入
+        let page = state.editor.as_ref().unwrap().doc.pages[0].clone();
+        assert!(page
+            .elements
+            .iter()
+            .any(|e| e.base().id == a && text_of(e).trim() == "开始"));
+        assert!(page
+            .elements
+            .iter()
+            .any(|e| e.base().id == b && text_of(e).trim() == "复核"));
+        assert!(page.elements.iter().any(|e| e.base().id == ab));
+        assert!(page.elements.iter().any(|e| text_of(e).trim() == "结束"));
+        assert!(page.elements.iter().any(|e| text_of(e).trim() == "归档"));
+        // 历史里记下了应用后的源码 / 所有者与刷新后的 labels
+        let entries = history(&mut state);
+        assert_eq!(entries.len(), 1);
+        let snapshot = entries[0].snapshot.as_ref().expect("有快照");
+        assert!(
+            snapshot.code.contains("复核") && snapshot.code.contains("归档"),
+            "{}",
+            snapshot.code
+        );
+        assert!(
+            snapshot.code.contains("结束"),
+            "更新后的整图源码包含未选中节点"
+        );
+        assert!(page.elements.iter().any(|e| e.base().id == snapshot.owner));
+        let labels = entries[0].labels.as_ref().unwrap();
+        assert!(labels.contains(&"复核".to_string()));
+        assert!(labels.contains(&"归档".to_string()));
+        assert!(labels.contains(&"结束".to_string()));
+        assert!(!labels.contains(&"审核".to_string()));
+        assert!(scene.selection.is_some());
+
+        // 回复整批解析不过：不落文档、不报错到崩溃，应用返回 response 失败
+        let mut state = EngineState::in_memory();
+        let bad = "flowchart TD\n  n1[开始] -->";
+        let server = record(vec![
+            Step::sse(vec![(bad, Duration::ZERO)]),
+            Step::sse(vec![(bad, Duration::ZERO)]),
+        ]);
+        configure(&mut state, &server);
+        page_with_diagram(&mut state, "flowchart TD\n  a[开始] --> b[审核]\n");
+        crate::commands::edit::handle_selection_set(
+            &mut state,
+            crate::engine::dto::SelectionSetRequest {
+                ids: vec![],
+                zoom: 1.0,
+                nested: None,
+            },
+        )
+        .unwrap();
+        // 选第一个节点
+        let first = {
+            let editor = state.editor.as_mut().unwrap();
+            let id = editor.doc.pages[0].elements[0].base().id.clone();
+            editor.selection = vec![id];
+            editor.selection.clone()
+        };
+        let before = state.editor.as_ref().unwrap().doc.clone();
+        let id = start(&mut state, AiTask::EditSelection);
+        let ready = settle(&mut state, &id);
+        let AiReply::Ready {
+            diagram: Some(_), ..
+        } = ready
+        else {
+            panic!("应到就绪态（带问题）");
+        };
+        let failed = apply(&mut state, &id);
+        match failed {
+            AiReply::Failed { .. } | AiReply::Stopped => {}
+            other => panic!("整批解析不过时应用应失败：{}", kind(&other)),
+        }
+        assert_eq!(
+            state.editor.as_ref().unwrap().doc,
+            before,
+            "整批失败不动文档"
+        );
+        assert_eq!(first.len(), 1);
+    }
+
+    #[test]
+    fn applying_a_history_version_replaces_or_inserts_and_resets_the_tombstone() {
+        let mut state = EngineState::in_memory();
+        let server = record(vec![Step::sse(vec![(
+            "flowchart TD\n  a[\"开始\"] --> b[\"审核\"]",
+            Duration::ZERO,
+        )])]);
+        configure(&mut state, &server);
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let doc = state.editor.as_ref().unwrap().doc.id.clone();
+        let id = start(&mut state, AiTask::Diagram);
+        let AiReply::Ready { .. } = settle(&mut state, &id) else {
+            panic!("录播应就绪");
+        };
+        let AiReply::Applied { .. } = apply(&mut state, &id) else {
+            panic!("应应用成功");
+        };
+        let entries = history(&mut state);
+        let version = entries[0].clone();
+        let snapshot = version.snapshot.clone().expect("应用后带快照");
+        assert!(snapshot.code.contains("审核"));
+        assert_eq!(
+            version.labels.as_deref(),
+            Some(&["开始".to_string(), "审核".to_string()][..])
+        );
+        // 用户删掉「审核」：下一次 Agent 请求会点名墓碑
+        let b = {
+            let editor = state.editor.as_mut().unwrap();
+            let page = &mut editor.doc.pages[0];
+            let b = page
+                .elements
+                .iter()
+                .find(|e| text_of(e).trim() == "审核")
+                .unwrap()
+                .base()
+                .id
+                .clone();
+            editor.selection = vec![b.clone()];
+            b
+        };
+        crate::commands::edit::handle_element_delete(
+            &mut state,
+            crate::engine::dto::DeleteRequest { zoom: 1.0 },
+        )
+        .unwrap();
+        {
+            let editor = state.editor.as_ref().unwrap();
+            let page = active_page(editor).unwrap();
+            let note = tombstone_note(&state, &doc, page).unwrap();
+            assert!(note.contains("审核"), "{note}");
+        }
+        // 套用历史版本：所有者还在就原地替换，文字回来，并追加一条最新历史 → 墓碑清空
+        let AiReply::Applied { scene } = handle_local_ai(
+            &mut state,
+            AiRequest::ApplyVersion {
+                entry: version.clone(),
+                zoom: 1.0,
+            },
+        )
+        .unwrap() else {
+            panic!("套用历史版本应成功");
+        };
+        assert!(!scene.items.is_empty());
+        {
+            let editor = state.editor.as_ref().unwrap();
+            let page = active_page(editor).unwrap();
+            assert!(page.elements.iter().any(|e| text_of(e).trim() == "审核"));
+            assert!(page.elements.iter().all(|e| e.base().id != b));
+            let note = tombstone_note(&state, &doc, page).unwrap();
+            assert!(note.is_empty(), "套用版本后墓碑应清空：{note}");
+        }
+        let entries = history(&mut state);
+        assert_eq!(entries.len(), 2, "套用版本记成最新一条");
+        assert_eq!(entries[0].doc.as_deref(), Some(doc.as_str()));
+        assert!(entries[0]
+            .labels
+            .as_ref()
+            .unwrap()
+            .contains(&"审核".to_string()));
+        assert!(entries[0].snapshot.is_some());
+
+        // 把图整张删掉后再套用：所有者不在了就当新图插到当前页
+        let old_owner = entries[0].snapshot.as_ref().unwrap().owner.clone();
+        let all_ids: Vec<String> = state.editor.as_ref().unwrap().doc.pages[0]
+            .elements
+            .iter()
+            .map(|e| e.base().id.clone())
+            .collect();
+        crate::commands::edit::handle_selection_set(
+            &mut state,
+            crate::engine::dto::SelectionSetRequest {
+                ids: all_ids,
+                zoom: 1.0,
+                nested: None,
+            },
+        )
+        .unwrap();
+        crate::commands::edit::handle_element_delete(
+            &mut state,
+            crate::engine::dto::DeleteRequest { zoom: 1.0 },
+        )
+        .unwrap();
+        assert!(state.editor.as_ref().unwrap().doc.pages[0]
+            .elements
+            .is_empty());
+        let AiReply::Applied { scene } = handle_local_ai(
+            &mut state,
+            AiRequest::ApplyVersion {
+                entry: version,
+                zoom: 1.0,
+            },
+        )
+        .unwrap() else {
+            panic!("所有者不在时套用应插入新图");
+        };
+        assert!(!scene.items.is_empty());
+        let entries = history(&mut state);
+        assert_eq!(entries.len(), 3);
+        let newest = entries[0].snapshot.as_ref().expect("新图也有快照");
+        assert_ne!(newest.owner, old_owner);
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        assert!(page.elements.iter().any(|e| text_of(e).trim() == "审核"));
+        assert!(page.elements.iter().any(|e| e.base().id == newest.owner));
     }
 }

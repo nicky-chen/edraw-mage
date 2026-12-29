@@ -41,6 +41,8 @@ pub(super) const MAX_CLUSTERS: usize = 60;
 
 /// 一个节点。
 pub(super) struct Node {
+    /// 来源代码里的节点标识（`A`、`n1`…）：稳定键、局部改图对位用。
+    pub id: String,
     pub paint: Paint,
     pub text: String,
     pub shape: ShapeKind,
@@ -403,6 +405,7 @@ impl<'a> Parser<'a> {
             end: 0,
         });
         self.graph.nodes.push(Node {
+            id: id.to_string(),
             paint: Paint::default(),
             text: spec.text,
             shape: spec.kind,
@@ -769,11 +772,12 @@ pub(super) fn node_size(node: &Node, measurer: &dyn TextMeasurer, style: &TextSt
 }
 
 /// 把图排开，产出图形与连接线（左上角在原点附近）。绘制顺序：子图的框与标题、节点、连线。
-pub(super) fn compile(
+/// 同 [`compile`]，另外返回与元素一一对应的稳定来源键（节点按源码标识、子图 / 标题 / 连线按序号）。
+pub(super) fn compile_with_keys(
     graph: &Graph,
     measurer: &dyn TextMeasurer,
     style: &MermaidStyle,
-) -> Vec<Element> {
+) -> (Vec<Element>, Vec<Option<String>>) {
     let sizes: Vec<(f64, f64)> = graph
         .nodes
         .iter()
@@ -828,6 +832,7 @@ pub(super) fn compile(
     place_children(0, &layouts, &mut node_at, &mut cluster_at);
 
     let mut elements = Vec::new();
+    let mut keys: Vec<Option<String>> = Vec::new();
     let mut frames = vec![None; graph.clusters.len()];
     // 子图的框与标题：外层在前（画在下面）
     for (index, cluster) in graph.clusters.iter().enumerate().skip(1) {
@@ -851,6 +856,7 @@ pub(super) fn compile(
         paints[index].shape(&mut frame);
         frames[index] = Some(frame.clone());
         elements.push(Element::Shape(frame));
+        keys.push(Some(format!("cluster:{index}")));
         if !cluster.title.is_empty() {
             let mut title = text_box(
                 x + TITLE_PAD,
@@ -866,6 +872,7 @@ pub(super) fn compile(
                         / 2.;
             }
             elements.push(Element::Text(title));
+            keys.push(Some(format!("title:{index}")));
         }
     }
     // 节点
@@ -900,13 +907,12 @@ pub(super) fn compile(
         })
         .collect();
     let ids: Vec<String> = shapes.iter().map(|shape| shape.base.id.clone()).collect();
-    elements.extend(
-        shapes
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !graph.frames.contains_key(i))
-            .map(|(_, shape)| Element::Shape(shape.clone())),
-    );
+    for (i, shape) in shapes.iter().enumerate() {
+        if !graph.frames.contains_key(&i) {
+            elements.push(Element::Shape(shape.clone()));
+            keys.push(Some(format!("node:{}", graph.nodes[i].id)));
+        }
+    }
     // 连线最后：压在节点与子图的框上面，标注不被盖住
     for (index, (edge, &scope)) in graph.edges.iter().zip(&scopes).enumerate() {
         let paint = graph.rules.link(index);
@@ -937,8 +943,9 @@ pub(super) fn compile(
             flow_animation: None,
             samples: Vec::new(),
         }));
+        keys.push(Some(format!("edge:{index}")));
     }
-    elements
+    (elements, keys)
 }
 
 /// 自上而下把每个子图的内容摆到绝对位置上。
@@ -1222,7 +1229,7 @@ mod tests {
         }
         let style = MermaidStyle::default();
         let graph = parse(&statements, direction, &style.line, &mut issues);
-        (compile(&graph, &FakeMeasurer, &style), issues)
+        (compile_with_keys(&graph, &FakeMeasurer, &style).0, issues)
     }
 
     fn shapes(elements: &[Element]) -> Vec<ShapeElement> {

@@ -1383,7 +1383,13 @@
     "currentColor": "目前顏色：{{color}}",
     "freehandSmoothing": "手繪筆跡平滑",
     "freehandSmoothingOn": "平滑手繪曲線",
-    "freehandSmoothingHint": "自由曲線收尾時抹平筆跡抖動，端點不漂。"
+    "freehandSmoothingHint": "自由曲線收尾時抹平筆跡抖動，端點不漂。",
+    "mcp": "外部 agent（MCP）",
+    "mcpOn": "允許本機 MCP 工具呼叫",
+    "mcpHint": "開啟後在 127.0.0.1:21681 另起只掛 /mcp 的本機監聽，請求標頭需帶 Authorization: Bearer <令牌>；關閉即停。",
+    "mcpEndpoint": "位址：http://127.0.0.1:21681/mcp",
+    "mcpToken": "存取令牌：{{token}}",
+    "mcpTokenPending": "儲存後產生存取令牌"
   },
   "editor": {
     "textEditor": "文字編輯",
@@ -2299,7 +2305,8 @@
       "erase": "圖片消除",
       "enhance": "圖片清晰化",
       "rewrite": "編輯文字",
-      "ocr": "圖片文字擷取"
+      "ocr": "圖片文字擷取",
+      "edit_selection": "局部改圖"
     },
     "scope": {
       "agent": "描述流程或時序，確認預覽後可編輯圖形。",
@@ -2311,7 +2318,8 @@
       "erase": "描述要移除的物件。",
       "enhance": "使用本機模型提升清晰度。",
       "rewrite": "預覽原文和改寫結果。",
-      "ocr": "擷取圖片文字並插入文字方塊。"
+      "ocr": "擷取圖片文字並插入文字方塊。",
+      "edit_selection": "只傳送選取的程式碼圖部分（帶穩定編號），結果合回原圖並保留位置與手動樣式。"
     },
     "local": "僅支援本機 HTTP 回環位址。憑證僅保留到結束程式，僅傳送至文字服務位址。保留最近 30 筆文字記錄。",
     "field": {
@@ -2373,7 +2381,15 @@
     "retry": "重試",
     "fixed": "已自動整理 {{count}} 處，懸停查看",
     "symbolPrompt": "使用 Mermaid 流程圖語法只生成一個獨立圖形節點，不要連線。插入後我會將它存為符號。圖形描述如下。",
-    "livePreview": "即時預覽"
+    "livePreview": "即時預覽",
+    "historyApply": "套用",
+    "historyDiff": "高亮變更",
+    "historyCompare": "對比",
+    "diffSummary": "新增 {{added}} 行，刪除 {{removed}} 行",
+    "compareTitle": "版本對比",
+    "versionOld": "上一版",
+    "versionNew": "這一版",
+    "comparePending": "正在解析預覽…"
   },
   "replaceColors": {
     "layout": "一鍵調整版面配置",

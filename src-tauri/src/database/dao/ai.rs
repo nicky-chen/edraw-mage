@@ -41,9 +41,16 @@ impl Database {
         tx.commit()?;
         Ok(id)
     }
-    /// 给记过的那一行补上「应用到了哪份文档、图里的节点文字」（见 `AiExchange` 的 `doc` / `labels`）。
-    /// 那一行已经不在了（历史被清空或挤出了 30 条）就什么都不做。
-    pub fn tag_ai_exchange(&self, id: i64, doc: &str, labels: &[String]) -> AppResult<()> {
+    /// 给记过的那一行补上「应用到了哪份文档、图里的节点文字、当时应用的 Mermaid 与图所有者」
+    /// （见 `AiExchange` 的 `doc` / `labels` / `snapshot`）。那一行已经不在了（历史被清空或挤出了 30 条）
+    /// 就什么都不做。
+    pub fn tag_ai_exchange(
+        &self,
+        id: i64,
+        doc: &str,
+        labels: &[String],
+        snapshot: Option<(&str, &str)>,
+    ) -> AppResult<()> {
         let Some(entry) = self
             .conn
             .query_row("SELECT entry FROM ai_history WHERE id=?1", [id], |r| {
@@ -59,6 +66,12 @@ impl Database {
         };
         object.insert("doc".into(), serde_json::json!(doc));
         object.insert("labels".into(), serde_json::json!(labels));
+        if let Some((code, owner)) = snapshot {
+            object.insert(
+                "snapshot".into(),
+                serde_json::json!({ "code": code, "owner": owner }),
+            );
+        }
         self.conn.execute(
             "UPDATE ai_history SET entry=?2 WHERE id=?1",
             rusqlite::params![id, value.to_string()],
@@ -81,8 +94,13 @@ mod tests {
             .record_ai_exchange(Some(r#"{"task":"diagram","prompt":"q","answer":"b"}"#))
             .unwrap()
             .unwrap();
-        db.tag_ai_exchange(first, "doc1", &["开始".into(), "结束".into()])
-            .unwrap();
+        db.tag_ai_exchange(
+            first,
+            "doc1",
+            &["开始".into(), "结束".into()],
+            Some(("flowchart TD\n  a --> b", "a")),
+        )
+        .unwrap();
         let rows = db.ai_history().unwrap();
         assert_eq!(rows.len(), 2, "新的在前");
         let newest: serde_json::Value = serde_json::from_str(&rows[0]).unwrap();
@@ -91,13 +109,18 @@ mod tests {
         let tagged: serde_json::Value = serde_json::from_str(&rows[1]).unwrap();
         assert_eq!(tagged["doc"], "doc1");
         assert_eq!(tagged["labels"], serde_json::json!(["开始", "结束"]));
+        assert_eq!(
+            tagged["snapshot"],
+            serde_json::json!({ "code": "flowchart TD\n  a --> b", "owner": "a" })
+        );
         // 再应用一次：以最近一次为准，覆盖掉
-        db.tag_ai_exchange(second, "doc2", &["x".into()]).unwrap();
+        db.tag_ai_exchange(second, "doc2", &["x".into()], None)
+            .unwrap();
         let rows = db.ai_history().unwrap();
         let newest: serde_json::Value = serde_json::from_str(&rows[0]).unwrap();
         assert_eq!(newest["labels"], serde_json::json!(["x"]));
         // 行没了：什么都不做，也不报错
-        db.tag_ai_exchange(9999, "doc", &[]).unwrap();
+        db.tag_ai_exchange(9999, "doc", &[], None).unwrap();
         // 清空之后
         db.record_ai_exchange(None).unwrap();
         assert!(db.ai_history().unwrap().is_empty());

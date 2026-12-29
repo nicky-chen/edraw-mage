@@ -25,7 +25,8 @@ import type { TemplateCatalog } from "@/lib/types/bindings/TemplateCatalog";
 import { AiCopyText, AiImageReview } from "./AiImageReview";
 import { fileToDataUrl, ImageTooLargeError } from "@/lib/imageAssets";
 import { useImageAsset } from "@/lib/imageSources";
-import { localAi } from "@/lib/ipc";
+import { localAi, mermaidParse } from "@/lib/ipc";
+import { diffMermaid, diffStats } from "@/lib/mermaidDiff";
 import { cn } from "@/lib/utils";
 import type { AiConfig } from "@/lib/types/bindings/AiConfig";
 import type { AiExchange } from "@/lib/types/bindings/AiExchange";
@@ -304,6 +305,14 @@ export function AiWorkspace({
   );
   const source = attachment ?? selectedAsset?.data_url;
   const [applying, setApplying] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState<number | null>(null);
+  const [diffIndex, setDiffIndex] = useState<number | null>(null);
+  const [compare, setCompare] = useState<{
+    index: number;
+    before?: PagePreview;
+    after?: PagePreview;
+    error?: string;
+  } | null>(null);
   const job = useLocalAiJob();
   const { setError } = job;
   const file = useRef<HTMLInputElement>(null);
@@ -316,15 +325,24 @@ export function AiWorkspace({
   }, [setError]);
   if (!task) return null;
   const picture = ["cutout", "enhance", "erase", "generate"].includes(task);
-  const field = task === "generate" && !attachment
-    ? "image_model"
-    : picture
-      ? "edit_model"
-      : task === "ocr" || attachment ? "vision_model" : "model";
+  const diagramTask = task === "diagram" || task === "agent" || task === "edit_selection";
+  const field =
+    task === "generate" && !attachment
+      ? "image_model"
+      : picture
+        ? "edit_model"
+        : task === "ocr" || attachment
+          ? "vision_model"
+          : "model";
   const model = config?.[field]?.trim();
-  const anyModel = config && [config.model, config.vision_model, config.edit_model, config.image_model]
-    .some((name) => name?.trim());
-  const setupLabel = anyModel ? t(`ai.field.${field}`) + " · " + t("ai.configure") : t("ai.configure");
+  const anyModel =
+    config &&
+    [config.model, config.vision_model, config.edit_model, config.image_model].some((name) =>
+      name?.trim(),
+    );
+  const setupLabel = anyModel
+    ? t(`ai.field.${field}`) + " · " + t("ai.configure")
+    : t("ai.configure");
   const attach =
     ["diagram", "agent", "analyze", "ocr"].includes(task) || (home && task === "generate");
   const choose = (next?: AiKind) => {
@@ -404,6 +422,47 @@ export function AiWorkspace({
       if (r.kind === "history") setEntries(r.entries);
     } catch {
       job.setError("connection");
+    }
+  };
+  /** 套用历史卡片里的一个版本（后端原地更新图或插入新图，并重置墓碑）。 */
+  const applyVersion = async (entry: AiExchange, index: number) => {
+    if (historyBusy !== null || applying) return;
+    setHistoryBusy(index);
+    job.setError("");
+    try {
+      const reply = await localAi({ kind: "apply_version", entry, zoom });
+      if (reply.kind === "applied") {
+        onApply(reply.scene, false);
+        setEntries(null);
+        setResult(undefined);
+      } else {
+        job.setError(reply.kind === "failed" ? reply.reason : "conflict");
+      }
+    } catch {
+      job.setError("response");
+    } finally {
+      setHistoryBusy(null);
+    }
+  };
+  /** 并排对比这一版与上一版：两边各自经引擎解析出预览。 */
+  const openCompare = async (
+    index: number,
+    before: NonNullable<AiExchange["snapshot"]>,
+    after: NonNullable<AiExchange["snapshot"]>,
+  ) => {
+    setCompare({ index });
+    try {
+      const [old, next] = await Promise.all([
+        mermaidParse({ code: before.code }),
+        mermaidParse({ code: after.code }),
+      ]);
+      setCompare({
+        index,
+        before: old.preview ?? undefined,
+        after: next.preview ?? undefined,
+      });
+    } catch {
+      setCompare({ index, error: "connection" });
     }
   };
   const invalid = result?.diagram && !result.diagram.preview;
@@ -646,7 +705,11 @@ export function AiWorkspace({
               >
                 <span className="ai-tag">New</span>
                 <span className="truncate">
-                  {model ? t("aiHome.connected", { model }) : anyModel ? setupLabel : t("aiHome.model")}
+                  {model
+                    ? t("aiHome.connected", { model })
+                    : anyModel
+                      ? setupLabel
+                      : t("aiHome.model")}
                 </span>
               </button>
             )}
@@ -670,25 +733,94 @@ export function AiWorkspace({
             <Button variant="outline" size="sm" onClick={() => void history(true)}>
               {t("ai.clear")}
             </Button>
-            {entries.map((e, index) => (
-              <button
-                key={index}
-                className="rounded-lg border border-border bg-background p-3 text-left"
-                onClick={() => {
-                  setKind(undefined);
-                  setResult(undefined);
-                  setRemoved(undefined);
-                  setAttachment(null);
-                  setOptions(defaultImageOptions);
-                  open(e.task === "probe" ? "agent" : e.task, e.prompt);
-                  setPrompt(e.prompt);
-                  setEntries(null);
-                }}
-              >
-                <strong>{e.prompt}</strong>
-                <p className="line-clamp-3 text-xs">{e.answer}</p>
-              </button>
-            ))}
+            {entries.map((e, index) => {
+              const snapshot = e.snapshot;
+              const previous = snapshot
+                ? entries.slice(index + 1).find((entry) => entry.snapshot)?.snapshot
+                : undefined;
+              const diff =
+                snapshot && previous && diffIndex === index
+                  ? diffMermaid(previous.code, snapshot.code)
+                  : null;
+              return (
+                <article
+                  key={index}
+                  data-ai-history-card=""
+                  className="rounded-lg border border-border bg-background p-3 text-left"
+                >
+                  <button
+                    type="button"
+                    className="w-full text-left"
+                    onClick={() => {
+                      setKind(undefined);
+                      setResult(undefined);
+                      setRemoved(undefined);
+                      setAttachment(null);
+                      setOptions(defaultImageOptions);
+                      open(e.task === "probe" ? "agent" : e.task, e.prompt);
+                      setPrompt(e.prompt);
+                      setEntries(null);
+                    }}
+                  >
+                    <strong className="block truncate">{e.prompt}</strong>
+                    <p className="line-clamp-3 text-xs">{e.answer}</p>
+                  </button>
+                  {snapshot && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        disabled={applying || historyBusy !== null}
+                        onClick={() => void applyVersion(e, index)}
+                      >
+                        {t("ai.historyApply")}
+                      </Button>
+                      {previous && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            data-ai-diff-toggle=""
+                            onClick={() => setDiffIndex(diffIndex === index ? null : index)}
+                          >
+                            {t("ai.historyDiff")}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            data-ai-compare-toggle=""
+                            onClick={() => void openCompare(index, previous, snapshot)}
+                          >
+                            {t("ai.historyCompare")}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {diff && (
+                    <div data-ai-diff="" className="mt-2 rounded-md bg-secondary p-2 text-xs">
+                      <div className="mb-1 text-muted-foreground">
+                        {t("ai.diffSummary", diffStats(diff))}
+                      </div>
+                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap">
+                        {diff.map((line, i) => (
+                          <div
+                            key={i}
+                            data-diff-kind={line.kind}
+                            className={cn(
+                              line.kind === "added" && "text-primary",
+                              line.kind === "removed" && "text-destructive line-through opacity-70",
+                            )}
+                          >
+                            {line.kind === "added" ? "+ " : line.kind === "removed" ? "- " : "  "}
+                            {line.text}
+                          </div>
+                        ))}
+                      </pre>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </>
         ) : (
           <>
@@ -752,13 +884,18 @@ export function AiWorkspace({
             )}
             {job.busy && <p role="status">{t("ai.working")}</p>}
             {job.busy && job.partial && (
-              <pre data-ai-stream="" className="max-h-48 shrink-0 overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary p-3 text-xs"
-                ref={(node) => { if (node) node.scrollTop = node.scrollHeight; }}>
+              <pre
+                data-ai-stream=""
+                className="max-h-48 shrink-0 overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary p-3 text-xs"
+                ref={(node) => {
+                  if (node) node.scrollTop = node.scrollHeight;
+                }}
+              >
                 {job.partial}
               </pre>
             )}
             {/* 流式文字能画出来的那部分：模型还在写就先给用户看 */}
-            {job.busy && job.live && (task === "diagram" || task === "agent") && (
+            {job.busy && job.live && diagramTask && (
               <div
                 data-ai-live-preview=""
                 aria-label={t("ai.livePreview")}
@@ -860,11 +997,19 @@ export function AiWorkspace({
             <p role="alert" className="flex-1 text-xs text-destructive">
               {t(job.error === "timeout" ? "ai.requestTimeout" : `ai.error.${job.error}`)}
             </p>
-            {!result && ["timeout", "connection", "response", "rate_limit", "context"].includes(job.error) && (
-              <Button size="sm" variant="outline" disabled={job.busy || applying || empty} onClick={() => model ? void send() : setSettings(true)}>
-                {t("ai.retry")}
-              </Button>
-            )}
+            {!result &&
+              ["timeout", "connection", "response", "rate_limit", "context"].includes(
+                job.error,
+              ) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={job.busy || applying || empty}
+                  onClick={() => (model ? void send() : setSettings(true))}
+                >
+                  {t("ai.retry")}
+                </Button>
+              )}
           </div>
         )}
       </div>
@@ -881,6 +1026,40 @@ export function AiWorkspace({
         />
       )}
       {!home && controls}
+      {compare &&
+        createPortal(
+          <Modal
+            title={t("ai.compareTitle")}
+            onClose={() => setCompare(null)}
+            className="w-dialog-w"
+          >
+            <div className="grid max-h-dialog-h grid-cols-2 gap-4 overflow-y-auto p-4 text-xs">
+              {(
+                [
+                  ["ai.versionOld", compare.before],
+                  ["ai.versionNew", compare.after],
+                ] as const
+              ).map(([label, page]) => (
+                <section key={label} className="flex min-w-0 flex-col gap-2">
+                  <h3 className="font-medium">{t(label)}</h3>
+                  <div
+                    data-compare-preview={label}
+                    className="flex h-56 items-center justify-center rounded-lg bg-background p-2"
+                  >
+                    {page ? (
+                      preview(page)
+                    ) : (
+                      <span role="status" className="text-muted-foreground">
+                        {compare.error ? t(`ai.error.${compare.error}`) : t("ai.comparePending")}
+                      </span>
+                    )}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </Modal>,
+          document.body,
+        )}
       {settings &&
         createPortal(
           <Modal

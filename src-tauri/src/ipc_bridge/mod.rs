@@ -756,12 +756,15 @@ where
 }
 
 /// 只有 IPC 路由的 router（不含静态文件），`serve` 与 HTTP 层测试共用。
-fn ipc_router(state: SharedState) -> Router {
+fn ipc_routes() -> Router<SharedState> {
     Router::new()
         .route("/ipc/{command}", post(ipc))
         // 50 MiB 工程的 Base64 包装；更细的单项限制在解码前检查。
         .layer(axum::extract::DefaultBodyLimit::max(68 * 1024 * 1024))
-        .with_state(state)
+}
+
+fn ipc_router(state: SharedState) -> Router {
+    ipc_routes().with_state(state)
 }
 
 /// 在本机回环地址上监听。单独一步：端口被占时在这里就报错，调用方等它成功了再报「已启动」。
@@ -775,7 +778,9 @@ pub async fn serve(
     state: SharedState,
     dist_dir: PathBuf,
 ) -> std::io::Result<()> {
-    let app = ipc_router(state)
+    let app = ipc_routes()
+        .route("/mcp", post(crate::mcp::bridge_mcp))
+        .with_state(state)
         .fallback_service(ServeDir::new(dist_dir).append_index_html_on_directories(true));
     axum::serve(listener, app).await
 }

@@ -1383,7 +1383,13 @@
     "currentColor": "Current color: {{color}}",
     "freehandSmoothing": "Freehand smoothing",
     "freehandSmoothingOn": "Smooth freehand strokes",
-    "freehandSmoothingHint": "Smooths jitter in freehand strokes when the stroke ends; endpoints stay put."
+    "freehandSmoothingHint": "Smooths jitter in freehand strokes when the stroke ends; endpoints stay put.",
+    "mcp": "External agent (MCP)",
+    "mcpOn": "Allow local MCP tool calls",
+    "mcpHint": "When on, a separate local listener on 127.0.0.1:21681 serves only /mcp. Requests need the Authorization: Bearer <token> header. Turning it off stops the listener.",
+    "mcpEndpoint": "Endpoint: http://127.0.0.1:21681/mcp",
+    "mcpToken": "Access token: {{token}}",
+    "mcpTokenPending": "Save to generate an access token"
   },
   "editor": {
     "textEditor": "Text editing",
@@ -2299,7 +2305,8 @@
       "erase": "Erase",
       "enhance": "Enhance",
       "rewrite": "Rewrite",
-      "ocr": "Extract text"
+      "ocr": "Extract text",
+      "edit_selection": "Edit selection"
     },
     "scope": {
       "agent": "Describe a flow or sequence. Preview and edit the shapes.",
@@ -2311,7 +2318,8 @@
       "erase": "Describe what to remove.",
       "enhance": "Enhance the image locally.",
       "rewrite": "Compare the original text and rewrite.",
-      "ocr": "Extract image text into text boxes."
+      "ocr": "Extract image text into text boxes.",
+      "edit_selection": "Send only the selected part of the code-generated diagram (with stable ids), then merge the result back keeping positions and manual styles."
     },
     "local": "Local HTTP loopback only. The key stays in memory and is sent only to the text endpoint. The last 30 text records are saved locally.",
     "field": {
@@ -2373,7 +2381,15 @@
     "retry": "Retry",
     "fixed": "Tidied up automatically ({{count}}); hover to see what",
     "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows.",
-    "livePreview": "Live preview"
+    "livePreview": "Live preview",
+    "historyApply": "Apply",
+    "historyDiff": "Highlight changes",
+    "historyCompare": "Compare",
+    "diffSummary": "{{added}} added, {{removed}} removed",
+    "compareTitle": "Compare versions",
+    "versionOld": "Previous version",
+    "versionNew": "This version",
+    "comparePending": "Rendering previews…"
   },
   "replaceColors": {
     "layout": "Adjust layout",

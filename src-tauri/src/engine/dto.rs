@@ -2259,6 +2259,13 @@ pub struct AppSettings {
     /// 手绘笔迹平滑：自由曲线收尾时对采样点做一遍高斯平滑（默认开）。
     #[serde(default = "default_true")]
     pub freehand_smoothing: bool,
+    /// 桌面端「外部 agent（MCP）」开关：打开后另起一个只挂 /mcp 的本机监听（默认关）。
+    #[serde(default)]
+    pub mcp_enabled: bool,
+    /// 外部 agent 的访问令牌（固定回归测试可注入；缺省 / 太短时打开开关会随机生成，关闭时清掉）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mcp_token: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -2272,6 +2279,8 @@ impl Default for AppSettings {
             key_bindings: None,
             dictionary: None,
             freehand_smoothing: true,
+            mcp_enabled: false,
+            mcp_token: None,
         }
     }
 }
@@ -2823,6 +2832,8 @@ mod app_settings_tests {
             key_bindings: None,
             dictionary: None,
             freehand_smoothing: false,
+            mcp_enabled: false,
+            mcp_token: None,
         };
         let defaults = AppSettings::default();
         let normalized = settings.normalized();

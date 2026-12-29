@@ -59,6 +59,7 @@ function defaultsCopy(): AppSettings {
     page: { ...DEFAULT_SETTINGS.page },
     history_limit: DEFAULT_SETTINGS.history_limit,
     freehand_smoothing: DEFAULT_SETTINGS.freehand_smoothing,
+    mcp_enabled: DEFAULT_SETTINGS.mcp_enabled,
   };
 }
 
@@ -148,6 +149,8 @@ function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved
     );
   const setFreehandSmoothing = (on: boolean) =>
     setDraft((current) => (current ? { ...current, freehand_smoothing: on } : current));
+  const setMcpEnabled = (on: boolean) =>
+    setDraft((current) => (current ? { ...current, mcp_enabled: on } : current));
 
   const confirm = async () => {
     if (!draft || saving) return;
@@ -186,6 +189,8 @@ function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved
           onHistoryLimit={() => undefined}
           freehandSmoothing={null}
           onFreehandSmoothing={() => undefined}
+          mcpEnabled={null}
+          onMcpEnabled={() => undefined}
         />
       ) : (
         <p role="status" className="mt-5 text-xs text-tertiary">
@@ -206,6 +211,9 @@ function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved
             onHistoryLimit={setHistoryLimit}
             freehandSmoothing={draft.freehand_smoothing}
             onFreehandSmoothing={setFreehandSmoothing}
+            mcpEnabled={draft.mcp_enabled}
+            onMcpEnabled={setMcpEnabled}
+            mcpToken={draft.mcp_token}
           />
         );
         break;

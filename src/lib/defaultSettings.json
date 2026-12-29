@@ -23,5 +23,6 @@
     "orientation": "landscape"
   },
   "history_limit": 60,
-  "freehand_smoothing": true
+  "freehand_smoothing": true,
+  "mcp_enabled": false
 }

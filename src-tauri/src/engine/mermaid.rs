@@ -13,7 +13,10 @@ mod mindmap;
 mod regenerate;
 mod relations;
 use super::layered as layout;
-pub use regenerate::{attach_source, regenerate, selected_source, MermaidMember};
+pub use regenerate::{
+    apply_selection_edit, attach_source_with_keys, edit_subgraph, regenerate, regenerate_any,
+    selected_source, EditPlan, MermaidMember,
+};
 pub use tidy::{header_word, tidy};
 mod sequence;
 mod source;
@@ -84,6 +87,8 @@ pub struct MermaidDiagram {
     pub issues: Vec<MermaidIssue>,
     pub width: f64,
     pub height: f64,
+    /// 每个元素的稳定来源键（按选区局部改图 / 保留位置重生成时认「对上的」元素）。
+    pub keys: Vec<Option<String>>,
 }
 
 /// 代码的长度上限（字节）：再长不排。
@@ -116,6 +121,7 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
         issues,
         width: 0.0,
         height: 0.0,
+        keys: Vec::new(),
     };
     if code.len() > MAX_CODE_BYTES {
         return nothing(vec![MermaidIssue {
@@ -154,13 +160,15 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
                 );
             }
             let graph = flowchart::parse(&statements, direction, &style.line, &mut issues);
-            finish(flowchart::compile(&graph, measurer, style), issues)
+            let (elements, keys) = flowchart::compile_with_keys(&graph, measurer, style);
+            finish(elements, keys, issues)
         }
         Header::Sequence => {
             // 时序图一句就是一行（消息文字里可以有分号）
             statements.extend(source.body.iter().copied());
             finish(
                 sequence::compile(&statements, measurer, style, &mut issues),
+                Vec::new(),
                 issues,
             )
         }
@@ -173,6 +181,7 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
             }
             finish(
                 mindmap::compile(code, line, &source.body, measurer, style, &mut issues),
+                Vec::new(),
                 issues,
             )
         }
@@ -198,7 +207,8 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
                 }
             }
             let graph = relations::parse(&name, &statements, style, &mut issues);
-            finish(flowchart::compile(&graph, measurer, style), issues)
+            let (elements, keys) = flowchart::compile_with_keys(&graph, measurer, style);
+            finish(elements, keys, issues)
         }
         Header::Other(name) => {
             let supported = "目前支持流程图、时序图、类图、状态图、实体关系图和思维导图（flowchart / graph、sequenceDiagram、classDiagram、stateDiagram-v2、erDiagram、mindmap）";
@@ -214,7 +224,12 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
 
 /// 整体平移，让内容的左上角落在原点上（连线绕出去的部分可能在负坐标），并量出外接尺寸。
 /// 平移量取整，元素的坐标落在整数上。
-fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
+fn finish(
+    elements: Vec<Element>,
+    mut keys: Vec<Option<String>>,
+    issues: Vec<MermaidIssue>,
+) -> MermaidDiagram {
+    keys.resize(elements.len(), None);
     let page = Page {
         expansion_offset: None,
         ruler_guides: None,
@@ -249,6 +264,7 @@ fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
             issues,
             width: 0.0,
             height: 0.0,
+            keys,
         };
     };
     let (dx, dy) = (-bounds.min_x.round(), -bounds.min_y.round());
@@ -260,6 +276,7 @@ fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
         issues,
         width: (bounds.max_x + dx).round().max(1.0),
         height: (bounds.max_y + dy).round().max(1.0),
+        keys,
     }
 }
 

@@ -19,6 +19,7 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
     page: { size: "A4", orientation: "landscape" },
     history_limit: 60,
     freehand_smoothing: true,
+    mcp_enabled: false,
   };
   /** 文档摘要替身：默认已可撤销、不可重做。 */
   const docSummary = (overrides: Record<string, unknown> = {}) => ({

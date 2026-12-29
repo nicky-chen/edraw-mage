@@ -1390,7 +1390,13 @@
     "loadFailed": "读取设置失败：{{reason}}",
     "retry": "重试",
     "saveFailed": "保存设置失败：{{reason}}",
-    "currentColor": "当前颜色：{{color}}"
+    "currentColor": "当前颜色：{{color}}",
+    "mcp": "外部 agent（MCP）",
+    "mcpOn": "允许本机 MCP 工具调用",
+    "mcpHint": "打开后在 127.0.0.1:21681 另起只挂 /mcp 的本机监听，请求头需带 Authorization: Bearer <令牌>；关闭即停。",
+    "mcpEndpoint": "地址：http://127.0.0.1:21681/mcp",
+    "mcpToken": "访问令牌：{{token}}",
+    "mcpTokenPending": "保存后生成访问令牌"
   },
   "editor": {
     "textEditor": "文字编辑",
@@ -2340,7 +2346,8 @@
       "erase": "图片消除",
       "enhance": "图片清晰化",
       "rewrite": "编辑文本",
-      "ocr": "图片文字提取"
+      "ocr": "图片文字提取",
+      "edit_selection": "局部改图"
     },
     "scope": {
       "agent": "描述流程或时序，确认预览后可编辑图形。",
@@ -2352,7 +2359,8 @@
       "erase": "描述要移除的对象。",
       "enhance": "使用本机模型提升清晰度。",
       "rewrite": "预览原文和改写结果。",
-      "ocr": "提取图片里的文字并插入文本框。"
+      "ocr": "提取图片里的文字并插入文本框。",
+      "edit_selection": "只发送选中的代码图部分（带稳定编号），结果合回原图并保留位置与手工样式。"
     },
     "local": "仅支持本机 HTTP 回环地址。凭据仅保留到退出，仅发送至文字服务地址。保存最近 30 条文字记录。",
     "field": {
@@ -2414,7 +2422,15 @@
     "requestTimeout": "本地模型响应超时。可以重试或延长超时时间。",
     "retry": "重试",
     "fixed": "已自动整理 {{count}} 处，悬停查看",
-    "symbolPrompt": "用 Mermaid 流程图语法只生成一个独立图形节点，不要连线。插入后我会将它存为符号。图形描述如下。"
+    "symbolPrompt": "用 Mermaid 流程图语法只生成一个独立图形节点，不要连线。插入后我会将它存为符号。图形描述如下。",
+    "historyApply": "套用",
+    "historyDiff": "高亮改动",
+    "historyCompare": "对比",
+    "diffSummary": "新增 {{added}} 行，删除 {{removed}} 行",
+    "compareTitle": "版本对比",
+    "versionOld": "上一版",
+    "versionNew": "这一版",
+    "comparePending": "正在解析预览…"
   },
   "replaceColors": {
     "layout": "一键调整布局",

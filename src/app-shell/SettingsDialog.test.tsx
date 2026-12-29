@@ -31,6 +31,7 @@ const stored: AppSettings = {
   page: { size: "Letter", orientation: "portrait" },
   history_limit: 120,
   freehand_smoothing: false,
+  mcp_enabled: false,
 };
 
 const DEFAULTS: AppSettings = defaultSettings as AppSettings;
@@ -210,6 +211,7 @@ describe("「选项」对话框", () => {
       // 撤销层数取整
       history_limit: 201,
       freehand_smoothing: false,
+      mcp_enabled: false,
     });
     // 关闭由父组件按 open 控制：这里只要求回调被调到一次
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -245,6 +247,7 @@ describe("「选项」对话框", () => {
       page: DEFAULTS.page,
       history_limit: DEFAULTS.history_limit,
       freehand_smoothing: DEFAULTS.freehand_smoothing,
+      mcp_enabled: DEFAULTS.mcp_enabled,
     });
   });
 

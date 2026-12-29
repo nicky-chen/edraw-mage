@@ -146,7 +146,7 @@ pub fn handle_outline_insert(
         return Err(AppError::InvalidInput("大纲里没有可绘制的内容".to_string()));
     }
     let mut elements = built.diagram.elements;
-    mermaid::attach_source(&mut elements, built.code);
+    mermaid::attach_source_with_keys(&mut elements, built.code, &built.diagram.keys);
     if let Some(owner) = req.replace {
         // 就地更新：这张图的所有成员都换掉（选择集按成员给，手上有别的选中也不碍事）
         let editor = editor_of_mut(state)?;

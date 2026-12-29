@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { changeLanguage } from "@/i18n";
@@ -8,9 +8,11 @@ import type { AiReply } from "@/lib/types/bindings/AiReply";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { AI_TASKS, AiContext, AiWorkspace } from "./LocalAi";
 
+const { mermaidParseMock } = vi.hoisted(() => ({ mermaidParseMock: vi.fn() }));
 vi.mock("@/lib/ipc", () => ({
   localAi: vi.fn(),
   assetGet: vi.fn(),
+  mermaidParse: mermaidParseMock,
 }));
 
 const mocked = vi.mocked(localAi);
@@ -41,18 +43,19 @@ const page = {
   ],
 } as unknown as PagePreview;
 
-function renderWorkspace(task: (typeof AI_TASKS)[number]) {
+function renderWorkspace(task: (typeof AI_TASKS)[number] | "edit_selection") {
   const preview = vi.fn((live: PagePreview) => (
     <svg data-preview="" aria-label={`${live.items.length} 项`} />
   ));
+  const onApply = vi.fn();
   const view = render(
     <AiContext.Provider
-      value={{ task, open: vi.fn(), onApply: vi.fn(), preview, initial: "画一张订单流程" }}
+      value={{ task, open: vi.fn(), onApply, preview, initial: "画一张订单流程" }}
     >
       <AiWorkspace />
     </AiContext.Provider>,
   );
-  return { ...view, preview };
+  return { ...view, preview, onApply };
 }
 
 /** 面板底部的发送按钮。 */
@@ -132,5 +135,60 @@ describe("AiWorkspace", () => {
       else expect(button, reason).toBeNull();
       view.unmount();
     }
+  });
+
+  it("历史卡片：套用版本、高亮改动、并排对比", async () => {
+    const { mermaidParse } = await import("@/lib/ipc");
+    vi.mocked(mermaidParse).mockResolvedValue({ issues: [], preview: page });
+    const older = {
+      task: "diagram" as const,
+      prompt: "旧版",
+      answer: "flowchart TD\n  a --> b",
+      snapshot: { code: "flowchart TD\n  a --> b", owner: "o1" },
+    };
+    const newer = {
+      task: "diagram" as const,
+      prompt: "新版",
+      answer: "flowchart TD\n  a --> c",
+      snapshot: { code: "flowchart TD\n  a --> c", owner: "o2" },
+    };
+    const scene = { doc: { id: "d" }, items: [] } as never;
+    mocked.mockImplementation(async (req) => {
+      if (req.kind === "preferences") return preferences;
+      if (req.kind === "history") return { kind: "history", entries: [newer, older] };
+      if (req.kind === "apply_version") return { kind: "applied", scene: scene as never };
+      return { kind: "stopped" };
+    });
+    const { onApply } = renderWorkspace("diagram");
+    fireEvent.click(screen.getByRole("button", { name: "本地历史" }));
+    const cards = await waitFor(() => {
+      const found = document.querySelectorAll("[data-ai-history-card]");
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    expect(cards[1]?.textContent).toContain("旧版");
+    // 高亮改动：新版相对上一版的逐行差异
+    fireEvent.click(cards[0]!.querySelector("[data-ai-diff-toggle]")!);
+    const diff = await waitFor(() => {
+      const node = document.querySelector("[data-ai-diff]");
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    expect(diff.textContent).toContain("a --> c");
+    expect(diff.querySelector('[data-diff-kind="removed"]')?.textContent).toContain("a --> b");
+    // 对比：打开并排预览，两版各解析一份预览
+    fireEvent.click(cards[0]!.querySelector("[data-ai-compare-toggle]")!);
+    await waitFor(() => expect(vi.mocked(mermaidParse)).toHaveBeenCalledTimes(2));
+    const dialog = await screen.findByRole("dialog", { name: "版本对比" });
+    await waitFor(() =>
+      expect(dialog.querySelectorAll("[data-compare-preview] svg")).toHaveLength(2),
+    );
+    fireEvent.click(dialog.querySelector('button[aria-label="关闭"]')!);
+    // 套用：把这一版的 entry 交给引擎
+    fireEvent.click(within(cards[0] as HTMLElement).getByRole("button", { name: "套用" }));
+    await waitFor(() =>
+      expect(mocked).toHaveBeenCalledWith({ kind: "apply_version", entry: newer, zoom: 1 }),
+    );
+    expect(onApply).toHaveBeenCalledWith(scene, false);
   });
 });
