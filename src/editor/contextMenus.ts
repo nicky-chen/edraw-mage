@@ -52,6 +52,8 @@ export interface ElementMenuActions {
   openNoteDialog?: () => void;
   openTooltipDialog?: () => void;
   openAttachments?: () => void;
+  /** 进入图片的非破坏裁剪模式；只对单张图片出这一项。 */
+  cropImage?: (id: string) => void;
   /** 内置符号目录：「替换形状」的子菜单照它列。 */
   symbols: SymbolGroup[];
 }
@@ -388,6 +390,14 @@ export function buildElementMenu({
       icon: "comment",
       disabled: !grouping.lock,
       onPick: actions.openTooltipDialog,
+    },
+    actions.cropImage && only?.kind === "image" && {
+      kind: "item",
+      id: "crop-image",
+      label: t("image.cropMenu"),
+      icon: "crop",
+      disabled: locked || !!only.layer_locked,
+      onPick: () => actions.cropImage?.(only.id),
     },
     (grouping.grouped || (!selection.group_actions && selection.grouped === true))
       ? arrangeItem("ungroup", t("ribbon.menu.ungroup"), { kind: "ungroup" })

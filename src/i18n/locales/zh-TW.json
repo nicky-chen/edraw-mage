@@ -1888,7 +1888,8 @@
       "guide": "編輯參考線"
     },
     "shape_data": "設定圖形資料",
-    "tooltip": "懸停提示"
+    "tooltip": "懸停提示",
+    "crop": "裁剪圖片"
   },
   "image": {
     "downloadOriginal": "下載原圖",
@@ -1912,7 +1913,10 @@
     "size": "原始尺寸：{{width}} × {{height}} 像素",
     "sizeUnknown": "圖片資訊暫不可用",
     "replace": "取代圖片…",
-    "tooLarge": "圖片太大了：最大 20 MB"
+    "tooLarge": "圖片太大了：最大 20 MB",
+    "crop": "裁剪",
+    "cropMenu": "裁剪圖片",
+    "cropHint": "拖曳裁剪手柄調整範圍 · Enter 套用 · Esc 取消"
   },
   "layer": {
     "title": "圖層",

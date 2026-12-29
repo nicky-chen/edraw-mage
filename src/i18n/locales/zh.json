@@ -1895,7 +1895,8 @@
       "guide": "编辑参考线"
     },
     "shape_data": "设置形状数据",
-    "tooltip": "悬停提示"
+    "tooltip": "悬停提示",
+    "crop": "裁剪图片"
   },
   "image": {
     "downloadOriginal": "下载原图",
@@ -1919,6 +1920,9 @@
     "size": "原始尺寸：{{width}} × {{height}} 像素",
     "sizeUnknown": "图片信息暂不可用",
     "replace": "替换图片…",
+    "crop": "裁剪",
+    "cropMenu": "裁剪图片",
+    "cropHint": "拖动裁剪手柄调整范围 · Enter 应用 · Esc 取消",
     "tooLarge": "图片太大了：最大 20 MB"
   },
   "layer": {

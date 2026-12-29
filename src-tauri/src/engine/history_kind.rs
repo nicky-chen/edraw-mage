@@ -128,6 +128,8 @@ history_kinds! {
     PageFit => "page.fit",
     // 设置 / 清除悬停提示（与注释同形，内容上分不出来，由命令给）。
     Tooltip => "tooltip",
+    /// 裁剪图片（非破坏裁剪区，只改 `crop`）。
+    Crop => "crop",
 }
 
 impl HistoryKind {
@@ -218,6 +220,8 @@ struct Aspects {
     waypoint: bool,
     /// 形状 / 符号换了（替换形状）。
     shape: bool,
+    /// 图片的非破坏裁剪区。
+    crop: bool,
     text_content: bool,
     text_style: bool,
     /// 这里没列到的字段变了（以后给模型加字段、或元素换了种类）：归一般修改，不硬猜。
@@ -239,6 +243,7 @@ impl Aspects {
             || self.endpoint
             || self.waypoint
             || self.shape
+            || self.crop
             || self.text_content
             || self.text_style
             || self.other)
@@ -259,6 +264,7 @@ impl Aspects {
         self.endpoint |= own.endpoint;
         self.waypoint |= own.waypoint;
         self.shape |= own.shape;
+        self.crop |= own.crop;
         self.text_content |= own.text_content;
         self.text_style |= own.text_style;
         self.other |= own.other;
@@ -290,6 +296,18 @@ impl Aspects {
         // 文字内容跟着文本框的高度一起变：有内容变化就是编辑文字，不是调整大小
         if self.text_content {
             return TextEdit;
+        }
+        // 图片裁剪只改 crop：别的方面都没动才算裁剪，混着别的一起变就接着往下判
+        let geometry = self.moved || self.resized || self.rotated || self.endpoint || self.waypoint;
+        if self.crop
+            && !geometry
+            && !self.flipped
+            && !self.fill
+            && !self.stroke
+            && !self.shadow
+            && !self.text_style
+        {
+            return Crop;
         }
         let styled = self.fill || self.stroke || self.shadow;
         let geometry = self.moved || self.resized || self.rotated || self.endpoint || self.waypoint;
@@ -512,6 +530,16 @@ fn diff_element(before: &Element, after: &Element) -> Aspects {
             out.fill |= old_text.style.fill != new_text.style.fill;
             out.stroke |= old_text.style.stroke != new_text.style.stroke;
             diff_text(Some(&old_text.text), Some(&new_text.text), &mut out);
+        }
+        (Element::Image(old_image), Element::Image(new_image)) => {
+            out.crop |= old_image.crop != new_image.crop;
+            // 边框、阴影、换图这些没有单独的方面：归一般修改
+            out.other |= old_image.style != new_image.style
+                || old_image.asset_id != new_image.asset_id
+                || old_image.mime != new_image.mime
+                || old_image.pixel_width != new_image.pixel_width
+                || old_image.pixel_height != new_image.pixel_height
+                || old_image.name != new_image.name;
         }
         // 元素换了种类：没有哪条命令这样做，认不出来就归一般修改
         _ => out.other = true,

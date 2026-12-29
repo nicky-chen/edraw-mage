@@ -7,6 +7,7 @@ import type { Bounds } from "./Bounds";
 import type { CellSpan } from "./CellSpan";
 import type { CompoundLine } from "./CompoundLine";
 import type { ConnectorKind } from "./ConnectorKind";
+import type { CropRect } from "./CropRect";
 import type { DashStyle } from "./DashStyle";
 import type { DataRule } from "./DataRule";
 import type { DiagramPart } from "./DiagramPart";
@@ -197,4 +198,9 @@ shape_number?: number, attachments?: Array<Attachment>, properties?: Array<Shape
 /**
  * 开口箭头并入描边时，流向只用 path 的前缀。SVG 指令和数字均为 ASCII。
  */
-flow_path_end?: number, flow_sections?: Array<FlowSection>, };
+flow_path_end?: number, flow_sections?: Array<FlowSection>, 
+/**
+ * 图片的非破坏裁剪区（像素比例坐标，见 `model::CropRect`）：只画这一块、拉伸铺满元素框。
+ * 没有裁剪为 `None`；旧数据没有这个字段按整张图算。
+ */
+crop?: CropRect, };

@@ -627,6 +627,9 @@ pub enum GestureKind {
         create: bool,
         handle: Option<Handle>,
     },
+    /// 拖图片的裁剪手柄：只改 `ImageElement.crop`（像素比例坐标），元素框不动。
+    /// 整段裁剪模式是一步撤销——松手不落定，由 `image_crop` 收尾（应用 / 还原）。
+    Crop { element: String, handle: Handle },
 }
 
 /// `gesture_begin` 入参。

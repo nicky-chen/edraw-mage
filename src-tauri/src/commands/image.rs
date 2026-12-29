@@ -630,6 +630,43 @@ pub fn image_replace(
     handle_image_replace(&mut guard, req)
 }
 
+/// `image_crop` 入参：裁剪会话的收尾。`apply` 为真把整段裁剪落成一步撤销（HistoryKind::Crop），
+/// 为假整段还原（回到进入裁剪模式前的样子）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ImageCropRequest.ts")]
+pub struct ImageCropRequest {
+    pub apply: bool,
+    pub zoom: f64,
+}
+
+/// 裁剪会话收尾：整段裁剪模式（多次拖手柄）是一步撤销——拖的时候只改内存里的 `crop`，
+/// 由这里统一应用或还原。没有裁剪会话时什么都不做。
+pub fn handle_image_crop(state: &mut EngineState, req: ImageCropRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    let modified = {
+        let editor = state
+            .editor
+            .as_mut()
+            .ok_or_else(|| AppError::NotFound("document".into()))?;
+        if req.apply {
+            super::edit::apply_crop_session(editor)
+        } else {
+            super::edit::cancel_crop_session(editor);
+            false
+        }
+    };
+    if modified {
+        commit_autosave(state)?;
+    }
+    scene_snapshot(state, zoom)
+}
+
+#[tauri::command]
+pub fn image_crop(state: State<'_, SharedState>, req: ImageCropRequest) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_image_crop(&mut guard, req)
+}
+
 #[tauri::command]
 pub fn image_replace_batch(
     state: State<'_, SharedState>,
@@ -2013,5 +2050,258 @@ mod tests {
         let err = image::image_bytes(&vec![0u8; MAX_IMAGE_BYTES + 1]).expect_err("太大");
         assert_eq!(err.code(), "invalid_input");
         assert!(err.to_string().contains("20 MB"), "{err}");
+    }
+
+    /// 页面上那张图片的裁剪区。
+    fn crop_of(state: &EngineState) -> Option<crate::engine::model::CropRect> {
+        page(state)
+            .elements
+            .iter()
+            .find_map(|element| match element {
+                Element::Image(image) => Some(image.crop),
+                _ => None,
+            })
+            .flatten()
+    }
+
+    fn crop_rect(x: f64, y: f64, width: f64, height: f64) -> crate::engine::model::CropRect {
+        crate::engine::model::CropRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// 拖一次裁剪手柄：按下 → 跟到 → 松手（松手不落定，裁剪会话还开着）。
+    fn drag_crop_handle(
+        state: &mut EngineState,
+        id: &str,
+        handle: Handle,
+        press: (f64, f64),
+        release: (f64, f64),
+    ) {
+        begin(
+            state,
+            GestureKind::Crop {
+                element: id.to_string(),
+                handle,
+            },
+            press.0,
+            press.1,
+        );
+        let mut release_point = at(release.0, release.1);
+        release_point.shift = false;
+        handle_gesture_update(state, release_point.clone()).expect("手势帧");
+        handle_gesture_end(state, release_point).expect("松手");
+    }
+
+    #[test]
+    fn cropping_an_image_is_one_undo_step_of_kind_crop_across_drags() {
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        // 400×300 px 的图按 96 DPI 画成 300×225 pt，中心在 (300, 300)：左上角 (150, 187.5)
+        let (x, y, w, h) = match scene.items.iter().find(|i| i.kind == RenderItemKind::Image) {
+            Some(item) => (item.x, item.y, item.width, item.height),
+            None => panic!("场景里有图片"),
+        };
+        assert_close(w, 300.0);
+        assert_close(h, 225.0);
+        // 第一下：拖右下角往里三分之一宽、一半高 → 右边 2/3、下边 1/2
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::Se,
+            (x + w, y + h),
+            (x + w * 2.0 / 3.0, y + h * 0.5),
+        );
+        let crop = crop_of(&state).expect("有裁剪");
+        assert_close(crop.x, 0.0);
+        assert_close(crop.y, 0.0);
+        assert_close(crop.width, 2.0 / 3.0);
+        assert_close(crop.height, 0.5);
+        // 松手之后还没入撤销栈（整段裁剪是一步）
+        let history = editor(&state).history.summary();
+        assert_eq!(history.undo.len(), 1, "只有插入图片那一步：{history:?}");
+        // 渲染项带着裁剪区，场景里看得见
+        let scene = scene_snapshot(&state, 1.0).unwrap();
+        let item = scene
+            .items
+            .iter()
+            .find(|i| i.kind == RenderItemKind::Image)
+            .expect("图片渲染项");
+        assert_eq!(item.crop, Some(crop_rect(0.0, 0.0, 2.0 / 3.0, 0.5)));
+        // 第二下：拖上边往下 1/10 → 顶边 0.1（接着当前的裁剪区，不从头算）
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::N,
+            (x + w / 3.0, y),
+            (x + w / 3.0, y + h * 0.1),
+        );
+        let crop = crop_of(&state).expect("有裁剪");
+        assert_close(crop.y, 0.1);
+        assert_close(crop.height, 0.4);
+        assert_close(crop.width, 2.0 / 3.0);
+        // 应用：整段裁剪落成一步，种类是裁剪、数量一个元素
+        let scene = handle_image_crop(
+            &mut state,
+            ImageCropRequest {
+                apply: true,
+                zoom: 1.0,
+            },
+        )
+        .expect("应用");
+        let undo = &scene.history.expect("历史").undo;
+        assert_eq!(undo.len(), 2, "插入 + 裁剪");
+        assert_eq!(undo[0].kind, crate::engine::history_kind::HistoryKind::Crop);
+        assert_eq!(undo[0].count, 1);
+        // 撤销一步回到整张图，重做再回来
+        undo_scene(&mut state);
+        assert_eq!(crop_of(&state), None);
+        redo(&mut state);
+        let crop = crop_of(&state).expect("又有了");
+        assert_close(crop.y, 0.1);
+        assert_close(crop.height, 0.4);
+        // 元素框一点没动
+        assert_geometry(&state, &id, x, y, w, h);
+    }
+
+    fn undo_scene(state: &mut EngineState) -> SceneDto {
+        handle_undo(state, SceneRequest { zoom: 1.0 }).expect("撤销")
+    }
+
+    #[test]
+    fn cancelling_a_crop_session_restores_the_image_before_the_first_drag() {
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        let item = scene
+            .items
+            .iter()
+            .find(|i| i.kind == RenderItemKind::Image)
+            .expect("图片");
+        let (x, y, w, h) = (item.x, item.y, item.width, item.height);
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::E,
+            (x + w, y + h / 2.0),
+            (x + w * 0.5, y + h / 2.0),
+        );
+        assert!(crop_of(&state).is_some());
+        // Esc：整段还原，不入撤销栈、不动历史
+        let before = editor(&state).history.summary();
+        let scene = handle_image_crop(
+            &mut state,
+            ImageCropRequest {
+                apply: false,
+                zoom: 1.0,
+            },
+        )
+        .expect("还原");
+        assert_eq!(crop_of(&state), None);
+        assert_eq!(scene.history.expect("历史").undo, before.undo);
+        // 没有会话时再调两次都不出事
+        handle_image_crop(
+            &mut state,
+            ImageCropRequest {
+                apply: true,
+                zoom: 1.0,
+            },
+        )
+        .expect("应用");
+        handle_image_crop(
+            &mut state,
+            ImageCropRequest {
+                apply: false,
+                zoom: 1.0,
+            },
+        )
+        .expect("还原");
+        assert_eq!(crop_of(&state), None);
+    }
+
+    #[test]
+    fn a_locked_image_or_a_locked_layer_cannot_start_a_crop() {
+        let mut state = EngineState::in_memory();
+        doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        // 元素锁着：起不了手势，拖了也不改
+        first_image(&mut state).base.locked = true;
+        begin(
+            &mut state,
+            GestureKind::Crop {
+                element: id.clone(),
+                handle: Handle::E,
+            },
+            300.0,
+            300.0,
+        );
+        assert!(editor(&state).gesture.is_none(), "锁定的图片不起裁剪手势");
+        handle_gesture_update(&mut state, at(200.0, 300.0)).expect("无手势的帧无事发生");
+        assert_eq!(crop_of(&state), None);
+        // 解锁但所在层锁着：同样不行
+        first_image(&mut state).base.locked = false;
+        page_mut(&mut state).default_layer.locked = true;
+        begin(
+            &mut state,
+            GestureKind::Crop {
+                element: id.clone(),
+                handle: Handle::E,
+            },
+            300.0,
+            300.0,
+        );
+        assert!(editor(&state).gesture.is_none(), "锁定的层不起裁剪手势");
+        assert_eq!(crop_of(&state), None);
+    }
+
+    #[test]
+    fn replacing_the_picture_keeps_the_crop_and_the_new_gesture_starts_from_it() {
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        let item = scene
+            .items
+            .iter()
+            .find(|i| i.kind == RenderItemKind::Image)
+            .expect("图片");
+        let (x, y, w, h) = (item.x, item.y, item.width, item.height);
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::Se,
+            (x + w, y + h),
+            (x + w * 0.5, y + h * 0.5),
+        );
+        // 还没应用就换图：裁剪区不丢
+        let new_asset = png_url(200, 200);
+        handle_image_replace(
+            &mut state,
+            ImageReplaceRequest {
+                id: id.clone(),
+                data_url: new_asset,
+                zoom: 1.0,
+                name: Some("新图.png".into()),
+            },
+        )
+        .expect("换图");
+        // 换图本身就是一次规规矩矩的提交（悬着的裁剪会话先落定成一步）
+        let crop = crop_of(&state).expect("换图不丢裁剪");
+        assert_close(crop.width, 0.5);
+        assert_close(crop.height, 0.5);
+        // 从现有裁剪区接着拖：往左拖 0.1 → x 变 0.1（而不是从整张图的 0 算）
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::W,
+            (x, y + h / 4.0),
+            (x + w * 0.1, y + h / 4.0),
+        );
+        let crop = crop_of(&state).expect("有裁剪");
+        assert_close(crop.x, 0.1);
+        assert_close(crop.width, 0.4);
     }
 }

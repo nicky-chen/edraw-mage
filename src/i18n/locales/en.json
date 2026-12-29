@@ -1888,7 +1888,8 @@
       "guide": "Edit guide"
     },
     "shape_data": "Set shape data",
-    "tooltip": "Hover tip"
+    "tooltip": "Hover tip",
+    "crop": "Crop image"
   },
   "image": {
     "downloadOriginal": "Download original",
@@ -1912,7 +1913,10 @@
     "size": "Original size: {{width}} × {{height}} px",
     "sizeUnknown": "Image details unavailable",
     "replace": "Replace image…",
-    "tooLarge": "That image is too large: the limit is 20 MB"
+    "tooLarge": "That image is too large: the limit is 20 MB",
+    "crop": "Crop",
+    "cropMenu": "Crop image",
+    "cropHint": "Drag the crop handles to adjust · Enter to apply · Esc to cancel"
   },
   "layer": {
     "title": "Layers",

@@ -64,6 +64,7 @@ type PanelActions = Omit<EditorActions, "setStyle" | "setTextStyle" | "replaceIm
   setStyle: Mock<EditorActions["setStyle"]>;
   setTextStyle: Mock<EditorActions["setTextStyle"]>;
   replaceImage: Mock<EditorActions["replaceImage"]>;
+  cropImage: Mock<EditorActions["cropImage"]>;
 };
 
 /** 动作替身：以「没有编辑器」的占位为底，把样式面板要用的几个换成 spy、场景换成传入的。 */
@@ -75,6 +76,7 @@ function actionsFor(scene: SceneDto): PanelActions {
     setStyle: vi.fn<EditorActions["setStyle"]>(),
     setTextStyle: vi.fn<EditorActions["setTextStyle"]>(),
     replaceImage: vi.fn<EditorActions["replaceImage"]>(),
+    cropImage: vi.fn<EditorActions["cropImage"]>(),
   };
 }
 
@@ -117,6 +119,14 @@ describe("样式面板 · 图片", () => {
     fireEvent.click(screen.getByRole("button", { name: "替换图片…" }));
     expect(actions.replaceImage).toHaveBeenCalledTimes(1);
     expect(actions.replaceImage).toHaveBeenCalledWith("img1");
+    // 「裁剪」进裁剪模式；锁定的图片不给点
+    fireEvent.click(screen.getByRole("button", { name: "裁剪" }));
+    expect(actions.cropImage).toHaveBeenCalledWith("img1");
+  });
+
+  it("锁定的图片：「裁剪」置灰", () => {
+    renderPanel(imageItem({ locked: true }), "fill");
+    expect(screen.getByRole("button", { name: "裁剪" })).toBeDisabled();
   });
 
   it("线条页签：默认没有边框（「无线条」是当前值），点「实线」只给线宽、不带填充", () => {

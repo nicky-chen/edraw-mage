@@ -51,6 +51,7 @@ import type { HistoryJumpRequest } from "@/lib/types/bindings/HistoryJumpRequest
 import type { ImageAsset } from "@/lib/types/bindings/ImageAsset";
 import type { ImageReadFileRequest } from "@/lib/types/bindings/ImageReadFileRequest";
 import type { ImageBatchRequest } from "@/lib/types/bindings/ImageBatchRequest";
+import type { ImageCropRequest } from "@/lib/types/bindings/ImageCropRequest";
 import type { ImageReplaceRequest } from "@/lib/types/bindings/ImageReplaceRequest";
 import type { InsertShapeRequest } from "@/lib/types/bindings/InsertShapeRequest";
 import type { InsertImageRequest } from "@/lib/types/bindings/InsertImageRequest";
@@ -585,6 +586,11 @@ export function replaceImages(req: ImageBatchRequest): Promise<SceneDto> {
 
 export function replaceImage(req: ImageReplaceRequest): Promise<SceneDto> {
   return call<SceneDto>("image_replace", { req });
+}
+
+/** 裁剪会话的收尾：`apply` 为真把整段裁剪落成一步撤销，为假整段还原（Esc）。 */
+export function imageCrop(req: ImageCropRequest): Promise<SceneDto> {
+  return call<SceneDto>("image_crop", { req });
 }
 
 /** 只把图片存进资源表（不落元素）：页面背景图这类「引用一张图」的功能先用它拿资源 id。 */

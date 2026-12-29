@@ -14,6 +14,7 @@ import { ConnectorFlow } from "./SelectionFeedback";
 import { moveRoutes } from "@/rendering/viewportItems";
 import { usePaintFrame } from "@/rendering/paintFrame";
 import { itemTransform } from "@/rendering/SvgScene";
+import { CropOverlay } from "@/rendering/CropOverlay";
 import { canFrame, TextFrameOverlay, SelectionOverlay, SelectionMembers, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, quickAddMetrics } from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
 import { hasLanes, nextShape } from "@/lib/templateWorkspace";
@@ -994,6 +995,8 @@ export interface CanvasStageProps {
   rulerUnit: RulerUnit;
   onRulerUnitChange: (unit: RulerUnit) => void;
   onManageGuides: () => void;
+  /** 正在裁剪的图片（裁剪模式）：画裁剪手柄，画布上只认拖手柄；Enter / Esc 由编辑器收尾。 */
+  cropId?: string | null;
 }
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带 + 右键菜单。 */
@@ -1024,6 +1027,7 @@ export function CanvasStage({
   rulerUnit,
   onRulerUnitChange,
   onManageGuides,
+  cropId = null,
 }: CanvasStageProps) {
   const { t } = useTranslation();
   // 隐藏参考线不影响图形之间的粘附。
@@ -1518,6 +1522,8 @@ export function CanvasStage({
     onEditingChange(id);
   };
   const selectedConnector = focus?.kind === "connector" ? focus : undefined;
+  /** 裁剪模式里的那张图片：项还在、还是图片才画裁剪手柄（换页 / 删掉就自动不画）。 */
+  const cropItem = cropId ? scene?.items.find((item) => item.id === cropId && item.kind === "image") : undefined;
 
   /** 色带的作用对象：选区里有图形 / 文本框才能设填充，只有连接线时只能改线条色。 */
   const selection = selectionCaps(scene);
@@ -2039,7 +2045,7 @@ export function CanvasStage({
     const sample = sampleOf(event);
     const quickAdd = target.closest("[data-quick-add]");
     const quickSource = quickAdd?.getAttribute("data-for");
-    setHovered(tool === "select" && !additive && !editing ? quickSource ?? hitId : null);
+    setHovered(tool === "select" && !additive && !editing && !cropId ? quickSource ?? hitId : null);
     // 最近一次按下的目标：双击靠它识别元素与手柄（见 `onDoubleClick`）
     pressTarget.current = target;
     pressInSelection.current = null;
@@ -2053,6 +2059,12 @@ export function CanvasStage({
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? { item, epoch } : undefined;
       drag.current = { kind: "pending", gesture, copy, mapped, press: point, selection, ...sample };
     };
+    // 裁剪模式：只认裁剪手柄（拖的是裁剪区），别的按下都不管——免得边裁边改到别的元素
+    if (cropId) {
+      const cropHandle = dataAttr(target, "data-crop-handle");
+      if (cropHandle) pending({ kind: "crop", element: cropId, handle: cropHandle as Handle });
+      return;
+    }
     /** 等引擎往返回来：被新的按下 / 窗口失焦打断，或者这期间已经松开——这次按下只是点了一下。 */
     const waitOver = () => {
       if (pressSeq.current !== seq) return true;
@@ -3011,17 +3023,18 @@ export function CanvasStage({
                     pageBreak={view.pageBreak}
                   />
                 )}
-                {scene && !frameTool && !pathTool && !editing && !selectedConnector && (
+                {scene && !frameTool && !pathTool && !editing && !selectedConnector && !cropId && (
                   <SelectionDuringPreview>
                     <SelectionOverlay selection={original?.selection ?? scene.selection} connecting={connecting}
                       movableBorder={tool === "select" && !scene.gesture_token && !view.background}
                       showFolds={tool==="select" && !original && view.actionButton} zoom={zoom} />
                   </SelectionDuringPreview>
                 )}
+                {scene && cropItem && <CropOverlay item={cropItem} zoom={zoom} />}
                 {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
                 {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
                 {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}
-                {scene && !original && !editing && !frameTool && !pathTool && tool !== "ports" && (
+                {scene && !original && !editing && !frameTool && !pathTool && tool !== "ports" && !cropId && (
                   <SelectionDuringPreview>
                     <GlueMarkers
                       points={connecting ? scene.glue_points : scene.selection?.link_handles ?? scene.glue_points}

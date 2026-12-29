@@ -33,8 +33,8 @@ use crate::engine::geom::{
 };
 use crate::engine::layers;
 use crate::engine::model::{
-    Arrowhead, ConnectorElement, ConnectorKind, Element, ElementBase, Endpoint, FillKind, Page,
-    PortRef, ShapeElement, ShapeKind, TextElement, TextProps,
+    Arrowhead, ConnectorElement, ConnectorKind, CropRect, Element, ElementBase, Endpoint, FillKind,
+    Page, PortRef, ShapeElement, ShapeKind, TextElement, TextProps,
 };
 use crate::engine::ops;
 use crate::engine::ports::{self, PortTable};
@@ -1041,6 +1041,56 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     grab_offset: point.sub(at),
                 })
             }
+            GestureKind::Crop { element, handle } => {
+                // 拖图片的裁剪手柄：只改 crop。锁定或所在层不可编辑就不起手势
+                let target = {
+                    let page = active_page(editor)?;
+                    page.elements
+                        .iter()
+                        .find(|e| e.base().id == element)
+                        .filter(|e| {
+                            matches!(e, Element::Image(_))
+                                && crate::engine::layers::allows_edit(page, e)
+                                && !e.base().locked
+                        })
+                        .map(|e| match e {
+                            Element::Image(image) => {
+                                (image.base.clone(), image.crop.unwrap_or(CropRect::FULL))
+                            }
+                            _ => unreachable!("上面筛过是图片"),
+                        })
+                };
+                match target {
+                    None => None,
+                    Some((base, from)) => {
+                        // 第一次拖手柄开一段裁剪会话（历史快照从现在起，整段是一步）；
+                        // 同一会话里换手柄拖时沿用起手那份快照
+                        if editor.crop_session.as_deref() != Some(element.as_str()) {
+                            begin_history_gesture(editor)?;
+                            editor.crop_session = Some(element.clone());
+                        }
+                        let local = crate::engine::geom::to_local(&base, point);
+                        let anchor = Point::new(
+                            if base.width > 0.0 {
+                                local.x / base.width
+                            } else {
+                                0.5
+                            },
+                            if base.height > 0.0 {
+                                local.y / base.height
+                            } else {
+                                0.5
+                            },
+                        );
+                        Some(Gesture::Crop {
+                            id: element,
+                            handle,
+                            from,
+                            anchor,
+                        })
+                    }
+                }
+            }
         };
         editor.gesture = gesture;
         editor.gesture_token = crate::engine::model::new_id();
@@ -1077,7 +1127,8 @@ fn prepare_plan(editor: &mut Editor, bounds: impl Iterator<Item = Bounds>) -> Ap
             | Gesture::RouteEdit { id, .. }
             | Gesture::Bend { id, .. }
             | Gesture::TextBlock { id, .. }
-            | Gesture::Port { id, .. } => [id.as_str()].into_iter().collect(),
+            | Gesture::Port { id, .. }
+            | Gesture::Crop { id, .. } => [id.as_str()].into_iter().collect(),
         };
         editor.render_plan = Some(render::GestureRenderPlan::new(
             active_page(editor)?,
@@ -1355,6 +1406,8 @@ fn complete_gesture(
                 }
                 finish_gesture(editor)
             }
+            // 裁剪：松手不落定——整段裁剪模式是一步撤销，等 `image_crop` 应用或还原
+            Some(Gesture::Crop { .. }) => false,
             // 连接点跟着指针落位：整页 diff 就是一步撤销
             Some(_) => finish_gesture(editor),
         }
@@ -1416,9 +1469,27 @@ pub fn handle_gesture_cancel(state: &mut EngineState, req: SceneRequest) -> AppR
     scene_snapshot(state, req.zoom)
 }
 
+/// 应用整段裁剪会话：把历史快照与现在的差异落成一步（种类 Crop 在起手时记好了）。
+/// 没有裁剪会话时什么都不做；返回文档是否真的变了。
+pub(crate) fn apply_crop_session(editor: &mut Editor) -> bool {
+    if editor.crop_session.take().is_none() {
+        return false;
+    }
+    editor.gesture = None;
+    finish_gesture(editor)
+}
+
+/// 还原整段裁剪会话（Esc 取消）：页面回到进入裁剪模式前，不入撤销栈。
+pub(crate) fn cancel_crop_session(editor: &mut Editor) {
+    restore_gesture(editor);
+}
+
 fn restore_gesture(editor: &mut Editor) {
     editor.render_plan = None;
-    if editor.gesture.take().is_some() {
+    // 正在拖的手势与开着的裁剪会话（两次拖动之间没有手势，但历史里的快照还开着）一起作废
+    let dragging = editor.gesture.take().is_some();
+    let session = editor.crop_session.take().is_some();
+    if dragging || session {
         editor.history.restore_gesture(&mut editor.doc);
         if let Some((selection, dirty)) = editor.gesture_before.take() {
             editor.selection = selection;
@@ -1435,6 +1506,14 @@ fn restore_gesture(editor: &mut Editor) {
 /// 结果保留并落成一步历史，迟到的收尾请求就无事可做。
 pub(crate) fn abandon_gesture(editor: &mut Editor) {
     editor.render_plan = None;
+    if editor.gesture.is_none() {
+        // 裁剪会话在两次拖动之间没有进行中的手势，但历史里的快照还开着：别的修改先来，
+        // 就先把裁剪落成一步，免得它跟后面的修改粘在同一个快照里
+        if editor.crop_session.take().is_some() {
+            finish_gesture(editor);
+        }
+        return;
+    }
     let Some(gesture) = editor.gesture.take() else {
         return;
     };
@@ -1443,6 +1522,8 @@ pub(crate) fn abandon_gesture(editor: &mut Editor) {
     if let Gesture::Connect { ref id, .. } = gesture {
         settle_new_connector(editor, id);
     }
+    // 拖裁剪手柄时来了别的命令：整个裁剪会话就此落定（不再等 Enter）
+    editor.crop_session = None;
     finish_gesture(editor);
 }
 
@@ -2668,6 +2749,44 @@ fn apply_gesture_geometry(
                     port.y = ratio.y;
                 }
             }
+            editor.dirty = true;
+        }
+        Gesture::Crop {
+            id,
+            handle,
+            from,
+            anchor,
+        } => {
+            // 指针在图片里的位移（比例坐标）推着裁剪区的边；夹回 0–1、整张图就是没有裁剪
+            let index = editor.doc.active_page;
+            let Some(page) = editor.doc.pages.get_mut(index) else {
+                return;
+            };
+            let Some(Element::Image(image)) = page.elements.iter_mut().find(|e| e.base().id == *id)
+            else {
+                return;
+            };
+            let local = crate::engine::geom::to_local(&image.base, point);
+            let delta = Point::new(
+                if image.base.width > 0.0 {
+                    local.x / image.base.width - anchor.x
+                } else {
+                    0.0
+                },
+                if image.base.height > 0.0 {
+                    local.y / image.base.height - anchor.y
+                } else {
+                    0.0
+                },
+            );
+            image.crop = crate::engine::geom::handles::drag_crop(
+                from,
+                handle,
+                delta,
+                modifiers.shift,
+                modifiers.alt,
+            )
+            .sanitized();
             editor.dirty = true;
         }
     }

@@ -920,3 +920,29 @@ it("空容器也能设置自动接纳，旧图默认关闭，普通矩形不出�
   }
   expect(idsOf(elementMenu([rect], { ids: ["a"] }))).not.toContain("auto-members");
 });
+
+describe("buildElementMenu · 裁剪图片", () => {
+  it("只对单张未锁定的图片出「裁剪图片」，点了进入裁剪模式", () => {
+    const cropImage = vi.fn();
+    const image = item("img", "image", { href: "asset:a1" });
+    const menu = elementMenu([image], { ids: ["img"] }, { actions: { cropImage } });
+    expect(byId(menu, "crop-image")).toMatchObject({
+      label: "裁剪图片",
+      icon: "crop",
+      disabled: false,
+    });
+    pick(menu, "crop-image");
+    expect(cropImage).toHaveBeenCalledWith("img");
+    // 锁定的图片出项但置灰
+    const locked = elementMenu([{ ...image, locked: true }], { ids: ["img"], all_locked: true }, {
+      actions: { cropImage },
+    });
+    expect(byId(locked, "crop-image").disabled).toBe(true);
+    // 不是图片、多选时不出
+    expect(idsOf(elementMenu([rect], { ids: ["a"] }, { actions: { cropImage } }))).not.toContain("crop-image");
+    const many = elementMenu([image, rect], { ids: ["img", "a"] }, { actions: { cropImage } });
+    expect(idsOf(many)).not.toContain("crop-image");
+    // 编辑器没给这个动作也不出
+    expect(idsOf(elementMenu([image], { ids: ["img"] }))).not.toContain("crop-image");
+  });
+});

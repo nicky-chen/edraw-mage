@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::{element_center, rotate_point, union_bounds, Bounds, Point};
-use crate::engine::model::ElementBase;
+use crate::engine::model::{CropRect, ElementBase};
 
 /// 缩放手柄的屏幕边长（px）。
 pub const HANDLE_SIZE: f64 = 8.0;
@@ -246,6 +246,161 @@ pub fn hit_handle(geometry: &SelectionGeometry, point: Point, zoom: f64) -> Opti
         .map(|h| h.handle)
 }
 
+/// 裁剪区某个轴上的锚：拖着一条边时对边是锚，按住 Alt 时中心是锚；没拖到这个轴就不动。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CropAnchor {
+    Fixed,
+    Low,
+    High,
+    Center,
+}
+
+/// 拖图片的裁剪手柄之后的裁剪区：`from` 是起拖时的裁剪区，`handle` 是拖的手柄，`delta` 是指针
+/// 在图片里的位移（比例坐标：横向 1 是整张图的宽、纵向 1 是整张图的高）。`keep_aspect`（Shift）
+/// 保持起拖时裁剪区的长宽比——角手柄按位移大的那个轴定、另一边推出来，边手柄的另一轴跟着居中；
+/// `from_center`（Alt）以裁剪区中心为锚、对边一起动。结果夹回 0–1、边长不小于 `CropRect::MIN`。
+pub fn drag_crop(
+    from: CropRect,
+    handle: Handle,
+    delta: Point,
+    keep_aspect: bool,
+    from_center: bool,
+) -> CropRect {
+    use CropAnchor::*;
+    let (left, top, right, bottom) = match handle {
+        Handle::Nw => (true, true, false, false),
+        Handle::N => (false, true, false, false),
+        Handle::Ne => (false, true, true, false),
+        Handle::E => (false, false, true, false),
+        Handle::Se => (false, false, true, true),
+        Handle::S => (false, false, false, true),
+        Handle::Sw => (true, false, false, true),
+        Handle::W => (true, false, false, false),
+        Handle::Rotate => return from,
+    };
+    let min = CropRect::MIN;
+    let cx = from.x + from.width / 2.0;
+    let cy = from.y + from.height / 2.0;
+    let aspect = (from.width / from.height.max(min)).max(min);
+    let (mut l, mut t, mut r, mut b) = (from.x, from.y, from.x + from.width, from.y + from.height);
+    // 锚：拖一边时对边是锚；按住 Alt（或两根边都动）时中心是锚；没拖的轴先不动
+    let mut anchor_x = match (left, right, from_center) {
+        (false, false, _) => Fixed,
+        (true, _, true) | (_, true, true) => Center,
+        (true, false, false) => High,
+        _ => Low,
+    };
+    let mut anchor_y = match (top, bottom, from_center) {
+        (false, false, _) => Fixed,
+        (true, _, true) | (_, true, true) => Center,
+        (true, false, false) => High,
+        _ => Low,
+    };
+    // 先按位移推边
+    if from_center {
+        if left {
+            l = from.x + delta.x;
+            r = 2.0 * cx - l;
+        } else if right {
+            r = from.x + from.width + delta.x;
+            l = 2.0 * cx - r;
+        }
+        if top {
+            t = from.y + delta.y;
+            b = 2.0 * cy - t;
+        } else if bottom {
+            b = from.y + from.height + delta.y;
+            t = 2.0 * cy - b;
+        }
+    } else {
+        if left {
+            l += delta.x;
+        }
+        if right {
+            r += delta.x;
+        }
+        if top {
+            t += delta.y;
+        }
+        if bottom {
+            b += delta.y;
+        }
+    }
+    // Shift：保持起拖时的长宽比
+    if keep_aspect {
+        match (left || right, top || bottom) {
+            (true, true) => {
+                // 角手柄：位移（相对起拖尺寸）大的那个轴说了算，另一边按长宽比推出来
+                let change_x = (r - l - from.width).abs() / from.width.max(min);
+                let change_y = (b - t - from.height).abs() / from.height.max(min);
+                if change_x >= change_y {
+                    let h = (r - l).max(0.0) / aspect;
+                    match anchor_y {
+                        High => t = b - h,
+                        Low => b = t + h,
+                        _ => {
+                            t = cy - h / 2.0;
+                            b = cy + h / 2.0;
+                        }
+                    }
+                } else {
+                    let w = (b - t).max(0.0) * aspect;
+                    match anchor_x {
+                        High => l = r - w,
+                        Low => r = l + w,
+                        _ => {
+                            l = cx - w / 2.0;
+                            r = cx + w / 2.0;
+                        }
+                    }
+                }
+            }
+            (true, false) => {
+                // 边手柄：另一轴跟着居中起来
+                let h = (r - l).max(0.0) / aspect;
+                anchor_y = Center;
+                t = cy - h / 2.0;
+                b = cy + h / 2.0;
+            }
+            (false, true) => {
+                let w = (b - t).max(0.0) * aspect;
+                anchor_x = Center;
+                l = cx - w / 2.0;
+                r = cx + w / 2.0;
+            }
+            _ => {}
+        }
+    }
+    let (l, r) = settle_crop_axis(l, r, anchor_x, cx);
+    let (t, b) = settle_crop_axis(t, b, anchor_y, cy);
+    CropRect {
+        x: l,
+        y: t,
+        width: r - l,
+        height: b - t,
+    }
+}
+
+/// 把裁剪区一条轴上的两条边收进 0–1 并保住最小边长（锚在哪里，哪里就不动）。
+fn settle_crop_axis(lo: f64, hi: f64, anchor: CropAnchor, center: f64) -> (f64, f64) {
+    let min = CropRect::MIN;
+    match anchor {
+        CropAnchor::Fixed => (lo, hi),
+        CropAnchor::Low => {
+            let a = lo.clamp(0.0, 1.0 - min);
+            (a, hi.clamp(a + min, 1.0))
+        }
+        CropAnchor::High => {
+            let b = hi.clamp(min, 1.0);
+            (lo.clamp(0.0, b - min), b)
+        }
+        CropAnchor::Center => {
+            let half = (0.5 * (hi - lo)).clamp(0.5 * min, center.min(1.0 - center).max(0.5 * min));
+            (center - half, center + half)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,6 +583,157 @@ mod tests {
         assert_eq!(
             hit_handle(&g, Point::new(110.5, 60.5), 4.0),
             Some(Handle::Se)
+        );
+    }
+
+    fn crop(x: f64, y: f64, width: f64, height: f64) -> CropRect {
+        CropRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn dragging_a_crop_handle_moves_its_edges_and_keeps_the_opposite_ones() {
+        let full = CropRect::FULL;
+        // 往内拖四条边：只动拖的那条，对边与别的轴都不动
+        assert_eq!(
+            drag_crop(full, Handle::E, Point::new(-0.25, 0.4), false, false),
+            crop(0.0, 0.0, 0.75, 1.0)
+        );
+        assert_eq!(
+            drag_crop(full, Handle::W, Point::new(0.2, 0.0), false, false),
+            crop(0.2, 0.0, 0.8, 1.0)
+        );
+        assert_eq!(
+            drag_crop(full, Handle::N, Point::new(0.0, 0.3), false, false),
+            crop(0.0, 0.3, 1.0, 0.7)
+        );
+        assert_eq!(
+            drag_crop(full, Handle::S, Point::new(0.0, -0.4), false, false),
+            crop(0.0, 0.0, 1.0, 0.6)
+        );
+        assert_eq!(
+            drag_crop(full, Handle::Se, Point::new(-0.3, -0.5), false, false),
+            crop(0.0, 0.0, 0.7, 0.5)
+        );
+        assert_eq!(
+            drag_crop(full, Handle::Nw, Point::new(0.1, 0.2), false, false),
+            crop(0.1, 0.2, 0.9, 0.8)
+        );
+        // 往外拖：夹回 0–1
+        assert_eq!(
+            drag_crop(
+                crop(0.2, 0.2, 0.5, 0.5),
+                Handle::Nw,
+                Point::new(-0.9, -0.9),
+                false,
+                false
+            ),
+            crop(0.0, 0.0, 0.7, 0.7)
+        );
+        // 往里拖过头：留最小边长，对边不动（浮点比较给一点余量）
+        let close = |a: CropRect, b: CropRect| {
+            (a.x - b.x).abs() < 1e-9
+                && (a.y - b.y).abs() < 1e-9
+                && (a.width - b.width).abs() < 1e-9
+                && (a.height - b.height).abs() < 1e-9
+        };
+        assert!(close(
+            drag_crop(full, Handle::E, Point::new(-2.0, 0.0), false, false),
+            crop(0.0, 0.0, CropRect::MIN, 1.0)
+        ));
+        assert!(close(
+            drag_crop(full, Handle::W, Point::new(2.0, 0.0), false, false),
+            crop(1.0 - CropRect::MIN, 0.0, CropRect::MIN, 1.0)
+        ));
+        // 旋转手柄不拖裁剪
+        assert_eq!(
+            drag_crop(
+                crop(0.1, 0.1, 0.5, 0.5),
+                Handle::Rotate,
+                Point::new(0.3, 0.3),
+                false,
+                false
+            ),
+            crop(0.1, 0.1, 0.5, 0.5)
+        );
+    }
+
+    #[test]
+    fn shift_keeps_the_aspect_and_alt_drags_from_the_centre() {
+        let full = CropRect::FULL;
+        // 角手柄 Shift：按位移大的轴定，另一边按比例推（整张图长宽比 1：1）
+        assert_eq!(
+            drag_crop(full, Handle::Se, Point::new(-0.4, -0.1), true, false),
+            crop(0.0, 0.0, 0.6, 0.6)
+        );
+        assert_eq!(
+            drag_crop(full, Handle::Se, Point::new(-0.1, -0.3), true, false),
+            crop(0.0, 0.0, 0.7, 0.7)
+        );
+        // 起点不是整张图：保持起拖时的长宽比（宽 0.6 高 0.3 → 2:1）
+        let wide = crop(0.2, 0.2, 0.6, 0.3);
+        let out = drag_crop(wide, Handle::Nw, Point::new(0.1, 0.0), true, false);
+        assert!(
+            (out.width - 0.5).abs() < 1e-9 && (out.height - 0.25).abs() < 1e-9,
+            "{out:?}"
+        );
+        assert!(
+            (out.x - 0.3).abs() < 1e-9 && (out.y - 0.25).abs() < 1e-9,
+            "{out:?}"
+        );
+        // 边手柄 Shift：另一轴围绕中线伸缩
+        let out = drag_crop(full, Handle::E, Point::new(-0.4, 0.0), true, false);
+        assert!(
+            (out.x - 0.0).abs() < 1e-9 && (out.width - 0.6).abs() < 1e-9,
+            "{out:?}"
+        );
+        assert!(
+            (out.y - 0.2).abs() < 1e-9 && (out.height - 0.6).abs() < 1e-9,
+            "{out:?}"
+        );
+        // Alt：对边一起动，中心不动
+        let out = drag_crop(full, Handle::E, Point::new(-0.2, 0.0), false, true);
+        assert!(
+            (out.x - 0.2).abs() < 1e-9 && (out.width - 0.6).abs() < 1e-9,
+            "{out:?}"
+        );
+        assert_eq!(out.y, 0.0);
+        assert_eq!(out.height, 1.0);
+        let out = drag_crop(full, Handle::Nw, Point::new(0.1, 0.2), false, true);
+        assert!(
+            (out.x - 0.1).abs() < 1e-9 && (out.width - 0.8).abs() < 1e-9,
+            "{out:?}"
+        );
+        assert!(
+            (out.y - 0.2).abs() < 1e-9 && (out.height - 0.6).abs() < 1e-9,
+            "{out:?}"
+        );
+        // Alt 拖过头夹回 0–1：中心不动、宽度对半分
+        let out = drag_crop(
+            crop(0.2, 0.2, 0.6, 0.6),
+            Handle::E,
+            Point::new(2.0, 0.0),
+            false,
+            true,
+        );
+        assert!(
+            (out.x - 0.0).abs() < 1e-9 && (out.width - 1.0).abs() < 1e-9,
+            "{out:?}"
+        );
+        assert!((out.y - 0.2).abs() < 1e-9, "没拖的轴不动：{out:?}");
+        // 还没拖过（整张图）的 Alt 角手柄往里收
+        let out = drag_crop(full, Handle::Se, Point::new(-0.1, -0.2), false, true);
+        assert!(
+            (out.width - 0.8).abs() < 1e-9 && (out.x - 0.1).abs() < 1e-9,
+            "{out:?}"
+        );
+        assert!(
+            (out.height - 0.6).abs() < 1e-9 && (out.y - 0.2).abs() < 1e-9,
+            "{out:?}"
         );
     }
 }

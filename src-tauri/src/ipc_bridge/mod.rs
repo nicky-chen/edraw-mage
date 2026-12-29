@@ -492,6 +492,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("image_replace", |state, body| {
             bridge(state, body, "req", commands::image::handle_image_replace)
         }),
+        ("image_crop", |state, body| {
+            bridge(state, body, "req", commands::image::handle_image_crop)
+        }),
         ("asset_get", |state, body| {
             // 只读命令：处理函数拿不可变引用，这里把锁里的可变引用重借给它
             bridge(state, body, "req", |state, req| {

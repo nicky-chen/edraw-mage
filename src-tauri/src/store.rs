@@ -33,6 +33,9 @@ pub struct Editor {
     pub(crate) render_plan: Option<crate::engine::render::GestureRenderPlan>,
     /// 手势开始前的选择集与脏标记：取消手势（拖动中按 Esc）时一并还原。
     pub gesture_before: Option<(Vec<String>, bool)>,
+    /// 正在裁剪的图片（裁剪模式从第一次拖手柄开始、到 `image_crop` 收尾）：两次拖动之间没有
+    /// 进行中的手势，但历史里的快照还开着——整段会话落成一步撤销。
+    pub crop_session: Option<String>,
     /// 吸附命中的参考线（手势帧里更新，手势结束清空）。
     pub guides: Vec<GuideLine>,
     /// 连接线手势当前的吸附目标元素的胶点（手势帧里更新，手势结束清空）。
@@ -71,6 +74,7 @@ impl Editor {
             scene_base: Default::default(),
             render_plan: None,
             gesture_before: None,
+            crop_session: None,
             guides: Vec::new(),
             snap_glue: Vec::new(),
             slideshows: Vec::new(),
@@ -171,6 +175,14 @@ pub enum Gesture {
         id: String,
         index: usize,
         grab_offset: Point,
+    },
+    /// 拖图片的裁剪手柄：`from` 是这一拖开始时的裁剪区（没裁剪时是整张图），`anchor` 是按下点
+    /// 在图片里的比例坐标（按「指针 − 按下点」的位移推边，贴着手柄起拖不跳）。只改 `crop`。
+    Crop {
+        id: String,
+        handle: Handle,
+        from: crate::engine::model::CropRect,
+        anchor: Point,
     },
 }
 

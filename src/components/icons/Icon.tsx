@@ -60,6 +60,7 @@ import {
   Pilcrow,
   Pin,
   Play,
+  Crop,
   Plus,
   QrCode,
   Rows3,
@@ -134,6 +135,7 @@ const lucideIcons = {
   check: Check,
   // 剪切板
   cut: Scissors,
+  crop: Crop,
   // 字体和段落
   bold: Bold,
   italic: Italic,

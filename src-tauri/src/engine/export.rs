@@ -31,7 +31,7 @@ use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Settings, TextSt
 use super::decoration::Decoration;
 use super::fill_tiles::PatternPaint;
 use super::geom::{Bounds, Point};
-use super::model::{Document, LineCap, Page, Shadow, ShadowKind};
+use super::model::{CropRect, Document, LineCap, Page, Shadow, ShadowKind};
 use super::page_fields::FieldContext;
 use super::render::{page_to_svg_at, render_page, RenderItem, TextLine};
 use super::shapes::path::{self, PathCmd};
@@ -941,7 +941,14 @@ impl<'a> PagePainter<'a> {
         let (width, height) = paper_size(page);
         match image.fit {
             BackgroundFit::Stretch => {
-                self.image(&image.asset_id, (0, 0), width, height, &Affine::IDENTITY);
+                self.image(
+                    &image.asset_id,
+                    (0, 0),
+                    width,
+                    height,
+                    &Affine::IDENTITY,
+                    None,
+                );
             }
             BackgroundFit::Center => {
                 if image.width > 0.0 && image.height > 0.0 {
@@ -949,7 +956,14 @@ impl<'a> PagePainter<'a> {
                         (width - image.width) / 2.0,
                         (height - image.height) / 2.0,
                     );
-                    self.image(&image.asset_id, (0, 0), image.width, image.height, &matrix);
+                    self.image(
+                        &image.asset_id,
+                        (0, 0),
+                        image.width,
+                        image.height,
+                        &matrix,
+                        None,
+                    );
                 }
             }
             BackgroundFit::Tile => {
@@ -1021,7 +1035,16 @@ impl<'a> PagePainter<'a> {
     }
 
     /// 画一张图片：单位正方形先翻到元素框的 y 向下坐标系，再套元素的局部变换与页面位置。
-    fn image(&mut self, asset: &str, _size: (u32, u32), width: f64, height: f64, matrix: &Affine) {
+    /// 有裁剪区时只露裁剪区：先把画布夹在元素框里，再把图片单位方框映射到裁剪窗口上。
+    fn image(
+        &mut self,
+        asset: &str,
+        _size: (u32, u32),
+        width: f64,
+        height: f64,
+        matrix: &Affine,
+        crop: Option<CropRect>,
+    ) {
         if !(width.is_finite() && height.is_finite()) || width <= 0.0 || height <= 0.0 {
             return;
         }
@@ -1040,6 +1063,20 @@ impl<'a> PagePainter<'a> {
         };
         self.content.save_state();
         self.content.transform(unit.then(matrix).to_pdf());
+        if let Some(crop) = crop.filter(|c| c.width > 0.0 && c.height > 0.0) {
+            // 夹在元素框（此时坐标系的单位方框）里，再把图片单位方框挪成裁剪窗口
+            self.content.rect(0.0, 0.0, 1.0, 1.0);
+            self.content.clip_nonzero().end_path();
+            let window = Affine {
+                a: 1.0 / crop.width,
+                b: 0.0,
+                c: 0.0,
+                d: 1.0 / crop.height,
+                e: -crop.x / crop.width,
+                f: -crop.y / crop.height,
+            };
+            self.content.transform(window.to_pdf());
+        }
         self.content.x_object(Name(format!("I{index}").as_bytes()));
         self.content.restore_state();
     }
@@ -1063,7 +1100,14 @@ impl<'a> PagePainter<'a> {
             .and_then(|href| href.strip_prefix("asset:"));
         if let (Some(asset), None) = (image_asset, item.photo_rect) {
             if let Some(image) = self.raster.get(asset) {
-                self.image(asset, image.size(), item.width, item.height, &matrix);
+                self.image(
+                    asset,
+                    image.size(),
+                    item.width,
+                    item.height,
+                    &matrix,
+                    item.crop,
+                );
             }
         }
         let mut stroke = stroke_style(item);
@@ -1103,7 +1147,7 @@ impl<'a> PagePainter<'a> {
                         self.content
                             .x_object(Name(format!("Fill{index}").as_bytes()));
                     } else {
-                        self.image(&pic.asset_id, (0, 0), w, h, &Affine::translate(x, y));
+                        self.image(&pic.asset_id, (0, 0), w, h, &Affine::translate(x, y), None);
                     }
                     self.content.restore_state();
                     fill = None;
@@ -1164,6 +1208,7 @@ impl<'a> PagePainter<'a> {
                     w,
                     h,
                     &Affine::translate(x, y).then(&matrix),
+                    None,
                 );
             }
         }
@@ -2333,6 +2378,66 @@ mod tests {
         assert!(text.contains("/Width 1"), "{text}");
         assert_eq!(text.matches("/XObject<<").count(), 1);
         assert!(text.contains("/G0 ") && text.contains("/I0 ") && !text.contains("/#2F"));
+    }
+
+    #[test]
+    fn a_cropped_image_is_clipped_to_the_element_box_and_windowed_in_pdf() {
+        use crate::engine::model::{CropRect, ImageElement};
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+            .expect("base64");
+        let image = embed_image("image/png", &bytes).expect("PNG 能解");
+        let mut images = HashMap::new();
+        images.insert("asset-1".to_string(), image);
+        let pdf_with = |crop: Option<CropRect>| -> Vec<u8> {
+            let base = match shape("a", 100.0, 100.0, 200.0, 100.0) {
+                Element::Shape(shape) => shape.base,
+                _ => unreachable!(),
+            };
+            let mut image = ImageElement::new(base, "asset-1", "image/png", 1, 1, "dot.png");
+            image.crop = crop;
+            let mut page = sample_page();
+            page.elements.push(Element::Image(image));
+            document_pdf_with_images(&document(vec![page]), &BoxMeasurer, &images)
+        };
+        // 内容流是 Flate 压缩的：把每个 `stream\n…endstream` 解开，看看操作符
+        let content = |bytes: &[u8]| -> String {
+            let mut out = String::new();
+            let mut at = 0;
+            while let Some(start) = bytes[at..].windows(7).position(|w| w == b"stream\n") {
+                let from = at + start + 7;
+                let Some(end) = bytes[from..].windows(9).position(|w| w == b"endstream") else {
+                    break;
+                };
+                let raw = &bytes[from..from + end];
+                // 流数据后面紧跟着换行再 endstream；zlib 末字节也可能正好是换行，先原样解、不行再剥一层
+                let trimmed = raw.strip_suffix(b"\n").unwrap_or(raw);
+                if let Ok(decoded) = miniz_oxide::inflate::decompress_to_vec_zlib(raw)
+                    .or_else(|_| miniz_oxide::inflate::decompress_to_vec_zlib(trimmed))
+                {
+                    out.push_str(&String::from_utf8_lossy(&decoded));
+                    out.push('\n');
+                }
+                at = from + end + 9;
+            }
+            out
+        };
+        let plain = content(&pdf_with(None));
+        let cropped = content(&pdf_with(Some(CropRect {
+            x: 0.25,
+            y: 0.25,
+            width: 0.5,
+            height: 0.5,
+        })));
+        // 裁剪两步：先把画布夹在元素框（0 0 1 1 re W n），再把图片放大 2 倍、各挪 −0.5
+        assert!(cropped.contains("0 0 1 1 re"), "先夹到元素框：{cropped}");
+        assert!(
+            cropped.contains("2 0 0 2 -0.5 -0.5 cm"),
+            "裁剪窗口的变换：{cropped}"
+        );
+        assert!(!plain.contains("-0.5 -0.5 cm"), "{plain}");
+        assert!(!plain.contains("0 0 1 1 re"), "不裁剪时没有夹取：{plain}");
     }
 
     #[test]

@@ -36,6 +36,7 @@ pub(crate) fn gesture_history_kind(req: &GestureBeginRequest) -> HistoryKind {
         GestureKind::Bend { .. } | GestureKind::RouteEdit { .. } => HistoryKind::ConnectorWaypoint,
         // 拖图形上的自定义连接点：改的是图形自身，按「编辑」记
         GestureKind::Port { .. } | GestureKind::TextBlock { .. } => HistoryKind::Edit,
+        GestureKind::Crop { .. } => HistoryKind::Crop,
     }
 }
 

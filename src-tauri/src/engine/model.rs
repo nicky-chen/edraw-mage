@@ -1793,6 +1793,64 @@ pub fn new_id() -> String {
 // 图片元素
 // ---------------------------------------------------------------------------
 
+/// 图片的非破坏裁剪区：图片像素上的比例坐标（0–1），`(x, y)` 是左上角，`width` / `height` 是
+/// 占整张图的比例。元素框不动，裁剪区拉伸铺满框；整张图（0, 0, 1, 1）不记，当作没有裁剪。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/CropRect.ts")]
+pub struct CropRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl CropRect {
+    /// 整张图。
+    pub const FULL: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
+    /// 裁剪区的最小边长（占整张图的比例）：再小就拖不回来了。
+    pub const MIN: f64 = 0.01;
+
+    /// 夹回 0–1 并收口：越界的边收回来，短于 `MIN` 的边长往还有余量的一侧撑到 `MIN`；
+    /// 整张图算没有裁剪（`None`）。不是有限数（坏数据）也当作没有裁剪。
+    pub fn sanitized(self) -> Option<Self> {
+        if ![self.x, self.y, self.width, self.height]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return None;
+        }
+        let (x0, x1) = clamp_span(self.x, self.x + self.width);
+        let (y0, y1) = clamp_span(self.y, self.y + self.height);
+        let rect = Self {
+            x: x0,
+            y: y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        };
+        (rect != Self::FULL).then_some(rect)
+    }
+}
+
+/// 一段区间夹回 0–1：至少 `CropRect::MIN` 长，贴边时向里撑。
+fn clamp_span(start: f64, end: f64) -> (f64, f64) {
+    let mut a = start.min(end).clamp(0.0, 1.0);
+    let mut b = start.max(end).clamp(0.0, 1.0);
+    if b - a < CropRect::MIN {
+        if a + CropRect::MIN <= 1.0 {
+            b = a + CropRect::MIN;
+        } else {
+            a = 1.0 - CropRect::MIN;
+            b = 1.0;
+        }
+    }
+    (a, b)
+}
+
 /// 图片元素：位置、尺寸、旋转、镜像在 `base`；图片字节存在库里的资源表，这里只引用它的 id
 ///（复制 / 粘贴 / 再制的副本引用同一个资源，不重复占空间）。图片没有填充，只有边框与阴影。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -1810,6 +1868,11 @@ pub struct ImageElement {
     #[serde(default)]
     pub name: String,
     pub style: ImageStyle,
+    /// 非破坏裁剪：只显示图片里的这一块（比例坐标），`None` 是整张图。替换图片时保留。
+    /// 旧文档没有这个字段时按整张图算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub crop: Option<CropRect>,
 }
 
 impl ImageElement {
@@ -1830,10 +1893,11 @@ impl ImageElement {
             pixel_height,
             name: name.into(),
             style: ImageStyle::default(),
+            crop: None,
         }
     }
 
-    /// 换成另一个资源的内容（替换图片）：几何、样式都不动。
+    /// 换成另一个资源的内容（替换图片）：几何、样式、裁剪都不动。
     pub fn rebind(
         &mut self,
         asset_id: impl Into<String>,
@@ -2958,5 +3022,132 @@ mod tests {
         crate::engine::protection::base_mut(&mut back).tooltip = None;
         let json = serde_json::to_value(&back).expect("serialize");
         assert!(json["base"].get("tooltip").is_none(), "{json}");
+    }
+
+    #[test]
+    fn old_json_without_image_crop_loads_without_one_and_none_is_not_written() {
+        let element = Element::Image(ImageElement::new(
+            ElementBase::new(0.0, 0.0, 120.0, 80.0),
+            "asset1",
+            "image/png",
+            240,
+            160,
+            "a.png",
+        ));
+        let json = serde_json::to_value(&element).expect("serialize");
+        assert!(json.get("crop").is_none(), "没裁剪时不写 crop：{json}");
+        // 字段出现之前存下的图片：整张图
+        let mut old = json.clone();
+        old.as_object_mut().expect("图片是对象").remove("crop");
+        let back: Element = serde_json::from_value(old).expect("旧文档读得回来");
+        assert_eq!(back.base().width, 120.0);
+        let Element::Image(image) = &back else {
+            panic!("还是图片")
+        };
+        assert_eq!(image.crop, None);
+        // 设上去原样往返；清掉之后又不再写这个字段
+        let mut cropped = element.clone();
+        if let Element::Image(image) = &mut cropped {
+            image.crop = Some(CropRect {
+                x: 0.25,
+                y: 0.0,
+                width: 0.5,
+                height: 1.0,
+            });
+        }
+        let json = serde_json::to_value(&cropped).expect("serialize");
+        assert_eq!(json["crop"]["x"], 0.25);
+        let mut back: Element = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back, cropped);
+        if let Element::Image(image) = &mut back {
+            image.crop = None;
+        }
+        let json = serde_json::to_value(&back).expect("serialize");
+        assert!(json.get("crop").is_none(), "{json}");
+    }
+
+    #[test]
+    fn crop_rect_clamps_to_unit_square_keeps_a_minimum_and_drops_full_or_bad_rects() {
+        // 整张图、越界、坏数据都当作没有裁剪
+        assert_eq!(CropRect::FULL.sanitized(), None);
+        assert_eq!(
+            CropRect {
+                x: -0.5,
+                y: -1.0,
+                width: 2.0,
+                height: 2.0
+            }
+            .sanitized(),
+            None,
+            "出界的整张图归一之后就是整张"
+        );
+        assert_eq!(
+            CropRect {
+                x: f64::NAN,
+                y: 0.0,
+                width: 0.5,
+                height: 0.5
+            }
+            .sanitized(),
+            None
+        );
+        // 越界的边收回来
+        assert_eq!(
+            CropRect {
+                x: 0.2,
+                y: 0.1,
+                width: 1.5,
+                height: 2.0
+            }
+            .sanitized(),
+            Some(CropRect {
+                x: 0.2,
+                y: 0.1,
+                width: 0.8,
+                height: 0.9
+            })
+        );
+        // 太小（负数也算）撑到最小边长，贴着右下角时往左 / 往上撑
+        let close = |rect: CropRect, want: CropRect| {
+            let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+            near(rect.x, want.x)
+                && near(rect.y, want.y)
+                && near(rect.width, want.width)
+                && near(rect.height, want.height)
+        };
+        let thin = CropRect {
+            x: 0.5,
+            y: 0.5,
+            width: 0.001,
+            height: 0.0,
+        }
+        .sanitized()
+        .unwrap();
+        assert!(close(
+            thin,
+            CropRect {
+                x: 0.5,
+                y: 0.5,
+                width: CropRect::MIN,
+                height: CropRect::MIN
+            }
+        ));
+        let corner = CropRect {
+            x: 0.995,
+            y: 0.995,
+            width: 0.0,
+            height: 0.0,
+        }
+        .sanitized()
+        .unwrap();
+        assert!(close(
+            corner,
+            CropRect {
+                x: 1.0 - CropRect::MIN,
+                y: 1.0 - CropRect::MIN,
+                width: CropRect::MIN,
+                height: CropRect::MIN
+            }
+        ));
     }
 }

@@ -470,6 +470,8 @@ export interface EditorActions {
   openTooltipDialog: () => void;
   /** 打开「CSV 转成图」对话框。 */
   openCsvDiagram: () => void;
+  /** 进入图片的裁剪模式（非破坏裁剪：拖手柄改裁剪区，Enter 应用、Esc 还原）。 */
+  cropImage: (id: string) => void;
 }
 
 const noop = () => undefined;
@@ -634,6 +636,7 @@ const EMPTY_ACTIONS: EditorActions = {
   chooseFillImage: noop,
   openTooltipDialog: noop,
   openCsvDiagram: noop,
+  cropImage: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

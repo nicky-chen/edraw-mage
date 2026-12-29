@@ -193,7 +193,7 @@ import { StatusBar } from "./StatusBar";
 import type { EditorSession } from "./useEditorSession";
 import { sceneItem, sceneShapeCount } from "@/lib/sceneItems";
 import { isMacPlatform, matchesShortcut as matchesEditorShortcut } from "./shortcuts";
-import { clipboardAction as clipboardRequest, qrcodeEncode, styleDefaultSet } from "@/lib/ipc";
+import { clipboardAction as clipboardRequest, imageCrop, qrcodeEncode, styleDefaultSet } from "@/lib/ipc";
 
 import { deferredDialog } from "./deferredDialog";
 
@@ -556,6 +556,8 @@ export function EditorView({
   }, []);
   const [tooltipDialogOpen, setTooltipDialogOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
+  /** 正在裁剪的图片（裁剪模式）：拖手柄改裁剪区，Enter 应用（一步撤销）、Esc 整段还原。 */
+  const [cropId, setCropId] = useState<string | null>(null);
   /** 画布视口（工作区）的尺寸：整页适配按它算。 */
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
@@ -806,6 +808,40 @@ export function EditorView({
       transform && view.margins ? movementTarget(view) : undefined,
     );
   }, [view, scene?.page.auto_expand, applyArrangement, keepOriginals, zoom]);
+  // ---- 图片的非破坏裁剪（裁剪模式）----
+  /** 进入裁剪模式：只对单张未锁定的图片；选区不在它身上就先选中它。 */
+  const startCrop = useCallback((id: string) => {
+    const item = session.scene?.items.find((entry) => entry.id === id && entry.kind === "image");
+    if (!item || item.locked || item.layer_locked) return;
+    const selected = session.scene?.selection?.ids;
+    if (!selected || selected.length !== 1 || selected[0] !== id) void session.select([id], zoom);
+    setCropId(id);
+  }, [session, zoom]);
+  /** 收尾裁剪模式：`apply` 为真把整段裁剪落成一步（Enter）；为假整段还原（Esc，正在拖的那一下一并取消）。 */
+  const finishCrop = useCallback(async (apply: boolean) => {
+    if (!cropId) return;
+    setCropId(null);
+    try {
+      if (!apply && session.inGesture()) {
+        await session.cancel(zoom);
+        return;
+      }
+      await imageCrop({ apply, zoom });
+      await session.loadScene(zoom);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error));
+    }
+  }, [cropId, session, zoom]);
+  /** 裁剪模式只在「那张图片还单独选中着」时有效：选区变了 / 图片没了就自动收尾（落定）。 */
+  const cropActive = cropId && session.scene?.selection?.ids.length === 1 &&
+    session.scene.selection.ids[0] === cropId &&
+    session.scene.items.some((item) => item.id === cropId && item.kind === "image") ? cropId : null;
+  useEffect(() => {
+    if (!cropId || cropActive) return;
+    // 选区变了 / 图片没了：收尾裁剪模式（放在定时器里异步做，免得在 effect 里同步 setState）
+    const timer = window.setTimeout(() => void finishCrop(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [cropId, cropActive, finishCrop]);
   // 键盘：删除、撤销 / 重做、全选、取消选择、方向键微调、剪贴板、组合、文字格式快捷键、
   // 回车 / F2 进入文字编辑（输入框里不拦截）；排列类快捷键（层级、锁定、旋转、对齐 / 等间距、翻转）
   // 要选中了元素才响应
@@ -832,6 +868,17 @@ export function EditorView({
       // 焦点落在图层浮窗里的按键归浮窗（Esc 关它、改名输入框自己收尾），不落到画布的快捷键上；
       // 浮窗开着、焦点在画布上时照常——它是非模态的
       if (target instanceof Element && target.closest("[data-layers-dialog], [data-comments], [data-shape-data]")) return;
+      // 裁剪模式优先吃掉 Enter / Esc（不然回车会进文字编辑），其余按键在这一模式下不响应——免得边裁边改别的
+      if (cropId) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (!event.repeat) void finishCrop(true);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          void finishCrop(false);
+        }
+        return;
+      }
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const mac = isMacPlatform();
@@ -1067,6 +1114,8 @@ export function EditorView({
     tooltipDialogOpen,
     csvOpen,
     attachmentId,
+    cropId,
+    finishCrop,
     setTool,
     focusMode,
     frameView,
@@ -1979,6 +2028,7 @@ export function EditorView({
     openNoteDialog: () => setNoteDialogOpen(true),
     openTooltipDialog: () => setTooltipDialogOpen(true),
     openCsvDiagram: () => setCsvOpen(true),
+    cropImage: startCrop,
     openSmartShape: () => setSmartOpen(true),
     frameView,
     canRestoreView,
@@ -2176,6 +2226,7 @@ export function EditorView({
         editingId={editingId}
         onEditingChange={endEditing}
         editPrefill={editingId ? editPrefill : null}
+        cropId={cropActive}
         session={session}
         tool={tool}
         onToolChange={setTool}

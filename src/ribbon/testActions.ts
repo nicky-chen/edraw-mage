@@ -341,6 +341,7 @@ const ACTION_NAMES: Record<string, true> = {
   openNoteDialog: true,
   openTooltipDialog: true,
   openCsvDiagram: true,
+  cropImage: true,
   openLayout:true,
   insertTemplate:true,
   openMaterials:true,

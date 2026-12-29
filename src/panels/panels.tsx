@@ -358,7 +358,7 @@ function usePanelStyle() {
 function FillTab() {
   const { t } = useTranslation();
   const { sel, caps, setFill, themeColors, fallbackColor, fallbackForeground } = usePanelStyle();
-  const { replaceImage, chooseFillImage, setStyle } = useEditorActions();
+  const { replaceImage, chooseFillImage, setStyle, cropImage } = useEditorActions();
   const summary = styleSelection(sel);
   const focus = summary.fillItem ?? sel.focus;
   // 图片的像素尺寸（显示用）：取画布已经在用的那份资源
@@ -371,13 +371,24 @@ function FillTab() {
             ? t("image.size", { width: imageAsset.width, height: imageAsset.height })
             : t("image.sizeUnknown")}
         </div>
-        <button
-          type="button"
-          onClick={() => replaceImage(focus.id)}
-          className="mt-2 rounded-sm border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary"
-        >
-          {t("image.replace")}
-        </button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => replaceImage(focus.id)}
+            className="rounded-sm border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary"
+          >
+            {t("image.replace")}
+          </button>
+          {/* 非破坏裁剪：拖手柄改裁剪区，Enter 应用、Esc 还原 */}
+          <button
+            type="button"
+            disabled={focus.locked || !!focus.layer_locked}
+            onClick={() => cropImage(focus.id)}
+            className="rounded-sm border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary disabled:opacity-50"
+          >
+            {t("image.crop")}
+          </button>
+        </div>
       </Section>
     );
   }

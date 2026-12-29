@@ -7,6 +7,7 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 /**
  * 图片元素：按渲染项的引用取到字节后画一个 `<image>`（拉伸到元素的框——缩放手柄改的就是这个框），
  * 上面描一圈边框。引用还没解析（或取不到）时只画得出边框；透明命中区一直在，从框里就点得中、拖得动。
+ * 有裁剪区（`item.crop`，图片像素的比例坐标）时用嵌套 `<svg viewBox>` 只露出那一块，同样拉伸铺满框。
  * 变换由画布按渲染项算好传进来（与图形同一套：位移 + 旋转 + 镜像 / 不含位移的那一半）。
  */
 export function ImageNode({
@@ -44,15 +45,38 @@ export function ImageNode({
   // 图片铺满元素框、不保持原始比例：框被拉成什么样，图片就是什么样
   const picture = (transform: string): ReactNode =>
     asset ? (
-      <image
-        href={asset.data_url}
-        transform={transform}
-        x={0}
-        y={0}
-        width={item.width}
-        height={item.height}
-        preserveAspectRatio="none"
-      />
+      item.crop ? (
+        // 非破坏裁剪：嵌套的 `<svg>` 只露出裁剪区（单位框里的比例坐标），拉伸铺满元素框
+        <g transform={transform}>
+          <svg
+            x={0}
+            y={0}
+            width={item.width}
+            height={item.height}
+            viewBox={`${item.crop.x} ${item.crop.y} ${item.crop.width} ${item.crop.height}`}
+            preserveAspectRatio="none"
+          >
+            <image
+              href={asset.data_url}
+              x={0}
+              y={0}
+              width={1}
+              height={1}
+              preserveAspectRatio="none"
+            />
+          </svg>
+        </g>
+      ) : (
+        <image
+          href={asset.data_url}
+          transform={transform}
+          x={0}
+          y={0}
+          width={item.width}
+          height={item.height}
+          preserveAspectRatio="none"
+        />
+      )
     ) : null;
   return (
     <>

@@ -150,4 +150,28 @@ describe("图片元素节点", () => {
     expect(border(container)).toHaveAttribute("stroke-width", "1");
     expect(assetGetMock).not.toHaveBeenCalled();
   });
+
+  it("有裁剪区：嵌套的 <svg viewBox> 只露出裁剪区、拉伸铺满元素框，变换在外层组上", async () => {
+    assetGetMock.mockResolvedValue({ id: "e5", mime: "image/png", width: 1, height: 1, data_url: DATA_URL });
+    const { container } = draw(
+      imageItem({ href: "asset:e5", crop: { x: 0.25, y: 0.1, width: 0.5, height: 0.8 } }),
+    );
+    await waitFor(() => expect(picture(container)).not.toBeNull());
+    const nested = container.querySelector("g > svg");
+    expect(nested).not.toBeNull();
+    expect(nested).toHaveAttribute("viewBox", "0.25 0.1 0.5 0.8");
+    expect(nested).toHaveAttribute("x", "0");
+    expect(nested).toHaveAttribute("y", "0");
+    expect(nested).toHaveAttribute("width", "300");
+    expect(nested).toHaveAttribute("height", "225");
+    expect(nested).toHaveAttribute("preserveAspectRatio", "none");
+    expect(nested?.parentElement).toHaveAttribute("transform", SHAPE);
+    const image = nested?.querySelector("image");
+    expect(image).toHaveAttribute("href", DATA_URL);
+    expect(image).toHaveAttribute("width", "1");
+    expect(image).toHaveAttribute("height", "1");
+    expect(image).toHaveAttribute("preserveAspectRatio", "none");
+    // 边框照旧画在元素框上
+    expect(border(container)).toHaveAttribute("transform", SHAPE);
+  });
 });

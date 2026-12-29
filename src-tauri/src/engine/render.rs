@@ -18,8 +18,9 @@ use super::geom::{element_center, Bounds, Point};
 use super::layers;
 use super::line_jump;
 use super::model::{
-    Arrowhead, AutoFit, ConnectorElement, ConnectorKind, DashStyle, Element, ElementBase, Endpoint,
-    Fill, FillKind, Page, Shadow, ShadowKind, Stroke, TextAlign, TextProps, TextStyle, VAlign,
+    Arrowhead, AutoFit, ConnectorElement, ConnectorKind, CropRect, DashStyle, Element, ElementBase,
+    Endpoint, Fill, FillKind, Page, Shadow, ShadowKind, Stroke, TextAlign, TextProps, TextStyle,
+    VAlign,
 };
 use super::placeholders::TextEnv;
 use super::ports;
@@ -503,6 +504,11 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub flow_sections: Option<Vec<FlowSection>>,
+    /// 图片的非破坏裁剪区（像素比例坐标，见 `model::CropRect`）：只画这一块、拉伸铺满元素框。
+    /// 没有裁剪为 `None`；旧数据没有这个字段按整张图算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub crop: Option<CropRect>,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -1201,6 +1207,8 @@ fn render_image(base: &ElementBase, image: &super::model::ImageElement) -> Rende
     paint_stroke(&mut item, &image.style.stroke);
     item.shadow = image.style.shadow.clone();
     item.href = Some(asset_href(&image.asset_id));
+    // 坏数据（越界、非有限数）当作没有裁剪；整张图也算没有
+    item.crop = image.crop.and_then(CropRect::sanitized);
     item
 }
 
@@ -1288,6 +1296,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         flow_path_end: None,
         flow_sections: None,
         image_fill: None,
+        crop: None,
     }
 }
 
@@ -3223,13 +3232,28 @@ pub(crate) fn items_svg(items: Vec<RenderItem>, mut out: String) -> String {
         if item.kind == RenderItemKind::Image {
             // 图片：`href` 得是能直接用的地址（data URL）——`asset:` 引用由调用方先换成它
             if let Some(href) = &item.href {
-                out.push_str(&format!(
-                    "<image href=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" transform=\"{}\"/>\n",
-                    escape_xml(href),
-                    num(item.width),
-                    num(item.height),
-                    shape_transform,
-                ));
+                if let Some(crop) = item.crop {
+                    // 非破坏裁剪：嵌套的 `<svg>` 只露出裁剪区（单位框里的比例坐标），拉伸铺满元素框
+                    out.push_str(&format!(
+                        "<g transform=\"{}\"><svg x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\" preserveAspectRatio=\"none\"><image href=\"{}\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\"/></svg></g>\n",
+                        shape_transform,
+                        num(item.width),
+                        num(item.height),
+                        num(crop.x),
+                        num(crop.y),
+                        num(crop.width),
+                        num(crop.height),
+                        escape_xml(href),
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "<image href=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" transform=\"{}\"/>\n",
+                        escape_xml(href),
+                        num(item.width),
+                        num(item.height),
+                        shape_transform,
+                    ));
+                }
             }
         }
         if let Some(path) = &item.path {
@@ -5615,6 +5639,62 @@ mod tests {
             svg.contains("<image href=\"asset:a1\" width=\"10\" height=\"10\" preserveAspectRatio=\"none\" transform=\"translate(20 30)\"/>"),
             "{svg}"
         );
+    }
+
+    #[test]
+    fn a_cropped_image_renders_and_exports_only_its_crop_window() {
+        let mut element = image("img", "a1", 100.0, 50.0, 300.0, 200.0);
+        if let Element::Image(inner) = &mut element {
+            inner.crop = Some(CropRect {
+                x: 0.25,
+                y: 0.1,
+                width: 0.5,
+                height: 0.8,
+            });
+        }
+        let page = page_with(vec![element]);
+        let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
+        assert_eq!(
+            items[0].crop,
+            Some(CropRect {
+                x: 0.25,
+                y: 0.1,
+                width: 0.5,
+                height: 0.8
+            })
+        );
+        // 导出的 SVG：嵌套的 `<svg>` 只露裁剪区（单位框里的比例坐标），里面是整张图
+        let svg = page_to_svg(&page, &FakeMeasurer);
+        assert!(
+            svg.contains(
+                "<g transform=\"translate(100 50)\"><svg x=\"0\" y=\"0\" width=\"300\" height=\"200\" viewBox=\"0.25 0.1 0.5 0.8\" preserveAspectRatio=\"none\"><image href=\"asset:a1\" x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio=\"none\"/></svg></g>"
+            ),
+            "{svg}"
+        );
+        // 整张图（或越界坏数据）当没有裁剪：渲染项不带，导出照旧直接画 `<image>`
+        for crop in [
+            CropRect::FULL,
+            CropRect {
+                x: -1.0,
+                y: 0.0,
+                width: 3.0,
+                height: 2.0,
+            },
+        ] {
+            let mut element = image("img", "a1", 100.0, 50.0, 300.0, 200.0);
+            if let Element::Image(inner) = &mut element {
+                inner.crop = Some(crop);
+            }
+            let page = page_with(vec![element]);
+            let items = render_page(&page, &FakeMeasurer, &TextEnv::bare());
+            assert_eq!(items[0].crop, None, "{crop:?}");
+            let svg = page_to_svg(&page, &FakeMeasurer);
+            assert!(
+                svg.contains("<image href=\"asset:a1\" width=\"300\" height=\"200\""),
+                "{svg}"
+            );
+            assert!(!svg.contains("viewBox=\"0 0 1 1\""), "{svg}");
+        }
     }
 
     // ---- 自由曲线连接线 ----

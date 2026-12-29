@@ -84,6 +84,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::image::image_insert,
         commands::image::image_replace,
         commands::image::image_replace_batch,
+        commands::image::image_crop,
         commands::image::asset_get,
         commands::image::vertical_text_render,
         commands::image::vector_text_render,
@@ -621,6 +622,11 @@ mod tests {
                 json!({ "req": { "id": "", "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "zoom": 1.0, "name": null } }),
             ),
             ("image_replace_batch", json!({"req":{"zoom":1.0}})),
+            // 裁剪会话的收尾：没有裁剪会话时还原无事发生（只验证命令可达）
+            (
+                "image_crop",
+                json!({ "req": { "apply": false, "zoom": 1.0 } }),
+            ),
             (
                 "vertical_text_render",
                 json!({"req":{"width":600,"height":300,"rtl":true,"runs":[{"text":"Ab","family":"Arial","size":12,"color":"#123456","background":null,"bold":false,"italic":false,"underline":false,"strike":false,"tracking":2,"leading":1.5}]}}),
