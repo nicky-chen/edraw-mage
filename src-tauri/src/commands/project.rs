@@ -278,7 +278,11 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
 /// 桌面端按路径读一份工程文件：超过上限或读不出来都明说。
 fn read_project(path: &std::path::Path) -> AppResult<Vec<u8>> {
     let error = |e: std::io::Error| AppError::Io(e.to_string());
-    if path.metadata().map_err(error)?.len() > LIMIT as u64 {
+    let meta = path.metadata().map_err(error)?;
+    if !meta.is_file() {
+        return Err(AppError::InvalidInput("工程文件不是普通文件".into()));
+    }
+    if meta.len() > LIMIT as u64 {
         return Err(AppError::InvalidInput("工程文件超过 50 MB".into()));
     }
     std::fs::read(path).map_err(error)

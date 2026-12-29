@@ -124,7 +124,7 @@ export function BorderTitleButton() {
     <RibbonMenu searchCommand="design.borderTitle"
       label={label}
       icon="borderTitle"
-      disabled={!scene}
+      disabled={!scene || scene.read_only}
       trigger={BigSplitTrigger}
       triggerProps={{
         active: frame !== null,
@@ -192,7 +192,7 @@ export function BackgroundImageButton({ compact = false }: { compact?: boolean }
     <RibbonMenu searchCommand={compact ? undefined : "design.bgImage"}
       label={label}
       icon="bgImage"
-      disabled={!scene}
+      disabled={!scene || scene.read_only}
       trigger={compact ? undefined : BigButtonTrigger}
     >
       <RibbonMenuIconItem
@@ -232,7 +232,7 @@ export function WatermarkButton({ compact = false }: { compact?: boolean }) {
     <RibbonMenu<SplitTriggerProps> searchCommand={compact ? undefined : "design.watermark"}
       label={label}
       icon="watermark"
-      disabled={!scene}
+      disabled={!scene || scene.read_only}
       trigger={compact ? undefined : BigSplitTrigger}
       triggerProps={compact ? undefined : {
         active: watermark !== null,

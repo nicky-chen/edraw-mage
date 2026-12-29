@@ -972,11 +972,15 @@ export function EditorView({
   // ---- 图片的非破坏裁剪（裁剪模式）----
   /** 进入裁剪模式：只对单张未锁定的图片；选区不在它身上就先选中它。 */
   const startCrop = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const item = session.scene?.items.find((entry) => entry.id === id && entry.kind === "image");
-      if (!item || item.locked || item.layer_locked) return;
+      // 只读查看下不进裁剪模式：手柄拖不动，只剩覆盖层和「按 Enter 退出」
+      if (!item || item.locked || item.layer_locked || session.scene?.read_only) return;
       const selected = session.scene?.selection?.ids;
-      if (!selected || selected.length !== 1 || selected[0] !== id) void session.select([id], zoom);
+      if (!selected || selected.length !== 1 || selected[0] !== id) {
+        // 多选里最后选入的是图片时：等选区真的换成这一张再开，否则裁剪模式闪一下就被收掉
+        if (!(await session.select([id], zoom))) return;
+      }
       setCropId(id);
     },
     [session, zoom],
@@ -1243,10 +1247,12 @@ export function EditorView({
         if (canArrange(session.scene, action)) arrange(action);
       } else if (matchesEditorShortcut(event, "undo", mac)) {
         event.preventDefault();
+        if (session.scene?.read_only) return;
         void session.undo(zoom);
       } else if (matchesEditorShortcut(event, "redo", mac) || looseShortcut(event, "redoAlt")) {
         // 重做：⌘⇧Z，或 Windows 习惯的 ⌘Y（Ctrl / Cmd + Shift + Z 等价）
         event.preventDefault();
+        if (session.scene?.read_only) return;
         void session.redo(zoom);
       } else if (looseShortcut(event, "selectAll")) {
         event.preventDefault();
@@ -2512,9 +2518,10 @@ export function EditorView({
     },
     openQrCode: () => setQrOpen("new"),
     // 打开链接：交给系统的默认浏览器；失败走编辑器的错误横幅
-    openLink: (url, actions) => {
-      if (actions?.length) {
-        void (async () => {
+    openLink: (url, actions) =>
+      void (async () => {
+        // 动作链先做完再跳页：不等它的话后面的动作会落到新页上，报「图层 / 组不存在」
+        if (actions?.length) {
           try {
             for (const action of actions) {
               if (action.kind === "show_layer") {
@@ -2535,19 +2542,18 @@ export function EditorView({
             await session.loadScene(zoom);
           } catch (error) {
             setActionError(error instanceof Error ? error.message : String(error));
+            return;
           }
-        })();
-        if (!url) return;
-      }
-      const target = pageTarget(url);
-      if (target) {
-        const to = scene?.pages.find((page) => page.id === target.page);
-        if (!to) {
-          setActionError(t("link.missing"));
-          return;
         }
-        const scale = target.zoom ? canvasZoom(Number(target.zoom) / 100) : zoom;
-        void (async () => {
+        if (!url) return;
+        const target = pageTarget(url);
+        if (target) {
+          const to = scene?.pages.find((page) => page.id === target.page);
+          if (!to) {
+            setActionError(t("link.missing"));
+            return;
+          }
+          const scale = target.zoom ? canvasZoom(Number(target.zoom) / 100) : zoom;
           const jumped =
             to.id === scene?.page.id
               ? scene
@@ -2572,17 +2578,16 @@ export function EditorView({
               y: shape.y + shape.height / 2,
             }),
           );
-        })().catch((error: unknown) => setActionError(String(error)));
-        return;
-      }
-      if (url.startsWith("#draw?file=") || url.startsWith("#draw?folder=")) {
-        setActionError(t("link.local"));
-        return;
-      }
-      void linkOpen({ url }).catch((error: unknown) =>
+          return;
+        }
+        if (url.startsWith("#draw?file=") || url.startsWith("#draw?folder=")) {
+          setActionError(t("link.local"));
+          return;
+        }
+        await linkOpen({ url });
+      })().catch((error: unknown) =>
         setActionError(error instanceof Error ? error.message : String(error)),
-      );
-    },
+      ),
     openLinkDialog: () => setLinkDialogOpen("links"),
     openLinkMapping: () => setLinkDialogOpen("mapping"),
     openAttachments: (id) => setAttachmentId(id ?? selectionFocus?.id),
@@ -2818,13 +2823,15 @@ export function EditorView({
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
   // 删除 / 剪切之后的「已删除 N 个元素 · 撤销」提示条：随撤销栈顶算，历史一变就收
   const undoHint = useMemo(() => undoHintOf(scene?.history?.undo), [scene?.history]);
-  // 油漆桶的填充色：上次用过的填充，没用过取当前主题的第一个填充色
-  const bucketFillColor =
-    lastUsedOrTheme(
-      lastUsed,
-      activeScheme(themeSummary, themeScheme)?.fills ?? [],
-      activeScheme(themeSummary, themeScheme)?.line ?? "",
-    ).fill.color ?? "";
+  // 油漆桶的填充色：上次用过的填充，没用过取当前主题的第一个填充色。
+  // 上次要是「无填充」就不能拿它当颜色（引擎不收空色，这一下会静默失效、重启也照旧）：退回主题的填充色
+  const bucketFillColor = (() => {
+    const scheme = activeScheme(themeSummary, themeScheme);
+    const remembered = lastUsedOrTheme(lastUsed, scheme?.fills ?? [], scheme?.line ?? "");
+    return remembered.fill.kind !== "none" && remembered.fill.color
+      ? remembered.fill.color
+      : (scheme?.fills[0] ?? scheme?.line ?? "");
+  })();
   const stage = !scene ? (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-canvas-workspace text-sm text-muted-foreground">
       {session.error ? (

@@ -71,4 +71,15 @@ describe("PNG 的 tEXt 块", () => {
     expect(() => pngInsertText(png, "关键字", "x")).toThrow();
     expect(() => pngInsertText(other, SOURCE_KEYWORD, "x")).toThrow();
   });
+
+  it("二十几 MB 的 base64 也读得回：不把几十万个字节展开成函数参数", () => {
+    const big = "QUJD".repeat(6_000_000 / 4);
+    const png = withSource(minimalPng(), big);
+    expect(pngReadText(png, SOURCE_KEYWORD)).toBe(big);
+  });
+
+  it("Latin-1 的高位字节原样往返", () => {
+    const png = pngInsertText(minimalPng(), "k", "\u00e9\u00ff");
+    expect(pngReadText(png, "k")).toBe("\u00e9\u00ff");
+  });
 });

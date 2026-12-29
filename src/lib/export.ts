@@ -298,13 +298,17 @@ export async function rasterizePage(svg: string, scale: number): Promise<Uint8Ar
 }
 
 export async function rasterizeJpeg(svg: string, scale = 1): Promise<Uint8Array<ArrayBuffer>> {
-  const canvas = await rasterCanvas(svg, scale);
+  return canvasBytes(overWhite(await rasterCanvas(svg, scale)), "image/jpeg");
+}
+
+/** JPEG 没有透明：透明处铺白底（不铺的话编出来是黑的）。 */
+function overWhite(canvas: HTMLCanvasElement): HTMLCanvasElement {
   const context = canvas.getContext("2d");
   if (!context) throw new ExportError("rasterize");
   context.globalCompositeOperation = "destination-over";
   context.fillStyle = "white";
   context.fillRect(0, 0, canvas.width, canvas.height);
-  return canvasBytes(canvas, "image/jpeg");
+  return canvas;
 }
 
 export async function rasterCanvas(svg: string, scale: number, limit = MAX_CANVAS_PIXELS) {
@@ -330,9 +334,12 @@ async function rasterSized(source: string, width: number, height: number) {
   }
 }
 
+/** 分带打包的体积上限（zip 默认不压缩，就是各块 PNG 的总和）：再大 webview 撑不住。 */
+const MAX_TILE_ARCHIVE = 128 * 1024 * 1024;
+
 /**
  * 分带导出一页：按原清晰度切成几块、各画一张，连同一份说明拼法的 tiles.json 打成一个 zip。
- * 块数超过上限就报「文件太大」，不悄悄降清晰度。
+ * 块数或总体积超过上限就报「文件太大」，不悄悄降清晰度。
  */
 async function tileArchive(svg: string, scale: number, jpeg: boolean): Promise<Uint8Array<ArrayBuffer>> {
   const page = svgPageSize(svg);
@@ -341,15 +348,22 @@ async function tileArchive(svg: string, scale: number, jpeg: boolean): Promise<U
   const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   const extension = jpeg ? "jpg" : "png";
+  // 写错的 MIME（`image/jpg`）会被 toBlob 按规范退回 PNG：文件名是 .jpg、内容却是 PNG
+  const mime = jpeg ? "image/jpeg" : "image/png";
+  let total = 0;
   for (const [index, tile] of plan.tiles.entries()) {
     const canvas = await rasterSized(tileSvg(svg, plan, tile), tile.width, tile.height);
+    let bytes: Uint8Array<ArrayBuffer>;
     try {
-      zip.file(`${index + 1}.${extension}`, await canvasBytes(canvas, `image/${extension}`));
+      bytes = await canvasBytes(jpeg ? overWhite(canvas) : canvas, mime);
     } finally {
       canvas.width = canvas.height = 0;
     }
+    total += bytes.length;
+    if (total > MAX_TILE_ARCHIVE) throw new ExportError("packageLimit");
+    zip.file(`${index + 1}.${extension}`, bytes);
   }
-  zip.file("tiles.json", tileManifest(page, plan));
+  zip.file("tiles.json", tileManifest(page, plan, extension));
   return new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
 }
 
@@ -660,8 +674,12 @@ export async function exportImages(
   let written = 0;
   const jpeg = options.format === "jpg";
   const tiling = !!options.tile_oversize && options.scope !== "selection";
-  // 只出一个 PNG 文件时才内嵌源数据（打开它就能还原）；多页每份各塞一遍太大
-  const embedded = !jpeg && pages.length === 1 ? await embeddedSource(context) : null;
+  // 只出一个 PNG 文件时才内嵌源数据（打开它就能还原）；多页每份各塞一遍太大。
+  // 选区导出只分享局部，不能把整份文档（别的页、便签、附件）顺带塞进去
+  const embedded =
+    !jpeg && pages.length === 1 && options.scope !== "selection"
+      ? await embeddedSource(context)
+      : null;
   for (const [index, page] of pages.entries()) {
     const views = sheetViews(await imageSource(options, page, context.currentPage));
     for (let j = 0; j < views.count; j++) {

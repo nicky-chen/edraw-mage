@@ -162,6 +162,8 @@ pub fn handle_mermaid_insert(
     if let Some(owner) = req.replace {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
+        // 成员齐全就严格原位重生成；用户删改过组内节点（成员不齐）就尽力替换剩下的成员——
+        // 请求时带着「删掉的别补回来」的提示，回图却因为成员不齐落不回去，就白改了
         let (changes, ids) = mermaid::regenerate(
             &editor.doc,
             page,
@@ -169,6 +171,7 @@ pub fn handle_mermaid_insert(
             &owner,
             &diagram.elements,
         )
+        .or_else(|| mermaid::regenerate_any(page, &owner, &diagram.elements))
         .ok_or_else(|| {
             AppError::InvalidInput("代码图不完整、已受保护或存在外部关联，请插入副本".into())
         })?;
@@ -268,10 +271,17 @@ pub(super) fn apply_edit(
             "Mermaid 代码里没有可绘制的内容".to_string(),
         ));
     }
-    let editor = editor_of_mut(state)?;
+    let (editor, fonts) = super::editor_with_fonts(state)?;
     let page = active_page(editor)?.clone();
-    let outcome = mermaid::apply_selection_edit(&page, plan, &diagram.elements, &diagram.keys)
-        .ok_or_else(|| AppError::InvalidInput("选区已改变或包含受保护的元素".into()))?;
+    let outcome = mermaid::apply_selection_edit(
+        &page,
+        plan,
+        &diagram.elements,
+        &diagram.keys,
+        // 换了文字的节点按「随文字调整」的规矩重新定高（图形只长高、文本框跟文字）
+        &|page, updated| super::style::fit_to_text(fonts, page, updated),
+    )
+    .ok_or_else(|| AppError::InvalidInput("选区已改变或包含受保护的元素".into()))?;
     commit_change(editor, outcome.change, None)?;
     editor.selection = outcome.selection;
     commit_autosave(state)?;
@@ -280,14 +290,16 @@ pub(super) fn apply_edit(
 }
 
 /// 按所有者把整张代码图替换成给定代码（历史版本套用），一步撤销。
+/// `Ok(None)`：原地替换不了——所有者已不在页上、成员受保护或被外部引用（文档没动）；`Err` 才是代码本身有问题。
 pub(super) fn replace_owned_diagram(
     state: &mut EngineState,
     owner: &str,
     code: &str,
     zoom: f64,
-) -> AppResult<SceneDto> {
+) -> AppResult<Option<SceneDto>> {
     let style = MermaidStyle::from_settings(&state.settings);
-    let mut diagram = mermaid::build(code, &state.fonts, &style);
+    // 快照里的代码先整理再编译：新式节点语法只有整理过才进得了编译器
+    let mut diagram = mermaid::build(&mermaid::tidy(code).code, &state.fonts, &style);
     if let Some(issue) = diagram.issues.first() {
         return Err(AppError::InvalidInput(format!(
             "第 {} 行：{}",
@@ -315,21 +327,18 @@ pub(super) fn replace_owned_diagram(
         .map(|element| element.base().id.clone())
         .collect();
     if members.is_empty() {
-        return Err(AppError::NotFound(format!(
-            "要更新的图（{owner}）不在当前页上"
-        )));
+        return Ok(None);
     }
-    let (changes, ids) = mermaid::regenerate(&editor.doc, page, &members, owner, &diagram.elements)
-        .or_else(|| mermaid::regenerate_any(page, owner, &diagram.elements))
-        .ok_or_else(|| {
-            AppError::InvalidInput(
-                "这张图已受保护或存在外部关联，不能更新；可以插入一张新图".into(),
-            )
-        })?;
+    let Some((changes, ids)) =
+        mermaid::regenerate(&editor.doc, page, &members, owner, &diagram.elements)
+            .or_else(|| mermaid::regenerate_any(page, owner, &diagram.elements))
+    else {
+        return Ok(None);
+    };
     commit_change(editor, changes, None)?;
     editor.selection = ids;
     commit_autosave(state)?;
-    scene_snapshot(state, zoom)
+    Ok(Some(scene_snapshot(state, zoom)?))
 }
 
 #[tauri::command]

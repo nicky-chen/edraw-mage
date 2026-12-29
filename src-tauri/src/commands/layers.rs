@@ -135,6 +135,11 @@ pub fn handle_layer_set(state: &mut EngineState, req: LayerSetRequest) -> AppRes
             "没有指定要修改的图层属性".to_string(),
         ));
     }
+    // 「仅本视图隐藏」是会话级状态、不进文档：只改了它就不落库（落库会整份重写文档、刷新修改时间）
+    let touches_document = req.visible.is_some()
+        || req.locked.is_some()
+        || req.active.is_some()
+        || req.printable.is_some();
     {
         let editor = layer_editor(state)?;
         if let Some(view_only) = req.view_only {
@@ -154,10 +159,6 @@ pub fn handle_layer_set(state: &mut EngineState, req: LayerSetRequest) -> AppRes
             sync_view_hidden(editor);
             drop_hidden_from_selection(editor);
         }
-        let touches_document = req.visible.is_some()
-            || req.locked.is_some()
-            || req.active.is_some()
-            || req.printable.is_some();
         if touches_document {
             let page_id = active_page(editor)?.id.clone();
             let change = layers::set(
@@ -185,7 +186,9 @@ pub fn handle_layer_set(state: &mut EngineState, req: LayerSetRequest) -> AppRes
             drop_hidden_from_selection(editor);
         }
     }
-    commit_autosave(state)?;
+    if touches_document {
+        commit_autosave(state)?;
+    }
     scene_snapshot(state, zoom)
 }
 

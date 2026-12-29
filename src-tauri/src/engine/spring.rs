@@ -25,6 +25,10 @@ pub fn pushes(page: &Page, moving: Bounds, moving_ids: &HashSet<&str>) -> Vec<(S
             || !groups::visible(page, element)
             || groups::collapsed_member(page, element)
             || super::layers::is_locked(page, element)
+            // 连线不推（整条平移会拉歪曲线、挪走手工拐点）；组、表格、容器里的成员也不推（只推一个会把整体拆散）
+            || matches!(element, super::model::Element::Connector(_))
+            || base.group_id.is_some()
+            || base.container_id.is_some()
         {
             continue;
         }

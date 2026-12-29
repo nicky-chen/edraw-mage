@@ -68,6 +68,7 @@ export function CsvDiagramDialog({
   const preview: PagePreview | null =
     settled && !issues.length ? (result.value?.preview ?? null) : null;
   const [inserting, setInserting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   // 列的用途名；逐条写死 t() 的键，词条引用检查才看得见
   const columnLabels = {
@@ -171,6 +172,7 @@ export function CsvDiagramDialog({
                   : t("csvDiagram.waiting")}
             </p>
           )}
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         </div>
       </div>
       <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-border px-4">
@@ -183,8 +185,13 @@ export function CsvDiagramDialog({
           onClick={() => {
             if (!preview || !code) return;
             setInserting(true);
+            setError(null);
             void insert(code, { width: preview.width, height: preview.height })
               .then(onClose)
+              // 当前层不可编辑、落点不合法：对话框不关，原因写在行里（与 Mermaid 对话框一致）
+              .catch((err: unknown) =>
+                setError(err instanceof Error ? err.message : String(err)),
+              )
               .finally(() => setInserting(false));
           }}
         >

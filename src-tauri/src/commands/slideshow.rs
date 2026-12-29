@@ -35,6 +35,10 @@ pub fn handle_slideshow_save(
     req: SlideshowSaveRequest,
 ) -> AppResult<SceneDto> {
     let editor = state.editor.as_mut().ok_or_else(no_document)?;
+    // 只读查看：方案是文档级设置，这次查看里不改
+    if editor.read_only {
+        return scene_snapshot(state, req.zoom);
+    }
     let mut next = editor.slideshows.clone();
     slideshow::save_with_regions(
         &mut next,
@@ -55,6 +59,9 @@ pub fn handle_slideshow_remove(
     req: SlideshowRemoveRequest,
 ) -> AppResult<SceneDto> {
     let editor = state.editor.as_mut().ok_or_else(no_document)?;
+    if editor.read_only {
+        return scene_snapshot(state, req.zoom);
+    }
     let mut next = editor.slideshows.clone();
     slideshow::remove(&mut next, &req.id)?;
     state.db.save_slideshows(&editor.doc.id, &next)?;

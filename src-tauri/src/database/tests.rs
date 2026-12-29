@@ -1118,3 +1118,21 @@ fn an_older_database_without_style_rules_opens_and_saves_rules() {
 
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
+
+#[test]
+fn a_scratchpad_entry_keeps_the_assets_it_references_alive() {
+    let mut db = Database::open_in_memory().expect("memory db");
+    let doc = doc_with_image("甲", "a");
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+    db.insert_asset(&asset("a")).expect("insert");
+    // 把带图的片段存进便签簿，再删掉文档：便签还引用着这张图，孤儿清理不能把它收走
+    let json = r#"[{"kind":"image","asset_id":"a"}]"#;
+    let scratch_id = db.add_scratch(json).expect("scratch");
+    db.delete_document(&doc.id).expect("delete");
+    assert_eq!(db.prune_unreferenced_assets().expect("prune"), 0);
+    assert_eq!(db.load_asset("a").expect("load"), Some(asset("a")));
+    // 便签删掉之后才是孤儿
+    assert!(db.remove_scratch(&scratch_id).expect("remove"));
+    assert_eq!(db.prune_unreferenced_assets().expect("prune"), 1);
+    assert_eq!(db.load_asset("a").expect("load"), None);
+}

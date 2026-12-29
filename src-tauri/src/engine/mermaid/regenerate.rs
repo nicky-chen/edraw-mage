@@ -2,7 +2,7 @@
 use crate::engine::{
     geom::Point,
     layers,
-    model::{Document, Element, Endpoint, Page},
+    model::{Arrowhead, DashStyle, Document, Element, Endpoint, LineStyle, Page, ShapeKind},
     ops,
     protection::base_mut,
 };
@@ -118,8 +118,57 @@ fn element_center(base: &crate::engine::model::ElementBase) -> Point {
     Point::new(base.x + base.width / 2.0, base.y + base.height / 2.0)
 }
 
+/// 原图是流程图时返回它的图类型声明行（保留方向）。按选区局部改图只对流程图做：时序图、思维导图等的
+/// 版式没法用一张子图合回去，整图源码也不能改写成流程图。
+pub fn flowchart_header(code: &str) -> Option<String> {
+    code.lines().map(str::trim).find_map(|line| {
+        let lower = line.to_ascii_lowercase();
+        ["flowchart", "graph"].iter().find_map(|word| {
+            lower
+                .strip_prefix(word)
+                .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t', ';']))
+                .map(|_| line.to_string())
+        })
+    })
+}
+
+/// 选区落在一张代码图里、但那张图不是流程图（局部改图不支持）。给界面一个明确的「不支持」，
+/// 别让它以为是选区选错了。
+pub fn selection_in_unsupported_diagram(page: &Page, selection: &[String]) -> bool {
+    let wanted: HashSet<&str> = selection.iter().map(String::as_str).collect();
+    let Some(first) = page
+        .elements
+        .iter()
+        .find(|e| wanted.contains(e.base().id.as_str()) && !layers::is_hidden(page, e))
+    else {
+        return false;
+    };
+    let Some(member) = first.base().mermaid.as_ref() else {
+        return false;
+    };
+    let Some(anchor) = page.elements.iter().find(|e| e.base().id == member.owner) else {
+        return false;
+    };
+    match anchor
+        .base()
+        .mermaid
+        .as_ref()
+        .and_then(|m| m.code.as_deref())
+    {
+        Some(code) => flowchart_header(code).is_none(),
+        None => false,
+    }
+}
+
+/// 局部改图会改写选中的元素：锁定、带保护清单或所在层不可编辑的都不做。
+fn editable(page: &Page, element: &Element) -> bool {
+    layers::allows_edit(page, element)
+        && !element.base().locked
+        && element.base().protection.is_empty()
+}
+
 /// 把选中的一部分代码图摘成一张带稳定编号（`n1`、`n2`…）的 Mermaid 子图，供按选区局部改图发给模型。
-/// 只认同一张代码生成图里的元素，且选区里至少有一个节点（非连接线）；连线的两端都在选中的节点里才带上。
+/// 只认同一张代码生成的流程图里的元素，且选区里至少有一个节点（非连接线）；连线的两端都在选中的节点里才带上。
 pub fn edit_subgraph(page: &Page, selection: &[String]) -> Option<(EditPlan, String)> {
     let wanted: HashSet<&str> = selection.iter().map(String::as_str).collect();
     let selected: Vec<&Element> = page
@@ -137,26 +186,16 @@ pub fn edit_subgraph(page: &Page, selection: &[String]) -> Option<(EditPlan, Str
     {
         return None;
     }
-    // 所有者（原文所在的那个元素）要在页面上、没被藏起来
+    if selected.iter().any(|e| !editable(page, e)) {
+        return None;
+    }
+    // 所有者（原文所在的那个元素）要在页面上、没被藏起来；源码是流程图才做
     let anchor = page.elements.iter().find(|e| {
         e.base().id == owner
             && e.base().mermaid.as_ref().is_some_and(|m| m.owner == owner)
             && !layers::is_hidden(page, e)
     })?;
-    let header = anchor
-        .base()
-        .mermaid
-        .as_ref()?
-        .code
-        .as_deref()
-        .and_then(|code| {
-            code.lines().map(str::trim).find(|line| {
-                let lower = line.to_ascii_lowercase();
-                lower.starts_with("flowchart") || lower.starts_with("graph")
-            })
-        })
-        .unwrap_or("flowchart TD")
-        .to_string();
+    let header = flowchart_header(anchor.base().mermaid.as_ref()?.code.as_deref()?)?;
     let nodes: Vec<&Element> = selected
         .iter()
         .copied()
@@ -170,29 +209,7 @@ pub fn edit_subgraph(page: &Page, selection: &[String]) -> Option<(EditPlan, Str
     let mut lines = Vec::new();
     for (index, node) in nodes.iter().enumerate() {
         let sid = format!("n{}", index + 1);
-        let (shape, stencil, label) = match node {
-            Element::Shape(shape) => (
-                shape.shape.id().to_string(),
-                shape.stencil.clone(),
-                shape
-                    .text
-                    .as_ref()
-                    .map(|t| t.content.clone())
-                    .unwrap_or_default(),
-            ),
-            Element::Text(text) => ("rectangle".to_string(), None, text.text.content.clone()),
-            _ => ("rectangle".to_string(), None, String::new()),
-        };
-        let label = if label.trim().is_empty() {
-            sid.clone()
-        } else {
-            quote_label(label.trim())
-        };
-        let mut spec = format!("shape: \"{shape}\", label: \"{label}\"");
-        if let Some(stencil) = stencil {
-            spec.push_str(&format!(", stencil: \"{stencil}\""));
-        }
-        lines.push(format!("  {sid}@{{ {spec} }}"));
+        lines.push(node_line(node, &sid, "  "));
         stable.insert(sid.clone(), node.base().id.clone());
         ids.insert(node.base().id.as_str(), sid);
     }
@@ -216,10 +233,11 @@ pub fn edit_subgraph(page: &Page, selection: &[String]) -> Option<(EditPlan, Str
             .as_ref()
             .map(|t| t.content.trim().replace(['|', '\n', '\r'], " "))
             .filter(|text| !text.is_empty());
+        let syntax = edge_syntax(&c.style);
         if let Some(label) = label {
-            lines.push(format!("  {a} -->|{label}| {b}"));
+            lines.push(format!("  {a} {syntax}|{label}| {b}"));
         } else {
-            lines.push(format!("  {a} --> {b}"));
+            lines.push(format!("  {a} {syntax} {b}"));
         }
         selected_ids.push(connector.base().id.clone());
     }
@@ -241,13 +259,16 @@ fn sanitize_id(raw: &str) -> String {
         .collect()
 }
 
-/// 把模型返回的子图合回原图（「保留位置」模式）：对上的保留位置与手工样式，新增的排在旁边，
-/// 被删的移除；未选中的元素不动；更新图的源码与稳定键，一步撤销。
+/// 把模型返回的子图合回原图（「保留位置」模式）：对上的节点只换文字（位置、尺寸、手工样式与数据都留着），
+/// 新增的排在这张图所在层的末尾、落在原选区附近，被删的移除（挂在上面的连接线按删除元素的规矩办）；
+/// 未选中的元素不动；整图源码重新排一份（子图与节点标识都保留），一步撤销。
+/// `fit` 由命令层给：换了文字的元素按「随文字调整」的规矩重新定高。
 pub fn apply_selection_edit(
     page: &Page,
     plan: &EditPlan,
     new: &[Element],
     new_keys: &[Option<String>],
+    fit: &dyn Fn(&Page, &mut [Element]),
 ) -> Option<EditOutcome> {
     if plan.selected.is_empty() || new.is_empty() {
         return None;
@@ -258,9 +279,7 @@ pub fn apply_selection_edit(
         .iter()
         .map(|id| page.elements.iter().find(|e| e.base().id == *id))
         .collect::<Option<Vec<_>>>()?;
-    if old_selected.iter().any(|e| {
-        !layers::allows_edit(page, e) || e.base().locked || !e.base().protection.is_empty()
-    }) {
+    if old_selected.iter().any(|e| !editable(page, e)) {
         return None;
     }
     let old_members: Vec<&Element> = page
@@ -271,6 +290,14 @@ pub fn apply_selection_edit(
     if old_members.is_empty() {
         return None;
     }
+    let owner_layer = page
+        .elements
+        .iter()
+        .find(|e| e.base().id == plan.owner)?
+        .base()
+        .layer_id
+        .clone();
+    // 新旧选区的中心对齐：模型排出来的整块跟着原选区落
     let selected_owned: Vec<Element> = old_selected.iter().map(|e| (*e).clone()).collect();
     let old_center = ops::elements_center(page, &selected_owned)?;
     let mut scratch = page.clone();
@@ -281,20 +308,14 @@ pub fn apply_selection_edit(
         .iter()
         .map(|e| ops::translate_element(e, shift.x, shift.y))
         .collect();
-    let owner_layer = page
-        .elements
-        .iter()
-        .find(|e| e.base().id == plan.owner)?
-        .base()
-        .layer_id
-        .clone();
     let mut compiled_to_final: HashMap<String, String> = HashMap::new();
     let mut matched_old: HashSet<String> = HashSet::new();
     let mut replacements: HashMap<String, Element> = HashMap::new();
+    let mut refit: Vec<Element> = Vec::new();
     let mut extras: Vec<Element> = Vec::new();
     let mut final_keys: HashMap<String, String> = HashMap::new();
     let mut selection_ids: Vec<String> = Vec::new();
-    // 先认节点：返回的源码里带 `node:<稳定编号>` 的元素对回选中的旧节点，保留位置与样式
+    // 先认节点：返回的源码里带 `node:<稳定编号>` 的元素对回选中的旧节点，只换文字
     for (index, element) in moved.iter().enumerate() {
         if matches!(element, Element::Connector(_)) {
             continue;
@@ -302,40 +323,62 @@ pub fn apply_selection_edit(
         let compiled_id = element.base().id.clone();
         let key = new_keys.get(index).cloned().flatten();
         let stable = key.as_deref().and_then(|k| k.strip_prefix("node:"));
-        if let Some(old_id) = stable
+        let matched = stable
             .and_then(|stable| plan.stable.get(stable))
             .filter(|id| selected.contains(id.as_str()) && !matched_old.contains(id.as_str()))
-        {
-            let old = page.elements.iter().find(|e| e.base().id == *old_id)?;
-            if !matches!(old, Element::Connector(_)) {
-                let merged = merge_node(old, element);
-                compiled_to_final.insert(compiled_id, old_id.clone());
-                matched_old.insert(old_id.clone());
-                selection_ids.push(old_id.clone());
-                replacements.insert(old_id.clone(), merged);
-                final_keys.insert(
-                    old_id.clone(),
-                    key.clone().unwrap_or_else(|| format!("node:{old_id}")),
-                );
-                continue;
+            .and_then(|old_id| page.elements.iter().find(|e| e.base().id == *old_id))
+            .filter(|old| !matches!(old, Element::Connector(_)));
+        let Some(old) = matched else {
+            let mut fresh = element.clone();
+            base_mut(&mut fresh).layer_id.clone_from(&owner_layer);
+            let final_id = fresh.base().id.clone();
+            compiled_to_final.insert(compiled_id, final_id.clone());
+            selection_ids.push(final_id.clone());
+            if let Some(key) = key {
+                final_keys.insert(final_id, key);
+            }
+            extras.push(fresh);
+            continue;
+        };
+        let old_id = old.base().id.clone();
+        // 没文字的节点对回来的也没文字：不算改动（老版本发出去的标注是它的稳定编号，原样留着也不是加了字）
+        let content = node_text(element);
+        let blank_kept = node_text(old).trim().is_empty()
+            && (content.trim().is_empty() || content.trim() == stable.unwrap_or_default());
+        let (merged, resized) = merge_node(old, element, (!blank_kept).then_some(content));
+        if resized {
+            refit.push(merged.clone());
+        }
+        compiled_to_final.insert(compiled_id, old_id.clone());
+        matched_old.insert(old_id.clone());
+        selection_ids.push(old_id.clone());
+        // 源码里的节点标识沿用原来的：只换文字不该让整图的标识都变
+        final_keys.insert(
+            old_id.clone(),
+            old.base()
+                .mermaid
+                .as_ref()
+                .and_then(|m| m.key.clone())
+                .or(key)
+                .unwrap_or_else(|| format!("node:{old_id}")),
+        );
+        replacements.insert(old_id, merged);
+    }
+    if !refit.is_empty() {
+        fit(page, &mut refit);
+        for element in refit {
+            if let Some(slot) = replacements.get_mut(&element.base().id) {
+                *slot = element;
             }
         }
-        let mut fresh = element.clone();
-        base_mut(&mut fresh).layer_id = owner_layer.clone();
-        let final_id = fresh.base().id.clone();
-        compiled_to_final.insert(compiled_id, final_id.clone());
-        selection_ids.push(final_id.clone());
-        if let Some(key) = key {
-            final_keys.insert(final_id, key);
-        }
-        extras.push(fresh);
     }
-    // 再认连线：先改端点指向最终 id，再按「两端 + 标注」认回选中的旧连线
+    // 再认连线：端点先改指最终 id，再按「两端 + 标注」依次认回选中的旧连线
+    //（对上的原样留着，手工拐点、线型、避障开关都在）；没对上的当新连线
+    let mut kept_connectors: HashSet<String> = HashSet::new();
     for (index, element) in moved.iter().enumerate() {
         let Element::Connector(_) = element else {
             continue;
         };
-        let compiled_id = element.base().id.clone();
         let key = new_keys.get(index).cloned().flatten();
         let mut fresh = element.clone();
         if let Element::Connector(connector) = &mut fresh {
@@ -349,28 +392,24 @@ pub fn apply_selection_edit(
         }
         let label = connector_label(&fresh);
         let ends = connector_ends(&fresh);
-        let old_match = page.elements.iter().find(|old| {
+        let matched = page.elements.iter().find(|old| {
             let id = old.base().id.as_str();
             selected.contains(id)
-                && !matched_old.contains(id)
+                && !kept_connectors.contains(id)
                 && matches!(old, Element::Connector(_))
                 && connector_ends(old) == ends
                 && connector_label(old) == label
         });
-        if let Some(old) = old_match {
+        if let Some(old) = matched {
             let old_id = old.base().id.clone();
-            let merged = merge_connector(old, &fresh);
-            compiled_to_final.insert(compiled_id, old_id.clone());
-            matched_old.insert(old_id.clone());
-            selection_ids.push(old_id.clone());
+            kept_connectors.insert(old_id.clone());
+            selection_ids.push(old_id);
             if let Some(key) = key {
-                final_keys.insert(old_id.clone(), key);
+                final_keys.insert(old.base().id.clone(), key);
             }
-            replacements.insert(old_id, merged);
         } else {
-            base_mut(&mut fresh).layer_id = owner_layer.clone();
+            base_mut(&mut fresh).layer_id.clone_from(&owner_layer);
             let final_id = fresh.base().id.clone();
-            compiled_to_final.insert(compiled_id, final_id.clone());
             selection_ids.push(final_id.clone());
             if let Some(key) = key {
                 final_keys.insert(final_id, key);
@@ -378,57 +417,62 @@ pub fn apply_selection_edit(
             extras.push(fresh);
         }
     }
-    // 去掉被删的旧选中元素，以及挂在被删元素上的未选中连接线
-    let mut removed: HashSet<String> = plan
+    // 被删的：选中但模型没保留的。挂在它们上面的连接线按「删除元素」的规矩跟着删——
+    // 只限可见、没锁、没受删除保护的，其余的原位脱开端点（delete_and_clear_cells 一并处理）
+    let mut gone: Vec<String> = plan
         .selected
         .iter()
-        .filter(|id| !matched_old.contains(*id))
+        .filter(|id| !matched_old.contains(*id) && !kept_connectors.contains(*id))
         .cloned()
         .collect();
-    for element in &page.elements {
-        if let Element::Connector(connector) = element {
-            let id = element.base().id.clone();
-            if !removed.contains(&id) && !matched_old.contains(&id) {
-                for end in [&connector.start, &connector.end] {
-                    if let Endpoint::Port { element_id, .. } = end {
-                        if removed.contains(element_id) {
-                            removed.insert(id.clone());
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let last_selected = page
+    gone = ops::with_attached_connectors(page, &gone);
+    gone.retain(|id| !matched_old.contains(id) && !kept_connectors.contains(id));
+    let gone_ids: Vec<&str> = gone.iter().map(String::as_str).collect();
+    let deletion = ops::delete_and_clear_cells(page, &gone_ids, &HashSet::new()).ok()?;
+    let deleted: HashSet<String> = deletion
         .elements
         .iter()
-        .rposition(|e| selected.contains(e.base().id.as_str()));
+        .filter(|change| change.after.is_none())
+        .map(|change| change.id.clone())
+        .collect();
+    let detached: HashMap<String, Element> = deletion
+        .elements
+        .iter()
+        .filter_map(|change| {
+            change
+                .after
+                .clone()
+                .map(|element| (change.id.clone(), element))
+        })
+        .collect();
+    // 新元素排在这张图所在层的最后（页面元素按层分段，不能插进别的层的段里）
+    let insert_at = page
+        .elements
+        .iter()
+        .rposition(|e| e.base().layer_id == owner_layer);
     let mut after: Vec<Element> = Vec::with_capacity(page.elements.len() + extras.len());
     for (index, element) in page.elements.iter().enumerate() {
         let id = element.base().id.as_str();
         if let Some(replacement) = replacements.remove(id) {
             after.push(replacement);
-        } else if removed.contains(id) {
+        } else if deleted.contains(id) {
             // 删掉
-        } else if selected.contains(id) && !matched_old.contains(id) {
-            // 选中但没当前返回也没被模型保留：不留下
+        } else if let Some(updated) = detached.get(id) {
+            after.push(updated.clone());
         } else {
             after.push(element.clone());
         }
-        if Some(index) == last_selected {
+        if Some(index) == insert_at {
             after.append(&mut extras);
         }
     }
-    if !extras.is_empty() {
-        after.extend(extras);
-    }
+    after.extend(extras);
     // 归属这张图的最终元素
-    let old_member_ids: HashSet<String> = old_members.iter().map(|e| e.base().id.clone()).collect();
+    let old_member_ids: HashSet<&str> = old_members.iter().map(|e| e.base().id.as_str()).collect();
     let mut member_ids: HashSet<String> = HashSet::new();
     for element in &after {
         let id = element.base().id.clone();
-        if old_member_ids.contains(&id)
+        if old_member_ids.contains(id.as_str())
             || selection_ids.contains(&id)
             || element
                 .base()
@@ -453,9 +497,20 @@ pub fn apply_selection_edit(
                 .id
                 .clone()
         };
-    // 重新排一份整图源码（流程图序列化）：节点用来源稳定键（没有就新编一个），边按端口连起来
-    let mut node_source: HashMap<String, String> = HashMap::new();
+    // 重新排一份整图源码：子图按容器框的嵌套写成 subgraph 块，节点沿用原来的标识（新节点用模型给的），
+    // 边按端点连起来；标识撞车的加后缀
     let mut used_ids: HashSet<String> = HashSet::new();
+    let mut frame_source: HashMap<String, String> = HashMap::new();
+    for element in &after {
+        let id = element.base().id.clone();
+        if member_ids.contains(&id) && is_cluster_frame(element) {
+            frame_source.insert(
+                id.clone(),
+                unique_id(&format!("c{}", frame_source.len() + 1), &mut used_ids),
+            );
+        }
+    }
+    let mut node_source: HashMap<String, String> = HashMap::new();
     for element in &after {
         if !member_ids.contains(&element.base().id) || !is_source_node(element) {
             continue;
@@ -477,51 +532,19 @@ pub fn apply_selection_edit(
             .map(|raw| sanitize_id(&raw))
             .filter(|raw| !raw.is_empty());
         let base = hint.unwrap_or_else(|| format!("n{}", node_source.len() + 1));
-        let mut candidate = base.clone();
-        let mut suffix = 2;
-        while !used_ids.insert(candidate.clone()) {
-            candidate = format!("{base}_{suffix}");
-            suffix += 1;
-        }
-        node_source.insert(id, candidate);
+        node_source.insert(id, unique_id(&base, &mut used_ids));
     }
-    let header = plan.header.trim();
-    let header = if header.starts_with("flowchart") || header.starts_with("graph") {
-        header.to_string()
-    } else {
-        "flowchart TD".to_string()
-    };
-    let mut lines = Vec::new();
-    for element in &after {
-        if !member_ids.contains(&element.base().id) || !is_source_node(element) {
-            continue;
-        }
-        let id = element.base().id.as_str();
-        let source = node_source.get(id)?;
-        let (shape, stencil, label) = match element {
-            Element::Shape(shape) => (
-                shape.shape.id().to_string(),
-                shape.stencil.clone(),
-                shape
-                    .text
-                    .as_ref()
-                    .map(|t| t.content.clone())
-                    .unwrap_or_default(),
-            ),
-            Element::Text(text) => ("rectangle".to_string(), None, text.text.content.clone()),
-            _ => ("rectangle".to_string(), None, String::new()),
-        };
-        let label = if label.trim().is_empty() {
-            source.clone()
-        } else {
-            quote_label(label.trim())
-        };
-        let mut spec = format!("shape: \"{shape}\", label: \"{label}\"");
-        if let Some(stencil) = stencil {
-            spec.push_str(&format!(", stencil: \"{stencil}\""));
-        }
-        lines.push(format!("  {source}@{{ {spec} }}"));
-    }
+    let header = flowchart_header(&plan.header).unwrap_or_else(|| "flowchart TD".to_string());
+    let mut lines: Vec<String> = Vec::new();
+    emit_scope(
+        &after,
+        &member_ids,
+        &node_source,
+        &frame_source,
+        None,
+        "  ",
+        &mut lines,
+    );
     let mut edge_index = 0usize;
     for element in &after {
         if !member_ids.contains(&element.base().id) {
@@ -531,7 +554,10 @@ pub fn apply_selection_edit(
             continue;
         };
         let end_id = |end: &Endpoint| match end {
-            Endpoint::Port { element_id, .. } => node_source.get(element_id).cloned(),
+            Endpoint::Port { element_id, .. } => node_source
+                .get(element_id)
+                .or_else(|| frame_source.get(element_id))
+                .cloned(),
             _ => None,
         };
         let (Some(a), Some(b)) = (end_id(&connector.start), end_id(&connector.end)) else {
@@ -542,15 +568,17 @@ pub fn apply_selection_edit(
             .as_ref()
             .map(|t| t.content.trim().replace(['|', '\n', '\r'], " "))
             .filter(|text| !text.is_empty());
+        let syntax = edge_syntax(&connector.style);
         if let Some(label) = label {
-            lines.push(format!("  {a} -->|{label}| {b}"));
+            lines.push(format!("  {a} {syntax}|{label}| {b}"));
         } else {
-            lines.push(format!("  {a} --> {b}"));
+            lines.push(format!("  {a} {syntax} {b}"));
         }
         final_keys.insert(element.base().id.clone(), format!("edge:{edge_index}"));
         edge_index += 1;
     }
-    let code = format!("{header}\n{}\n", lines.join("\n"));
+    // 新式节点语法（`a@{ … }`）只有整理过才进得了编译器：存传统写法，原地重生成 / 套用版本直接 build 就行
+    let code = super::tidy(&format!("{header}\n{}\n", lines.join("\n"))).code;
     // 给所有成员重新挂成员信息与稳定键（所有者是原文的落点）
     let count = member_ids.len();
     for element in &mut after {
@@ -584,77 +612,178 @@ pub fn apply_selection_edit(
     })
 }
 
+fn unique_id(base: &str, used: &mut HashSet<String>) -> String {
+    let mut candidate = base.to_string();
+    let mut suffix = 2;
+    while !used.insert(candidate.clone()) {
+        candidate = format!("{base}_{suffix}");
+        suffix += 1;
+    }
+    candidate
+}
+
+fn node_text(element: &Element) -> String {
+    match element {
+        Element::Shape(shape) => shape
+            .text
+            .as_ref()
+            .map(|t| t.content.clone())
+            .unwrap_or_default(),
+        Element::Text(text) => text.text.content.clone(),
+        _ => String::new(),
+    }
+}
+
+fn is_cluster_frame(element: &Element) -> bool {
+    matches!(element, Element::Shape(shape) if shape.shape == ShapeKind::Container)
+}
+
 fn is_source_node(element: &Element) -> bool {
     match element {
-        Element::Shape(shape) => shape.shape != crate::engine::model::ShapeKind::Container,
+        Element::Shape(shape) => shape.shape != ShapeKind::Container,
         Element::Text(text) => text.base.container_id.is_none(),
         Element::Connector(_) => false,
         Element::Image(_) => true,
     }
 }
 
-fn merge_node(old: &Element, new: &Element) -> Element {
-    let mut merged = new.clone();
-    let old_center = element_center(old.base());
-    let base = base_mut(&mut merged);
-    let new_center = Point::new(base.x + base.width / 2.0, base.y + base.height / 2.0);
-    base.id = old.base().id.clone();
-    base.x += old_center.x - new_center.x;
-    base.y += old_center.y - new_center.y;
-    base.rotation = old.base().rotation;
-    base.layer_id = old.base().layer_id.clone();
-    base.group_id = old.base().group_id.clone();
-    base.protection = old.base().protection;
-    base.link = old.base().link.clone();
-    base.note = old.base().note.clone();
-    base.note_content = old.base().note_content.clone();
-    base.tooltip = old.base().tooltip.clone();
-    base.shape_number = old.base().shape_number;
-    match (old, &mut merged) {
-        (Element::Shape(old), Element::Shape(new)) => {
-            new.style = old.style.clone();
-            if let (Some(old_text), Some(new_text)) = (&old.text, &mut new.text) {
-                new_text.style = old_text.style.clone();
-            }
-        }
-        (Element::Text(old), Element::Text(new)) => {
-            new.style = old.style.clone();
-            new.text.style = old.text.style.clone();
-        }
-        (Element::Image(old), Element::Image(new)) => {
-            new.style = old.style.clone();
-        }
-        (Element::Connector(old), Element::Connector(new)) => {
-            new.style = old.style.clone();
-            if let (Some(old_text), Some(new_text)) = (&old.text, &mut new.text) {
-                new_text.style = old_text.style.clone();
-            }
-        }
-        _ => {}
+/// 一行节点语句：`标识@{ shape, label, stencil }`；没文字的写空标注（重排出来还是没有文字）。
+fn node_line(element: &Element, source: &str, pad: &str) -> String {
+    let (shape, stencil, label) = match element {
+        Element::Shape(shape) => (
+            shape.shape.id().to_string(),
+            shape.stencil.clone(),
+            node_text(element),
+        ),
+        Element::Text(text) => ("rectangle".to_string(), None, text.text.content.clone()),
+        _ => ("rectangle".to_string(), None, String::new()),
+    };
+    let mut spec = format!(
+        "shape: \"{shape}\", label: \"{}\"",
+        quote_label(label.trim())
+    );
+    if let Some(stencil) = stencil {
+        spec.push_str(&format!(", stencil: \"{stencil}\""));
     }
-    merged
+    format!("{pad}{source}@{{ {spec} }}")
 }
 
-fn merge_connector(old: &Element, new: &Element) -> Element {
-    let mut merged = new.clone();
-    let base = base_mut(&mut merged);
-    base.id = old.base().id.clone();
-    base.layer_id = old.base().layer_id.clone();
-    base.group_id = old.base().group_id.clone();
-    base.protection = old.base().protection;
-    base.link = old.base().link.clone();
-    base.note = old.base().note.clone();
-    base.tooltip = old.base().tooltip.clone();
-    if let (Element::Connector(old), Element::Connector(new)) = (old, &mut merged) {
-        new.style = old.style.clone();
-        new.connector = old.connector;
-        new.waypoints = old.waypoints.clone();
-        new.samples = old.samples.clone();
-        if let (Some(old_text), Some(new_text)) = (&old.text, &mut new.text) {
-            new_text.style = old_text.style.clone();
+/// 连线的写法：虚线 `-.-`、实线 `--`，终点箭头 `>` / 圆头 `o`，起点带箭头加 `<`。
+fn edge_syntax(style: &LineStyle) -> String {
+    let body = if style.dash == DashStyle::Solid {
+        "--"
+    } else {
+        "-.-"
+    };
+    let end = match style.end_arrow {
+        Arrowhead::None => "",
+        Arrowhead::Circle => "o",
+        _ => ">",
+    };
+    let begin = if style.begin_arrow == Arrowhead::None {
+        ""
+    } else {
+        "<"
+    };
+    format!("{begin}{body}{end}")
+}
+
+/// 写出一个作用域里的语句（`parent` 为 `None` 是顶层）：子图框写成 `subgraph … end` 并递归写它的成员，
+/// 其余节点各写一行。框的嵌套跟元素的 `container_id` 走，子图标题取框里第一个文字块。
+fn emit_scope(
+    after: &[Element],
+    member_ids: &HashSet<String>,
+    node_source: &HashMap<String, String>,
+    frame_source: &HashMap<String, String>,
+    parent: Option<&str>,
+    pad: &str,
+    lines: &mut Vec<String>,
+) {
+    for element in after {
+        let id = element.base().id.as_str();
+        if !member_ids.contains(id) {
+            continue;
+        }
+        let container = element.base().container_id.as_deref();
+        let inside = match parent {
+            // 顶层：没有上层，或者上层不是这张图里的子图框
+            None => container.is_none_or(|c| !frame_source.contains_key(c)),
+            Some(parent) => container == Some(parent),
+        };
+        if !inside {
+            continue;
+        }
+        if let Some(source) = frame_source.get(id) {
+            let title = after
+                .iter()
+                .find(|e| {
+                    member_ids.contains(&e.base().id)
+                        && matches!(e, Element::Text(_))
+                        && e.base().container_id.as_deref() == Some(id)
+                })
+                .map(node_text)
+                .unwrap_or_default();
+            lines.push(format!(
+                "{pad}subgraph {source}[\"{}\"]",
+                quote_label(title.trim())
+            ));
+            emit_scope(
+                after,
+                member_ids,
+                node_source,
+                frame_source,
+                Some(id),
+                &format!("{pad}  "),
+                lines,
+            );
+            lines.push(format!("{pad}end"));
+        } else if is_source_node(element) {
+            if let Some(source) = node_source.get(id) {
+                lines.push(node_line(element, source, pad));
+            }
         }
     }
-    merged
+}
+
+/// 对上的节点：以旧元素为底（位置、手工样式、数据、连接点全都留着），只把文字换成模型给的；
+/// 文字变了尺寸才跟新排版走（中心不动）。子图框的尺寸由内容定，不跟文字改。
+fn merge_node(old: &Element, new: &Element, content: Option<String>) -> (Element, bool) {
+    let mut merged = old.clone();
+    let Some(content) = content else {
+        return (merged, false);
+    };
+    if matches!(old, Element::Image(_)) || node_text(old) == content {
+        return (merged, false);
+    }
+    set_node_text(&mut merged, new, &content);
+    if is_cluster_frame(old) {
+        return (merged, false);
+    }
+    let center = element_center(old.base());
+    let (width, height) = (new.base().width, new.base().height);
+    let base = base_mut(&mut merged);
+    base.width = width;
+    base.height = height;
+    base.x = center.x - width / 2.0;
+    base.y = center.y - height / 2.0;
+    (merged, true)
+}
+
+fn set_node_text(element: &mut Element, new: &Element, content: &str) {
+    match element {
+        Element::Shape(shape) => match &mut shape.text {
+            Some(text) => text.content = content.to_string(),
+            None => {
+                if let Element::Shape(next) = new {
+                    if let Some(text) = &next.text {
+                        shape.text = Some(text.clone());
+                    }
+                }
+            }
+        },
+        Element::Text(text) => text.text.content = content.to_string(),
+        _ => {}
+    }
 }
 
 fn has_extra_data(e: &Element) -> bool {
@@ -804,9 +933,9 @@ pub fn regenerate_any(
     if !layers::allows_edit(page, anchor)
         || anchor.base().locked
         || !anchor.base().protection.is_empty()
-        || old
-            .iter()
-            .any(|e| !layers::allows_edit(page, e) || e.base().locked)
+        || old.iter().any(|e| {
+            !layers::allows_edit(page, e) || e.base().locked || !e.base().protection.is_empty()
+        })
     {
         return None;
     }
@@ -1065,7 +1194,7 @@ mod tests {
             &MermaidStyle::default(),
         );
         assert!(next.issues.is_empty(), "{:?}", next.issues);
-        let outcome = apply_selection_edit(&page, &plan, &next.elements, &next.keys)
+        let outcome = apply_selection_edit(&page, &plan, &next.elements, &next.keys, &|_, _| {})
             .expect("亮选中的图可以合回");
         let mut after_doc = doc.clone();
         outcome.change.apply(&mut after_doc).unwrap();
@@ -1112,5 +1241,337 @@ mod tests {
         let mut undone = after_doc.clone();
         outcome.change.invert().apply(&mut undone).unwrap();
         assert_eq!(undone, doc);
+    }
+
+    /// 带稳定键的编译结果（局部改图靠键认「对上的」节点）。
+    fn compiled(code: &str) -> Vec<Element> {
+        let mut graph = build(code, &FakeMeasurer, &MermaidStyle::default());
+        assert!(graph.issues.is_empty(), "{:?}", graph.issues);
+        attach_source_with_keys(&mut graph.elements, code.into(), &graph.keys);
+        graph.elements
+    }
+
+    fn key_of(element: &Element) -> Option<&str> {
+        element
+            .base()
+            .mermaid
+            .as_ref()
+            .and_then(|m| m.key.as_deref())
+    }
+
+    fn id_of(page: &Page, key: &str) -> String {
+        page.elements
+            .iter()
+            .find(|e| key_of(e) == Some(key))
+            .unwrap_or_else(|| panic!("没有 {key}"))
+            .base()
+            .id
+            .clone()
+    }
+
+    fn reply(code: &str) -> (Vec<Element>, Vec<Option<String>>) {
+        let next = build(
+            &crate::engine::mermaid::tidy(code).code,
+            &FakeMeasurer,
+            &MermaidStyle::default(),
+        );
+        assert!(next.issues.is_empty(), "{:?}\n{code}", next.issues);
+        (next.elements, next.keys)
+    }
+
+    fn source_of(page: &Page) -> String {
+        page.elements
+            .iter()
+            .find_map(|e| e.base().mermaid.as_ref().and_then(|m| m.code.clone()))
+            .expect("整图源码")
+    }
+
+    fn external_connector(to: &str, protected: bool) -> Element {
+        let mut base = crate::engine::model::ElementBase::new(0.0, 0.0, 0.0, 0.0);
+        base.protection.delete = protected;
+        Element::Connector(crate::engine::model::ConnectorElement {
+            base,
+            connector: crate::engine::model::ConnectorKind::Straight,
+            start: Endpoint::Port {
+                element_id: to.to_string(),
+                port: crate::engine::model::PortRef::Auto,
+            },
+            end: Endpoint::Free {
+                point: Point::new(700.0, 80.0),
+            },
+            waypoints: Vec::new(),
+            style: crate::engine::model::LineStyle::default(),
+            text: None,
+            avoid: true,
+            added: None,
+            lane_divider: None,
+            topic_relation: None,
+            detached_dirs: None,
+            parallel: None,
+            flow_animation: None,
+            samples: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn a_local_edit_keeps_subgraphs_original_ids_and_edge_styles_in_the_source() {
+        let mut doc = document();
+        let code = "flowchart LR\n  subgraph grp[处理]\n    a[开始] --> b[审核]\n  end\n  b -.-> c[结束]\n";
+        doc.pages[0].elements = compiled(code);
+        let page = doc.pages[0].clone();
+        let (a, b, ab) = (
+            id_of(&page, "node:a"),
+            id_of(&page, "node:b"),
+            id_of(&page, "edge:0"),
+        );
+        let (plan, sub) =
+            edit_subgraph(&page, &[a.clone(), b.clone(), ab.clone()]).expect("流程图可以局部改");
+        assert!(sub.contains("n1 --> n2"), "{sub}");
+        assert!(!sub.contains("结束"), "没选中的节点不发给模型：{sub}");
+        // 模型：b 改名、加一个节点
+        let (next, keys) = reply(
+            "flowchart LR\n  n1@{ shape: \"rectangle\", label: \"开始\" }\n  n2@{ shape: \"rectangle\", label: \"复核\" }\n  n3@{ shape: \"rectangle\", label: \"归档\" }\n  n1 -.-> n2\n  n2 --> n3\n",
+        );
+        let outcome = apply_selection_edit(&page, &plan, &next, &keys, &|_, _| {}).unwrap();
+        let mut after_doc = doc.clone();
+        outcome.change.apply(&mut after_doc).unwrap();
+        let after = &after_doc.pages[0];
+        let source = source_of(after);
+        // 源码：子图还在、里面的节点仍写在块里、节点沿用原标识、虚线还是虚线
+        let sub_start = source.find("subgraph c1[\"处理\"]").expect(&source);
+        let sub_end = source.find("\n  end").expect(&source);
+        let a_at = source.find("\n    a[\"开始\"]").expect(&source);
+        assert!(sub_start < a_at && a_at < sub_end, "{source}");
+        let b_at = source.find("\n    b[\"复核\"]").expect(&source);
+        assert!(sub_start < b_at && b_at < sub_end, "{source}");
+        let c_at = source.find("\n  c[\"结束\"]").expect(&source);
+        assert!(c_at > sub_end, "{source}");
+        assert!(
+            source.contains("b -.-> c")
+                && source.contains("n3[\"归档\"]")
+                && source.contains("b --> n3"),
+            "{source}"
+        );
+        // 重排这份源码没有问题，子图关系与线型都还原
+        let rebuilt = build(&source, &FakeMeasurer, &MermaidStyle::default());
+        assert!(rebuilt.issues.is_empty(), "{:?}\n{source}", rebuilt.issues);
+        let node = |key: &str| by_key(&rebuilt.elements, &rebuilt.keys, key);
+        assert!(node("node:a").unwrap().base().container_id.is_some());
+        assert!(node("node:b").unwrap().base().container_id.is_some());
+        assert!(node("node:c").unwrap().base().container_id.is_none());
+        assert!(node("node:n3").unwrap().base().container_id.is_none());
+        let dashed = rebuilt.elements.iter().any(|e| {
+            matches!(e, Element::Connector(c) if c.style.dash != crate::engine::model::DashStyle::Solid)
+        });
+        assert!(dashed, "虚线没有丢");
+        // 页面上：没选中的 c 原样不动，撤销一步还原
+        let c = id_of(&page, "node:c");
+        let before_c = page.elements.iter().find(|e| e.base().id == c).unwrap();
+        let after_c = after.elements.iter().find(|e| e.base().id == c).unwrap();
+        assert_eq!(before_c.base().x, after_c.base().x);
+        let mut undone = after_doc.clone();
+        outcome.change.invert().apply(&mut undone).unwrap();
+        assert_eq!(undone, doc);
+    }
+
+    fn by_key<'a>(
+        elements: &'a [Element],
+        keys: &[Option<String>],
+        key: &str,
+    ) -> Option<&'a Element> {
+        elements
+            .iter()
+            .zip(keys)
+            .find(|(element, element_key)| {
+                element_key.as_deref() == Some(key) || key_of(element) == Some(key)
+            })
+            .map(|(element, _)| element)
+    }
+
+    #[test]
+    fn matched_nodes_keep_their_own_data_and_blank_nodes_stay_blank() {
+        let mut doc = document();
+        let code = "flowchart TD\n  subgraph grp[处理]\n    a[开始] --> b[\"\"]\n  end\n";
+        let mut elements = compiled(code);
+        let a = elements
+            .iter()
+            .find(|e| key_of(e) == Some("node:a"))
+            .unwrap()
+            .base()
+            .id
+            .clone();
+        // 手工数据：悬停提示、手工拐点、关掉避障；另有一条挂在 a 上、受删除保护的外部连线
+        for element in &mut elements {
+            if element.base().id == a {
+                base_mut(element).tooltip = Some("提示".into());
+            }
+            if key_of(element) == Some("edge:0") {
+                let Element::Connector(connector) = element else {
+                    unreachable!()
+                };
+                connector.avoid = false;
+                connector.waypoints.push(Point::new(300.0, 50.0));
+            }
+        }
+        let outside = external_connector(&a, true);
+        let outside_id = outside.base().id.clone();
+        elements.push(outside);
+        doc.pages[0].elements = elements;
+        let page = doc.pages[0].clone();
+        let (b, ab) = (id_of(&page, "node:b"), id_of(&page, "edge:0"));
+        let (plan, sub) = edit_subgraph(&page, &[a.clone(), b.clone(), ab.clone()]).unwrap();
+        assert!(sub.contains("label: \"\""), "没文字的节点发空标注：{sub}");
+        let (next, keys) = reply(
+            "flowchart TD\n  n1@{ shape: \"rectangle\", label: \"开始\" }\n  n2@{ shape: \"rectangle\", label: \"\" }\n  n1 --> n2\n",
+        );
+        let outcome = apply_selection_edit(&page, &plan, &next, &keys, &|_, _| {}).unwrap();
+        let mut after_doc = doc.clone();
+        outcome.change.apply(&mut after_doc).unwrap();
+        let after = &after_doc.pages[0];
+        let find = |id: &str| after.elements.iter().find(|e| e.base().id == id).unwrap();
+        assert_eq!(find(&a).base().tooltip.as_deref(), Some("提示"), "提示没丢");
+        let Element::Connector(connector) = find(&ab) else {
+            unreachable!()
+        };
+        assert!(!connector.avoid, "避障开关没丢");
+        assert_eq!(connector.waypoints.len(), 1, "手工拐点没丢");
+        let Element::Shape(blank) = find(&b) else {
+            unreachable!()
+        };
+        assert!(blank.text.is_none(), "没文字的节点还是没文字");
+        let source = source_of(after);
+        assert!(
+            source.contains("b[\"\""),
+            "没文字的节点存成空标注：{source}"
+        );
+        assert!(find(&outside_id).base().id == outside_id, "外部连线还在");
+    }
+
+    #[test]
+    fn removing_a_node_keeps_a_protected_attached_connector_and_detaches_its_end() {
+        let mut doc = document();
+        let code = "flowchart TD\n  a[开始] --> b[结束]\n";
+        let mut elements = compiled(code);
+        let a = elements
+            .iter()
+            .find(|e| key_of(e) == Some("node:a"))
+            .unwrap()
+            .base()
+            .id
+            .clone();
+        let outside = external_connector(&a, true);
+        let outside_id = outside.base().id.clone();
+        elements.push(outside);
+        doc.pages[0].elements = elements;
+        let page = doc.pages[0].clone();
+        let b = id_of(&page, "node:b");
+        let (plan, _) = edit_subgraph(&page, &[a.clone(), b.clone()]).unwrap();
+        // 模型把 a 删了
+        let (next, keys) = reply("flowchart TD\n  n2@{ shape: \"rectangle\", label: \"结束\" }\n");
+        let outcome = apply_selection_edit(&page, &plan, &next, &keys, &|_, _| {}).unwrap();
+        let mut after_doc = doc.clone();
+        outcome.change.apply(&mut after_doc).unwrap();
+        let after = &after_doc.pages[0];
+        assert!(after.elements.iter().all(|e| e.base().id != a), "a 删掉了");
+        let Some(Element::Connector(kept)) =
+            after.elements.iter().find(|e| e.base().id == outside_id)
+        else {
+            panic!("受删除保护的连线不能跟着删");
+        };
+        assert!(matches!(kept.start, Endpoint::Free { .. }), "端点原位脱开");
+        // 没受保护的外部连线跟着节点一起删
+        let mut doc = document();
+        let mut elements = compiled(code);
+        let a = elements
+            .iter()
+            .find(|e| key_of(e) == Some("node:a"))
+            .unwrap()
+            .base()
+            .id
+            .clone();
+        let plain = external_connector(&a, false);
+        let plain_id = plain.base().id.clone();
+        elements.push(plain);
+        doc.pages[0].elements = elements;
+        let page = doc.pages[0].clone();
+        let b = id_of(&page, "node:b");
+        let (plan, _) = edit_subgraph(&page, &[a.clone(), b]).unwrap();
+        let (next, keys) = reply("flowchart TD\n  n2@{ shape: \"rectangle\", label: \"结束\" }\n");
+        let outcome = apply_selection_edit(&page, &plan, &next, &keys, &|_, _| {}).unwrap();
+        let mut after_doc = doc.clone();
+        outcome.change.apply(&mut after_doc).unwrap();
+        assert!(after_doc.pages[0]
+            .elements
+            .iter()
+            .all(|e| e.base().id != plain_id));
+    }
+
+    #[test]
+    fn a_subgraph_title_stays_a_text_box() {
+        let mut doc = document();
+        doc.pages[0].elements =
+            compiled("flowchart TD\n  subgraph grp[处理]\n    a[开始]\n  end\n");
+        let page = doc.pages[0].clone();
+        let title = id_of(&page, "title:1");
+        let (plan, sub) = edit_subgraph(&page, std::slice::from_ref(&title)).unwrap();
+        assert!(
+            sub.contains("n1@{ shape: \"rectangle\", label: \"处理\" }"),
+            "{sub}"
+        );
+        let (next, keys) = reply("flowchart TD\n  n1@{ shape: \"rectangle\", label: \"流程\" }\n");
+        let outcome = apply_selection_edit(&page, &plan, &next, &keys, &|_, _| {}).unwrap();
+        let mut after_doc = doc.clone();
+        outcome.change.apply(&mut after_doc).unwrap();
+        let after = &after_doc.pages[0];
+        let Some(Element::Text(text)) = after.elements.iter().find(|e| e.base().id == title) else {
+            panic!("子图标题还是文本框，不变成矩形");
+        };
+        assert_eq!(text.text.content, "流程");
+        assert!(
+            source_of(after).contains("subgraph c1[\"流程\"]"),
+            "{}",
+            source_of(after)
+        );
+    }
+
+    #[test]
+    fn only_flowcharts_can_be_edited_in_place_and_locked_selections_are_refused() {
+        let mut doc = document();
+        let code = "sequenceDiagram\n  Alice->>Bob: 你好\n";
+        let mut built = build(code, &FakeMeasurer, &MermaidStyle::default());
+        attach_source_with_keys(&mut built.elements, code.into(), &built.keys);
+        doc.pages[0].elements = built.elements;
+        let page = &doc.pages[0];
+        let first = page.elements[0].base().id.clone();
+        assert!(selection_in_unsupported_diagram(
+            page,
+            std::slice::from_ref(&first)
+        ));
+        assert!(
+            edit_subgraph(page, &[first]).is_none(),
+            "时序图不做局部改图"
+        );
+        // 锁定的、带保护清单的选区：发请求之前就拒掉
+        let mut doc = document();
+        doc.pages[0].elements = compiled("flowchart TD\n  a[开始] --> b[结束]\n");
+        let a = id_of(&doc.pages[0], "node:a");
+        let page = &mut doc.pages[0];
+        let Some(element) = page.elements.iter_mut().find(|e| e.base().id == a) else {
+            unreachable!()
+        };
+        base_mut(element).protection.x = true;
+        assert!(!selection_in_unsupported_diagram(
+            page,
+            std::slice::from_ref(&a)
+        ));
+        assert!(edit_subgraph(page, std::slice::from_ref(&a)).is_none());
+        let Some(element) = page.elements.iter_mut().find(|e| e.base().id == a) else {
+            unreachable!()
+        };
+        base_mut(element).protection.x = false;
+        assert!(edit_subgraph(page, &[a]).is_some());
+        let header = flowchart_header("graph TD\n  a --> b");
+        assert_eq!(header.as_deref(), Some("graph TD"));
+        assert!(flowchart_header("sequenceDiagram\n  a->>b").is_none());
     }
 }

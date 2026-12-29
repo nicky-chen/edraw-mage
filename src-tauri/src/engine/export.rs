@@ -1067,13 +1067,15 @@ impl<'a> PagePainter<'a> {
             // 夹在元素框（此时坐标系的单位方框）里，再把图片单位方框挪成裁剪窗口
             self.content.rect(0.0, 0.0, 1.0, 1.0);
             self.content.clip_nonzero().end_path();
+            // `unit` 已经把图片单位方框翻成 y 向下：窗口的纵向平移要按同一套坐标算
+            //（`crop.y` 是从图片顶部量的），否则裁出来的是上下镜像的那一块
             let window = Affine {
                 a: 1.0 / crop.width,
                 b: 0.0,
                 c: 0.0,
                 d: 1.0 / crop.height,
                 e: -crop.x / crop.width,
-                f: -crop.y / crop.height,
+                f: (crop.y + crop.height - 1.0) / crop.height,
             };
             self.content.transform(window.to_pdf());
         }
@@ -2432,6 +2434,14 @@ mod tests {
         })));
         // 裁剪两步：先把画布夹在元素框（0 0 1 1 re W n），再把图片放大 2 倍、各挪 −0.5
         assert!(cropped.contains("0 0 1 1 re"), "先夹到元素框：{cropped}");
+        // 不对称的裁剪（图片的下半部分）：纵向平移按 unit 翻转后的坐标算，裁出来的才是下半
+        let bottom = content(&pdf_with(Some(CropRect {
+            x: 0.0,
+            y: 0.5,
+            width: 1.0,
+            height: 0.5,
+        })));
+        assert!(bottom.contains("1 0 0 2 0 0 cm"), "{bottom}");
         assert!(
             cropped.contains("2 0 0 2 -0.5 -0.5 cm"),
             "裁剪窗口的变换：{cropped}"

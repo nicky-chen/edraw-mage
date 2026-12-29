@@ -311,6 +311,10 @@ pub fn handle_set_read_only(state: &mut EngineState, req: ReadOnlyRequest) -> Ap
         crate::commands::edit::abandon_gesture(editor);
         editor.read_only = req.on;
     }
+    // 收尾落定的那一步要落库：只读期间没有别的落库机会，关文档也不保存，不落就丢了
+    if req.on && state.editor.as_ref().is_some_and(|editor| editor.dirty) {
+        crate::commands::commit_autosave(state)?;
+    }
     scene_snapshot(state, zoom)
 }
 
@@ -1364,5 +1368,75 @@ mod tests {
         assert!(!scene.read_only);
         assert!(!scene.nav_back);
         assert!(!scene.nav_forward);
+    }
+
+    #[test]
+    fn read_only_also_blocks_page_actions_decoration_sessions_and_slideshow_schemes() {
+        use crate::engine::decoration::PageFrame;
+        use crate::engine::dto::{PageRequest, SlideshowSaveRequest};
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        page_cmd(&mut state, PageAction::Add);
+        page_cmd(&mut state, PageAction::Switch { index: 0 });
+        insert_rectangle(&mut state, 100.0, 100.0);
+        let snapshot = |state: &EngineState| {
+            let editor = state.editor.as_ref().unwrap();
+            (
+                editor.doc.clone(),
+                editor.history.summary().undo.len(),
+                editor.history.summary().redo.len(),
+            )
+        };
+        let before = snapshot(&state);
+        let nav_before = {
+            let scene = read_only(&mut state, true);
+            (scene.nav_back, scene.nav_forward)
+        };
+
+        // 页面操作：加页 / 复制 / 删页——文档、当前页、撤销栈都不动，也不压导航
+        let scene = page_cmd(&mut state, PageAction::Add);
+        assert_eq!(scene.doc.active_page, 0, "只读下加页不切页");
+        assert_eq!(
+            (scene.nav_back, scene.nav_forward),
+            nav_before,
+            "只读下页面操作不压导航栈"
+        );
+        page_cmd(&mut state, PageAction::Duplicate { index: 0 });
+        page_cmd(&mut state, PageAction::Delete { index: 1 });
+        assert_eq!(snapshot(&state), before, "只读下页面操作不动文档、不入栈");
+        // 边框 / 水印对话框的会话式提交不经过 commit_change：同样要拦
+        crate::commands::arrange::handle_page(
+            &mut state,
+            PageRequest {
+                action: PageAction::SetFrame {
+                    frame: Some(PageFrame::default()),
+                    session: Some("对话框".into()),
+                },
+                zoom: 1.0,
+            },
+        )
+        .unwrap();
+        assert_eq!(snapshot(&state), before, "会话式提交在只读下不动文档");
+        // 放映方案是文档级设置：只读查看里不改
+        crate::commands::slideshow::handle_slideshow_save(
+            &mut state,
+            SlideshowSaveRequest {
+                id: None,
+                name: "方案".into(),
+                pages: vec![0],
+                zoom: 1.0,
+                regions: None,
+            },
+        )
+        .unwrap();
+        assert!(state.editor.as_ref().unwrap().slideshows.is_empty());
+        // 撤销 / 重做置灰；切页照常
+        let scene = read_only(&mut state, true);
+        assert!(!scene.doc.can_undo && !scene.doc.can_redo);
+        let scene = page_cmd(&mut state, PageAction::Switch { index: 1 });
+        assert_eq!(scene.doc.active_page, 1, "只读下切页照常");
+        // 退出只读后撤销按钮回来
+        let scene = read_only(&mut state, false);
+        assert!(scene.doc.can_undo);
     }
 }

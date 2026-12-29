@@ -195,7 +195,7 @@ fn apply_history_change(
     change: &ChangeSet,
     kind: HistoryKind,
 ) -> AppResult<()> {
-    use HistoryKind::{PageFields, PageMove, PageRename};
+    use HistoryKind::{PageFields, PageMove, PageRename, SectionAdd, SectionAssign};
     let current = doc.active_page;
     let keep = || doc.pages.get(current).map(|page| page.id.clone());
     let target = match (kind, change.pages.as_slice()) {
@@ -206,8 +206,8 @@ fn apply_history_change(
             }
             change.page_id.clone()
         }
-        // 排序只改变位置，改名和全局设置也不应切走当前画布。
-        (PageMove | PageRename | PageFields, _) => keep(),
+        // 排序只改变位置，改名和全局设置也不应切走当前画布；把别的页移进 / 移出分节同理。
+        (PageMove | PageRename | PageFields | SectionAdd | SectionAssign, _) => keep(),
         (_, [page]) if page.after.is_some() => Some(page.id.clone()),
         // 一次恢复多页时显示第一张恢复的页面。
         (_, pages) => pages

@@ -30,8 +30,19 @@ function isPng(bytes: Uint8Array): boolean {
   return SIGNATURE.every((byte, index) => bytes[index] === byte);
 }
 
-function latin1(text: string): number[] {
-  return Array.from(text, (char) => char.charCodeAt(0) & 0xff);
+/** 文字的 Latin-1 字节（不经过普通数组：二十几 MB 的 base64 展开成数组会把内存翻好几倍）。 */
+function latin1Bytes(text: string): Uint8Array {
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xff;
+  return out;
+}
+
+/** Latin-1 字节回成文字：分段展开，一次 `fromCharCode(...)` 塞不下几十万个参数。 */
+function latin1String(bytes: Uint8Array): string {
+  let out = "";
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    out += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return out;
 }
 
 function u32(bytes: Uint8Array, at: number): number {
@@ -76,7 +87,11 @@ export function pngInsertText<B extends ArrayBufferLike>(
     throw new Error("tEXt 关键字不合法");
   const header = chunks(bytes)[0];
   if (!header || header.type !== "IHDR") throw new Error("PNG 缺少 IHDR");
-  const payload = [...latin1(keyword), 0, ...latin1(text)];
+  const key = latin1Bytes(keyword);
+  const body = latin1Bytes(text);
+  const payload = new Uint8Array(key.length + 1 + body.length);
+  payload.set(key, 0);
+  payload.set(body, key.length + 1);
   const block = new Uint8Array(12 + payload.length);
   put32(block, 0, payload.length);
   block.set(TYPE, 4);
@@ -98,9 +113,9 @@ export function pngReadText(bytes: Uint8Array, keyword: string): string | null {
     const data = bytes.subarray(start + 8, end - 4);
     const sep = data.indexOf(0);
     if (sep < 0) continue;
-    const key = String.fromCharCode(...data.subarray(0, sep));
+    const key = latin1String(data.subarray(0, sep));
     if (key !== keyword) continue;
-    return String.fromCharCode(...data.subarray(sep + 1));
+    return latin1String(data.subarray(sep + 1));
   }
   return null;
 }

@@ -232,6 +232,7 @@ pub fn settle(page: &Page, element: &mut Element) {
 }
 
 /// 这一层能不能当当前层：在页面上、可见、没锁定（`None` 是默认层）。
+/// 「仅本视图隐藏」不算在这里：它是会话级的状态，新元素落层的顺延见 `commands` 的 `settle_inserted_layers`。
 pub fn is_usable(page: &Page, id: Option<&str>) -> bool {
     match layer_by_id(page, id) {
         Some(layer) => layer.visible && !layer.locked,
@@ -244,7 +245,14 @@ pub fn fallback_active(page: &Page) -> Option<String> {
     page.layers
         .iter()
         .rev()
-        .find(|layer| layer.visible && !layer.locked)
+        .find(|layer| {
+            layer.visible
+                && !layer.locked
+                && !page
+                    .view_hidden_layers
+                    .iter()
+                    .any(|hidden| hidden.as_deref() == Some(layer.id.as_str()))
+        })
         .map(|layer| layer.id.clone())
 }
 

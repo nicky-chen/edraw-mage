@@ -61,13 +61,17 @@ export function tilePlan(page: PageSize, scale: number): TilePlan {
   return { scale, width, height, tiles };
 }
 
-/** 把一页的 SVG 改写成某一块的图：`viewBox` 取这一块在页面上的范围，宽高是它的像素数。 */
+/** 把一页的 SVG 改写成某一块的图：`viewBox` 取这一块在页面上的范围，宽高是它的像素数。
+ * 原视框不一定从 (0,0) 起（裁到可见图元、分页里的某一张纸），块的位置要加上它的起点。 */
 export function tileSvg(svg: string, plan: TilePlan, tile: Tile): string {
   const unit = 1 / plan.scale;
   const root = parseSvg(svg).documentElement;
+  const [originX, originY] = (root.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
+  const left = (Number.isFinite(originX) ? originX : 0) + tile.x * unit;
+  const top = (Number.isFinite(originY) ? originY : 0) + tile.y * unit;
   root.setAttribute(
     "viewBox",
-    [tile.x * unit, tile.y * unit, tile.width * unit, tile.height * unit]
+    [left, top, tile.width * unit, tile.height * unit]
       .map((value) => +value.toFixed(6))
       .join(" "),
   );
@@ -76,14 +80,14 @@ export function tileSvg(svg: string, plan: TilePlan, tile: Tile): string {
   return new XMLSerializer().serializeToString(root.ownerDocument);
 }
 
-/** tiles.json 的内容：整页尺寸、清晰度、每块的文件名与位置。 */
-export function tileManifest(page: PageSize, plan: TilePlan): string {
+/** tiles.json 的内容：整页尺寸、清晰度、每块的文件名（`extension` 是不带点的扩展名）与位置。 */
+export function tileManifest(page: PageSize, plan: TilePlan, extension = "png"): string {
   return JSON.stringify(
     {
       page,
       scale: plan.scale,
       size: { width: plan.width, height: plan.height },
-      tiles: plan.tiles.map((tile, index) => ({ file: `${index + 1}.png`, ...tile })),
+      tiles: plan.tiles.map((tile, index) => ({ file: `${index + 1}.${extension}`, ...tile })),
     },
     null,
     2,

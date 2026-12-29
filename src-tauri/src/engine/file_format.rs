@@ -90,9 +90,11 @@ fn png_text(bytes: &[u8], keyword: &str) -> Option<String> {
         let kind = &header[4..];
         let data = bytes.get(at + 8..at + 8 + len)?;
         if kind == b"tEXt" {
-            let sep = data.iter().position(|&byte| byte == 0)?;
-            if &data[..sep] == keyword.as_bytes() {
-                return Some(String::from_utf8_lossy(&data[sep + 1..]).into_owned());
+            // 没有分隔符的畸形块跳过它，后面合法的块照样读（与前端 pngReadText 一致）
+            if let Some(sep) = data.iter().position(|&byte| byte == 0) {
+                if &data[..sep] == keyword.as_bytes() {
+                    return Some(String::from_utf8_lossy(&data[sep + 1..]).into_owned());
+                }
             }
         }
         if kind == b"IEND" {

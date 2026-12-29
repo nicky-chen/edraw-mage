@@ -255,10 +255,13 @@ fn start_desktop_webui(app: &tauri::App<tauri::Wry>) {
     });
 }
 
+/// 正在跑的桌面 MCP 监听：它认的令牌，以及让它停机的发信端。
+type Running = Option<(String, tokio::sync::oneshot::Sender<()>)>;
+
 /// 桌面端的「外部 agent（MCP）」开关：打开时另起一个只挂 `/mcp` 的本机监听（带令牌）。
 struct DesktopMcpSwitch {
     app: tauri::AppHandle<tauri::Wry>,
-    running: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>>,
+    running: Arc<Mutex<Running>>,
 }
 
 impl crate::mcp::DesktopSwitch for DesktopMcpSwitch {
@@ -273,13 +276,11 @@ impl crate::mcp::DesktopSwitch for DesktopMcpSwitch {
         {
             return;
         }
+        // 换令牌 / 关掉：让旧的监听停机（它放开端口要一小会儿，新的那边会等）
         if let Some((_, tx)) = slot.take() {
             let _ = tx.send(());
         }
-        if !enabled {
-            return;
-        }
-        let Some(token) = token else {
+        let Some(token) = token.filter(|_| enabled) else {
             return;
         };
         let app = self.app.clone();
@@ -291,7 +292,9 @@ impl crate::mcp::DesktopSwitch for DesktopMcpSwitch {
             crate::mcp::dispatch_body(&mut guard, body)
         };
         let app_router = crate::mcp::router(dispatch, Some(router_token));
-        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+        let running = Arc::clone(&self.running);
+        let started = token.clone();
         std::thread::spawn(move || {
             let runtime = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -304,18 +307,27 @@ impl crate::mcp::DesktopSwitch for DesktopMcpSwitch {
                 }
             };
             runtime.block_on(async move {
-                let listener = match tokio::net::TcpListener::bind((
-                    "127.0.0.1",
+                let listener = match crate::mcp::bind_with_retry(
                     crate::mcp::DEFAULT_MCP_PORT,
-                ))
+                    &mut rx,
+                )
                 .await
                 {
-                    Ok(listener) => listener,
-                    Err(err) => {
+                    Some(listener) => listener,
+                    None => {
+                        // 没监听上：把「正在运行」的记录清掉，下次同步设置时才会再试
                         eprintln!(
-                            "MCP 端口 {} 未启动（可能已被占用）: {err}",
+                            "MCP 端口 {} 未启动（可能已被占用）",
                             crate::mcp::DEFAULT_MCP_PORT
                         );
+                        if let Ok(mut slot) = running.lock() {
+                            if slot
+                                .as_ref()
+                                .is_some_and(|(current, _)| *current == started)
+                            {
+                                *slot = None;
+                            }
+                        }
                         return;
                     }
                 };
@@ -342,7 +354,7 @@ fn start_desktop_mcp(app: &tauri::App<tauri::Wry>) {
     };
     crate::mcp::install_desktop(Box::new(DesktopMcpSwitch {
         app: app.handle().clone(),
-        running: Mutex::new(None),
+        running: Arc::new(Mutex::new(None)),
     }));
     crate::mcp::sync_desktop(enabled, token);
 }

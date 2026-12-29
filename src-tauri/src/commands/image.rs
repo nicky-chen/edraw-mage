@@ -2308,4 +2308,35 @@ mod tests {
         assert_close(crop.x, 0.1);
         assert_close(crop.width, 0.4);
     }
+
+    #[test]
+    fn crop_handles_follow_the_pointer_on_a_flipped_image() {
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        let (x, y, w, h) = match scene.items.iter().find(|i| i.kind == RenderItemKind::Image) {
+            Some(item) => (item.x, item.y, item.width, item.height),
+            None => panic!("场景里有图片"),
+        };
+        // 水平翻转、先裁掉两边各四分之一：右边的 e 手柄（图片坐标 x = 0.75）画在框的左侧 1/4 处
+        for element in &mut state.editor.as_mut().unwrap().doc.pages[0].elements {
+            if let Element::Image(image) = element {
+                if image.base.id == id {
+                    image.base.flip_h = true;
+                    image.crop = Some(crop_rect(0.25, 0.0, 0.5, 1.0));
+                }
+            }
+        }
+        // 在屏幕上把 e 手柄往右拖 1/4 个框宽：图片坐标里它是往左走，裁剪区右边界从 0.75 退到 0.5
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::E,
+            (x + w * 0.25, y + h * 0.5),
+            (x + w * 0.5, y + h * 0.5),
+        );
+        let crop = crop_of(&state).expect("有裁剪");
+        assert_close(crop.x, 0.25);
+        assert_close(crop.width, 0.25);
+    }
 }

@@ -38,6 +38,9 @@ pub struct Input {
     /// 跟在用户原话后面的画布上下文（Agent 带的现有图 / 页面摘要）。服务说上下文太长时，
     /// 去掉它只留原话重发一次。
     pub context: Option<String>,
+    /// 这段上下文是「要改的那张图本身」（原位重生成 / 按选区局部改图）：去掉它模型就是凭空另画一张，
+    /// 落回文档时却照样替换原图。这种情况下降级不得去掉上下文，直接报「上下文过长」。
+    pub essential: bool,
     pub attachment: Option<String>,
     pub size: String,
 }
@@ -694,6 +697,7 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
         task,
         prompt,
         context,
+        essential,
         attachment,
         size,
     } = input;
@@ -726,9 +730,9 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
             preview,
         )
         .await;
-        // 服务说上下文太长：去掉画布上下文、只留用户原话再发一次
+        // 服务说上下文太长：去掉画布上下文、只留用户原话再发一次（上下文就是要改的图时不去）
         return match first {
-            Err("context") if context.is_some() => {
+            Err("context") if context.is_some() && !essential => {
                 let body = chat_body(task, &config, &prompt, None, attachment.as_deref())?
                     .ok_or("response")?;
                 chat_run(client, root, key, task, body, deadline, preview).await

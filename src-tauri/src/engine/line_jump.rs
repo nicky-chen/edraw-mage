@@ -26,7 +26,6 @@ use std::collections::HashMap;
 use super::geom::hit;
 use super::geom::{Bounds, Point};
 use super::label_place::segment_hits_rect;
-use super::layers;
 use super::model::{
     ConnectorElement, ConnectorKind, Element, Endpoint, JumpRule, LineJumpStyle, LineStyle, Page,
 };
@@ -200,7 +199,7 @@ impl PageJumps {
             let Element::Connector(other) = element else {
                 continue;
             };
-            if other.base.id == skip || layers::is_hidden(page, element) {
+            if other.base.id == skip || !super::groups::visible(page, element) {
                 continue;
             }
             let route = self.routes.get(other.base.id.as_str()).cloned();

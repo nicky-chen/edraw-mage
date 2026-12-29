@@ -24,12 +24,17 @@ export function TooltipDialog({
   const { t } = useTranslation();
   const [text, setText] = useState(initial ?? "");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const over = Array.from(text).length > TOOLTIP_MAX_LENGTH;
   const apply = () => {
     // 去掉首尾空白；清空就是删除（引擎那边还会再校验一遍）
     const value = text.trim();
     setBusy(true);
-    void onApply(value || null).finally(() => setBusy(false));
+    setError(null);
+    // 引擎拒收（比如含控制字符）：把原因写出来，对话框不关
+    void onApply(value || null)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setBusy(false));
   };
   return (
     <Modal title={t("tooltip.title")} onClose={onClose} className="w-96 max-w-full">
@@ -53,6 +58,7 @@ export function TooltipDialog({
             onChange={(event) => setText(event.target.value)}
           />
         </label>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
         <p className={over ? "text-destructive" : "text-muted-foreground"}>
           {over ? t("tooltip.tooLong", { max: TOOLTIP_MAX_LENGTH }) : t("tooltip.hint")}
         </p>

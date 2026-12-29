@@ -433,6 +433,17 @@ fn scratchpad_saves_the_selection_and_pastes_into_the_page_as_one_step() {
     );
 }
 
+fn scene_sections_first(state: &EngineState) -> Option<String> {
+    state
+        .editor
+        .as_ref()
+        .unwrap()
+        .doc
+        .sections
+        .first()
+        .map(|section| section.id.clone())
+}
+
 fn view_only(
     state: &mut EngineState,
     id: Option<&str>,
@@ -590,4 +601,110 @@ fn view_only_hidden_layers_affect_only_the_editor_canvas_and_survive_undo() {
     assert!(scene.page.layers[0].view_hidden);
     let scene = view_only(&mut state, None, false);
     assert_eq!(scene.items.len(), 2);
+}
+
+#[test]
+fn new_elements_skip_a_view_hidden_active_layer() {
+    let mut state = doc();
+    let layer_id = handle_layer_add(
+        &mut state,
+        LayerAddRequest {
+            name: Some("视图层".to_string()),
+            zoom: 1.0,
+        },
+    )
+    .expect("新图层")
+    .page
+    .active_layer
+    .expect("当前层");
+    // 把当前层「仅本视图隐藏」后画一个图形：不能落进看不见的层里（画了没反应、撤销栈却多一步）
+    view_only(&mut state, Some(&layer_id), true);
+    let shape = rect(&mut state, 100.0, 100.0, 60.0, 60.0);
+    let scene = scene_snapshot(&state, 1.0).expect("场景");
+    assert!(
+        scene.items.iter().any(|item| item.id == shape),
+        "新图形看得见"
+    );
+    let layer_of = state
+        .editor
+        .as_ref()
+        .unwrap()
+        .doc
+        .pages
+        .iter()
+        .flat_map(|page| &page.elements)
+        .find(|e| e.base().id == shape)
+        .and_then(|e| e.base().layer_id.clone());
+    assert_ne!(layer_of, Some(layer_id.clone()));
+}
+
+#[test]
+fn undoing_a_section_change_on_another_page_keeps_the_current_page() {
+    let mut state = doc();
+    page(&mut state, PageAction::Add);
+    page(&mut state, PageAction::Add);
+    assert_eq!(
+        page(&mut state, PageAction::Switch { index: 2 })
+            .doc
+            .active_page,
+        2
+    );
+    // 停在第 3 页，从前面的页建一个新节，再撤销：当前页不该被切走
+    let scene = page(
+        &mut state,
+        PageAction::NewSection {
+            index: 0,
+            name: "头节".to_string(),
+        },
+    );
+    assert_eq!(scene.sections.len(), 1);
+    assert_eq!(scene.doc.active_page, 2);
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+    assert!(undone.sections.is_empty());
+    assert_eq!(undone.doc.active_page, 2, "撤销分节改动不切页");
+    // 把第 1 页移出 / 移进分节同理
+    page(
+        &mut state,
+        PageAction::NewSection {
+            index: 0,
+            name: "头节".to_string(),
+        },
+    );
+    let section = scene_sections_first(&state);
+    let scene = page(
+        &mut state,
+        PageAction::MoveToSection {
+            index: 2,
+            section,
+            to: None,
+        },
+    );
+    assert_eq!(scene.doc.active_page, 2, "命令执行时停在原页");
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+    assert_eq!(undone.doc.active_page, 2, "撤销移进分节不切页");
+}
+
+#[test]
+fn scratch_notes_cannot_be_pasted_in_read_only_mode() {
+    let mut state = doc();
+    let original = rect(&mut state, 100.0, 100.0, 80.0, 60.0);
+    let list =
+        handle_scratch_add(&mut state, ScratchAddRequest { zoom: None }).expect("存进便签簿");
+    let scratch_id = list[0].id.clone();
+    state.editor.as_mut().unwrap().read_only = true;
+    let scene = handle_scratch_put(
+        &mut state,
+        ScratchPutRequest {
+            id: scratch_id,
+            x: Some(500.0),
+            y: Some(300.0),
+            zoom: 1.0,
+        },
+    )
+    .expect("贴便签");
+    assert_eq!(scene.items.len(), 1, "只读下贴不进来");
+    assert_eq!(scene.items[0].id, original);
+    let editor = state.editor.as_ref().unwrap();
+    assert!(editor.clipboard.is_empty(), "只读下连应用内剪贴板都不动");
+    assert!(editor.selection.is_empty() || editor.selection == vec![original.clone()]);
 }

@@ -201,7 +201,9 @@ pub(crate) fn editor_of_mut(state: &mut EngineState) -> AppResult<&mut Editor> {
 }
 
 /// 同一笔编辑需要在提交前按文档字体量取文字。
-fn editor_with_fonts(state: &mut EngineState) -> AppResult<(&mut Editor, &dyn TextMeasurer)> {
+pub(crate) fn editor_with_fonts(
+    state: &mut EngineState,
+) -> AppResult<(&mut Editor, &dyn TextMeasurer)> {
     let editor = state
         .editor
         .as_mut()
@@ -285,6 +287,46 @@ fn ensure_insert_layer(page: &Page) -> AppResult<()> {
     }
 }
 
+/// 新元素落的层不能是「仅本视图隐藏」的：落进去既不渲染也拾取不到，用户看到的是「画了没反应」，
+/// 撤销栈却多了一步。是的话顺延到最高的看得见的层（当前层或粘贴的原层被视图隐藏时都会走到这）。
+fn settle_inserted_layers(page: &Page, change: &mut ChangeSet) -> AppResult<()> {
+    if page.view_hidden_layers.is_empty() {
+        return Ok(());
+    }
+    let hidden = |id: &str| {
+        page.view_hidden_layers
+            .iter()
+            .any(|view| view.as_deref() == Some(id))
+    };
+    let touches_hidden = change
+        .elements
+        .iter()
+        .filter(|c| c.before.is_none())
+        .filter_map(|c| c.after.as_ref())
+        .any(|e| e.base().layer_id.as_deref().is_some_and(hidden));
+    if !touches_hidden {
+        return Ok(());
+    }
+    let target = crate::engine::layers::fallback_active(page);
+    if target.as_deref().is_some_and(hidden) {
+        return Err(AppError::InvalidInput(
+            "没有可编辑的图层，请先显示并解锁图层或新建图层".to_string(),
+        ));
+    }
+    for element in change
+        .elements
+        .iter_mut()
+        .filter(|c| c.before.is_none())
+        .filter_map(|c| c.after.as_mut())
+    {
+        let base = crate::engine::protection::base_mut(element);
+        if base.layer_id.as_deref().is_some_and(hidden) {
+            base.layer_id.clone_from(&target);
+        }
+    }
+    Ok(())
+}
+
 fn commit_change_record(
     editor: &mut Editor,
     mut change: ChangeSet,
@@ -311,6 +353,23 @@ fn commit_change_record(
         if let Some(id) = &change.page_id {
             if let Some(page) = editor.doc.pages.iter().find(|p| &p.id == id) {
                 ensure_insert_layer(page)?;
+                settle_inserted_layers(page, &mut change)?;
+            }
+        }
+    }
+    // 钻取视图里画出来 / 插入的元素归进被钻取的组：否则它落在钻取范围之外，既不渲染也拾取不到，
+    // 用户以为没插上，退出钻取才冒出来。自带编组的（表格、粘贴进来的组）不动，进不了钻取范围是已知限制
+    if let Some(drill) = editor.drill.clone() {
+        for inserted in change
+            .elements
+            .iter_mut()
+            .filter(|c| c.before.is_none() && c.after.is_some())
+        {
+            if let Some(after) = inserted.after.as_mut() {
+                let base = crate::engine::protection::base_mut(after);
+                if base.group_id.is_none() {
+                    base.group_id = Some(drill.clone());
+                }
             }
         }
     }
@@ -542,6 +601,10 @@ pub(crate) fn commit_autosave(state: &mut EngineState) -> AppResult<()> {
         .editor
         .as_mut()
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))?;
+    // 只读查看下文档没动过就不落库：落库会把一份没编辑过的文档标成「已编辑」、刷新修改时间
+    if editor.read_only && !editor.dirty {
+        return Ok(());
+    }
     editor.scene_base.get_mut().take();
     editor.dirty = true;
     if !matches!(
@@ -719,8 +782,9 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
             title: editor.doc.title.clone(),
             page_count: editor.doc.pages.len() as u32,
             active_page: editor.doc.active_page as u32,
-            can_undo: editor.history.can_undo(),
-            can_redo: editor.history.can_redo(),
+            // 只读查看时撤销 / 重做都不可用（增量通道也一样拦），按钮照它置灰
+            can_undo: !editor.read_only && editor.history.can_undo(),
+            can_redo: !editor.read_only && editor.history.can_redo(),
             dirty: editor.dirty,
             can_paste: !editor.clipboard.is_empty(),
             // 文档记住的当前主题：主题画廊照它标出「当前」，撤销套用时跟着回去

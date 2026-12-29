@@ -374,13 +374,23 @@ fn deleted_labels(state: &EngineState, doc: &str, page: &Page) -> AppResult<Vec<
     else {
         return Ok(Vec::new());
     };
-    let present: std::collections::HashSet<&str> = page
-        .elements
-        .iter()
-        .filter(|e| !layers::is_hidden(page, e))
-        .map(|e| text_of(e).trim())
-        .filter(|text| !text.is_empty())
-        .collect();
+    // 「还在的文字」看整份文档、连藏着的层一起看：图在别的页上、或节点被收进隐藏层，都不算删掉
+    fn texts_of<'a>(
+        pages: impl Iterator<Item = &'a Page>,
+        present: &mut std::collections::HashSet<&'a str>,
+    ) {
+        for element in pages.flat_map(|page| &page.elements) {
+            let text = text_of(element).trim();
+            if !text.is_empty() {
+                present.insert(text);
+            }
+        }
+    }
+    let mut present: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    match state.editor.as_ref().filter(|editor| editor.doc.id == doc) {
+        Some(editor) => texts_of(editor.doc.pages.iter(), &mut present),
+        None => texts_of(std::iter::once(page), &mut present),
+    }
     let mut out: Vec<String> = Vec::new();
     let mut used = 0usize;
     for label in labels {
@@ -573,7 +583,13 @@ fn start(
             return Ok(fail("selection"));
         };
         let Some((plan, code)) = engine_mermaid::edit_subgraph(&s.page, &s.selection) else {
-            return Ok(fail("selection"));
+            return Ok(fail(
+                if engine_mermaid::selection_in_unsupported_diagram(&s.page, &s.selection) {
+                    "unsupported"
+                } else {
+                    "selection"
+                },
+            ));
         };
         canvas.push_str("\n\nSelected subgraph (Mermaid), the part to change:\n");
         canvas.push_str(&code);
@@ -617,6 +633,7 @@ fn start(
         task,
         prompt: message,
         context: (!canvas.is_empty()).then_some(canvas),
+        essential: replace.is_some() || task == EditSelection,
         attachment,
         size,
     };
@@ -798,6 +815,10 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
                 job.result = result;
                 job.preview = preview;
                 job.worker = worker;
+                // 新回复从空缓冲区开始：上一版的预览与节流计数不能带过来
+                job.preview_page = None;
+                job.preview_chars = 0;
+                job.preview_polls = 0;
             }
             return Ok(AiReply::Pending {
                 id,
@@ -1164,7 +1185,12 @@ fn apply_version(state: &mut EngineState, mut entry: AiExchange, zoom: f64) -> A
             })
         });
     let scene = if replace {
-        mermaid::replace_owned_diagram(state, &snapshot.owner, &snapshot.code, zoom)?
+        // 原地替换不了（受保护、被外部引用、所有者已不在页上）：报清楚原因，别让界面以为是回复有问题。
+        // 正在跑的生成任务不动：它回来时会发现页面变了，按「文档已改变」处理
+        match mermaid::replace_owned_diagram(state, &snapshot.owner, &snapshot.code, zoom)? {
+            Some(scene) => scene,
+            None => return Ok(fail("protected")),
+        }
     } else {
         mermaid::handle_mermaid_insert(
             state,
@@ -1176,7 +1202,6 @@ fn apply_version(state: &mut EngineState, mut entry: AiExchange, zoom: f64) -> A
             },
         )?
     };
-    state.ai.job = None;
     let (owner, stored, labels, doc) = {
         let editor = state
             .editor
@@ -2015,6 +2040,60 @@ mod recorded_tests {
     }
 
     #[test]
+    fn an_essential_context_is_never_dropped_and_tombstones_look_at_the_whole_document() {
+        // 选区落在一张代码图里：上下文就是要改的那张图。服务说太长也不去掉它重发——
+        // 去掉了模型只能凭空另画一张，落回时却照样替换原图
+        let mut state = EngineState::in_memory();
+        let server = record(vec![Step::rejected(400, "context length exceeded")]);
+        configure(&mut state, &server);
+        page_with_diagram(&mut state, "flowchart TD\n  a[开始] --> b[审核]\n");
+        let id = start(&mut state, AiTask::Agent);
+        assert!(matches!(
+            settle(&mut state, &id),
+            AiReply::Failed { reason } if reason == "context"
+        ));
+        assert_eq!(server.requests.lock().unwrap().len(), 1, "不去掉上下文重发");
+        let doc = state.editor.as_ref().unwrap().doc.clone();
+        assert!(doc.pages[0]
+            .elements
+            .iter()
+            .any(|e| text_of(e).trim() == "审核"));
+
+        // 图在第 1 页应用过、人切到第 2 页再问 Agent：不能把整张图都说成「用户删掉了」
+        let mut state = EngineState::in_memory();
+        let server = record(vec![
+            Step::sse(vec![(
+                "flowchart TD\n  a[开始] --> b[审核]",
+                Duration::ZERO,
+            )]),
+            Step::sse(vec![("flowchart TD\n  x[新]", Duration::ZERO)]),
+        ]);
+        configure(&mut state, &server);
+        crate::commands::doc::handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let id = start(&mut state, AiTask::Diagram);
+        assert!(matches!(settle(&mut state, &id), AiReply::Ready { .. }));
+        assert!(matches!(apply(&mut state, &id), AiReply::Applied { .. }));
+        crate::commands::arrange::handle_page(
+            &mut state,
+            crate::engine::dto::PageRequest {
+                action: crate::engine::dto::PageAction::Add,
+                zoom: 1.0,
+            },
+        )
+        .unwrap();
+        state.editor.as_mut().unwrap().selection.clear();
+        let id = start(&mut state, AiTask::Agent);
+        assert!(matches!(settle(&mut state, &id), AiReply::Ready { .. }));
+        let requests = server.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 2);
+        assert!(
+            !requests[1].contains("deleted these nodes"),
+            "图在别的页上不算删掉：{}",
+            requests[1]
+        );
+    }
+
+    #[test]
     fn the_stream_is_previewed_while_the_model_is_still_writing() {
         let mut state = EngineState::in_memory();
         let server = record(vec![Step::sse(vec![
@@ -2163,6 +2242,30 @@ mod recorded_tests {
         assert!(labels.contains(&"结束".to_string()));
         assert!(!labels.contains(&"审核".to_string()));
         assert!(scene.selection.is_some());
+        // 刚记下的这一版再套用一次：快照是能直接编译的传统写法，原地替换成功、不多出垃圾节点
+        let again = handle_local_ai(
+            &mut state,
+            AiRequest::ApplyVersion {
+                entry: entries[0].clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("套用版本不应报错");
+        let AiReply::Applied { .. } = again else {
+            panic!("套用这一版应成功：{}", kind(&again));
+        };
+        let page = state.editor.as_ref().unwrap().doc.pages[0].clone();
+        let mut texts: Vec<String> = page
+            .elements
+            .iter()
+            .map(|e| text_of(e).trim().to_string())
+            .filter(|text| !text.is_empty())
+            .collect();
+        texts.sort();
+        let mut expected = ["开始", "复核", "归档", "结束"].map(String::from).to_vec();
+        expected.sort();
+        assert_eq!(texts, expected);
+        assert_eq!(history(&mut state).len(), 2, "套用记成最新一条");
 
         // 回复整批解析不过：不落文档、不报错到崩溃，应用返回 response 失败
         let mut state = EngineState::in_memory();
@@ -2209,6 +2312,70 @@ mod recorded_tests {
             "整批失败不动文档"
         );
         assert_eq!(first.len(), 1);
+    }
+
+    #[test]
+    fn a_local_edit_is_refused_before_calling_the_model_when_it_cannot_be_merged_back() {
+        let mut state = EngineState::in_memory();
+        let server = record(Vec::new());
+        configure(&mut state, &server);
+        page_with_diagram(&mut state, "sequenceDiagram\n  Alice->>Bob: 你好\n");
+        {
+            let editor = state.editor.as_mut().unwrap();
+            editor.selection = vec![editor.doc.pages[0].elements[0].base().id.clone()];
+        }
+        let reply = handle_local_ai(
+            &mut state,
+            AiRequest::Start {
+                task: AiTask::EditSelection,
+                prompt: "改一下".into(),
+                attachment: None,
+                size: None,
+                home: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            kind(&reply),
+            "failed:unsupported",
+            "时序图不做局部改图，原因要说清楚"
+        );
+        // 选区里有锁定的元素：同样是发请求之前就拒掉
+        page_with_diagram(&mut state, "flowchart TD\n  a[开始] --> b[审核]\n");
+        {
+            let editor = state.editor.as_mut().unwrap();
+            let page = &mut editor.doc.pages[0];
+            let id = page
+                .elements
+                .iter()
+                .find(|e| text_of(e).trim() == "开始")
+                .unwrap()
+                .base()
+                .id
+                .clone();
+            for element in &mut page.elements {
+                if element.base().id == id {
+                    crate::engine::protection::base_mut(element).locked = true;
+                }
+            }
+            editor.selection = vec![id];
+        }
+        let reply = handle_local_ai(
+            &mut state,
+            AiRequest::Start {
+                task: AiTask::EditSelection,
+                prompt: "改一下".into(),
+                attachment: None,
+                size: None,
+                home: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(kind(&reply), "failed:selection");
+        assert!(
+            server.requests.lock().unwrap().is_empty(),
+            "两种情况都没调模型"
+        );
     }
 
     #[test]

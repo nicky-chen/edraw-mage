@@ -447,6 +447,7 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
         let mut kind = super::history::arrange_history_kind(&req.action);
+        let collapsing = matches!(req.action, ArrangeAction::CollapseGroup { .. });
         let table_group = match &req.action {
             ArrangeAction::Table { group, .. } => Some(group.clone()),
             _ => None,
@@ -632,6 +633,28 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 .elements
                 .iter()
                 .filter(|el| el.base().group_id.as_ref() == Some(&group))
+                .map(|el| el.base().id.clone())
+                .collect();
+        }
+        if collapsing {
+            // 折叠后成员都藏着：选区换成占位代表，别让看不见的成员留在选区里（Delete 会删掉它）
+            let page = active_page(editor)?;
+            let groups: Vec<String> = page
+                .elements
+                .iter()
+                .filter(|el| editor.selection.contains(&el.base().id))
+                .filter_map(|el| el.base().group_id.clone())
+                .collect();
+            editor.selection = page
+                .elements
+                .iter()
+                .filter(|el| {
+                    el.base()
+                        .group_id
+                        .as_ref()
+                        .is_some_and(|group| groups.contains(group))
+                        && crate::engine::groups::is_placeholder(page, el)
+                })
                 .map(|el| el.base().id.clone())
                 .collect();
         }
@@ -1773,6 +1796,10 @@ pub fn handle_scratch_remove(
 /// 把便签里存的图形片段贴进当前页（`x` / `y` 给了就落到那个点），一步粘贴撤销。
 pub fn handle_scratch_put(state: &mut EngineState, req: ScratchPutRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    // 只读查看：贴便签是修改，连应用内剪贴板与选区都不动
+    if state.editor.as_ref().is_some_and(|editor| editor.read_only) {
+        return scene_snapshot(state, zoom);
+    }
     let data = state
         .db
         .get_scratch(&req.id)?
@@ -2111,6 +2138,11 @@ fn handle_page_inner(state: &mut EngineState, req: PageRequest) -> AppResult<Sce
     {
         let editor = editor_of_mut(state)?;
         abandon_gesture(editor);
+        // 只读查看：会改文档的页面操作（含移到其它文件、边框 / 水印的会话式提交）一律不做，
+        // 也不压导航栈、不落库；切页照常
+        if editor.read_only && !matches!(&req.action, PageAction::Switch { .. }) {
+            return scene_snapshot(state, zoom);
+        }
         match req.action {
             PageAction::Transfer {
                 source,
@@ -2512,6 +2544,10 @@ fn commit_page_decoration(
     session: Option<&str>,
     key: &str,
 ) -> AppResult<()> {
+    // 会话式提交不经过 commit_change：只读的中央守卫管不到这里，自己判
+    if editor.read_only {
+        return Ok(());
+    }
     match session {
         Some(session) => {
             crate::commands::edit::abandon_gesture(editor);

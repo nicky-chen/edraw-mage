@@ -24,11 +24,12 @@ pub struct AssetRecord {
 const REFERENCE_HEAD: &str = "\"asset_id\":\"";
 const REFERENCE_TAIL: &str = "\"";
 
-/// 库里任何页面都没引用的资源（按上面的写法找引用）。
+/// 库里任何页面都没引用的资源（按上面的写法找引用）。便签簿里存的片段也引用资源：便签要能一直贴得回来。
 const UNREFERENCED: &str = "NOT EXISTS (
         SELECT 1 FROM pages WHERE instr(pages.content, ?1 || assets.id || ?2) > 0
            OR instr(pages.background_image, ?1 || assets.id || ?2) > 0
-    ) AND NOT EXISTS (SELECT 1 FROM page_edits WHERE instr(element, ?1 || assets.id || ?2) > 0)";
+    ) AND NOT EXISTS (SELECT 1 FROM page_edits WHERE instr(element, ?1 || assets.id || ?2) > 0)
+    AND NOT EXISTS (SELECT 1 FROM scratchpad WHERE instr(scratchpad.data, ?1 || assets.id || ?2) > 0)";
 
 pub(super) fn insert_asset(conn: &Connection, asset: &AssetRecord) -> AppResult<()> {
     conn.execute(

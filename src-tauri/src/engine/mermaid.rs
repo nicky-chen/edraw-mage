@@ -15,7 +15,7 @@ mod relations;
 use super::layered as layout;
 pub use regenerate::{
     apply_selection_edit, attach_source_with_keys, edit_subgraph, regenerate, regenerate_any,
-    selected_source, EditPlan, MermaidMember,
+    selected_source, selection_in_unsupported_diagram, EditPlan, MermaidMember,
 };
 pub use tidy::{header_word, tidy};
 mod sequence;

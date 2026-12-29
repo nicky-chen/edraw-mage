@@ -41,6 +41,7 @@ import {
   pixelSize,
   rasterizePage,
   svgPageSize,
+  parseSvg,
   exportErrorMessage,
   exportSvgFile,
   exportEmfFile,
@@ -465,7 +466,13 @@ export function ExportImageDialog({
   const combined = format === "tiff" || format === "ps";
   const [busy, setBusy] = useState(false);
   const paper = usePaper(gridFor, busy, true, format === "png" || format === "jpg");
-  const [custom, setCustom] = useState<string | null>(null);
+  // 记着的清晰度不在档位里：就是上次的「自定义」，打开时回到那一档
+  const [custom, setCustom] = useState<string | null>(() => {
+    const { scale } = readImageOptions();
+    return scale !== undefined && Number.isFinite(scale) && !(IMAGE_SCALES as readonly number[]).includes(scale)
+      ? String(scale)
+      : null;
+  });
   const validScale = custom === null || (Number(custom) >= 0.25 && Number(custom) <= 8);
   const target: ImageExportOptions = tidy({
     ...(options.scope === "selection" ? {} : paper.options),
@@ -504,8 +511,16 @@ export function ExportImageDialog({
     setProgress(null);
     setError(null);
     try {
-      const svg = await imageSource(target, indices[0], currentPage);
-      const ok = await copySvg(async () => new TextEncoder().encode(svg));
+      // 与「复制 PNG」同一个写法：取图的往返放在剪贴板写入的工厂里，写入本身仍在点击栈内发起
+      const ok = await copySvg(async () => {
+        const svg = await imageSource(target, indices[0], currentPage);
+        // 独立 SVG 的无单位长度会被按 CSS px 读取，贴进别的软件会缩成 3/4
+        const { width, height } = svgPageSize(svg);
+        const root = parseSvg(svg).documentElement;
+        root.setAttribute("width", width + "pt");
+        root.setAttribute("height", height + "pt");
+        return new TextEncoder().encode(new XMLSerializer().serializeToString(root));
+      });
       setBusy(false);
       if (ok) onClose();
       else setError(t("export.copyFailed"));
@@ -617,7 +632,14 @@ export function ExportImageDialog({
                     value={custom}
                     disabled={busy}
                     aria-invalid={!validScale}
-                    onChange={(e) => setCustom(e.currentTarget.value)}
+                    onChange={(e) => {
+                      const value = e.currentTarget.value;
+                      setCustom(value);
+                      // 合法的自定义值同步进清晰度：记的是它，重开对话框才回得到这一档
+                      const number = Number(value);
+                      if (number >= 0.25 && number <= 8)
+                        setOptions((current) => ({ ...current, scale: number }));
+                    }}
                     className="h-7 w-20 rounded-sm border border-border bg-background px-2"
                   />
                 </label>

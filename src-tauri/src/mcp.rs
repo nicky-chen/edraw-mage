@@ -67,8 +67,14 @@ pub fn dispatch_body(state: &mut EngineState, body: &str) -> Option<String> {
     dispatch_value(state, &request).map(|value| value.to_string())
 }
 
-/// 处理一条 JSON-RPC 请求。
+/// 这个服务认的协议版本（只答 JSON，不开 SSE 流）；客户端要一个更新的，就回我们认得的最新那个。
+const SUPPORTED_VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", "2025-06-18"];
+
+/// 处理一条 JSON-RPC 请求。批量的数组不认（按协议回 `Invalid Request`，id 为 null）。
 pub fn dispatch_value(state: &mut EngineState, request: &Value) -> Option<Value> {
+    if !request.is_object() {
+        return Some(error(Value::Null, -32600, "Invalid Request"));
+    }
     let id = request.get("id").cloned();
     let jsonrpc = request.get("jsonrpc").and_then(Value::as_str);
     let method = request.get("method").and_then(Value::as_str);
@@ -88,7 +94,8 @@ pub fn dispatch_value(state: &mut EngineState, request: &Value) -> Option<Value>
             let version = params
                 .get("protocolVersion")
                 .and_then(Value::as_str)
-                .unwrap_or("2024-11-05");
+                .filter(|version| SUPPORTED_VERSIONS.contains(version))
+                .unwrap_or(SUPPORTED_VERSIONS[SUPPORTED_VERSIONS.len() - 1]);
             Some(reply(
                 id,
                 json!({
@@ -410,19 +417,48 @@ async fn not_found() -> impl IntoResponse {
     (StatusCode::NOT_FOUND, "Not Found")
 }
 
-/// 只挂 `POST /mcp`（其余路径一律 404）；`token` 给了就要求请求头带 `Authorization: Bearer <token>`
-/// 或 `X-MCP-Token`。
+/// 只挂 `POST /mcp`（其余路径一律 404；`GET /mcp` 是「本服务不开 SSE 流」的 405）；`token` 给了就要求
+/// 请求头带 `Authorization: Bearer <token>` 或 `X-MCP-Token`。
 pub fn router<F>(dispatch: F, token: Option<String>) -> Router
 where
     F: Fn(&str) -> Option<String> + Send + Sync + 'static,
 {
     Router::new()
-        .route("/mcp", post(handle_mcp))
+        .route(
+            "/mcp",
+            post(handle_mcp).get(|| async { StatusCode::METHOD_NOT_ALLOWED }),
+        )
         .fallback(not_found)
         .with_state(Arc::new(McpRoute {
             dispatch: Arc::new(dispatch),
             token,
         }))
+}
+
+/// 绑定 MCP 端口，最多等两秒：换令牌 / 关了马上又开时，旧监听收到停机信号后要一小会儿才放开端口。
+/// 等的过程中收到了停机信号（`shutdown`）就不再试，返回 `None`。
+pub async fn bind_with_retry(
+    port: u16,
+    shutdown: &mut tokio::sync::oneshot::Receiver<()>,
+) -> Option<tokio::net::TcpListener> {
+    for attempt in 0..20 {
+        tokio::select! {
+            _ = &mut *shutdown => return None,
+            result = tokio::net::TcpListener::bind(("127.0.0.1", port)) => {
+                match result {
+                    Ok(listener) => return Some(listener),
+                    Err(_) if attempt < 19 => {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                    Err(err) => {
+                        eprintln!("端口 {port} 绑不上：{err}");
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// 联调桥 `/mcp` 处理函数（无令牌，与 `/ipc` 同一套共享状态）。
@@ -635,6 +671,104 @@ mod tests {
                 .await;
                 assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
             }
+        });
+    }
+
+    #[test]
+    fn protocol_edge_cases_answer_the_way_json_rpc_expects() {
+        let mut state = state();
+        // 认得的版本原样回；更新 / 乱写的版本回我们认得的最新那个
+        for (asked, answered) in [
+            ("2024-11-05", "2024-11-05"),
+            ("2025-06-18", "2025-06-18"),
+            ("2099-01-01", "2025-06-18"),
+        ] {
+            let init = call(
+                &mut state,
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":asked}}),
+            );
+            assert_eq!(init["result"]["protocolVersion"], answered);
+        }
+        // 不是对象（批量数组等）按协议回 Invalid Request、id 为 null；缺 jsonrpc / 缺 method 同样
+        let batch = dispatch_value(
+            &mut state,
+            &json!([{"jsonrpc":"2.0","id":1,"method":"tools/list"}]),
+        )
+        .unwrap();
+        assert_eq!(batch["error"]["code"], -32600);
+        assert!(batch["id"].is_null());
+        assert_eq!(
+            call(&mut state, json!({"id":1,"method":"tools/list"}))["error"]["code"],
+            -32600
+        );
+        assert_eq!(
+            call(&mut state, json!({"jsonrpc":"2.0","id":1}))["error"]["code"],
+            -32600
+        );
+        // 解析不了
+        let parse_error = dispatch_body(&mut state, "{not json").unwrap();
+        assert!(parse_error.contains("-32700"), "{parse_error}");
+    }
+
+    #[test]
+    fn the_desktop_listener_waits_for_the_old_one_to_release_the_port() {
+        // 端口先被占着，150ms 后放开：带重试的绑定要等得到
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = holder.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(holder);
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (_tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+            let listener = bind_with_retry(port, &mut rx).await;
+            assert!(listener.is_some(), "端口放开后应该绑得上");
+        });
+        // 一直被占着：等满两秒就放弃
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = holder.local_addr().unwrap().port();
+        rt.block_on(async {
+            let (_tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+            let started = std::time::Instant::now();
+            assert!(bind_with_retry(port, &mut rx).await.is_none());
+            assert!(started.elapsed() >= std::time::Duration::from_millis(1900));
+        });
+        drop(holder);
+        // 等的过程中要求停机：立刻停，不再试
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = holder.local_addr().unwrap().port();
+        rt.block_on(async {
+            let (tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+            tx.send(()).unwrap();
+            let started = std::time::Instant::now();
+            assert!(bind_with_retry(port, &mut rx).await.is_none());
+            assert!(started.elapsed() < std::time::Duration::from_millis(500));
+        });
+    }
+
+    #[test]
+    fn get_on_mcp_is_method_not_allowed() {
+        let shared = Arc::new(Mutex::new(state()));
+        let app = router(
+            move |raw| {
+                let mut guard = shared.lock().unwrap();
+                dispatch_body(&mut guard, raw)
+            },
+            None,
+        );
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let (status, _) = http(&app, "GET", "/mcp", None, json!({})).await;
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+            let (status, _) = http(&app, "PUT", "/mcp", None, json!({})).await;
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
         });
     }
 }

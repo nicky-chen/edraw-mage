@@ -16,7 +16,6 @@ use super::geom::hit::{
     closest_point_on_segment, distance_to_segment, point_in_polygon, segment_intersection,
 };
 use super::geom::{self, Bounds, Point};
-use super::layers;
 use super::model::{Element, Fill, Page, ShapeElement, ShapeKind};
 use super::render;
 use super::routing;
@@ -133,7 +132,7 @@ fn wall_segments(page: &Page) -> Option<Vec<(Point, Point)>> {
         segments.len() <= MAX_WALLS
     };
     for element in &page.elements {
-        if layers::is_hidden(page, element) {
+        if !super::groups::visible(page, element) {
             continue;
         }
         match element {

@@ -10,6 +10,7 @@ use super::geom::hit::{
     distance_to_polyline, distance_to_segment, point_in_polygon, segments_intersect,
 };
 use super::geom::{self, Bounds, Point};
+use super::groups;
 use super::layers;
 use super::model::{Element, Page};
 use super::protection::ProtectionAspect;
@@ -35,7 +36,7 @@ pub fn hits(page: &Page, path: &[Point]) -> Vec<String> {
     let mut ids = Vec::new();
     for element in &page.elements {
         let base = element.base();
-        if layers::is_hidden(page, element)
+        if !groups::visible(page, element)
             || layers::is_locked(page, element)
             || base.protects(ProtectionAspect::Delete)
         {
@@ -50,7 +51,12 @@ pub fn hits(page: &Page, path: &[Point]) -> Vec<String> {
             }
             _ => Some(geom::element_bounds(base)),
         };
-        if bounds.is_none_or(|bounds| !bounds_touch(&stroke, &bounds, ERASER_TOLERANCE)) {
+        // 预筛的容差要跟命中一致：粗线离中心线远一点也算碰到
+        let slack = match element {
+            Element::Connector(connector) => ERASER_TOLERANCE + connector.style.width / 2.0,
+            _ => ERASER_TOLERANCE,
+        };
+        if bounds.is_none_or(|bounds| !bounds_touch(&stroke, &bounds, slack)) {
             continue;
         }
         let hit = match element {

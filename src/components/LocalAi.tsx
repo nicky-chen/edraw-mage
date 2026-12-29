@@ -456,6 +456,11 @@ export function AiWorkspace({
         mermaidParse({ code: before.code }),
         mermaidParse({ code: after.code }),
       ]);
+      // 有一版画不出来（解析全错、一个字都画不出）：给错误提示，别一直转「正在生成预览」
+      if (!old.preview || !next.preview) {
+        setCompare({ index, error: "response" });
+        return;
+      }
       setCompare({
         index,
         before: old.preview ?? undefined,

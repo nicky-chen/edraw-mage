@@ -814,3 +814,183 @@ fn page_steps_are_cleaned_recorded_in_history_and_ride_page_previews() {
         Some(base) if base.id == b
     ));
 }
+
+#[test]
+fn spring_move_on_a_big_page_keeps_pushed_shapes_in_the_same_undo_step() {
+    let mut state = doc();
+    let a = rect(&mut state, 10.0, 10.0, 40.0, 40.0);
+    let b = rect(&mut state, 60.0, 10.0, 40.0, 40.0);
+    // 页面超过 200 个元素、没有连接线 / 组 / 图层：移动手势本该走「只记被拖元素」的大图快路径
+    for index in 0..205 {
+        let column = index % 10;
+        let row = index / 10;
+        rect(
+            &mut state,
+            500.0 + column as f64 * 60.0,
+            500.0 + row as f64 * 60.0,
+            40.0,
+            40.0,
+        );
+    }
+    select(&mut state, &[&a]);
+    let point = |x: f64| GesturePoint {
+        x,
+        y: 30.0,
+        zoom: 1.0,
+        shift: false,
+        alt: None,
+        snap: Some(false),
+        hide_ruler_guides: None,
+    };
+    handle_gesture_begin(
+        &mut state,
+        GestureBeginRequest {
+            kind: GestureKind::Move { target: None },
+            x: 30.0,
+            y: 30.0,
+            zoom: 1.0,
+            copy: None,
+            recognize: None,
+            spring: Some(true),
+        },
+    )
+    .unwrap();
+    let x_of = |scene: &crate::engine::dto::SceneDto, id: &str| {
+        scene.items.iter().find(|item| item.id == id).unwrap().x
+    };
+    let scene = handle_gesture_update(&mut state, point(50.0)).unwrap();
+    assert_eq!(x_of(&scene, &a), 30.0);
+    assert_eq!(x_of(&scene, &b), 70.0, "被推的元素这一帧就要在场景里");
+    let scene = handle_gesture_end(&mut state, point(50.0)).unwrap();
+    assert_eq!(x_of(&scene, &b), 70.0);
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).unwrap();
+    assert_eq!(x_of(&undone, &a), 10.0);
+    assert_eq!(x_of(&undone, &b), 60.0, "撤销一步把被推的也还原");
+}
+
+#[test]
+fn spring_move_leaves_connectors_and_group_members_alone() {
+    use crate::engine::model::{ConnectorElement, ConnectorKind, ElementBase, Endpoint, LineStyle};
+    let mut state = doc();
+    let a = rect(&mut state, 10.0, 10.0, 40.0, 40.0);
+    let member = rect(&mut state, 60.0, 10.0, 40.0, 40.0);
+    let other = rect(&mut state, 140.0, 10.0, 40.0, 40.0);
+    select(&mut state, &[&member, &other]);
+    arrange(&mut state, ArrangeAction::Group);
+    // 一条从选区新框里穿过去的自由连线
+    let wire = Element::Connector(ConnectorElement {
+        base: ElementBase::new(0.0, 0.0, 0.0, 0.0),
+        connector: ConnectorKind::Straight,
+        start: Endpoint::Free {
+            point: crate::engine::geom::Point::new(0.0, 30.0),
+        },
+        end: Endpoint::Free {
+            point: crate::engine::geom::Point::new(90.0, 30.0),
+        },
+        waypoints: Vec::new(),
+        style: LineStyle::default(),
+        text: None,
+        avoid: true,
+        added: None,
+        lane_divider: None,
+        topic_relation: None,
+        detached_dirs: None,
+        parallel: None,
+        flow_animation: None,
+        samples: Vec::new(),
+    });
+    let wire_id = wire.base().id.clone();
+    state.editor.as_mut().unwrap().doc.pages[0]
+        .elements
+        .push(wire);
+    select(&mut state, &[&a]);
+    handle_gesture_begin(
+        &mut state,
+        GestureBeginRequest {
+            kind: GestureKind::Move { target: None },
+            x: 30.0,
+            y: 30.0,
+            zoom: 1.0,
+            copy: None,
+            recognize: None,
+            spring: Some(true),
+        },
+    )
+    .unwrap();
+    let scene = handle_gesture_update(
+        &mut state,
+        GesturePoint {
+            x: 50.0,
+            y: 30.0,
+            zoom: 1.0,
+            shift: false,
+            alt: None,
+            snap: Some(false),
+            hide_ruler_guides: None,
+        },
+    )
+    .unwrap();
+    let x_of = |id: &str| scene.items.iter().find(|item| item.id == id).unwrap().x;
+    assert_eq!(x_of(&a), 30.0);
+    assert_eq!(x_of(&member), 60.0, "组里的成员不推");
+    let Element::Connector(still) = page(&state)
+        .elements
+        .iter()
+        .find(|e| e.base().id == wire_id)
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        still.start,
+        Endpoint::Free {
+            point: crate::engine::geom::Point::new(0.0, 30.0)
+        },
+        "连线不推"
+    );
+}
+
+#[test]
+fn collapsing_selects_the_placeholder_and_inserts_while_drilling_join_the_group() {
+    let mut state = doc();
+    let a = rect(&mut state, 40.0, 40.0, 60.0, 40.0);
+    let b = rect(&mut state, 140.0, 40.0, 60.0, 40.0);
+    select(&mut state, &[&a, &b]);
+    arrange(&mut state, ArrangeAction::Group);
+    let group = group_id(&state, &a);
+    // 二次点击进组、只选了一个成员再折叠：选区换成占位代表，看不见的成员不留在选区里
+    select(&mut state, &[&a]);
+    let scene = arrange(
+        &mut state,
+        ArrangeAction::CollapseGroup {
+            group: Some(group.clone()),
+        },
+    );
+    let placeholder = scene.items[0].id.clone();
+    assert_eq!(
+        state.editor.as_ref().unwrap().selection,
+        vec![placeholder.clone()]
+    );
+    // 钻取这个组时画出来的图形归进组里：钻取视图里看得见
+    arrange(
+        &mut state,
+        ArrangeAction::ExpandGroup {
+            group: Some(group.clone()),
+        },
+    );
+    handle_view_drill(
+        &mut state,
+        ViewDrillRequest {
+            group: Some(group.clone()),
+            zoom: 1.0,
+        },
+    )
+    .unwrap();
+    let c = rect(&mut state, 240.0, 40.0, 60.0, 40.0);
+    assert_eq!(group_id(&state, &c), group);
+    let scene = super::scene_snapshot(&state, 1.0).unwrap();
+    assert!(
+        scene.items.iter().any(|item| item.id == c),
+        "钻取视图里看得见新画的"
+    );
+}

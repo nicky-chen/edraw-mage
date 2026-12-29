@@ -798,8 +798,11 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                     let copy_page = copy.then(|| page.clone());
                     if let [original] = originals.as_slice() {
                         let index = editor.graph.borrow().get(&original.base().id).map(|e| e.0);
+                        // 推挤开着时被推的元素也在这一笔里改：单元素快路径只记被拖的那一个，
+                        // 撤销 / 取消都还不原被推的，所以走整页快照
                         if let Some(index) = index.filter(|_| {
                             !copy
+                                && !spring
                                 && containers.is_none()
                                 && editor.gesture.is_none()
                                 && editor.graph.borrow().independent(page)
@@ -1173,9 +1176,14 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                                 && !e.base().locked
                         })
                         .map(|e| match e {
-                            Element::Image(image) => {
-                                (image.base.clone(), image.crop.unwrap_or(CropRect::FULL))
-                            }
+                            Element::Image(image) => (
+                                image.base.clone(),
+                                // 屏幕上画的是收口后的裁剪区：起手也从它出发
+                                image
+                                    .crop
+                                    .and_then(CropRect::sanitized)
+                                    .unwrap_or(CropRect::FULL),
+                            ),
                             _ => unreachable!("上面筛过是图片"),
                         })
                 };
@@ -1188,7 +1196,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                             begin_history_gesture(editor)?;
                             editor.crop_session = Some(element.clone());
                         }
-                        let local = crate::engine::geom::to_local(&base, point);
+                        let local = crop_local(&base, point);
                         let anchor = Point::new(
                             if base.width > 0.0 {
                                 local.x / base.width
@@ -1333,7 +1341,11 @@ pub fn handle_scene_interaction(
         InteractionAction::Undo(ref r) | InteractionAction::Redo(ref r) => {
             let redo = matches!(&req.action, InteractionAction::Redo(_));
             let page = active_page(editor)?;
-            if editor.gesture.is_some() || !editor.graph.borrow().independent(page) {
+            // 只读查看：增量通道的撤销 / 重做不经过 handle_undo 的守卫，这里自己拦
+            if editor.read_only
+                || editor.gesture.is_some()
+                || !editor.graph.borrow().independent(page)
+            {
                 return Ok(None);
             }
             let Some(index) = editor.history.single_translation(page, redo) else {
@@ -3083,7 +3095,7 @@ fn apply_gesture_geometry(
             else {
                 return;
             };
-            let local = crate::engine::geom::to_local(&image.base, point);
+            let local = crop_local(&image.base, point);
             let delta = Point::new(
                 if image.base.width > 0.0 {
                     local.x / image.base.width - anchor.x
@@ -3107,6 +3119,24 @@ fn apply_gesture_geometry(
             editor.dirty = true;
         }
     }
+}
+
+/// 指针在图片框里的位置，按镜像后的坐标算：裁剪覆盖层与八个手柄画在镜像过的组里，
+/// 位移要和手柄在同一个框里比，否则翻转过的图片上手柄往反方向跑。
+fn crop_local(base: &crate::engine::model::ElementBase, point: Point) -> Point {
+    let local = crate::engine::geom::to_local(base, point);
+    Point::new(
+        if base.flip_h {
+            base.width - local.x
+        } else {
+            local.x
+        },
+        if base.flip_v {
+            base.height - local.y
+        } else {
+            local.y
+        },
+    )
 }
 
 /// 当前页的可变引用（手势帧里按 id 改元素用）。

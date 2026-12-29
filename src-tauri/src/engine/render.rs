@@ -2126,7 +2126,7 @@ impl RouteIndex {
         let mut boxes = Vec::new();
         for (i, e) in page.elements.iter().enumerate() {
             ids.entry(e.base().id.clone()).or_insert(i);
-            if !matches!(e, Element::Connector(_)) && !layers::is_hidden(page, e) {
+            if !matches!(e, Element::Connector(_)) && groups::visible(page, e) {
                 if let Some(b) = Bounds::from_points(super::geom::element_corners(e.base())) {
                     boxes.push((i, b));
                 }
@@ -2196,7 +2196,7 @@ fn shape_blocks(page: &Page, index: Option<&RouteIndex>, area: Bounds) -> bool {
             .any(|b| b.intersects(area)),
         None => page.elements.iter().any(|element| {
             !matches!(element, Element::Connector(_))
-                && !layers::is_hidden(page, element)
+                && groups::visible(page, element)
                 && Bounds::from_points(super::geom::element_corners(element.base()))
                     .is_some_and(|bounds| bounds.intersects(area))
         }),
@@ -2331,7 +2331,7 @@ fn routing_obstacles(page: &Page, connector: &ConnectorElement) -> Vec<Bounds> {
     };
     page.elements
         .iter()
-        .filter(|element| !layers::is_hidden(page, element))
+        .filter(|element| groups::visible(page, element))
         .filter_map(|element| {
             match element {
                 Element::Shape(_) | Element::Text(_) | Element::Image(_) => {}
@@ -2354,7 +2354,7 @@ fn endpoint_box(page: &Page, elements: &[Element], endpoint: &Endpoint) -> Optio
     let element = elements
         .iter()
         .find(|element| element.base().id == *element_id)?;
-    if layers::is_hidden(page, element) {
+    if !groups::visible(page, element) {
         return None;
     }
     match element {
@@ -3111,7 +3111,7 @@ pub fn selection_svg(
     if targets.is_empty() || targets.len() != ids.len() {
         return None;
     }
-    let visible = page.elements.iter().filter(|e| !layers::is_hidden(page, e));
+    let visible = page.elements.iter().filter(|e| groups::visible(page, e));
     let mut items = Vec::with_capacity(ids.len());
     let mut extent: Option<Bounds> = None;
     for (item, element) in render_page(page, measurer, env).into_iter().zip(visible) {
@@ -3152,7 +3152,7 @@ pub fn item_thumbnail(
     let element = page
         .elements
         .iter()
-        .find(|e| e.base().id == id && !layers::is_hidden(page, e))?;
+        .find(|e| e.base().id == id && groups::visible(page, e))?;
     let item = render_element(
         page,
         element,

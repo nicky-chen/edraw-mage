@@ -1911,6 +1911,8 @@ export function CanvasStage({
   }, []);
   /** 橡皮擦松开：先按整条路径查命中的元素，选中它们再删除（选区不是撤销步，删除是一步）。 */
   const finishErase = async (path: Point[]) => {
+    // 只读查看：连选区都不动（与「删除」在只读下连选择集也不动一致），别擦出一堆选中的元素
+    if (scene?.read_only) return;
     let hits: string[] = [];
     try {
       hits = await eraserHits({ path });

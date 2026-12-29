@@ -63,4 +63,17 @@ describe("超大页面的分带", () => {
       { file: "3.png", x: 0, y: 32768, width: 2000, height: 7232 },
     ]);
   });
+
+  it("原视框不从 (0,0) 起（裁到可见图元、分页里的某张纸）时，每块的位置加上视框起点", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="20000pt" height="1000pt" viewBox="100 50 20000 1000"><rect/></svg>`;
+    const plan = tilePlan(svgPageSize(svg), 1);
+    const out = tileSvg(svg, plan, plan.tiles[1]);
+    const root = new DOMParser().parseFromString(out, "image/svg+xml").documentElement;
+    expect(root.getAttribute("viewBox")).toBe("16484 50 3616 1000");
+  });
+
+  it("tiles.json 的文件名跟着扩展名走", () => {
+    const page = { width: 1000, height: 20000 };
+    expect(JSON.parse(tileManifest(page, tilePlan(page, 2), "jpg")).tiles[1].file).toBe("2.jpg");
+  });
 });
