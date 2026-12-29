@@ -166,6 +166,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "qrcode_encode",
     "element_link_set",
     "element_note_set",
+    "element_tooltip_set",
     "element_attachments_set",
     "shape_data_set",
     "doc_comments",

@@ -26,7 +26,7 @@ use crate::store::{EngineState, SharedState};
 /// 图片按 96 DPI 换算成页面单位（1 px = 0.75 pt）：一张 800×600 的截图画出来是 600×450 pt。
 const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
 /// 没给可视区时图片显示尺寸的上限（pt）：再大的图等比缩到这个尺寸以内。
-const MAX_IMAGE_SIDE: f64 = 480.0;
+pub(super) const MAX_IMAGE_SIDE: f64 = 480.0;
 /// 图片塞进可视区时四周至少留出的边距（pt）。
 const FIT_MARGIN: f64 = 16.0;
 /// `image_insert` 入参：把一张图片插到当前页。
@@ -183,8 +183,8 @@ fn size_limit(within: Option<&Bounds>) -> (f64, f64) {
 }
 
 /// 图片画多大：像素尺寸按 96 DPI 换算成页面单位；任何一边超过上限就等比缩小到刚好装下
-/// （只缩不放——小图标不会被放大）。最小 1pt。
-fn display_size(pixels: PixelSize, limit: (f64, f64)) -> (f64, f64) {
+/// （只缩不放——小图标不会被放大）。最小 1pt。富文本粘贴也按它限制每张图。
+pub(super) fn display_size(pixels: PixelSize, limit: (f64, f64)) -> (f64, f64) {
     let width = pixels.width as f64 / PIXELS_PER_POINT;
     let height = pixels.height as f64 / PIXELS_PER_POINT;
     let scale = (limit.0 / width).min(limit.1 / height).min(1.0);
@@ -1831,6 +1831,7 @@ mod tests {
             assert!(handle_clipboard_import(
                 &mut state,
                 ClipboardImportRequest {
+                    rich: None,
                     target: target.clone(),
                     json: None,
                     text: Some("late".into()),
@@ -1862,6 +1863,7 @@ mod tests {
         assert!(handle_clipboard_import(
             &mut state,
             ClipboardImportRequest {
+                rich: None,
                 target: None,
                 json: Some(snapshot.replace(&asset, "missing")),
                 text: None,

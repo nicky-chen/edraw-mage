@@ -415,6 +415,7 @@ const ALL_KINDS = {
   "page.auto_expand": true,
   "page.fit": true,
   shape_data: true,
+  tooltip: true,
 } as const satisfies Record<HistoryKind, true>;
 
 describe("撤销 / 重做分体按钮 · 设计契约", () => {

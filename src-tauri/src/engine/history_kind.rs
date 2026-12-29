@@ -126,6 +126,8 @@ history_kinds! {
     PageAutoExpand => "page.auto_expand",
     /// 页面适应到绘图（页面尺寸与内容位置一起动）。
     PageFit => "page.fit",
+    // 设置 / 清除悬停提示（与注释同形，内容上分不出来，由命令给）。
+    Tooltip => "tooltip",
 }
 
 impl HistoryKind {

@@ -133,6 +133,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::qrcode::qrcode_encode,
         commands::element_meta::element_link_set,
         commands::element_meta::element_note_set,
+        commands::element_meta::element_tooltip_set,
         commands::attachments::element_attachments_set,
         commands::shape_data::shape_data_set,
         commands::comments::doc_comments,
@@ -729,6 +730,10 @@ mod tests {
                 json!({ "req": { "id": "", "note": "冒烟注释", "zoom": 1.0 } }),
             ),
             (
+                "element_tooltip_set",
+                json!({ "req": { "id": "", "tooltip": "冒烟提示", "zoom": 1.0 } }),
+            ),
+            (
                 "shape_data_set",
                 json!({"req":{"id":"","fields":[{"name":"site","kind":"text","value":"A","prompt":"","choices":[],"format":"decimal","decimals":0,"unit":"","grouping":false}],"zoom":1.0}}),
             ),
@@ -919,6 +924,7 @@ mod tests {
                 *name,
                 "element_link_set"
                     | "element_note_set"
+                    | "element_tooltip_set"
                     | "element_attachments_set"
                     | "shape_data_set"
             ) {
@@ -977,6 +983,7 @@ mod tests {
                 *name,
                 "element_link_set"
                     | "element_note_set"
+                    | "element_tooltip_set"
                     | "element_attachments_set"
                     | "shape_data_set"
             ) {
@@ -991,6 +998,9 @@ mod tests {
                 }
                 if *name == "element_note_set" {
                     assert_eq!(first["note"], "冒烟注释");
+                }
+                if *name == "element_tooltip_set" {
+                    assert_eq!(first["tooltip"], "冒烟提示");
                 }
             }
             if *name == "doc_new" {

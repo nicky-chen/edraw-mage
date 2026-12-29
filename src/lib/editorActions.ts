@@ -466,6 +466,10 @@ export interface EditorActions {
   setKeepOriginals: (keep: boolean) => void;
   chooseBackgroundImage: () => void;
   chooseFillImage: (fill: Fill) => void;
+  /** 打开「悬停提示」对话框（作用于最后选中的元素）。 */
+  openTooltipDialog: () => void;
+  /** 打开「CSV 转成图」对话框。 */
+  openCsvDiagram: () => void;
 }
 
 const noop = () => undefined;
@@ -628,6 +632,8 @@ const EMPTY_ACTIONS: EditorActions = {
   setKeepOriginals: noop,
   chooseBackgroundImage: noop,
   chooseFillImage: noop,
+  openTooltipDialog: noop,
+  openCsvDiagram: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

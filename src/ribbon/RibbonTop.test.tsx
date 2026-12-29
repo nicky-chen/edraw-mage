@@ -397,7 +397,8 @@ describe("功能区顶部 · 右上入口与快捷栏", () => {
       fireEvent.click(screen.getByRole("button", { name: "自定义快捷键" }));
       const dialog = within(await screen.findByRole("dialog", { name: "自定义快捷键" }));
       const rows = () => dialog.getAllByRole("button", { pressed: false });
-      expect(rows()).toHaveLength(141);
+      // 命令表里的全部入口（含「悬停提示」与「CSV 转成图」）
+      expect(rows()).toHaveLength(143);
       const search = dialog.getByRole("searchbox");
       const filter = (value: string) => fireEvent.change(search, { target: { value } });
       filter("EMF");
@@ -837,16 +838,22 @@ describe("功能区顶部 · 命令搜索", () => {
     expect(actions.pageStats).toHaveBeenCalledTimes(1);
   });
 
-  it("搜索超链接、附件和注释时要求选区，模板打开左栏", async () => {
+  it("搜索超链接、附件、注释和悬停提示：没有选区时灰显并说明原因，有选区才能执行；模板打开左栏", async () => {
     const empty = renderRibbon();
-    for (const key of ["hyperlink","attachment","annotation"]) {
+    for (const key of ["hyperlink","attachment","annotation","tooltip"]) {
       fireEvent.change(search(), {target:{value:i18n.t("ribbon." + key)}});
       await screen.findByRole("listbox");
+      // 用不了的命令不藏：排在后面灰显（不是可选项）、带原因，回车也不执行
+      const row = document.querySelector(`[data-search-blocked="insert.${key}"]`);
+      expect(row).not.toBeNull();
+      expect(row).toHaveAttribute("aria-disabled", "true");
+      expect(row).toHaveTextContent(i18n.t("qat.reasons.needSelection"));
       expect(document.querySelector(`[id$="-insert.${key}"]`)).toBeNull();
     }
+    expect(within(screen.getByRole("listbox")).queryByText("没有匹配的功能")).toBeNull();
     empty.unmount();
     const { actions } = renderRibbon({scene:testScene({selection:{ids:["e1"]}})});
-    for (const key of ["hyperlink","attachment","annotation","template"]) {
+    for (const key of ["hyperlink","attachment","annotation","tooltip","template"]) {
       fireEvent.change(search(), {target:{value:i18n.t("ribbon." + key)}});
       await screen.findByRole("listbox");
       fireEvent.click(document.querySelector(`[id$="-insert.${key}"]`)!);
@@ -854,7 +861,39 @@ describe("功能区顶部 · 命令搜索", () => {
     expect(actions.openLinkDialog).toHaveBeenCalledOnce();
     expect(actions.openAttachments).toHaveBeenCalledOnce();
     expect(actions.openNoteDialog).toHaveBeenCalledOnce();
+    expect(actions.openTooltipDialog).toHaveBeenCalledOnce();
     expect(actions.openMaterials).toHaveBeenCalledWith("template");
+  });
+
+  it("用不了的命令排在可用项之后并带原因，回车落在可用项上；两样都没有才提示没匹配", async () => {
+    // 空选区、没有上一视图：注释与「上一视图」用不了，其它视图命令照常
+    renderRibbon({ scene: testScene({ selection: null }) });
+    fireEvent.change(search(), { target: { value: "视图" } });
+    const list = await screen.findByRole("listbox");
+    const options = within(list).getAllByRole("option");
+    const blocked = list.querySelectorAll("[data-search-blocked]");
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(list.querySelector('[data-search-blocked="view.previous"]')).toHaveTextContent(
+      i18n.t("qat.reasons.noPreviousView"));
+    expect(list.querySelector('[data-search-blocked="view.fitSelection"]')).toHaveTextContent(
+      i18n.t("qat.reasons.needSelection"));
+    // 灰显行排在最后一个可用项之后
+    expect(Array.from(blocked).every((row) =>
+      (row.compareDocumentPosition(options.at(-1)!) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)).toBe(true);
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(search()).toHaveValue("");
+    // 只有用不了的命令：不算「没匹配」，回车不执行
+    fireEvent.change(search(), { target: { value: i18n.t("ribbon.annotation") } });
+    const only = await screen.findByRole("listbox");
+    expect(within(only).queryAllByRole("option")).toHaveLength(0);
+    expect(within(only).queryByText("没有匹配的功能")).toBeNull();
+    expect(only.querySelector('[data-search-blocked="insert.annotation"]')).toHaveTextContent(
+      i18n.t("qat.reasons.needSelection"));
+    fireEvent.keyDown(search(), { key: "Enter" });
+    expect(search()).toHaveValue(i18n.t("ribbon.annotation"));
+    // 真的什么都没有才提示
+    fireEvent.change(search(), { target: { value: "根本不存在的功能" } });
+    expect(within(await screen.findByRole("listbox")).getByText("没有匹配的功能")).toBeInTheDocument();
   });
 
   it("输入即筛：输入「主题」出结果，含 设计 / 主题；回车执行并切到它所在的选项卡", async () => {

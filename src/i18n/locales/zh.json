@@ -132,6 +132,15 @@
       "publish": "发布",
       "closeDocument": "关闭文档",
       "options": "选项"
+    },
+    "reasons": {
+      "needSelection": "先选中图形",
+      "needPageItems": "页面上还没有图形",
+      "needText": "选中的里面要有文字",
+      "noPreviousView": "还没有上一个视图",
+      "clipboardEmpty": "剪贴板里没有可粘贴的内容",
+      "needProject": "打开工程后可用",
+      "unavailable": "当前状态下不可用"
     }
   },
   "tabs": {
@@ -687,7 +696,9 @@
     "hideQuickTools": "隐藏美化与 AI 浮栏",
     "openAssistant": "打开图示助手（双击空格恢复上次任务）",
     "moreView": "更多视图选项",
-    "previewError": "部分页面预览无法加载"
+    "previewError": "部分页面预览无法加载",
+    "csvDiagram": "CSV 转成图",
+    "tooltip": "悬停提示…"
   },
   "branchPattern": {
     "brace": "括号结构",
@@ -720,7 +731,6 @@
     "grouped": "分组浏览",
     "backToPacks": "返回贴纸套组",
     "stickerSearch": "搜索想要的贴纸",
-
     "animals": "动物",
     "cartoon": "动漫",
     "cars": "车",
@@ -826,7 +836,6 @@
     "manageRight": "管理右侧面板",
     "restore": "恢复默认",
     "keepPanel": "请至少保留一个可展开的面板。",
-
     "outline": "大纲",
     "collapse": "收起侧栏",
     "expand": "展开侧栏",
@@ -1885,7 +1894,8 @@
       "fields": "设置页码和日期",
       "guide": "编辑参考线"
     },
-    "shape_data": "设置形状数据"
+    "shape_data": "设置形状数据",
+    "tooltip": "悬停提示"
   },
   "image": {
     "downloadOriginal": "下载原图",
@@ -3409,7 +3419,7 @@
       "org": "选中职位卡后插入上级、同事、下属或助理。打开选择菜单可选整个分支、同层级或同一上级的同事。",
       "network": "选中设备添加相连节点。用连接点工具在轮廓上添加端口，按住 Alt 点击自定义端口可删除。",
       "architecture": "用容器划分模块，将服务和数据库放在各层。选中模块预览分层布局，或在图层中分别控制可见性。",
-      "common": "从左侧拖入图形，双击填写内容。选中后可再制，按住 Shift 拖动保持水平或垂直。",
+      "common": "从左侧拖入图形，双击或直接打字填写内容。选中后可再制，按住 Shift 拖动保持水平或垂直。",
       "timeline": "选中日期、事件或标记，再点编辑时间线定位到对应行。图标和照片各有更换入口，换序时随事件移动。",
       "gantt": "选中任务条设置进度、优先级或里程碑。打开任务日期，可将时间轴扩展至 24 个月，再调整起止日期和工期。工期包含首尾两天。",
       "layout": "选择布局方向并调整间距。确认预览后应用，撤销可返回原来的位置。",
@@ -3862,5 +3872,41 @@
     "emptyUsed": "本页可复用的图形会显示在这里。",
     "allResults": "在全部图库中查找",
     "ports": "{{count}} 个连接点"
+  },
+  "tooltip": {
+    "title": "悬停提示",
+    "content": "悬停提示内容",
+    "placeholder": "指针停在图形上时显示的文字…",
+    "hint": "留空后确定即删除提示；图形带属性、没设提示时卡片改列属性。",
+    "tooLong": "悬停提示最多 {{max}} 个字符",
+    "menuLabel": "悬停提示…"
+  },
+  "hoverCard": {
+    "properties": "属性"
+  },
+  "undoHint": {
+    "message": "已{{action}} {{count}} 个元素"
+  },
+  "csvDiagram": {
+    "title": "CSV 转成图",
+    "sample": "编号,名称,父节点\n1,发布计划,\n2,需求,1\n3,开发,1\n4,测试,1\n5,上线,1\n",
+    "input": "CSV 文本",
+    "placeholder": "把 CSV 粘到这里，或选一个文件",
+    "chooseFile": "选择文件…",
+    "rows": "{{rows}} 行 × {{cols}} 列",
+    "notTable": "这不像一张表格：至少要两行两列",
+    "kind": "图型",
+    "header": "第一行是表头",
+    "id": "编号列",
+    "name": "名称列",
+    "parent": "父节点列",
+    "from": "起点列",
+    "to": "终点列",
+    "column": "第 {{n}} 列",
+    "hint": "流程图按「起点 → 终点」连线；思维导图按「父节点」搭树。插入的是 Mermaid 图，之后照旧能按文字更新。",
+    "preview": "预览",
+    "waiting": "选好列就有预览。",
+    "failed": "排版失败：联调桥没起或引擎正忙。",
+    "insert": "插入"
   }
 }

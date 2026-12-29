@@ -395,7 +395,15 @@ pub struct ElementBase {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mermaid: Option<Box<super::mermaid::MermaidMember>>,
+    /// 悬停提示（指针停在元素上片刻后弹出的卡片，最多 500 字符）；没设时卡片退回显示属性
+    /// 「名 = 值」。旧文档没有这个字段时没有提示；没设时不写出去（TS 契约里是 `tooltip?: string`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tooltip: Option<String>,
 }
+
+/// 悬停提示的长度上限（按字符计）。
+pub const MAX_TOOLTIP_LENGTH: usize = 500;
 
 /// 注释保留纯文本给角标。编辑器恢复时按受限格式解释排版片段，图片按下标取资源。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -474,6 +482,7 @@ impl ElementBase {
             timeline: None,
             container_id: None,
             mermaid: None,
+            tooltip: None,
         }
     }
 }
@@ -2916,5 +2925,38 @@ mod tests {
         assert!(json["base"].get("link").is_none(), "{json}");
         // 空注释不是「没设」：命令层负责把空白注释写成 None，模型本身原样保存
         assert_eq!(json["base"]["note"], "");
+    }
+
+    #[test]
+    fn old_json_without_tooltip_loads_with_none_and_none_is_not_written() {
+        let element = Element::Shape(ShapeElement::new(
+            0.0,
+            0.0,
+            100.0,
+            50.0,
+            ShapeKind::Rectangle,
+        ));
+        let json = serde_json::to_value(&element).expect("serialize");
+        assert!(json["base"].get("tooltip").is_none(), "{json}");
+        // 字段出现之前存下的文档：base 里没有它
+        let mut old = json.clone();
+        old["base"]
+            .as_object_mut()
+            .expect("base 是对象")
+            .remove("tooltip");
+        let back: Element = serde_json::from_value(old).expect("旧文档读得回来");
+        assert_eq!(back.base().tooltip, None);
+        // 设上去原样往返；清掉之后又不再写这个字段
+        let mut tipped = element.clone();
+        crate::engine::protection::base_mut(&mut tipped)
+            .tooltip
+            .replace("这是服务器".to_string());
+        let json = serde_json::to_value(&tipped).expect("serialize");
+        assert_eq!(json["base"]["tooltip"], "这是服务器");
+        let mut back: Element = serde_json::from_value(json).expect("deserialize");
+        assert_eq!(back, tipped);
+        crate::engine::protection::base_mut(&mut back).tooltip = None;
+        let json = serde_json::to_value(&back).expect("serialize");
+        assert!(json["base"].get("tooltip").is_none(), "{json}");
     }
 }

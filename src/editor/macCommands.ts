@@ -149,6 +149,7 @@ export function macCommands(a: EditorActions, t: TFunction, extras: MacExtras) {
     command("ribbon.vectorText", reveal(a.openVectorText)),
     null,
     command("ribbon.annotation", a.openNoteDialog, selected),
+    command("ribbon.tooltip", a.openTooltipDialog, selected),
     command("ribbon.hyperlink", a.openLinkDialog, selected),
     command("ribbon.attachment", () => a.openAttachments(), selected),
     null,

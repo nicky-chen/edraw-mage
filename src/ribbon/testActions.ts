@@ -339,6 +339,8 @@ const ACTION_NAMES: Record<string, true> = {
   openLink: true,
   openLinkDialog: true,
   openNoteDialog: true,
+  openTooltipDialog: true,
+  openCsvDiagram: true,
   openLayout:true,
   insertTemplate:true,
   openMaterials:true,

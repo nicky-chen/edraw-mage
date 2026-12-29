@@ -132,6 +132,15 @@
       "publish": "發佈",
       "closeDocument": "關閉文件",
       "options": "選項"
+    },
+    "reasons": {
+      "needSelection": "先選中圖形",
+      "needPageItems": "頁面上還沒有圖形",
+      "needText": "選中的裡面要有文字",
+      "noPreviousView": "還沒有上一個檢視",
+      "clipboardEmpty": "剪貼簿裡沒有可貼上的內容",
+      "needProject": "開啟專案後可用",
+      "unavailable": "目前狀態下不可用"
     }
   },
   "tabs": {
@@ -687,7 +696,9 @@
     "scrollBack": "向左捲動功能區",
     "scrollNext": "向右捲動功能區",
     "viewScrollBack": "向左捲動檢視工具",
-    "viewScrollNext": "向右捲動檢視工具"
+    "viewScrollNext": "向右捲動檢視工具",
+    "csvDiagram": "CSV 轉成圖",
+    "tooltip": "懸停提示…"
   },
   "branchPattern": {
     "brace": "括號結構",
@@ -1876,7 +1887,8 @@
       "fields": "設定頁碼和日期",
       "guide": "編輯參考線"
     },
-    "shape_data": "設定圖形資料"
+    "shape_data": "設定圖形資料",
+    "tooltip": "懸停提示"
   },
   "image": {
     "downloadOriginal": "下載原圖",
@@ -3400,7 +3412,7 @@
       "org": "選取職位卡後插入上級、同事、下屬或助理。開啟選取選單可選整個分支、同層級或同一上級的同事。",
       "network": "選取裝置新增相連節點。用連接點工具在輪廓上新增連接埠，按住 Alt 點選自訂連接埠可刪除。",
       "architecture": "用容器劃分模組，將服務和資料庫放在各層。選取模組預覽分層配置，或在圖層中分別控制可見性。",
-      "common": "從左側拖入圖形，按兩下填寫內容。選取後可再製，按住 Shift 拖曳保持水平或垂直。",
+      "common": "從左側拖入圖形，雙擊或直接打字填寫內容。選中後可再製，按住 Shift 拖曳保持水平或垂直。",
       "timeline": "選中日期、事件或標記，再點編輯時間線定位到對應列。圖示和照片各有更換入口，換序時隨事件移動。",
       "gantt": "選取工作列設定進度、優先順序或里程碑。開啟工作日期，可將時間軸擴充至 24 個月，再調整起訖日和工期。工期包含首尾兩天。",
       "layout": "選擇配置方向並調整間距。確認預覽後套用，復原可返回原來的位置。",
@@ -3860,5 +3872,41 @@
     "scale": "顯示比例",
     "previous": "顯示上一個文件",
     "next": "顯示下一個文件"
+  },
+  "tooltip": {
+    "title": "懸停提示",
+    "content": "懸停提示內容",
+    "placeholder": "指標停在圖形上時顯示的文字…",
+    "hint": "留空後確定即刪除提示；圖形帶屬性、沒設提示時卡片改列屬性。",
+    "tooLong": "懸停提示最多 {{max}} 個字元",
+    "menuLabel": "懸停提示…"
+  },
+  "hoverCard": {
+    "properties": "屬性"
+  },
+  "undoHint": {
+    "message": "已{{action}} {{count}} 個元素"
+  },
+  "csvDiagram": {
+    "title": "CSV 轉成圖",
+    "sample": "編號,名稱,父節點\n1,發布計畫,\n2,需求,1\n3,開發,1\n4,測試,1\n5,上線,1\n",
+    "input": "CSV 文字",
+    "placeholder": "把 CSV 貼到這裡，或選一個檔案",
+    "chooseFile": "選擇檔案…",
+    "rows": "{{rows}} 列 × {{cols}} 欄",
+    "notTable": "這不像一張表格：至少要兩列兩欄",
+    "kind": "圖型",
+    "header": "第一列是表頭",
+    "id": "編號欄",
+    "name": "名稱欄",
+    "parent": "父節點欄",
+    "from": "起點欄",
+    "to": "終點欄",
+    "column": "第 {{n}} 欄",
+    "hint": "流程圖按「起點 → 終點」連線；心智圖按「父節點」搭樹。插入的是 Mermaid 圖，之後照舊能按文字更新。",
+    "preview": "預覽",
+    "waiting": "選好欄位就有預覽。",
+    "failed": "排版失敗：聯調橋沒起或引擎正忙。",
+    "insert": "插入"
   }
 }

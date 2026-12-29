@@ -3410,6 +3410,22 @@ describe("编辑会话接线", () => {
     expect(screen.getByRole("textbox", { name: "文字编辑" })).toBeInTheDocument();
   });
 
+  it("打字即编辑：唯一选中时直接敲字进入编辑、敲的那一下替换原文；空格不进编辑", async () => {
+    await openEditorWith({ selection: selectionOfRect });
+    // 空格是平移，不进编辑
+    expect(fireEvent.keyDown(window, { key: " " })).toBe(true);
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+    // 敲一个字母：进入编辑，内容就是那个字母（不是全选原文）
+    expect(fireEvent.keyDown(window, { key: "a" })).toBe(false);
+    const editor = screen.getByRole("textbox", { name: "文字编辑" });
+    expect(editor).toHaveTextContent("a");
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+    // 带修饰键的不算（⌘A 是全选）
+    fireEvent.keyDown(window, { key: "a", metaKey: true });
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+  });
+
   it("回车 / F2：唯一选中的连接线同样进入文字编辑", async () => {
     await openEditorWith({
       items: [connectorItem()],

@@ -5,6 +5,7 @@ import {useLibraryDrop} from "./useLibraryDrop";
 import {SelectionDuringPreview,StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels,PreviewOverlay} from "./StructureTools";
 import {ContainerPreview,BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
+import { HoverCard } from "./HoverCard";
 import { isTauri } from "@tauri-apps/api/core";
 import { isWindowsDesktop } from "@/lib/desktop";
 import { sceneItem } from "@/lib/sceneItems";
@@ -585,12 +586,15 @@ function TextEditor({
   box,
   onFormat,
   onCommit,
+  prefill,
 }: {
   item: RenderItem;
   zoom: number;
   box: TextBoxPlacement;
   onFormat: (patch: TextStylePatch) => void;
   onCommit: (content: string) => void;
+  /** 「打字即编辑」敲的那一个字：有它就替换原文、光标落在末尾；没有就全选原文。 */
+  prefill?: string | null;
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
@@ -600,7 +604,8 @@ function TextEditor({
   const hug = item.kind === "connector" && !vertical;
   // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容。
   // 用原始文字，不用排版后的行——折行是排版推出来的，拿行拼回去会把折行写成真实换行
-  const initialText = useRef(item.raw_text ?? item.text.map((line) => line.content).join("\n"));
+  const initialText = useRef(prefill ?? item.raw_text ?? item.text.map((line) => line.content).join("\n"));
+  const typed = useRef(prefill);
   /** 输入法正在组字（候选窗开着）。 */
   const [composing, setComposing] = useState(false);
 
@@ -609,9 +614,15 @@ function TextEditor({
     if (!element) return;
     element.textContent = initialText.current;
     element.focus();
-    // 全选：直接打字就覆盖原内容
     const range = document.createRange();
-    range.selectNodeContents(element);
+    if (typed.current) {
+      // 敲进来的那个字就是全部内容：光标落在末尾，接着往下打
+      if (element.lastChild) range.setStartAfter(element.lastChild);
+      else range.selectNodeContents(element);
+    } else {
+      // 全选：直接打字就覆盖原内容
+      range.selectNodeContents(element);
+    }
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
@@ -955,6 +966,8 @@ export interface CanvasStageProps {
   /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 都从这里进。 */
   editingId: string | null;
   onEditingChange: (id: string | null) => void;
+  /** 「打字即编辑」：刚敲的那一下字符。编辑框打开时用它替换原文、光标落在末尾（不是全选）。 */
+  editPrefill?: string | null;
   session: EditorSession;
   tool: Tool;
   onToolChange: (tool: Tool) => void;
@@ -995,6 +1008,7 @@ export function CanvasStage({
   onViewportChange,
   editingId,
   onEditingChange,
+  editPrefill,
   session,
   tool,
   onToolChange,
@@ -3082,6 +3096,9 @@ export function CanvasStage({
                   {t("ports.hint")}
                 </p>
               )}
+              {/* 悬停提示卡片：指针在图形上停住一会儿才出，手势中与编辑中都收起 */}
+              <HoverCard viewportRef={viewportRef} items={scene?.items}
+                enabled={!!scene && !editing && !scene.gesture_token && tool === "select" && !view.background} />
               {editedItem && (
                 <div className="pointer-events-none absolute inset-0" style={editedItem.rotation?{
                   transformOrigin:`${origin.x+(editedItem.x+editedItem.width/2)*zoom}px ${origin.y+(editedItem.y+editedItem.height/2)*zoom}px`,
@@ -3092,6 +3109,7 @@ export function CanvasStage({
                   item={editedItem}
                   zoom={zoom}
                   box={textBoxPlacement(editedItem, zoom, origin)}
+                  prefill={editPrefill}
                   onFormat={(patch) => void session.setTextStyle(patch, zoom, editedItem.id)}
                   onCommit={(content) => {
                     void session.commitText(editedItem.id, content, zoom);

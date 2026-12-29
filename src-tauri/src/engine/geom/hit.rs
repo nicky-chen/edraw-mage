@@ -371,6 +371,7 @@ mod tests {
             timeline: None,
             container_id: None,
             mermaid: None,
+            tooltip: None,
         }
     }
 

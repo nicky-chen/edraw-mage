@@ -2536,6 +2536,22 @@ pub struct ElementNoteSetRequest {
     pub note_content: Option<super::model::NoteContent>,
 }
 
+/// `element_tooltip_set` 入参：给一个元素设悬停提示（`tooltip` 为 `None` 或空白是删除）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ElementTooltipSetRequest.ts"
+)]
+pub struct ElementTooltipSetRequest {
+    /// 目标元素。
+    pub id: String,
+    /// 提示全文（最多 500 字符，可以多行）；`None` 或清空是删除提示。
+    #[serde(default)]
+    #[ts(optional)]
+    pub tooltip: Option<String>,
+    pub zoom: f64,
+}
+
 /// `link_open` 入参：交给系统的默认浏览器打开。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/LinkOpenRequest.ts")]
@@ -2836,10 +2852,21 @@ pub struct SelectionKindRequest {
     pub nested: Option<bool>,
 }
 
+/// 富文本（网页等处复制的 HTML）按顺序抽出来的一块：一段文字，或一张图（data URL）。
+/// 只记内容与先后，位置由引擎排。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/PasteBlock.ts")]
+pub enum PasteBlock {
+    Text { text: String },
+    Image { data_url: String },
+}
+
 /// `clipboard_import` 入参：把系统剪贴板上的内容交给引擎的剪贴板，随后等价于一次粘贴。
 /// `json` 是 `clipboard_export` 导出的图形数据；`text` 是纯文本——按行拆成文本框（每个非空行一个，
 /// 空行留出一行的间隔），落在 `within`（当前可视区，页面坐标）的左上角，没给可视区就落在页面左上角，
-/// 宽度取它那一行的宽度。两者给一个即可。
+/// 宽度取它那一行的宽度。`rich` 是带图的 HTML：文字块与图片按原来的先后从落点往下排。
+/// 三者给一个即可。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(
     export,
@@ -2857,6 +2884,10 @@ pub struct ClipboardImportRequest {
     #[serde(default)]
     #[ts(optional)]
     pub target: Option<(String, String)>,
+    /// 富文本块（见 [`PasteBlock`]）：给了就按它排，`json` / `text` 不看。
+    #[serde(default)]
+    #[ts(optional)]
+    pub rich: Option<Vec<PasteBlock>>,
 }
 
 // ---- 自定义放映方案 ----

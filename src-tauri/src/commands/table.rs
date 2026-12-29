@@ -45,7 +45,14 @@ pub struct TableInsertRequest {
     #[serde(default)]
     #[ts(optional)]
     pub theme: Option<String>,
+    /// 单元格文字（按行列）：给了就填进对应的格，缺的格子留空、多出的行 / 列不要。
+    #[serde(default)]
+    #[ts(optional)]
+    pub values: Option<Vec<Vec<String>>>,
 }
+
+/// 每个单元格最多收这么多字（粘贴进来的长文本不至于撑爆格子）。
+const MAX_CELL_TEXT: usize = 2000;
 
 /// 插入表格：单元格的风格取应用设置的默认形状 / 默认文字，表头的底色取主题。
 pub fn handle_table_insert(
@@ -94,7 +101,17 @@ pub fn handle_table_insert(
             style.bold = true;
             style.color = header_ink.clone();
         }
-        shape.text = Some(TextProps::new("", style));
+        let content = req
+            .values
+            .as_ref()
+            .and_then(|rows| rows.get(cell.row as usize))
+            .and_then(|row| row.get(cell.col as usize))
+            .map(|text| text.trim())
+            .filter(|text| !text.is_empty())
+            .map_or_else(String::new, |text| {
+                text.chars().take(MAX_CELL_TEXT).collect()
+            });
+        shape.text = Some(TextProps::new(content, style));
         shape.base.group_id = Some(group.clone());
         shape.table_cell = Some(table::CellSpan::single(
             cell.row as usize,
@@ -147,7 +164,39 @@ mod tests {
             height: f64::from(rows) * 36.0,
             zoom: 1.0,
             theme: None,
+            values: None,
         }
+    }
+
+    fn texts(scene: &SceneDto) -> Vec<Vec<&str>> {
+        let mut grid: Vec<Vec<&str>> = vec![vec![]; 3];
+        for item in shapes(scene) {
+            let cell = item.table_cell.as_ref().expect("单元格");
+            let row: &mut Vec<&str> = grid.get_mut(cell.row).expect("行号在测试的网格里");
+            row.push(item.raw_text.as_deref().unwrap_or_default());
+        }
+        grid
+    }
+
+    #[test]
+    fn values_fill_their_cells_and_extra_rows_are_dropped() {
+        let mut state = state();
+        let mut req = request(2, 2, true);
+        req.values = Some(vec![
+            vec!["名称".into(), "数量".into()],
+            vec!["甲".into()],
+            vec!["多出来的一行".into(), "不要".into()],
+        ]);
+        let scene = handle_table_insert(&mut state, req).expect("插入表格");
+        let grid = texts(&scene);
+        // 文字落在各自的格子里：第二行第二格没给就是空的，第三行不要
+        assert_eq!(grid[0], ["名称", "数量"]);
+        assert_eq!(grid[1], ["甲", ""]);
+        assert!(grid[2].is_empty());
+        assert_eq!(shapes(&scene).len(), 4);
+        // 一步撤销撤掉整张表
+        let after_undo = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert!(after_undo.items.is_empty());
     }
 
     fn shapes(scene: &SceneDto) -> Vec<&crate::engine::render::RenderItem> {

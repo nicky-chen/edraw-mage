@@ -27,4 +27,8 @@ width: number, height: number, zoom: number,
 /**
  * 当前页最近套用的主题标识：表头底色 / 字色从它取；不给按默认主题。
  */
-theme?: string, };
+theme?: string, 
+/**
+ * 单元格文字（按行列）：给了就填进对应的格，缺的格子留空、多出的行 / 列不要。
+ */
+values?: Array<Array<string>>, };

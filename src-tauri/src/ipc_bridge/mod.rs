@@ -417,6 +417,14 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 commands::element_meta::handle_element_note_set,
             )
         }),
+        ("element_tooltip_set", |state, body| {
+            bridge(
+                state,
+                body,
+                "req",
+                commands::element_meta::handle_element_tooltip_set,
+            )
+        }),
         // 打开链接不碰引擎状态：解析出入参直接调处理函数
         ("link_open", |_state, body| {
             let raw = body.get("req").cloned().unwrap_or(Value::Null);

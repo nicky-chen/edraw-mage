@@ -772,6 +772,7 @@ mod tests {
         crate::commands::arrange::handle_clipboard_import(
             &mut state,
             ClipboardImportRequest {
+                rich: None,
                 target: None,
                 json: None,
                 text: Some("第一行\n第二行".to_string()),

@@ -566,6 +566,7 @@ fn clipboard_json_round_trips_the_protection_list_and_reads_old_data() {
     handle_clipboard_import(
         &mut state,
         ClipboardImportRequest {
+            rich: None,
             target: None,
             json: Some(exported),
             text: None,
@@ -591,6 +592,7 @@ fn clipboard_json_round_trips_the_protection_list_and_reads_old_data() {
     handle_clipboard_import(
         &mut state,
         ClipboardImportRequest {
+            rich: None,
             target: None,
             json: Some(old.to_string()),
             text: None,

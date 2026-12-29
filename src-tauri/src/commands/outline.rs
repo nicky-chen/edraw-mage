@@ -14,7 +14,7 @@ use crate::commands::{
     scene_snapshot,
 };
 use crate::engine::dto::{PagePreview, SceneDto};
-use crate::engine::geom::Bounds;
+use crate::engine::geom::{Bounds, Point};
 use crate::engine::mermaid::{self, MermaidIssue, MermaidStyle};
 use crate::engine::outline_text::{self, OutlineIssue};
 use crate::engine::placement;
@@ -36,6 +36,7 @@ pub struct OutlineTextRequest {
 
 /// `outline_insert` 入参：在 `OutlineTextRequest` 之外，`replace` 给了一张代码生成的思维导图的
 /// 来源元素 id 时就地更新它（手工改过的样式照旧），不给就在页面空白处插一张新的。
+/// `at` 是新图中心（页面坐标）：粘贴进来的大纲落在当前可视区，而不是每次都去页面中心。
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
 #[ts(
     export,
@@ -50,6 +51,9 @@ pub struct OutlineInsertRequest {
     #[ts(optional)]
     pub replace: Option<String>,
     pub zoom: f64,
+    #[serde(default)]
+    #[ts(optional)]
+    pub at: Option<Point>,
 }
 
 /// `outline_parse` 返回：问题（行号 + 原因，与 Mermaid 同一种）、主题数与预览（有问题时没有）。
@@ -169,6 +173,10 @@ pub fn handle_outline_insert(
         commit_autosave(state)?;
         return scene_snapshot(state, zoom);
     }
+    // 给了落点（粘贴）：图的中心就放过去，与 Mermaid 粘贴同一口径
+    if let Some(at) = req.at {
+        return insert_diagram(state, &elements, Some(at), zoom);
+    }
     // 新插一张：整图的矩形从页面中心起找空位（与图库点击插入同一套级联），再整体摆过去
     let page = active_page(editor_of_mut(state)?)?.clone();
     let wanted = Bounds::from_rect(
@@ -218,6 +226,7 @@ mod tests {
                 root: None,
                 replace: replace.map(str::to_string),
                 zoom: 1.0,
+                at: None,
             },
         )
         .expect("插入")
@@ -230,6 +239,63 @@ mod tests {
             .filter(|item| item.kind == RenderItemKind::Shape)
             .map(|item| (item.x + item.width / 2.0, item.y + item.height / 2.0))
             .collect()
+    }
+
+    #[test]
+    fn insert_at_puts_the_new_mindmap_around_the_given_point() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let at = |state: &mut EngineState, at: Option<Point>| {
+            handle_outline_insert(
+                state,
+                OutlineInsertRequest {
+                    text: OUTLINE.into(),
+                    root: None,
+                    replace: None,
+                    zoom: 1.0,
+                    at,
+                },
+            )
+            .expect("插入")
+        };
+        // 不给落点：图在页面中心附近（默认页面 842×595）
+        let home = at(&mut state, None);
+        let ids = home.selection.as_ref().expect("新图选中").ids.clone();
+        let (x, y) = bounds_center(&home, &ids);
+        assert!(
+            (x - 421.0).abs() < 60.0 && (y - 297.5).abs() < 60.0,
+            "{x} {y}"
+        );
+        // 给了落点：整张图的中心就在那（不找空位、不夹回页面，与 Mermaid 粘贴同一口径）。
+        // 只量这次插进去的那张图（插入后它处于选中态），页面上还有上一张
+        let placed = at(
+            &mut state,
+            Some(Point {
+                x: 1000.0,
+                y: 1200.0,
+            }),
+        );
+        let ids = placed.selection.as_ref().expect("新图选中").ids.clone();
+        let (x, y) = bounds_center(&placed, &ids);
+        assert!(
+            (x - 1000.0).abs() < 2.0 && (y - 1200.0).abs() < 2.0,
+            "{x} {y}"
+        );
+    }
+
+    /// 这几个元素（图形 + 连接线）的外接框中心。
+    fn bounds_center(scene: &SceneDto, ids: &[String]) -> (f64, f64) {
+        let bounds = scene
+            .items
+            .iter()
+            .filter(|item| ids.contains(&item.id))
+            .map(|item| Bounds::from_rect(item.x, item.y, item.width, item.height))
+            .reduce(|a, b| a.union(b))
+            .expect("有元素");
+        (
+            bounds.min_x + bounds.width() / 2.0,
+            bounds.min_y + bounds.height() / 2.0,
+        )
     }
 
     #[test]
@@ -284,6 +350,7 @@ mod tests {
                 root: None,
                 replace: None,
                 zoom: 1.0,
+                at: None,
             },
         )
         .unwrap_err();
@@ -310,6 +377,7 @@ mod tests {
                 root: None,
                 replace: None,
                 zoom: 1.0,
+                at: None,
             },
         )
         .unwrap_err();
@@ -325,6 +393,7 @@ mod tests {
                 root: None,
                 replace: Some("nope".into()),
                 zoom: 1.0,
+                at: None,
             },
         )
         .unwrap_err();

@@ -274,6 +274,7 @@ function InsertTab() {
           <RibbonMenuIconItem icon="insertShape" label={t(focus?.floor && actions.scene?.selection?.ids.length===1 ? focus.floor.wall_only?"floorPlan.editWall":"floorPlan.edit" : "floorPlan.insert")} onPick={actions.openFloor} />
         </RibbonMenu>
         <BigButton icon="insertMermaid" label={b("codeDiagram")} onClick={actions.openMermaid} />
+        <BigButton icon="insertTable" label={b("csvDiagram")} onClick={actions.openCsvDiagram} />
       </RibbonGroup>
       <RibbonGroup label={g("parts")}>
         {/* 容器 / 形状：带下拉的大按钮，浮层是符号选择器（容器只列「标题栏与容器」分类） */}

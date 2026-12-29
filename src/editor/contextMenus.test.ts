@@ -843,8 +843,9 @@ describe("buildElementMenu · 超链接与注释", () => {
   it("提供了动作时出这两项：标签带省略号，点了各自打开对话框", () => {
     const openLinkDialog = vi.fn();
     const openNoteDialog = vi.fn();
+    const openTooltipDialog = vi.fn();
     const menu = elementMenu([rect], { ids: ["a"] }, {
-      actions: { openLinkDialog, openNoteDialog },
+      actions: { openLinkDialog, openNoteDialog, openTooltipDialog },
     });
     expect(byId(menu, "link")).toMatchObject({
       label: "超链接…",
@@ -856,6 +857,11 @@ describe("buildElementMenu · 超链接与注释", () => {
       disabled: false,
       icon: "comment",
     });
+    expect(byId(menu, "tooltip")).toMatchObject({
+      label: "悬停提示…",
+      disabled: false,
+      icon: "comment",
+    });
     // 链接可以批量设置：多选时也出这两项
     const many = elementMenu([rect, item("b", "shape")], { ids: ["a", "b"] }, {
       actions: { openLinkDialog, openNoteDialog },
@@ -864,8 +870,10 @@ describe("buildElementMenu · 超链接与注释", () => {
     expect(idsOf(many)).toContain("note");
     pick(menu, "link");
     pick(menu, "note");
+    pick(menu, "tooltip");
     expect(openLinkDialog).toHaveBeenCalledTimes(1);
     expect(openNoteDialog).toHaveBeenCalledTimes(1);
+    expect(openTooltipDialog).toHaveBeenCalledTimes(1);
   });
 
   it("没提供动作时不出这两项（嵌入 / 测试场景不出现点了没反应的项）", () => {

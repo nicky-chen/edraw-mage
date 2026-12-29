@@ -50,6 +50,7 @@ export interface ElementMenuActions {
   openLinkDialog?: () => void;
   /** 打开「注释」对话框；没有这个动作时不出这一项。 */
   openNoteDialog?: () => void;
+  openTooltipDialog?: () => void;
   openAttachments?: () => void;
   /** 内置符号目录：「替换形状」的子菜单照它列。 */
   symbols: SymbolGroup[];
@@ -379,6 +380,14 @@ export function buildElementMenu({
       icon: "comment",
       disabled: !grouping.lock,
       onPick: actions.openNoteDialog,
+    },
+    actions.openTooltipDialog && {
+      kind: "item",
+      id: "tooltip",
+      label: t("tooltip.menuLabel"),
+      icon: "comment",
+      disabled: !grouping.lock,
+      onPick: actions.openTooltipDialog,
     },
     (grouping.grouped || (!selection.group_actions && selection.grouped === true))
       ? arrangeItem("ungroup", t("ribbon.menu.ungroup"), { kind: "ungroup" })

@@ -41,6 +41,7 @@ import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
 import type { ElementLinkSetRequest } from "@/lib/types/bindings/ElementLinkSetRequest";
 import type { ElementNoteSetRequest } from "@/lib/types/bindings/ElementNoteSetRequest";
+import type { ElementTooltipSetRequest } from "@/lib/types/bindings/ElementTooltipSetRequest";
 import type { GestureBeginRequest } from "@/lib/types/bindings/GestureBeginRequest";
 import type { SceneInteraction } from "@/lib/types/bindings/SceneInteraction";
 import type { GestureFrame } from "@/lib/types/bindings/GestureFrame";
@@ -771,6 +772,10 @@ export function elementLinkSet(req: ElementLinkSetRequest): Promise<SceneDto> {
 /** 给一个元素设注释（`note` 为 null 或空串是删除注释）。一步撤销。 */
 export function elementNoteSet(req: ElementNoteSetRequest): Promise<SceneDto> {
   return call<SceneDto>("element_note_set", { req });
+}
+
+export function elementTooltipSet(req: ElementTooltipSetRequest): Promise<SceneDto> {
+  return call<SceneDto>("element_tooltip_set", { req });
 }
 
 export function docComments(req: import("./types/bindings/CommentsRequest").CommentsRequest) {

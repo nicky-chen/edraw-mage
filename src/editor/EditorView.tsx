@@ -88,6 +88,13 @@ import { ImageBatch } from "./ImageBatch";
 import { selectedShadow } from "@/lib/shadowKinds";
 import { allowsStyle, canEditText, clipboardCaps, editableImages, selectionCaps, verticalTextCaps } from "@/lib/selectionCaps";
 import { tableSize } from "@/lib/tableSizes";
+import { outlineInsert, tableInsert } from "@/lib/ipc";
+import { dispatchPaste } from "@/lib/pasteDispatch";
+import { extractHtml, hasRichImage } from "@/lib/htmlPaste";
+import { undoHintOf } from "@/lib/undoHint";
+import { UndoHintBar } from "./UndoHintBar";
+import { TooltipDialog } from "./TooltipDialog";
+import { CsvDiagramDialog } from "./CsvDiagramDialog";
 import { parseLastUsedStyle } from "@/lib/styleOptions";
 import { activeScheme } from "@/lib/themeScheme";
 import { arrangeShortcut, canArrange, movementTarget, resolveArrangeCommand } from "@/lib/arrangeCommands";
@@ -97,6 +104,7 @@ import {
   clipboardImport,
   elementLinkSet,
   elementNoteSet,
+  elementTooltipSet,
   elementAttachmentsSet,
   insertText as insertTextRequest,
   linkOpen,
@@ -540,6 +548,14 @@ export function EditorView({
   const [freehandConnector, setFreehandConnectorState] = useState(false);
   /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 进入，提交 / Esc 退出。 */
   const [editingId, setEditingId] = useState<string | null>(null);
+  /** 「打字即编辑」敲进来的那个字：编辑框打开时拿它替换原文。编辑一结束就清掉。 */
+  const [editPrefill, setEditPrefill] = useState<string | null>(null);
+  const endEditing = useCallback((id: string | null) => {
+    setEditingId(id);
+    if (!id) setEditPrefill(null);
+  }, []);
+  const [tooltipDialogOpen, setTooltipDialogOpen] = useState(false);
+  const [csvOpen, setCsvOpen] = useState(false);
   /** 画布视口（工作区）的尺寸：整页适配按它算。 */
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
@@ -798,7 +814,7 @@ export function EditorView({
       // 幻灯片演示期间按键归演示（翻页 / 退出）；查找和替换、按类型选择、选择性粘贴这些对话框开着时
       // 按键归对话框：编辑器的快捷键一律不响应（尤其 Esc 不能连选中一起清掉）
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || bitmapEdit || chart || verticalDoc || capture) return;
-      if (slideshow || spelling || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || vectorOpen || formulaOpen || qrOpen || precision || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || attachmentId) return;
+      if (slideshow || spelling || findOpen || selectByKindOpen || pasteSpecial || decorationDialog || mermaidOpen || csvOpen || vectorOpen || formulaOpen || qrOpen || precision || mapOpen || timelineOpen || linkDialogOpen || noteDialogOpen || tooltipDialogOpen || attachmentId) return;
       // 右键菜单 / 下拉菜单开着：按键归菜单（菜单在捕获阶段截断了，这里是双保险）
       if (document.querySelector('[data-context-menu], [role="dialog"][aria-modal="true"]')) {
         if (matchesEditorShortcut(event, "print", isMacPlatform())) event.preventDefault();
@@ -974,6 +990,18 @@ export function EditorView({
         const step = event.shiftKey ? NUDGE_BIG_STEP : NUDGE_STEP;
         arrange({ kind: "nudge", dx: nudge[0] * step, dy: nudge[1] * step });
       } else if (
+        !mod && !event.altKey && !event.isComposing && event.key.length === 1 && event.key !== " " &&
+        editTarget && tool === "select" && currentItem && canEditText(currentItem) &&
+        (!(target instanceof Element) || target === document.body || target.closest("[data-canvas-viewport]"))
+      ) {
+        // 打字即编辑：唯一选中一个带文字的元素、画布有焦点，直接敲字就进编辑——敲的那一下替换原文
+        // （与全选后打字一样），提交后一步撤销。空格是平移，不在此列；输入法组字的键在前面滤掉了
+        event.preventDefault();
+        if (!event.repeat) {
+          setEditPrefill(event.key);
+          setEditingId(editTarget);
+        }
+      } else if (
         (event.key === "Enter" || event.key === "F2") &&
         !mod &&
         editTarget
@@ -1036,6 +1064,8 @@ export function EditorView({
     timelineOpen,
     linkDialogOpen,
     noteDialogOpen,
+    tooltipDialogOpen,
+    csvOpen,
     attachmentId,
     setTool,
     focusMode,
@@ -1399,9 +1429,44 @@ export function EditorView({
     [runSceneCommand, textPasteArea, zoom, pasteTarget],
   );
 
-  /** 粘贴：系统剪贴板里是我们的图形数据就交给引擎再粘；是别的纯文本就粘成文本框；
-   *  读不到（或引擎不收）就走应用内剪贴板。 */
-  const paste = useCallback(async (snapshot?: SystemClipboardContent | null) => {
+  /** 可视区的中心（页面坐标）：粘贴进来的图落在这里，不往页面中心跑。画布没量出来就退回页面中心。 */
+  const visibleCenter = useCallback((): Point => {
+    const area = textPasteArea();
+    return area
+      ? { x: (area.min_x + area.max_x) / 2, y: (area.min_y + area.max_y) / 2 }
+      : { x: pageSize.width / 2, y: pageSize.height / 2 };
+  }, [textPasteArea, pageSize.width, pageSize.height]);
+
+  /** 文字按内容分流（`lib/pasteDispatch`）：Mermaid 源码成图、缩进大纲成思维导图、制表符表格成表格、
+   *  带图的网页按块排；引擎拒收（判错了）就退回纯文本，不报错。`forced` 是「选择性粘贴」里选的格式。 */
+  const pasteDispatched = useCallback(async (content: { text: string; html?: string }, forced?: PasteFormat): Promise<boolean> => {
+    const html = content.html && hasRichImage(content.html) ? content.html : undefined;
+    const plan = dispatchPaste({ text: content.text, rich: !!html }, { plain: forced === "text" });
+    const at = visibleCenter();
+    let done = false;
+    if (plan.kind === "mermaid") {
+      done = await runSceneCommand(() => mermaidInsert({ code: plan.source, at, zoom }));
+    } else if (plan.kind === "outline") {
+      done = await runSceneCommand(() => outlineInsert({ text: plan.text, at, zoom }));
+    } else if (plan.kind === "table") {
+      const area = textPasteArea();
+      const size = tableSize(plan.rows.length, plan.rows[0].length);
+      done = await runSceneCommand(() => tableInsert({
+        rows: plan.rows.length, cols: plan.rows[0].length, header: true,
+        x: area?.min_x ?? at.x - size.width / 2, y: area?.min_y ?? at.y - size.height / 2,
+        width: size.width, height: size.height, values: plan.rows, zoom,
+      }));
+    } else if (plan.kind === "rich" && html) {
+      done = await runSceneCommand(() => clipboardImport({
+        json: null, text: null, within: textPasteArea(), zoom, target: pasteTarget, rich: extractHtml(html),
+      }));
+    }
+    return done || pasteText(content.text);
+  }, [runSceneCommand, pasteText, textPasteArea, visibleCenter, zoom, pasteTarget]);
+
+  /** 粘贴：系统剪贴板里是我们的图形数据就交给引擎再粘；是别的文字就按内容分流（`pasteDispatched`）；
+   *  读不到（或引擎不收）就走应用内剪贴板。`forced` 是「选择性粘贴」里选定的格式。 */
+  const paste = useCallback(async (snapshot?: SystemClipboardContent | null, forced?: PasteFormat) => {
     let content: SystemClipboardContent | null = null;
     try {
       content = snapshot === undefined ? await readSystemClipboard(isTauri() && isMacPlatform()) : snapshot;
@@ -1418,11 +1483,11 @@ export function EditorView({
         clipboardImport({ json: content.json, text: null, within: null, zoom, target: pasteTarget }),
       );
       if (imported) return;
-    } else if (content?.kind === "text" && (await pasteText(content.text))) {
+    } else if (content?.kind === "text" && (await pasteDispatched(content, forced))) {
       return;
     }
     if (pasteIsCurrent()) await session.clipboard("paste", zoom, pasteTarget);
-  }, [runSceneCommand, pasteText, session, zoom, insertImage, pasteTarget, pasteIsCurrent]);
+  }, [runSceneCommand, pasteDispatched, session, zoom, insertImage, pasteTarget, pasteIsCurrent]);
   useEffect(() => {
     clipboardActions.current = { copyOrCut, paste };
   }, [copyOrCut, paste]);
@@ -1579,6 +1644,17 @@ export function EditorView({
     },
     [session, zoom],
   );
+  /** 应用悬停提示（null 是删除）：作用于最后选中的元素，一步撤销。 */
+  const applyTooltip = useCallback(
+    async (tooltip: string | null) => {
+      const id = selectionCaps(session.scene).focus?.id;
+      if (!id) return;
+      await elementTooltipSet({ id, tooltip: tooltip ?? undefined, zoom });
+      await session.loadScene(zoom);
+    },
+    [session, zoom],
+  );
+
   /** 应用注释（null 是删除注释）：作用于最后选中的元素。 */
   const applyNote = useCallback(
     async (note: string | null, content?: NoteContent) => {
@@ -1781,7 +1857,7 @@ export function EditorView({
       const data = pasteSpecial?.content;
       if (format === "elements") void paste(data?.kind === "elements" ? data : null);
       else if (format === "image" && data?.kind === "image") void paste(data);
-      else if (format === "text" && data?.kind === "text") void pasteText(data.text);
+      else if (format === "text" && data?.kind === "text") void paste(data, "text");
     },
     saveSelectionAsSymbol: (library) => setSaveTarget(library??MY_LIBRARY_CATEGORY),
     newLibrary:()=>void newLibrary(),
@@ -1901,6 +1977,8 @@ export function EditorView({
     openLinkMapping: () => setLinkDialogOpen("mapping"),
     openAttachments: (id) => setAttachmentId(id ?? selectionFocus?.id),
     openNoteDialog: () => setNoteDialogOpen(true),
+    openTooltipDialog: () => setTooltipDialogOpen(true),
+    openCsvDiagram: () => setCsvOpen(true),
     openSmartShape: () => setSmartOpen(true),
     frameView,
     canRestoreView,
@@ -2065,10 +2143,20 @@ export function EditorView({
           onClose={() => setNoteDialogOpen(false)}
         />
       )}
+      {csvOpen && <CsvDiagramDialog onClose={() => setCsvOpen(false)} insert={insertMermaid} />}
+      {tooltipDialogOpen && (
+        <TooltipDialog
+          initial={selectionFocus?.tooltip ?? null}
+          onApply={applyTooltip}
+          onClose={() => setTooltipDialogOpen(false)}
+        />
+      )}
     </>
   );
 
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
+  // 删除 / 剪切之后的「已删除 N 个元素 · 撤销」提示条：随撤销栈顶算，历史一变就收
+  const undoHint = useMemo(() => undoHintOf(scene?.history?.undo), [scene?.history]);
   const stage = !scene ? (
     <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-canvas-workspace text-sm text-muted-foreground">
       {session.error ? <>
@@ -2086,7 +2174,8 @@ export function EditorView({
         onZoomAt={zoomAt}
         onViewportChange={setViewport}
         editingId={editingId}
-        onEditingChange={setEditingId}
+        onEditingChange={endEditing}
+        editPrefill={editingId ? editPrefill : null}
         session={session}
         tool={tool}
         onToolChange={setTool}
@@ -2113,6 +2202,7 @@ export function EditorView({
         inactive={!!(editingId || slideshow || capture || !scene || scene.gesture_token || session.inGesture())}
         item={selectionCount === 1 ? selectionFocus ?? undefined : undefined}
       />
+      <UndoHintBar hint={undoHint} onUndo={() => void session.undo(zoom)} />
       {pageNav && scene && viewport.width > 0 && viewport.height > 0 && (
         <PageNavigator
           viewport={viewport}

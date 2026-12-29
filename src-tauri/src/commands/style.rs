@@ -4801,6 +4801,7 @@ mod tests {
         let scene = handle_clipboard_import(
             &mut state,
             ClipboardImportRequest {
+                rich: None,
                 target: None,
                 json: Some(json),
                 text: None,

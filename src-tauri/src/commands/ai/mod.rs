@@ -755,6 +755,7 @@ fn apply(
         Ocr => arrange::handle_clipboard_import(
             state,
             ClipboardImportRequest {
+                rich: None,
                 target: None,
                 json: None,
                 text: Some(answer),

@@ -57,10 +57,11 @@ export const CLIPBOARD_SIGNATURE = "edraw-mage-clipboard:v1";
 /** `writeText` 退路的信封前缀：前缀 + 图形数据的 Base64。 */
 const ENVELOPE_PREFIX = `${CLIPBOARD_SIGNATURE}:`;
 
-/** 从系统剪贴板读到的内容：我们的图形数据（元素数组的 JSON），或别的应用的纯文本。 */
+/** 从系统剪贴板读到的内容：我们的图形数据（元素数组的 JSON），别的应用的纯文本（连同同在的
+ *  HTML——带图的网页粘贴要它，见 `lib/htmlPaste`），或一张图片。 */
 export type SystemClipboardContent =
   | { kind: "elements"; json: string }
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; html?: string }
   | { kind: "image"; file: File };
 
 type ClipboardItemConstructor = new (items: Record<string, Blob>) => ClipboardItem;
@@ -193,7 +194,9 @@ export function pastedContent(data: DataTransfer): SystemClipboardContent | null
     const json = data.getData(CLIPBOARD_MIME) || data.getData(WEB_CLIPBOARD_MIME);
     return json ? { kind: "elements", json } : null;
   }
-  if (plain.trim()) return { kind: "text", text: plain.replace(/\r\n?/g, "\n") };
+  const html = data.getData("text/html");
+  if (plain.trim())
+    return { kind: "text", text: plain.replace(/\r\n?/g, "\n"), ...(html ? { html } : {}) };
   const file = Array.from(data.files).find(isImageFile);
   return file ? { kind: "image", file } : null;
 }
@@ -235,7 +238,32 @@ export async function readSystemClipboard(desktopWebKit = false): Promise<System
   }
   if (plain.trim() === "") return null;
   // 统一换行：Windows 的 \r\n 与旧 Mac 的 \r 都当 \n
-  return { kind: "text", text: plain.replace(/\r\n?/g, "\n") };
+  const html = await readHtml(clipboard, deadline);
+  return { kind: "text", text: plain.replace(/\r\n?/g, "\n"), ...(html ? { html } : {}) };
+}
+
+/** 与文字同在的 HTML。只在读取权限已经给了时才问：`read()` 没授权时会弹权限框，普通文字粘贴
+ *  不该惊动用户；查不了权限的内核（WebKit 等）按没授权算——桌面 macOS 走原生粘贴事件，HTML 直接拿到。 */
+async function readHtml(clipboard: Clipboard, deadline: number): Promise<string | undefined> {
+  if (typeof clipboard.read !== "function" || typeof navigator.permissions?.query !== "function") return undefined;
+  try {
+    const state = await navigator.permissions.query({ name: "clipboard-read" as PermissionName });
+    if (state.state !== "granted") return undefined;
+  } catch {
+    return undefined;
+  }
+  try {
+    const items = await withinTimeout(() => clipboard.read(), [], deadline);
+    for (const item of items) {
+      const type = item.types.find((candidate) => candidate === "text/html");
+      if (!type) continue;
+      const html = await withinTimeout(async () => (await item.getType(type)).text(), null, deadline);
+      return html ?? undefined;
+    }
+  } catch {
+    // 读不到就当没有
+  }
+  return undefined;
 }
 
 /** 等待这一次的剪切或复制成功，失败时不导出上一份内容。 */

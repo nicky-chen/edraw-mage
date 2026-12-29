@@ -132,6 +132,15 @@
       "publish": "Publish",
       "closeDocument": "Close document",
       "options": "Options"
+    },
+    "reasons": {
+      "needSelection": "Select a shape first",
+      "needPageItems": "The page has no shapes yet",
+      "needText": "The selection needs text",
+      "noPreviousView": "There is no previous view yet",
+      "clipboardEmpty": "The clipboard has nothing to paste",
+      "needProject": "Available once a project is open",
+      "unavailable": "Not available right now"
     }
   },
   "tabs": {
@@ -687,7 +696,9 @@
     "scrollBack": "Scroll ribbon left",
     "scrollNext": "Scroll ribbon right",
     "viewScrollBack": "Scroll view tools left",
-    "viewScrollNext": "Scroll view tools right"
+    "viewScrollNext": "Scroll view tools right",
+    "csvDiagram": "CSV to diagram",
+    "tooltip": "Hover tip…"
   },
   "branchPattern": {
     "brace": "Brace map",
@@ -1876,7 +1887,8 @@
       "fields": "Set page numbers and dates",
       "guide": "Edit guide"
     },
-    "shape_data": "Set shape data"
+    "shape_data": "Set shape data",
+    "tooltip": "Hover tip"
   },
   "image": {
     "downloadOriginal": "Download original",
@@ -3400,7 +3412,7 @@
       "org": "Select a card to add a manager, colleague, subordinate or assistant. Use Select to choose a branch, peers or cards at the same level.",
       "network": "Select a device to add a linked node. Use the connection point tool to add ports. Alt-click a custom port to remove it.",
       "architecture": "Group services and databases in containers. Preview a layered layout or manage visibility in Layers.",
-      "common": "Drag a shape from the library and double-click to enter text. Duplicate it, then Shift-drag to move along one axis.",
+      "common": "Drag shapes from the left, then double-click or just start typing to fill them in. Select and duplicate; hold Shift while dragging to keep horizontal or vertical.",
       "timeline": "Select a date, event or marker and edit the timeline to open that row. Replace icons or photos directly. They move with their events.",
       "gantt": "Select a task bar to edit progress, priority or milestones. Open Task dates to extend the timeline up to 24 months and edit the schedule. Duration includes both dates.",
       "layout": "Choose a direction and spacing. Apply the preview or undo to restore the previous positions.",
@@ -3860,5 +3872,41 @@
     "scale": "Zoom",
     "previous": "Show Previous Document",
     "next": "Show Next Document"
+  },
+  "tooltip": {
+    "title": "Hover tip",
+    "content": "Tip text",
+    "placeholder": "Text shown when the pointer rests on the shape…",
+    "hint": "Leave empty and confirm to remove the tip. Without a tip, a shape with properties lists them in the card instead.",
+    "tooLong": "A hover tip can have at most {{max}} characters",
+    "menuLabel": "Hover tip…"
+  },
+  "hoverCard": {
+    "properties": "Properties"
+  },
+  "undoHint": {
+    "message": "{{action}}: {{count}} elements"
+  },
+  "csvDiagram": {
+    "title": "CSV to diagram",
+    "sample": "ID,Name,Parent\n1,Release plan,\n2,Requirements,1\n3,Development,1\n4,Testing,1\n5,Launch,1\n",
+    "input": "CSV text",
+    "placeholder": "Paste CSV here, or pick a file",
+    "chooseFile": "Choose file…",
+    "rows": "{{rows}} rows × {{cols}} columns",
+    "notTable": "This does not look like a table: at least 2 rows and 2 columns",
+    "kind": "Diagram type",
+    "header": "First row is a header",
+    "id": "ID column",
+    "name": "Name column",
+    "parent": "Parent column",
+    "from": "Source column",
+    "to": "Target column",
+    "column": "Column {{n}}",
+    "hint": "Flowcharts connect source → target; mind maps build the tree from the parent column. The result is a Mermaid diagram you can still update from text.",
+    "preview": "Preview",
+    "waiting": "Pick the columns to see a preview.",
+    "failed": "Layout failed: the bridge is not running or the engine is busy.",
+    "insert": "Insert"
   }
 }

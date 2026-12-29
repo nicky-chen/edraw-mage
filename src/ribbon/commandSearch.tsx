@@ -14,6 +14,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { recommendedLayout } from "@/lib/recommendedLayout";
+import { splitByAvailability } from "@/lib/commandAvailability";
 import { createRecentList } from "@/lib/recentList";
 import { searchSymbols } from "@/lib/symbolDiscovery";
 import { commandKeys, formatKeys, isMacPlatform } from "@/lib/shortcuts";
@@ -47,6 +48,8 @@ export interface CommandEntry {
   keywords?: string[];
   label?: string;
   available?: (actions: EditorActions, files?: CommandContext["files"]) => boolean;
+  /** 现在为什么不可用（文案键）：只在 `available` 为假时问；没写的按通用说法。 */
+  reason?: (actions: EditorActions, files?: CommandContext["files"]) => string;
   checked?: (actions: EditorActions) => CheckState;
   shortcut?: string;
   showShortcut?: (actions: EditorActions) => boolean;
@@ -82,21 +85,21 @@ const recentCommands = createRecentList("editor.recentCommands", 4);
 const homeTool = { tab: "home", groupKey: "ribbon.groups.tools" } as const;
 const COMMANDS: CommandEntry[] = [
   { id: "view.fitContent", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.fitContent",
-    available: a => !!a.scene?.content_bounds, shortcut:"Shift+1", keywords:["全图","全部图形","zoom all"],
+    available: a => !!a.scene?.content_bounds, reason: () => "qat.reasons.needPageItems", shortcut:"Shift+1", keywords:["全图","全部图形","zoom all"],
     run: ({actions})=>actions.frameView("content") },
   { id: "view.fitSelection", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.fitSelection",
-    available: a => !!a.scene?.selection, shortcut:"Shift+2", keywords:["聚焦","选中","zoom selection"],
+    available: a => !!a.scene?.selection, reason: () => "qat.reasons.needSelection", shortcut:"Shift+2", keywords:["聚焦","选中","zoom selection"],
     run: ({actions})=>actions.frameView("selection") },
   { id: "view.previous", tab: "view", groupKey: "ribbon.groups.zoom", labelKey: "studio.previousView",
-    available: a => a.canRestoreView, run: ({actions})=>actions.frameView("previous") },
+    available: a => a.canRestoreView, reason: () => "qat.reasons.noPreviousView", run: ({actions})=>actions.frameView("previous") },
   { id:"view.focus",tab:"view",groupKey:"ribbon.groups.view",labelKey:"status.focus",
     keywords:["沉浸","专注绘图","zen mode"],run:({actions})=>actions.setFocusMode(true) },
   { id:"view.outline",tab:"view",groupKey:"ribbon.groups.view",labelKey:"studio.openOutline",
-    available:a=>!!a.scene?.outline,run:({actions})=>actions.openOutline() },
+    available:a=>!!a.scene?.outline, reason: () => "qat.reasons.needPageItems",run:({actions})=>actions.openOutline() },
   { id:"view.style",tab:"home",groupKey:"ribbon.groups.arrange",labelKey:"studio.statusStyle",
     run:({actions})=>actions.openPanel("style") },
   { id:"home.editTimeline",tab:"home",groupKey:"ribbon.groups.arrange",labelKey:"timeline.edit",
-    available:a=>!!a.scene?.selection?.timeline,run:({actions})=>actions.editTimeline() },
+    available:a=>!!a.scene?.selection?.timeline, reason: () => "qat.reasons.needSelection",run:({actions})=>actions.editTimeline() },
   // 开始
   {
     ...homeTool,
@@ -108,7 +111,7 @@ const COMMANDS: CommandEntry[] = [
     ...homeTool,
     id: "home.selectAll",
     shortcut: commandKeys("selectAll"),
-    available: ({ scene }) => hasSelectableKind(scene),
+    available: ({ scene }) => hasSelectableKind(scene), reason: () => "qat.reasons.needPageItems",
     labelKey: "ribbon.tools.selectAll",
     keywords: ["全选", "全選"],
     run: ({ actions }) => actions.selectAll(),
@@ -117,7 +120,7 @@ const COMMANDS: CommandEntry[] = [
     ...homeTool,
     id: "home.select." + kind,
     labelKey,
-    available: ({ scene }) => hasSelectableKind(scene, kind),
+    available: ({ scene }) => hasSelectableKind(scene, kind), reason: () => "qat.reasons.needPageItems",
     run: ({ actions }) => actions.selectByKind([kind]),
   })),
   {
@@ -157,7 +160,7 @@ const COMMANDS: CommandEntry[] = [
     ...homeTool,
     id: "home.text." + name,
     labelKey: "ribbon.tools." + name,
-    available: a => textToolOptions(a).hasText,
+    available: a => textToolOptions(a).hasText, reason: () => "qat.reasons.needText",
     checked: a => {
       const { wrap, autoFit } = textToolOptions(a);
       if (name === "wrap") return wrap;
@@ -204,6 +207,7 @@ const COMMANDS: CommandEntry[] = [
     labelKey: `ribbon.${action}`,
     shortcut: commandKeys(action),
     available: (a) => action === "paste" ? pasteAvailable(a) : clipboardCaps(a.scene)[action],
+    reason: () => action === "paste" ? "qat.reasons.clipboardEmpty" : "qat.reasons.needSelection",
     run: ({ actions }) => actions.clipboard(action),
   })),
   {
@@ -212,7 +216,7 @@ const COMMANDS: CommandEntry[] = [
     groupKey: "ribbon.groups.clipboard",
     labelKey: "ribbon.clipboard.pasteSpecial",
     shortcut: commandKeys("pasteSpecial"),
-    available: pasteAvailable,
+    available: pasteAvailable, reason: () => "qat.reasons.clipboardEmpty",
     run: ({ actions }) => actions.openPasteSpecial(),
   },
   {
@@ -220,7 +224,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "home",
     groupKey: "ribbon.groups.clipboard",
     labelKey: "ribbon.formatPainter",
-    available: (a) => brushState(a).available,
+    available: (a) => brushState(a).available, reason: () => "qat.reasons.needSelection",
     checked: (a) => brushState(a).active,
     run: ({ actions }) => toggleBrush(actions),
   },
@@ -251,18 +255,18 @@ const COMMANDS: CommandEntry[] = [
   ...(["quickStyle", "fill", "line", "shadow"] as const).map<CommandEntry>(key => ({
     id: "home." + key, tab: "home", groupKey: "ribbon.groups.styles", labelKey: "ribbon." + key,
     openControl: true,
-    available: ({ scene }) => key === "quickStyle" || styleCaps(selectionCaps(scene))[key],
+    available: ({ scene }) => key === "quickStyle" || styleCaps(selectionCaps(scene))[key], reason: () => "qat.reasons.needSelection",
   })),
   ...(["position", "flip", "rotate", "align", "size"] as const).map<CommandEntry>(key => ({
     id: "home." + key, tab: "home", groupKey: "ribbon.groups.arrange", labelKey: "ribbon." + key,
-    openControl: true, available: ({ scene }) => arrangeCaps(selectionCaps(scene))[key],
+    openControl: true, available: ({ scene }) => arrangeCaps(selectionCaps(scene))[key], reason: () => "qat.reasons.needSelection",
   })),
   ...protectionSections.flatMap(([, aspects]) => aspects.map<CommandEntry>(aspect => ({
     id: "home.protect." + aspect,
     tab: "home",
     groupKey: "ribbon.protection.title",
     labelKey: "ribbon.protection." + aspect,
-    available: a => canProtect(protectionTargets(a.scene), aspect),
+    available: a => canProtect(protectionTargets(a.scene), aspect), reason: () => "qat.reasons.needSelection",
     checked: a => protectionCheck(protectionTargets(a.scene), aspect),
     run: ({ actions }) => actions.arrange({
       kind: "set_protection", aspect, on: protectionCheck(protectionTargets(actions.scene), aspect) !== true,
@@ -273,7 +277,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "home",
     groupKey: "ribbon.protection.title",
     labelKey: "ribbon.protection.clearAll",
-    available: a => someProtection(protectionTargets(a.scene)),
+    available: a => someProtection(protectionTargets(a.scene)), reason: () => "qat.reasons.needSelection",
     run: ({ actions }) => actions.arrange({ kind: "clear_protection" }),
   },
   ...ARRANGE_COMMANDS.map(({ label, shortcut, action }): CommandEntry => ({
@@ -285,13 +289,13 @@ const COMMANDS: CommandEntry[] = [
     showShortcut: shortcut === "toggleLock"
       ? ({ scene }) => selectionCaps(scene).allLocked === (action.kind === "unlock")
       : undefined,
-    available: ({ scene }) => canArrange(scene, resolveArrangeCommand(scene, action)),
+    available: ({ scene }) => canArrange(scene, resolveArrangeCommand(scene, action)), reason: () => "qat.reasons.needSelection",
     run: ({ actions }) => actions.arrange(resolveArrangeCommand(actions.scene, action)),
   })),
   {
     id: "home.group",
     shortcut: commandKeys("group"),
-    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).group,
+    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).group, reason: () => "qat.reasons.needSelection",
     tab: "home",
     groupKey: "ribbon.groups.arrange",
     labelKey: "ribbon.group",
@@ -300,7 +304,7 @@ const COMMANDS: CommandEntry[] = [
   {
     id: "home.ungroup",
     shortcut: commandKeys("ungroup"),
-    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).grouped,
+    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).grouped, reason: () => "qat.reasons.needSelection",
     tab: "home",
     groupKey: "ribbon.groups.arrange",
     labelKey: "ribbon.menu.ungroup",
@@ -309,14 +313,14 @@ const COMMANDS: CommandEntry[] = [
   {
     id: "home.replaceShape",
     openControl: true,
-    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).replaceShape,
+    available: ({ scene }) => arrangeCaps(selectionCaps(scene)).replaceShape, reason: () => "qat.reasons.needSelection",
     tab: "home",
     groupKey: "ribbon.groups.replace",
     labelKey: "ribbon.replaceShape",
   },
   {
     id: "home.layout",
-    available: ({ scene }) => !!scene?.items.length,
+    available: ({ scene }) => !!scene?.items.length, reason: () => "qat.reasons.needPageItems",
     tab: "home",
     groupKey: "ribbon.groups.arrange",
     labelKey: "autoLayout.title",
@@ -324,7 +328,7 @@ const COMMANDS: CommandEntry[] = [
   },
   {
     id: "home.spread",
-    available: ({ scene }) => !!scene?.items.length,
+    available: ({ scene }) => !!scene?.items.length, reason: () => "qat.reasons.needPageItems",
     tab: "home",
     groupKey: "ribbon.groups.arrange",
     labelKey: "autoLayout.spread",
@@ -437,16 +441,26 @@ const COMMANDS: CommandEntry[] = [
     id: "insert." + key, tab: "insert", groupKey: "ribbon.groups.text",
     labelKey: "ribbon." + key, openControl: true,
   })),
-  ...(["hyperlink", "attachment", "annotation"] as const).map<CommandEntry>(key => ({
+  ...(["hyperlink", "attachment", "annotation", "tooltip"] as const).map<CommandEntry>(key => ({
     id: "insert." + key, tab: "insert", groupKey: "ribbon.groups.other",
     labelKey: "ribbon." + key,
     available: a => !!a.scene?.selection?.ids.length,
+    reason: () => "qat.reasons.needSelection",
     run: ({ actions }) => {
       if (key === "hyperlink") actions.openLinkDialog();
       else if (key === "attachment") actions.openAttachments();
+      else if (key === "tooltip") actions.openTooltipDialog();
       else actions.openNoteDialog();
     },
   })),
+  {
+    id: "insert.csvDiagram",
+    tab: "insert",
+    groupKey: "ribbon.groups.illustration",
+    labelKey: "ribbon.csvDiagram",
+    keywords: ["csv 转图", "csv to diagram", "表格轉圖"],
+    run: ({ actions }) => actions.openCsvDiagram(),
+  },
   {
     id: "insert.shape",
     openControl: true,
@@ -503,12 +517,12 @@ const COMMANDS: CommandEntry[] = [
   }))),
   {
     id: "design.colors", tab: "design", groupKey: "ribbon.groups.beautify",
-    labelKey: "replaceColors.title", available: a => !!a.scene?.items.length,
+    labelKey: "replaceColors.title", available: a => !!a.scene?.items.length, reason: () => "qat.reasons.needPageItems",
     run: ({actions}) => actions.openColorReplacement(),
   },
   {
     id: "design.tidy", tab: "design", groupKey: "ribbon.groups.beautify",
-    labelKey: "autoLayout.tidy", available: a => !!a.scene?.items.length,
+    labelKey: "autoLayout.tidy", available: a => !!a.scene?.items.length, reason: () => "qat.reasons.needPageItems",
     run: ({actions}) => actions.arrange({kind:"auto_layout",plan:recommendedLayout(actions.scene?.doc.workspace)}),
   },
   {
@@ -704,7 +718,7 @@ const COMMANDS: CommandEntry[] = [
     id:"symbols."+key, tab:"symbols", groupKey:"ribbon.groups.boolean",
     keywords: operation === "clip_top" ? ["剪裁顶层", "裁剪上層"] :
       operation === "clip_bottom" ? ["裁剪下層"] : undefined,
-    available: ({scene}) => canBoolean(scene),
+    available: ({scene}) => canBoolean(scene), reason: () => "qat.reasons.needSelection",
     labelKey:"ribbon."+key,run:({actions})=>{
       if(canBoolean(actions.scene)) actions.arrange({kind:"boolean",operation});
     },
@@ -713,28 +727,28 @@ const COMMANDS: CommandEntry[] = [
     id: "symbols.textTool",
     tab: "symbols",
     groupKey: "ribbon.groups.symbolEdit",
-    available: ({scene}) => symbolEditCaps(scene).text,
+    available: ({scene}) => symbolEditCaps(scene).text, reason: () => "qat.reasons.needText",
     labelKey: "ribbon.textTool",
     run: ({ actions }) => { if(symbolEditCaps(actions.scene).text) actions.setTool("text"); },
   },
   {
     id: "symbols.textFrame", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
-    available: ({scene}) => symbolEditCaps(scene).text,
+    available: ({scene}) => symbolEditCaps(scene).text, reason: () => "qat.reasons.needText",
     labelKey:"symbolText.frame", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("textFrame"); },
   },
   {
     id: "symbols.shapeText", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
-    available: ({scene}) => symbolEditCaps(scene).text,
+    available: ({scene}) => symbolEditCaps(scene).text, reason: () => "qat.reasons.needText",
     labelKey:"symbolText.shape", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("shapeText"); },
   },
   {
     id: "symbols.textAdjust", tab: "symbols", groupKey:"ribbon.groups.symbolEdit",
-    available: ({scene}) => symbolEditCaps(scene).text,
+    available: ({scene}) => symbolEditCaps(scene).text, reason: () => "qat.reasons.needText",
     labelKey:"symbolText.adjust", run:({actions})=> { if(symbolEditCaps(actions.scene).text) actions.setTool("textAdjust"); },
   },
   {
     id:"symbols.symbolData",tab:"symbols",groupKey:"ribbon.groups.symbolEdit",
-    available: (a) => a.symbolSheetOpen || canSaveSymbol(a.scene),
+    available: (a) => a.symbolSheetOpen || canSaveSymbol(a.scene), reason: () => "qat.reasons.needSelection",
     labelKey:"ribbon.symbolData",run:({actions})=>{
       if(actions.symbolSheetOpen||canSaveSymbol(actions.scene))actions.toggleSymbolSheet();
     },
@@ -744,7 +758,7 @@ const COMMANDS: CommandEntry[] = [
     tab: "symbols",
     groupKey: "ribbon.groups.symbolEdit",
     labelKey: "ribbon.smartShape",
-    available: ({scene}) => canSmartShape(scene),
+    available: ({scene}) => canSmartShape(scene), reason: () => "qat.reasons.needSelection",
     keywords: ["编辑智能形状","編輯智慧圖形","edit smart shape"],
     run: ({actions}) => { if (canSmartShape(actions.scene)) actions.openSmartShape(); },
   },
@@ -841,7 +855,7 @@ const COMMANDS: CommandEntry[] = [
     groupKey: "qat.file",
     labelKey: label,
     keywords: [extension],
-    available: (_, files) => !!files,
+    available: (_, files) => !!files, reason: () => "qat.reasons.needProject",
     run: ({ files }) => files?.save(copy),
   })),
   ...EXPORT_FORMATS.map((format): CommandEntry => ({
@@ -984,7 +998,8 @@ function SearchTrigger({
   );
 }
 
-/** 结果浮层：一行一条命令，右侧标它所在的选项卡与分组；点击执行。 */
+/** 结果浮层：一行一条命令，右侧标它所在的选项卡与分组；点击执行。
+ *  现在用不了的命令排在后面灰显、带原因、点不动（`blocked`）。 */
 function CommandCheck({ state }: { state: CheckState }) {
   const { t } = useTranslation();
   return (
@@ -1001,6 +1016,7 @@ function SearchResults({
   suggested,
   listId,
   results,
+  blocked,
   highlight,
   onHighlight,
   onPick,
@@ -1009,6 +1025,7 @@ function SearchResults({
   actions: EditorActions;
   suggested: boolean;
   results: CommandEntry[];
+  blocked: { entry: CommandEntry; reason: string }[];
   highlight: number;
   onHighlight: (index: number) => void;
   onPick: (entry: CommandEntry) => void;
@@ -1032,7 +1049,7 @@ function SearchResults({
       {suggested && <div className="flex justify-between gap-3 border-b border-border px-2 pb-2 text-xs text-muted-foreground">
         <strong>{t("studio.suggested")}</strong><span>{t("studio.commandHint")}</span>
       </div>}
-      {results.length === 0 && <div className="px-2 py-2 text-tertiary">{t("qat.searchNone")}</div>}
+      {results.length === 0 && blocked.length === 0 && <div className="px-2 py-2 text-tertiary">{t("qat.searchNone")}</div>}
       {results.map((entry, index) => (
         <button
           key={entry.id}
@@ -1061,6 +1078,18 @@ function SearchResults({
             {[...new Set([t(`tabs.${entry.tab}`), t(entry.groupKey)])].join(" · ")}
           </span>
         </button>
+      ))}
+      {blocked.map(({ entry, reason }) => (
+        <div
+          key={entry.id}
+          data-search-blocked={entry.id}
+          aria-disabled="true"
+          title={t(reason)}
+          className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1 text-left text-disabled"
+        >
+          <span className="min-w-0 flex-1 truncate py-1">{entry.label ?? t(entry.labelKey)}</span>
+          <span className="shrink-0">{t(reason)}</span>
+        </div>
       ))}
     </div>
   );
@@ -1123,6 +1152,17 @@ export function CommandSearch({
       s => s.name ? [s.name] : LANGUAGES.map(lng => i18n.t(`shape.${s.id}`,{lng})), [],
       key => LANGUAGES.map(lng => i18n.t(key, {lng}))).length > 0;
   }, [query, context.actions.symbols, i18n]);
+  // 搜索时用不了的命令不藏：排在可用项之后、灰显并说明原因（没写原因的给通用说法）。建议列表只列可用的。
+  const blocked = useMemo(() => {
+    if (suggested) return [];
+    const reason = (entry: CommandEntry) =>
+      entry.reason?.(context.actions, context.files) ?? "qat.reasons.unavailable";
+    return splitByAvailability(
+      matches,
+      (entry) => !entry.available || entry.available(context.actions, context.files),
+      reason,
+    ).blocked;
+  }, [matches, suggested, context.actions, context.files]);
   const results = useMemo(() => {
     const available = (entry: CommandEntry) => !entry.available || entry.available(context.actions, context.files);
     if (!suggested) {
@@ -1182,6 +1222,7 @@ export function CommandSearch({
         suggested={suggested}
         listId={listId}
         results={results}
+        blocked={blocked}
         highlight={current}
         onHighlight={setHighlight}
         onPick={execute}

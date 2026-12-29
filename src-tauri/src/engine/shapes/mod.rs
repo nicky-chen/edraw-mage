@@ -2763,6 +2763,7 @@ mod tests {
                         timeline: None,
                         container_id: None,
                         mermaid: None,
+                        tooltip: None,
                     };
                     for filled in [true, false] {
                         for direction in directions {

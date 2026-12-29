@@ -8,6 +8,8 @@
 export const LINK_MAX_LENGTH = 2000;
 /** 注释最多这么多个字符（与 Rust 的 `MAX_NOTE_LENGTH` 一致）。 */
 export const NOTE_MAX_LENGTH = 2000;
+/** 悬停提示最多这么多个字符（与 Rust 的 `MAX_TOOLTIP_LENGTH` 一致）。 */
+export const TOOLTIP_MAX_LENGTH = 500;
 
 /** 校验不过的原因（界面按它取对应的文案）。 */
 export type LinkProblem = "empty" | "tooLong" | "control" | "scheme" | "host";

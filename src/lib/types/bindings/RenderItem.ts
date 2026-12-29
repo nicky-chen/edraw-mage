@@ -187,6 +187,10 @@ line_cap?: LineCap,
  */
 arrow_scale?: number, links?: Array<LinkEntry>, note_content?: NoteContent, 
 /**
+ * 悬停提示（画布上指针停一会儿弹出的卡片）。没有为 `None`，不写出去。
+ */
+tooltip?: string, 
+/**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
 shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, task?: TaskView, numbering?: TopicNumbering, lane_divider?: boolean, paint_bounds?: Bounds, compound?: CompoundLine, stroke_gradient?: LinearGradient, stroke_outline?: string, table_cell?: CellSpan, vertical_lane?: boolean, topic_mark?: TopicMark, topic_relation?: boolean, photo_rect?: [number, number, number, number], begin_arrow_scale?: number, end_arrow_scale?: number, timeline_field?: TimelineField, diagram_part?: DiagramPart, data_rule?: DataRule, segments?: Array<SegmentHandle>, sketch?: boolean, corner_radius?: number, image_fill?: BackgroundImage, image_fill_rect?: [number, number, number, number], shadow_transform?: string, layer_locked?: boolean, map_part?: MapPart, floor?: FloorPlan, link_click?: LinkClick, flow_animation?: boolean, 

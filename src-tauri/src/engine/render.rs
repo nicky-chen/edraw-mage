@@ -395,6 +395,10 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note_content: Option<super::model::NoteContent>,
+    /// 悬停提示（画布上指针停一会儿弹出的卡片）。没有为 `None`，不写出去。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tooltip: Option<String>,
     /// 页内展示编号。链接、绑定和历史仍用 id。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -1247,6 +1251,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         link: base.link.as_ref().map(|link| link.url.clone()),
         note: base.note.clone(),
         note_content: base.note_content.clone(),
+        tooltip: base.tooltip.clone(),
         shape_number: base.shape_number,
         attachments: base.attachments.clone(),
         properties: base.properties.clone(),

@@ -27,7 +27,7 @@ use crate::commands::{
 use crate::engine::dto::{
     ArrangeAction, ArrangeRequest, ArrangeTarget, ClipboardAction, ClipboardImportRequest,
     ClipboardRequest, ConnectedInsertRequest, ConnectorInsertRequest, ElementKindTag, PageAction,
-    PageRequest, SceneDto, SceneRequest, SelectionKindRequest,
+    PageRequest, PasteBlock, SceneDto, SceneRequest, SelectionKindRequest,
 };
 use crate::engine::geom::{element_center, rotate_vector, union_bounds, Bounds, Point};
 use crate::engine::history_kind::HistoryKind;
@@ -1556,7 +1556,8 @@ pub fn handle_clipboard_export(state: &mut EngineState) -> AppResult<String> {
 /// 把系统剪贴板上的内容交给引擎的剪贴板，随后等价于一次粘贴：
 /// - `json`：`clipboard_export` 导出的图形数据（不是本产品的格式就报 `invalid_input`）；
 /// - `text`：纯文本，按行拆成文本框（每个非空行一个，空行留出一行的间隔），落在 `within`
-///   （当前可视区，页面坐标）的左上角，没给可视区就落在页面左上角，宽度取那一片的宽度。
+///   （当前可视区，页面坐标）的左上角，没给可视区就落在页面左上角，宽度取那一片的宽度；
+/// - `rich`：富文本块（文字 + 图片），按先后从同一落点往下排，见 [`rich_as_elements`]。
 ///
 /// 交进来的内容与剪贴板里已有的一模一样时（同一个应用里刚复制就粘贴）不重置错位计数，
 /// 结果与普通粘贴完全一致。
@@ -1566,23 +1567,27 @@ pub fn handle_clipboard_import(
 ) -> AppResult<SceneDto> {
     super::check_target(state, req.target.as_ref())?;
     let zoom = req.zoom;
-    let mut imported = match (req.json.as_deref(), req.text.as_deref()) {
-        (Some(json), _) => import_elements(json)?,
-        (None, Some(text)) => {
-            let page_size = active_page(editor_of_mut(state)?)?.size;
-            let area = req
-                .within
-                .unwrap_or_else(|| Bounds::from_rect(0.0, 0.0, page_size.width, page_size.height));
-            let elements = text_as_elements(&state.fonts, text, area);
-            if elements.is_empty() {
-                return Err(AppError::InvalidInput("剪贴板里没有文字".to_string()));
+    let page_size = active_page(editor_of_mut(state)?)?.size;
+    let area = req
+        .within
+        .unwrap_or_else(|| Bounds::from_rect(0.0, 0.0, page_size.width, page_size.height));
+    let mut imported = if let Some(blocks) = req.rich.as_deref() {
+        rich_as_elements(state, blocks, area)?
+    } else {
+        match (req.json.as_deref(), req.text.as_deref()) {
+            (Some(json), _) => import_elements(json)?,
+            (None, Some(text)) => {
+                let elements = text_as_elements(&state.fonts, text, area);
+                if elements.is_empty() {
+                    return Err(AppError::InvalidInput("剪贴板里没有文字".to_string()));
+                }
+                elements
             }
-            elements
-        }
-        (None, None) => {
-            return Err(AppError::InvalidInput(
-                "没有可粘贴的内容：需要图形数据或文字".to_string(),
-            ));
+            (None, None) => {
+                return Err(AppError::InvalidInput(
+                    "没有可粘贴的内容：需要图形数据或文字".to_string(),
+                ));
+            }
         }
     };
     for item in &imported {
@@ -1673,6 +1678,69 @@ fn text_as_elements(measurer: &dyn TextMeasurer, text: &str, area: Bounds) -> Ve
         y += height + TEXT_LINE_GAP;
     }
     elements
+}
+
+/// 富文本块从 `area` 的左上角往下排：文字块是一个文本框（宽度取 `area` 的宽，高度按文字量好、
+/// 随文字走），图片块的字节先存进资源表、再等比缩到 `area` 的宽度以内且每边不超过
+/// [`super::image::MAX_IMAGE_SIDE`]；块与块之间留一行的间隔。认不出的图片跳过，
+/// 一块都落不下来报 `invalid_input`。
+fn rich_as_elements(
+    state: &mut EngineState,
+    blocks: &[PasteBlock],
+    area: Bounds,
+) -> AppResult<Vec<Element>> {
+    let mut elements = Vec::new();
+    let mut y = area.min_y;
+    for block in blocks {
+        match block {
+            PasteBlock::Text { text } => {
+                if text.trim().is_empty() {
+                    continue;
+                }
+                let props = TextProps::for_text_box(text.trim(), TextStyle::default());
+                let height = render::text_block_height(&state.fonts, &props, area.width());
+                elements.push(Element::Text(TextElement {
+                    base: ElementBase::new(area.min_x, y, area.width(), height),
+                    text: props,
+                    style: Default::default(),
+                }));
+                y += height + TEXT_LINE_GAP;
+            }
+            PasteBlock::Image { data_url } => {
+                let Ok((format, pixels, bytes)) = crate::engine::image::parse_data_url(data_url)
+                else {
+                    continue;
+                };
+                let (width, height) = super::image::display_size(
+                    pixels,
+                    (area.width(), super::image::MAX_IMAGE_SIDE),
+                );
+                let asset_id = new_id();
+                state.db.insert_asset(&crate::database::AssetRecord {
+                    id: asset_id.clone(),
+                    mime: format.mime.to_string(),
+                    width: pixels.width,
+                    height: pixels.height,
+                    data: bytes,
+                })?;
+                elements.push(Element::Image(crate::engine::model::ImageElement::new(
+                    ElementBase::new(area.min_x, y, width, height),
+                    asset_id,
+                    format.mime,
+                    pixels.width,
+                    pixels.height,
+                    "",
+                )));
+                y += height + TEXT_LINE_GAP;
+            }
+        }
+    }
+    if elements.is_empty() {
+        return Err(AppError::InvalidInput(
+            "剪贴板里没有可粘贴的内容".to_string(),
+        ));
+    }
+    Ok(elements)
 }
 
 fn transfer_pages(
@@ -7729,6 +7797,7 @@ mod tests {
         let scene = handle_clipboard_import(
             &mut state,
             crate::engine::dto::ClipboardImportRequest {
+                rich: None,
                 target: None,
                 json: Some(json),
                 text: None,
@@ -7760,6 +7829,7 @@ mod tests {
             handle_clipboard_import(
                 &mut *state,
                 crate::engine::dto::ClipboardImportRequest {
+                    rich: None,
                     target: None,
                     json: Some(json),
                     text: None,
@@ -7785,6 +7855,7 @@ mod tests {
             handle_clipboard_import(
                 &mut state,
                 crate::engine::dto::ClipboardImportRequest {
+                    rich: None,
                     target: None,
                     json: json.map(str::to_string),
                     text: text.map(str::to_string),
@@ -7812,6 +7883,7 @@ mod tests {
         let scene = handle_clipboard_import(
             &mut state,
             crate::engine::dto::ClipboardImportRequest {
+                rich: None,
                 target: None,
                 json: None,
                 text: Some("第一行\n\n第三行\r\n".to_string()),
@@ -7853,6 +7925,87 @@ mod tests {
         crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert_eq!(page_len(&state), 0);
         assert_eq!(history_depth(&state), depth_before);
+    }
+
+    #[test]
+    fn rich_blocks_lay_out_top_down_in_a_single_step() {
+        use crate::engine::render::RenderItemKind;
+        let mut state = state_with_rects(0);
+        let depth_before = history_depth(&state);
+        // 1×1 的 PNG
+        let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+        let scene = handle_clipboard_import(
+            &mut state,
+            ClipboardImportRequest {
+                rich: Some(vec![
+                    PasteBlock::Text {
+                        text: "标题".into(),
+                    },
+                    // 空白的文字块与认不出的图片跳过
+                    PasteBlock::Text { text: "   ".into() },
+                    PasteBlock::Image {
+                        data_url: "data:image/png;base64,bm9w".into(),
+                    },
+                    PasteBlock::Image {
+                        data_url: png.into(),
+                    },
+                ]),
+                target: None,
+                json: None,
+                text: None,
+                within: Some(Bounds::from_rect(100.0, 50.0, 300.0, 400.0)),
+                zoom: 1.0,
+            },
+        )
+        .expect("导入富文本");
+        assert_eq!(scene.items.len(), 2, "文字块一个、图片一块");
+        // 顺序照原样：文本框在上，图片紧随其后（错位 20 + 文本框高 20 + 间隔 4）
+        assert_eq!(scene.items[0].kind, RenderItemKind::Text);
+        assert_eq!(scene.items[0].raw_text.as_deref(), Some("标题"));
+        assert_eq!(
+            (scene.items[0].x, scene.items[0].y, scene.items[0].width),
+            (120.0, 70.0, 300.0)
+        );
+        assert_eq!(scene.items[1].kind, RenderItemKind::Image);
+        assert_eq!(
+            (
+                scene.items[1].x,
+                scene.items[1].y,
+                scene.items[1].width,
+                scene.items[1].height
+            ),
+            // 1×1 px 按 96 DPI 是 0.75pt，最小 1pt
+            (120.0, 94.0, 1.0, 1.0)
+        );
+        // 图片的字节进了资源表
+        let asset = scene.items[1]
+            .href
+            .as_deref()
+            .and_then(|href| href.strip_prefix("asset:"))
+            .expect("资源引用");
+        assert!(state.db.load_asset(asset).expect("读资源").is_some());
+        // 选中粘进来的两块，一步撤销撤干净
+        assert_eq!(scene.selection.expect("选中").ids.len(), 2);
+        crate::commands::edit::handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+        assert_eq!(page_len(&state), 0);
+        assert_eq!(history_depth(&state), depth_before);
+        // 一块都落不下来：报 invalid_input、文档不动
+        let err = handle_clipboard_import(
+            &mut state,
+            ClipboardImportRequest {
+                rich: Some(vec![PasteBlock::Image {
+                    data_url: "not a data url".into(),
+                }]),
+                target: None,
+                json: None,
+                text: None,
+                within: None,
+                zoom: 1.0,
+            },
+        )
+        .expect_err("应拒绝");
+        assert_eq!(err.code(), "invalid_input", "{err}");
+        assert_eq!(page_len(&state), 0);
     }
 
     // ---- 跳线样式 ----

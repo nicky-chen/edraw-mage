@@ -20,7 +20,8 @@ pub enum LayoutMode {
     Layered,
     Circle,
     Grid,
-    /// 自动：下面几种都排一遍，按连线交叉、逆向连线、连线总长与占的面积打分，取分最低的。
+    /// 自动：下面几种都排一遍，按连线交叉、逆向连线、连线总长打分（给了页面现状再加保持原有顺序、
+    /// 连线穿图、外框长宽比），取分最低的。
     Auto,
 }
 
@@ -35,14 +36,31 @@ const CANDIDATES: &[LayoutMode] = &[
 /// `Auto` 试算的上限：再多就退回分层排法（试算要两两比连线）。
 const AUTO_MAX_UNITS: usize = 400;
 const AUTO_MAX_LINKS: usize = 600;
+/// 打分里前后顺序翻过来的一对单元的分数；按主轴比，见 [`order_flips`]。
+const ORDER_FLIP_WEIGHT: f64 = 150.0;
+/// 打分里一条连线换了轴（横变竖、或反了向）的分数，见 [`axis_flips`]。这两项合起来抵不过一条
+/// 交叉线（1000 分）：整理排好的图时偏向保持原样，但结构上明显更好的排法照旧胜出（成环的图还是圆形）。
+const AXIS_FLIP_WEIGHT: f64 = 320.0;
+/// 打分里连线直着穿过一个别的单元的分数。
+const THROUGH_SHAPE_WEIGHT: f64 = 30.0;
+/// 打分里外框长宽比离理想值每差一倍的分数；理想值 3∶2（横向的页面）。
+const ASPECT_WEIGHT: f64 = 10.0;
+const IDEAL_ASPECT: f64 = 1.5;
+/// 各单元的（宽, 高）与现在的中心。
+type Sizes = Vec<(f64, f64)>;
+type Centers = Vec<(f64, f64)>;
 
-/// 按 `mode` 排出各单元的中心；`Auto` 几种都试、取分最低的，并把选中的排法一起返回。
-pub fn resolve(
+/// 按 `mode` 排出各单元的中心，`Auto` 几种都试、取分最低的，并把选中的排法一起返回。
+/// `current` 是各单元现在的中心：给了就按页面现状打分——偏向保持原有的先后顺序与走向、
+/// 少让连线直着穿过别的图形、外框别拉得太细长，整理一张已经排好的图时不乱跳。
+/// 个数对不上就当没给。
+pub fn resolve_from(
     mode: LayoutMode,
     sizes: &[(f64, f64)],
     links: &[(usize, usize)],
     gap: f64,
-) -> (LayoutMode, Vec<(f64, f64)>) {
+    current: Option<&[(f64, f64)]>,
+) -> (LayoutMode, Centers) {
     if mode != LayoutMode::Auto {
         return (mode, positions(mode, sizes, links, gap));
     }
@@ -50,11 +68,16 @@ pub fn resolve(
         let layered = LayoutMode::Layered;
         return (layered, positions(layered, sizes, links, gap));
     }
+    let current = current.filter(|current| current.len() == sizes.len());
     CANDIDATES
         .iter()
         .map(|&candidate| {
             let coords = positions(candidate, sizes, links, gap);
-            (score(&coords, links, candidate), candidate, coords)
+            (
+                score(&coords, sizes, links, candidate, current),
+                candidate,
+                coords,
+            )
         })
         .min_by(|(a, _, _), (b, _, _)| a.total_cmp(b))
         .map(|(_, candidate, coords)| (candidate, coords))
@@ -67,9 +90,18 @@ pub fn resolve(
 }
 
 /// 一种排法的分数，越低越好：连线交叉一条 1000 分、逆向（逆着主方向走）一条 50 分、
-/// 连线平均长度（按节点对角线归一）10 分、松散度（占的面积 ÷ 节点面积之和）1 分。
-/// 圆形与网格没有主方向，不算逆向。
-fn score(coords: &[(f64, f64)], links: &[(usize, usize)], mode: LayoutMode) -> f64 {
+/// 连线总长每 1pt 10 分。圆形与网格没有主方向，不算逆向。
+/// 给了 `current`（各单元现在的中心）再加四项，整理已经排好的图时偏向保持原样：
+/// 换了轴（横变竖、或反了向）的连线每条 [`AXIS_FLIP_WEIGHT`] 分乘它在现状里有多正
+/// （见 [`axis_flips`]）、前后顺序翻过来的一对单元 [`ORDER_FLIP_WEIGHT`] 分、连线直着穿过的
+/// 别的单元每个 [`THROUGH_SHAPE_WEIGHT`] 分、外框长宽比离 [`IDEAL_ASPECT`] 每差一倍 [`ASPECT_WEIGHT`] 分。
+fn score(
+    coords: &[(f64, f64)],
+    sizes: &[(f64, f64)],
+    links: &[(usize, usize)],
+    mode: LayoutMode,
+    current: Option<&[(f64, f64)]>,
+) -> f64 {
     let vertical = matches!(mode, LayoutMode::TreeDown | LayoutMode::Layered);
     let horizontal = mode == LayoutMode::TreeRight;
     let mut backward = 0.0;
@@ -94,7 +126,134 @@ fn score(coords: &[(f64, f64)], links: &[(usize, usize)], mode: LayoutMode) -> f
             }
         }
     }
-    1000.0 * crossings + 50.0 * backward + 10.0 * length
+    let mut total = 1000.0 * crossings + 50.0 * backward + 10.0 * length;
+    if let Some(current) = current {
+        total += axis_flips(coords, current, links)
+            + ORDER_FLIP_WEIGHT * order_flips(coords, current, mode)
+            + THROUGH_SHAPE_WEIGHT * through_shapes(coords, sizes, links) as f64
+            + ASPECT_WEIGHT * aspect_penalty(coords, sizes);
+    }
+    total
+}
+
+/// 一条连线主要朝哪个方向：横（0）还是竖（1）、正向还是反向。两点重合时没有方向。
+fn axis_sign(p: (f64, f64), q: (f64, f64)) -> Option<(usize, i8)> {
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
+        return None;
+    }
+    Some(if dx.abs() >= dy.abs() {
+        (0, if dx >= 0.0 { 1 } else { -1 })
+    } else {
+        (1, if dy >= 0.0 { 1 } else { -1 })
+    })
+}
+
+/// 新旧两版里走的轴不一样（横变竖、或反了向）的连线一条 [`AXIS_FLIP_WEIGHT`] 分，再乘以它在现状里
+/// 有多正（正好横 / 竖是 1，正斜是 0——手画的图连线方向说不清，就少算）：横向排好的图整理之后
+/// 不会无故竖过来，竖着的也不会无故横过去。
+fn axis_flips(coords: &[(f64, f64)], current: &[(f64, f64)], links: &[(usize, usize)]) -> f64 {
+    let mut extra = 0.0;
+    for &(a, b) in links {
+        let (p, q) = (current[a], current[b]);
+        let (r, s) = (coords[a], coords[b]);
+        if axis_sign(p, q).is_some_and(|was| axis_sign(r, s) != Some(was)) {
+            let (dx, dy) = ((q.0 - p.0).abs(), (q.1 - p.1).abs());
+            extra += AXIS_FLIP_WEIGHT * (dx - dy).abs() / dx.max(dy);
+        }
+    }
+    extra
+}
+
+/// 新排法把多少对单元的先后顺序翻过来了。有主轴的排法按主轴比（纵向是上在下前、横向是左在右前），
+/// 主轴上齐平的按另一轴定先后；圆形与网格没有主轴，横竖两轴各比一遍取平均。
+fn order_flips(coords: &[(f64, f64)], current: &[(f64, f64)], mode: LayoutMode) -> f64 {
+    let n = coords.len();
+    if n < 2 {
+        return 0.0;
+    }
+    // `primary` 是 0 按横轴比、1 按纵轴比；另一轴只用来给齐平的定先后
+    let count = |primary: usize| {
+        let key = |c: (f64, f64)| if primary == 0 { (c.0, c.1) } else { (c.1, c.0) };
+        let mut flips = 0.0;
+        for i in 0..n {
+            for j in i + 1..n {
+                if (key(current[i]) < key(current[j])) != (key(coords[i]) < key(coords[j])) {
+                    flips += 1.0;
+                }
+            }
+        }
+        flips
+    };
+    match mode {
+        LayoutMode::TreeDown | LayoutMode::Layered => count(1),
+        LayoutMode::TreeRight => count(0),
+        _ => (count(0) + count(1)) / 2.0,
+    }
+}
+
+/// 连线的直线段穿过几个别的单元的外框（连线两端所在的单元不算）。
+fn through_shapes(coords: &[(f64, f64)], sizes: &[(f64, f64)], links: &[(usize, usize)]) -> usize {
+    let mut count = 0;
+    for &(a, b) in links {
+        for (k, &(x, y)) in coords.iter().enumerate() {
+            if k == a || k == b {
+                continue;
+            }
+            let (w, h) = sizes[k];
+            if segment_enters_box(
+                coords[a],
+                coords[b],
+                Bounds::from_rect(x - w / 2., y - h / 2., w, h),
+            ) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// 线段 p→q 有没有进到轴对齐矩形 `r` 的内部（只擦到边不算）：按两条轴各自把线段参数夹一遍
+/// （Liang–Barsky），夹完还剩一段才算穿过。
+fn segment_enters_box(p: (f64, f64), q: (f64, f64), r: Bounds) -> bool {
+    let d = (q.0 - p.0, q.1 - p.1);
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for (origin, delta, min, max) in [(p.0, d.0, r.min_x, r.max_x), (p.1, d.1, r.min_y, r.max_y)] {
+        if delta.abs() < 1e-9 {
+            // 与这条轴平行：贴着边走（或在外面）不算进内部
+            if origin <= min + 1e-6 || origin >= max - 1e-6 {
+                return false;
+            }
+        } else {
+            let (ta, tb) = ((min - origin) / delta, (max - origin) / delta);
+            let (ta, tb) = if ta <= tb { (ta, tb) } else { (tb, ta) };
+            t0 = t0.max(ta);
+            t1 = t1.min(tb);
+            if t0 > t1 {
+                return false;
+            }
+        }
+    }
+    // 与矩形重叠的只有端点或一个点（贴着边走）不算
+    t1 - t0 > 1e-6
+}
+
+/// 外接框的长宽比离 [`IDEAL_ASPECT`] 有多远（按倍数计，拉成细长一条或多出高来都算）。
+fn aspect_penalty(coords: &[(f64, f64)], sizes: &[(f64, f64)]) -> f64 {
+    let Some(bounds) = coords
+        .iter()
+        .zip(sizes)
+        .map(|(&(x, y), &(w, h))| Bounds::from_rect(x - w / 2., y - h / 2., w, h))
+        .reduce(Bounds::union)
+    else {
+        return 0.0;
+    };
+    if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+        return 0.0;
+    }
+    ((bounds.width() / bounds.height()) / IDEAL_ASPECT)
+        .abs()
+        .log2()
 }
 
 /// 两条线段是否真正相交（端点相接不算）。
@@ -176,11 +335,19 @@ pub(super) fn positions(
 /// 自动布局实际用的排法：`Auto` 时是试算选中的那一个，其余就是它自己。预览照它告诉用户。
 pub fn resolved_mode(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<LayoutMode> {
     let (units, _, links, _) = graph(page, ids)?;
-    let sizes = units
+    let (sizes, current) = unit_geometry(&units);
+    Ok(resolve_from(plan.mode, &sizes, &links, plan.gap, Some(&current)).0)
+}
+
+/// 各单元的（宽, 高）与现在的中心。
+fn unit_geometry(units: &[ops::ArrangeUnit]) -> (Sizes, Centers) {
+    units
         .iter()
-        .map(|u| (u.bounds.width(), u.bounds.height()))
-        .collect::<Vec<_>>();
-    Ok(resolve(plan.mode, &sizes, &links, plan.gap).0)
+        .map(|u| {
+            let center = u.bounds.center();
+            ((u.bounds.width(), u.bounds.height()), (center.x, center.y))
+        })
+        .unzip()
 }
 
 /// 一页的布局输入：排列单元、不能动的占位框、单元之间的连线（去重、按出现的先后）与按 id 找元素的表。
@@ -241,11 +408,8 @@ pub fn arrange(page: &Page, ids: &[String], plan: &LayoutPlan) -> AppResult<ops:
     {
         return Err(AppError::InvalidInput("请缩小自动布局的选区".into()));
     }
-    let sizes = units
-        .iter()
-        .map(|u| (u.bounds.width(), u.bounds.height()))
-        .collect::<Vec<_>>();
-    let coords = resolve(plan.mode, &sizes, &links, plan.gap).1;
+    let (sizes, current) = unit_geometry(&units);
+    let coords = resolve_from(plan.mode, &sizes, &links, plan.gap, Some(&current)).1;
     let from = units
         .iter()
         .map(|u| u.bounds)
@@ -1262,8 +1426,6 @@ mod tests {
         }
     }
 
-    /// 一串连成环的节点：圆形排法没有交叉也没有逆向，自动应当选它。
-    type Sizes = Vec<(f64, f64)>;
     type Links = Vec<(usize, usize)>;
 
     fn ring(count: usize) -> (Sizes, Links) {
@@ -1278,7 +1440,7 @@ mod tests {
         // 一条链：纵向树形零交叉零逆向、比横向短，排在前面的它胜出
         let sizes = vec![(80.0, 50.0); 4];
         let chain = vec![(0, 1), (1, 2), (2, 3)];
-        let (mode, coords) = resolve(LayoutMode::Auto, &sizes, &chain, 32.0);
+        let (mode, coords) = resolve_from(LayoutMode::Auto, &sizes, &chain, 32.0, None);
         assert_eq!(mode, LayoutMode::TreeDown);
         assert_eq!(
             coords,
@@ -1287,24 +1449,25 @@ mod tests {
         for candidate in CANDIDATES {
             let other = positions(*candidate, &sizes, &chain, 32.0);
             assert!(
-                score(&coords, &chain, mode) <= score(&other, &chain, *candidate) + 1e-9,
+                score(&coords, &sizes, &chain, mode, None)
+                    <= score(&other, &sizes, &chain, *candidate, None) + 1e-9,
                 "{candidate:?} 不该比选中的更便宜"
             );
         }
         // 成环：最后一条连回首节点，树形排法里它是逆向的；圆形排法没有逆向、也没有交叉
         let (sizes, links) = ring(5);
-        let (mode, coords) = resolve(LayoutMode::Auto, &sizes, &links, 32.0);
+        let (mode, coords) = resolve_from(LayoutMode::Auto, &sizes, &links, 32.0, None);
         assert_eq!(
             mode,
             LayoutMode::Circle,
             "{:?}",
             CANDIDATES
                 .iter()
-                .map(|c| score(&coords, &links, *c))
+                .map(|c| score(&coords, &sizes, &links, *c, None))
                 .collect::<Vec<_>>()
         );
         assert_eq!(
-            score(&coords, &links, LayoutMode::Circle),
+            score(&coords, &sizes, &links, LayoutMode::Circle, None),
             10.0 * links
                 .iter()
                 .map(|&(a, b)| ((coords[a].0 - coords[b].0).powi(2)
@@ -1313,19 +1476,113 @@ mod tests {
                 .sum::<f64>()
         );
         // 没有连线时谁都一样：排在前面的算
-        let (mode, _) = resolve(LayoutMode::Auto, &sizes, &[], 32.0);
+        let (mode, _) = resolve_from(LayoutMode::Auto, &sizes, &[], 32.0, None);
         assert_eq!(mode, LayoutMode::TreeDown);
         // 指定排法就照指定的来
-        let (mode, coords) = resolve(LayoutMode::Grid, &sizes, &links, 32.0);
+        let (mode, coords) = resolve_from(LayoutMode::Grid, &sizes, &links, 32.0, None);
         assert_eq!(mode, LayoutMode::Grid);
         assert_eq!(coords, positions(LayoutMode::Grid, &sizes, &links, 32.0));
+    }
+
+    #[test]
+    fn auto_keeps_the_reading_order_of_a_page_that_is_already_laid_out() {
+        // 同一条链，页面上现在是横着排的（左到右）：不看现状选纵向（短），看了现状保持横向
+        let sizes = vec![(80.0, 50.0); 4];
+        let chain = vec![(0, 1), (1, 2), (2, 3)];
+        let sideways: Vec<_> = (0..4).map(|i| (i as f64 * 112.0, 0.0)).collect();
+        assert_eq!(
+            resolve_from(LayoutMode::Auto, &sizes, &chain, 32.0, None).0,
+            LayoutMode::TreeDown
+        );
+        let (mode, coords) = resolve_from(LayoutMode::Auto, &sizes, &chain, 32.0, Some(&sideways));
+        assert_eq!(mode, LayoutMode::TreeRight);
+        assert_eq!(
+            coords,
+            positions(LayoutMode::TreeRight, &sizes, &chain, 32.0)
+        );
+        for candidate in CANDIDATES {
+            let other = positions(*candidate, &sizes, &chain, 32.0);
+            assert!(
+                score(&coords, &sizes, &chain, mode, Some(&sideways))
+                    <= score(&other, &sizes, &chain, *candidate, Some(&sideways)) + 1e-9,
+                "{candidate:?} 不该比选中的更便宜"
+            );
+        }
+        // 横向排法一对没翻、一条线没换轴；纵向排法三条线都横变竖（现状里都是正的，全额算）
+        let down = positions(LayoutMode::TreeDown, &sizes, &chain, 32.0);
+        assert_eq!(order_flips(&coords, &sideways, LayoutMode::TreeRight), 0.0);
+        assert_eq!(axis_flips(&coords, &sideways, &chain), 0.0);
+        assert_eq!(axis_flips(&down, &sideways, &chain), 3.0 * AXIS_FLIP_WEIGHT);
+        // 斜着的连线换轴只按它有多正算：横 112 竖 64 的线算 (112 − 64) ÷ 112
+        let slanted = [(0.0, 0.0), (112.0, 64.0), (224.0, 128.0), (336.0, 192.0)];
+        let extra = axis_flips(&down, &slanted, &chain);
+        assert!((extra - 3.0 * AXIS_FLIP_WEIGHT * 48.0 / 112.0).abs() < 1e-6);
+        // 现状是反着排的（0 在最右）：横向排法把六对全翻过来了
+        let backwards: Vec<_> = (0..4).map(|i| ((3 - i) as f64 * 112.0, 0.0)).collect();
+        assert_eq!(order_flips(&coords, &backwards, LayoutMode::TreeRight), 6.0);
+        // 现状的个数对不上：当没给，回到纵向
+        let short = &sideways[..3];
+        assert_eq!(
+            resolve_from(LayoutMode::Auto, &sizes, &chain, 32.0, Some(short)).0,
+            LayoutMode::TreeDown
+        );
+        // 圆形没有主轴：横竖各比一半
+        let circle = positions(LayoutMode::Circle, &sizes, &chain, 32.0);
+        let both = order_flips(&circle, &sideways, LayoutMode::Circle);
+        let (x, y) = (
+            order_flips_axes(&circle, &sideways, 0),
+            order_flips_axes(&circle, &sideways, 1),
+        );
+        assert_eq!(both, (x + y) / 2.0);
+        // 两点重合的连线没有方向：不算换轴
+        assert_eq!(axis_sign((3.0, 4.0), (3.0, 4.0)), None);
+        assert_eq!(axis_sign((0.0, 0.0), (1.0, -2.0)), Some((1, -1)));
+        assert_eq!(axis_sign((0.0, 0.0), (-3.0, 1.0)), Some((0, -1)));
+    }
+
+    /// 只按一条轴比（测试里给圆形 / 网格的两轴各算一遍）。
+    fn order_flips_axes(coords: &[(f64, f64)], current: &[(f64, f64)], primary: usize) -> f64 {
+        let n = coords.len();
+        let key = |c: (f64, f64)| if primary == 0 { (c.0, c.1) } else { (c.1, c.0) };
+        let mut flips = 0.0;
+        for i in 0..n {
+            for j in i + 1..n {
+                if (key(current[i]) < key(current[j])) != (key(coords[i]) < key(coords[j])) {
+                    flips += 1.0;
+                }
+            }
+        }
+        flips
+    }
+
+    #[test]
+    fn links_through_other_units_and_thin_boxes_cost_extra() {
+        // 三个单元横着排一条线，0→2 的连线穿过中间的 1；0→1 相邻不算
+        let sizes = vec![(80.0, 50.0); 3];
+        let row = vec![(0.0, 0.0), (112.0, 0.0), (224.0, 0.0)];
+        assert_eq!(through_shapes(&row, &sizes, &[(0, 2), (0, 1)]), 1);
+        // 中间的单元挪开就不穿了
+        let apart = vec![(0.0, 0.0), (112.0, 200.0), (224.0, 0.0)];
+        assert_eq!(through_shapes(&apart, &sizes, &[(0, 2)]), 0);
+        // 只擦到边不算穿过；斜着切进内部算
+        let box_ = Bounds::from_rect(-40.0, -25.0, 80.0, 50.0);
+        assert!(!segment_enters_box((-100.0, -25.0), (100.0, -25.0), box_));
+        assert!(!segment_enters_box((-100.0, -60.0), (100.0, -60.0), box_));
+        assert!(segment_enters_box((-100.0, -60.0), (100.0, 60.0), box_));
+        // 外框长宽比：3∶2 不扣分；6∶1 离 3∶2 差 4 倍，扣 2 个「一倍」
+        assert_eq!(aspect_penalty(&[(0.0, 0.0)], &[(300.0, 200.0)]), 0.0);
+        assert!((aspect_penalty(&[(0.0, 0.0)], &[(600.0, 100.0)]) - 2.0).abs() < 1e-9);
+        // 这几项只在给了现状时才计入
+        let base = score(&row, &sizes, &[(0, 2)], LayoutMode::Grid, None);
+        let aware = score(&row, &sizes, &[(0, 2)], LayoutMode::Grid, Some(&row));
+        assert!(aware > base + THROUGH_SHAPE_WEIGHT);
     }
 
     #[test]
     fn auto_falls_back_to_layered_beyond_its_budget() {
         let sizes = vec![(80.0, 50.0); AUTO_MAX_UNITS + 1];
         let links: Vec<_> = (0..sizes.len() - 1).map(|i| (i, i + 1)).collect();
-        let (mode, coords) = resolve(LayoutMode::Auto, &sizes, &links, 32.0);
+        let (mode, coords) = resolve_from(LayoutMode::Auto, &sizes, &links, 32.0, None);
         assert_eq!(mode, LayoutMode::Layered);
         assert_eq!(coords, positions(LayoutMode::Layered, &sizes, &links, 32.0));
     }

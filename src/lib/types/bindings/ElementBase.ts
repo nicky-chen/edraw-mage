@@ -48,4 +48,9 @@ note?: string, note_content?: NoteContent,
 /**
  * 页内展示编号。链接、绑定和历史仍用 id。
  */
-shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, fold?: BranchFold, timeline?: TimelineField, container_id?: string, mermaid?: MermaidMember, };
+shape_number?: number, attachments?: Array<Attachment>, properties?: Array<ShapeProperty>, fold?: BranchFold, timeline?: TimelineField, container_id?: string, mermaid?: MermaidMember, 
+/**
+ * 悬停提示（指针停在元素上片刻后弹出的卡片，最多 500 字符）；没设时卡片退回显示属性
+ * 「名 = 值」。旧文档没有这个字段时没有提示；没设时不写出去（TS 契约里是 `tooltip?: string`）。
+ */
+tooltip?: string, };

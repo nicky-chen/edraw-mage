@@ -1,6 +1,6 @@
-//! 元素超链接与注释：`element_link_set` / `element_note_set` / `link_open`。
+//! 元素超链接、注释与悬停提示：`element_link_set` / `element_note_set` / `element_tooltip_set` / `link_open`。
 //!
-//! 超链接与注释都是元素的元数据（`ElementBase.link` / `ElementBase.note`），不参与几何、
+//! 超链接、注释与悬停提示都是元素的元数据（`ElementBase.link` / `note` / `tooltip`），不参与几何、
 //! 排版与命中；渲染项随元素把地址与全文带给界面（画布画角标、悬浮显示）。设置 / 去掉都是
 //! 一步撤销，与其他修改一样经 [`commit_change`] 入栈并自动保存。
 //!
@@ -12,9 +12,15 @@ use std::process::Command;
 
 use tauri::State;
 
-use crate::commands::{active_page, commit_autosave, commit_change, editor_of_mut, scene_snapshot};
-use crate::engine::dto::{ElementLinkSetRequest, ElementNoteSetRequest, LinkOpenRequest, SceneDto};
-use crate::engine::model::{Element, ElementLink};
+use crate::commands::{
+    active_page, commit_autosave, commit_change, commit_change_as, editor_of_mut, scene_snapshot,
+};
+use crate::engine::dto::{
+    ElementLinkSetRequest, ElementNoteSetRequest, ElementTooltipSetRequest, LinkOpenRequest,
+    SceneDto,
+};
+use crate::engine::history_kind::HistoryKind;
+use crate::engine::model::{Element, ElementLink, MAX_TOOLTIP_LENGTH};
 use crate::engine::ops;
 use crate::engine::protection;
 use crate::error::{AppError, AppResult};
@@ -132,6 +138,20 @@ pub fn validated_note(note: Option<&str>) -> AppResult<Option<String>> {
     Ok(Some(note.to_string()))
 }
 
+/// 悬停提示的校验：与注释同一口径——`None`、空串、纯空白都是「没有提示」（删除）；
+/// 其余去首尾空白、可多行、最多 [`MAX_TOOLTIP_LENGTH`] 个字符。
+pub fn validated_tooltip(tooltip: Option<&str>) -> AppResult<Option<String>> {
+    let Some(raw) = tooltip else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let tooltip = check_common(trimmed, "悬停提示", MAX_TOOLTIP_LENGTH, true)?;
+    Ok(Some(tooltip.to_string()))
+}
+
 /// `link_open` 的地址校验：只认能直接交给系统浏览器的绝对地址（相对链接没有基地址）。
 pub fn validated_open_url(url: &str) -> AppResult<String> {
     let url = check_common(url, "链接", MAX_LINK_LENGTH, false)?;
@@ -241,6 +261,39 @@ pub fn handle_element_note_set(
     scene_snapshot(state, zoom)
 }
 
+/// 给一个元素设悬停提示（`tooltip` 为 `None` / 空串是删除）。一步撤销，历史里记成「悬停提示」
+/// ——与注释同形，内容上分不出来，种类由这里给。
+pub fn handle_element_tooltip_set(
+    state: &mut EngineState,
+    req: ElementTooltipSetRequest,
+) -> AppResult<SceneDto> {
+    let tooltip = validated_tooltip(req.tooltip.as_deref())?;
+    let zoom = req.zoom;
+    {
+        let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?.clone();
+        let element: Option<&Element> = page
+            .elements
+            .iter()
+            .find(|element| element.base().id == req.id);
+        let element =
+            element.ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))?;
+        if !crate::engine::layers::allows_edit(&page, element) {
+            return scene_snapshot(state, zoom);
+        }
+        let mut updated = element.clone();
+        protection::base_mut(&mut updated).tooltip = tooltip;
+        commit_change_as(
+            editor,
+            ops::update_elements(&page, &[updated])?,
+            None,
+            HistoryKind::Tooltip,
+        )?;
+    }
+    commit_autosave(state)?;
+    scene_snapshot(state, zoom)
+}
+
 /// 交给系统默认浏览器打开。校验过的地址才会进来；spawn 失败（没有 `open` / `xdg-open`）报 `io`。
 ///
 /// 单测里不真的开浏览器：`cfg(test)` 下只走校验，打开的分支留给联调桥 / 桌面端。
@@ -304,6 +357,15 @@ pub fn element_note_set(
 ) -> AppResult<SceneDto> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_element_note_set(&mut guard, req)
+}
+
+#[tauri::command]
+pub fn element_tooltip_set(
+    state: State<'_, crate::store::SharedState>,
+    req: ElementTooltipSetRequest,
+) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_element_tooltip_set(&mut guard, req)
 }
 
 #[tauri::command]
@@ -678,6 +740,67 @@ mod tests {
                 note_content: None,
                 id: "nope".to_string(),
                 note: Some("x".to_string()),
+                zoom: 1.0,
+            },
+        )
+        .expect_err("不存在");
+        assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn tooltip_set_roundtrips_undoes_in_one_step_and_has_its_own_history_kind() {
+        let mut state = doc();
+        let id = rect(&mut state, 10.0, 10.0, 100.0, 60.0);
+        let set = |state: &mut EngineState, id: &str, tooltip: Option<&str>| {
+            handle_element_tooltip_set(
+                state,
+                ElementTooltipSetRequest {
+                    id: id.to_string(),
+                    tooltip: tooltip.map(str::to_string),
+                    zoom: 1.0,
+                },
+            )
+            .expect("设置悬停提示")
+        };
+        let scene = set(&mut state, &id, Some("  这是服务器\n双击改名  "));
+        assert_eq!(
+            item(&scene, &id).tooltip.as_deref(),
+            Some("这是服务器\n双击改名")
+        );
+        // 历史里这一步是「悬停提示」，不是一般修改
+        let entry = &scene.history.as_ref().expect("历史摘要").undo[0];
+        assert_eq!((entry.kind, entry.count), (HistoryKind::Tooltip, 1));
+        // 清空 = 删除提示，一步撤销回来
+        let scene = set(&mut state, &id, Some(" \n "));
+        assert_eq!(item(&scene, &id).tooltip, None);
+        let scene = undo(&mut state);
+        assert_eq!(
+            item(&scene, &id).tooltip.as_deref(),
+            Some("这是服务器\n双击改名")
+        );
+        // 超长拒绝、文档不动
+        let long = "提".repeat(MAX_TOOLTIP_LENGTH + 1);
+        let err = handle_element_tooltip_set(
+            &mut state,
+            ElementTooltipSetRequest {
+                id: id.clone(),
+                tooltip: Some(long),
+                zoom: 1.0,
+            },
+        )
+        .expect_err("超长");
+        assert_eq!(err.code(), "invalid_input");
+        let scene = scene_snapshot(&state, 1.0).expect("场景");
+        assert_eq!(
+            item(&scene, &id).tooltip.as_deref(),
+            Some("这是服务器\n双击改名")
+        );
+        // 元素不存在
+        let err = handle_element_tooltip_set(
+            &mut state,
+            ElementTooltipSetRequest {
+                id: "nope".to_string(),
+                tooltip: Some("x".to_string()),
                 zoom: 1.0,
             },
         )
