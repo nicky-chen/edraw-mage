@@ -6,4 +6,9 @@ import type { PagePreview } from "./PagePreview";
  * `mermaid_parse` 返回：问题列表（行号 + 原因）与预览。预览是「跳过出错语句之后画得出来的那部分」，
  * 一个字都画不出来时为 `None`（解析全对时也有内容，`issues` 为空）。
  */
-export type MermaidParseResult = { issues: Array<MermaidIssue>, preview: PagePreview | null, };
+export type MermaidParseResult = { issues: Array<MermaidIssue>, preview: PagePreview | null, 
+/**
+ * 代码里挑了、运行时却没装载的符号包符号（`包/符号`，去重保序）：先按内置形状画了，不算问题；
+ * 界面据此提示。没有就不带（旧请求读得回来）。
+ */
+missing_stencils?: Array<string>, };

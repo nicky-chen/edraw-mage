@@ -132,34 +132,6 @@ pub fn flowchart_header(code: &str) -> Option<String> {
     })
 }
 
-/// 选区落在一张代码图里、但那张图不是流程图（局部改图不支持）。给界面一个明确的「不支持」，
-/// 别让它以为是选区选错了。
-pub fn selection_in_unsupported_diagram(page: &Page, selection: &[String]) -> bool {
-    let wanted: HashSet<&str> = selection.iter().map(String::as_str).collect();
-    let Some(first) = page
-        .elements
-        .iter()
-        .find(|e| wanted.contains(e.base().id.as_str()) && !layers::is_hidden(page, e))
-    else {
-        return false;
-    };
-    let Some(member) = first.base().mermaid.as_ref() else {
-        return false;
-    };
-    let Some(anchor) = page.elements.iter().find(|e| e.base().id == member.owner) else {
-        return false;
-    };
-    match anchor
-        .base()
-        .mermaid
-        .as_ref()
-        .and_then(|m| m.code.as_deref())
-    {
-        Some(code) => flowchart_header(code).is_none(),
-        None => false,
-    }
-}
-
 /// 局部改图会改写选中的元素：锁定、带保护清单或所在层不可编辑的都不做。
 fn editable(page: &Page, element: &Element) -> bool {
     layers::allows_edit(page, element)
@@ -167,43 +139,83 @@ fn editable(page: &Page, element: &Element) -> bool {
         && element.base().protection.is_empty()
 }
 
-/// 把选中的一部分代码图摘成一张带稳定编号（`n1`、`n2`…）的 Mermaid 子图，供按选区局部改图发给模型。
-/// 只认同一张代码生成的流程图里的元素，且选区里至少有一个节点（非连接线）；连线的两端都在选中的节点里才带上。
-pub fn edit_subgraph(page: &Page, selection: &[String]) -> Option<(EditPlan, String)> {
+/// 选区能不能「按选区局部改图」——命令层发请求之前、场景快照给右键菜单置灰，用的都是这一个判定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocalEdit {
+    /// 能：选区在同一张流程图代码图里、全部可编辑，而且至少有一个节点。
+    Yes,
+    /// 不能：那张图不是流程图（时序图、思维导图……的版式没法用一张子图合回去）。给界面一个明确的
+    /// 「不支持」，别让它以为是选区选错了。
+    Unsupported,
+    /// 不能：选区不在同一张代码图里、只有连接线，或者里面有锁定 / 受保护的元素。
+    No,
+}
+
+/// 选区（按 id）里的元素与那张代码图的所有者：选区非空、且全部是同一张代码图的成员才返回。
+fn selection_owner<'a>(page: &'a Page, selection: &[String]) -> Option<(Vec<&'a Element>, String)> {
     let wanted: HashSet<&str> = selection.iter().map(String::as_str).collect();
     let selected: Vec<&Element> = page
         .elements
         .iter()
         .filter(|e| wanted.contains(e.base().id.as_str()))
         .collect();
-    if selected.is_empty() {
-        return None;
-    }
-    let owner = selected[0].base().mermaid.as_ref()?.owner.clone();
-    if selected
+    let owner = selected.first()?.base().mermaid.as_ref()?.owner.clone();
+    selected
         .iter()
-        .any(|e| e.base().mermaid.as_ref().is_none_or(|m| m.owner != owner))
-    {
-        return None;
+        .all(|e| e.base().mermaid.as_ref().is_some_and(|m| m.owner == owner))
+        .then(|| (selected, owner))
+}
+
+/// 所有者（原文所在的那个元素）要在页面上、没被藏起来；返回它存的原文。
+fn anchored_code<'a>(page: &'a Page, owner: &str) -> Option<&'a str> {
+    page.elements
+        .iter()
+        .find(|e| {
+            e.base().id == owner
+                && e.base().mermaid.as_ref().is_some_and(|m| m.owner == owner)
+                && !layers::is_hidden(page, e)
+        })?
+        .base()
+        .mermaid
+        .as_ref()?
+        .code
+        .as_deref()
+}
+
+pub fn local_edit(page: &Page, selection: &[String]) -> LocalEdit {
+    let Some((selected, owner)) = selection_owner(page, selection) else {
+        return LocalEdit::No;
+    };
+    // 源码是流程图才做：别的图的版式合不回去
+    let Some(code) = anchored_code(page, &owner) else {
+        return LocalEdit::No;
+    };
+    if flowchart_header(code).is_none() {
+        return LocalEdit::Unsupported;
     }
     if selected.iter().any(|e| !editable(page, e)) {
+        return LocalEdit::No;
+    }
+    // 至少有一个节点（非连接线）
+    if !selected.iter().any(|e| !matches!(e, Element::Connector(_))) {
+        return LocalEdit::No;
+    }
+    LocalEdit::Yes
+}
+
+/// 把选中的一部分代码图摘成一张带稳定编号（`n1`、`n2`…）的 Mermaid 子图，供按选区局部改图发给模型。
+/// 只认同一张代码生成的流程图里的元素，且选区里至少有一个节点（非连接线）；连线的两端都在选中的节点里才带上。
+pub fn edit_subgraph(page: &Page, selection: &[String]) -> Option<(EditPlan, String)> {
+    if local_edit(page, selection) != LocalEdit::Yes {
         return None;
     }
-    // 所有者（原文所在的那个元素）要在页面上、没被藏起来；源码是流程图才做
-    let anchor = page.elements.iter().find(|e| {
-        e.base().id == owner
-            && e.base().mermaid.as_ref().is_some_and(|m| m.owner == owner)
-            && !layers::is_hidden(page, e)
-    })?;
-    let header = flowchart_header(anchor.base().mermaid.as_ref()?.code.as_deref()?)?;
+    let (selected, owner) = selection_owner(page, selection)?;
+    let header = flowchart_header(anchored_code(page, &owner)?)?;
     let nodes: Vec<&Element> = selected
         .iter()
         .copied()
         .filter(|e| !matches!(e, Element::Connector(_)))
         .collect();
-    if nodes.is_empty() {
-        return None;
-    }
     let mut stable = HashMap::new();
     let mut ids: HashMap<&str, String> = HashMap::new();
     let mut lines = Vec::new();
@@ -1543,10 +1555,11 @@ mod tests {
         doc.pages[0].elements = built.elements;
         let page = &doc.pages[0];
         let first = page.elements[0].base().id.clone();
-        assert!(selection_in_unsupported_diagram(
-            page,
-            std::slice::from_ref(&first)
-        ));
+        assert_eq!(
+            local_edit(page, std::slice::from_ref(&first)),
+            LocalEdit::Unsupported,
+            "时序图不做局部改图，原因要说清楚"
+        );
         assert!(
             edit_subgraph(page, &[first]).is_none(),
             "时序图不做局部改图"
@@ -1560,10 +1573,11 @@ mod tests {
             unreachable!()
         };
         base_mut(element).protection.x = true;
-        assert!(!selection_in_unsupported_diagram(
-            page,
-            std::slice::from_ref(&a)
-        ));
+        assert_eq!(
+            local_edit(page, std::slice::from_ref(&a)),
+            LocalEdit::No,
+            "受保护是选区的问题，不是「不支持」"
+        );
         assert!(edit_subgraph(page, std::slice::from_ref(&a)).is_none());
         let Some(element) = page.elements.iter_mut().find(|e| e.base().id == a) else {
             unreachable!()
@@ -1573,5 +1587,81 @@ mod tests {
         let header = flowchart_header("graph TD\n  a --> b");
         assert_eq!(header.as_deref(), Some("graph TD"));
         assert!(flowchart_header("sequenceDiagram\n  a->>b").is_none());
+    }
+
+    #[test]
+    fn local_edit_is_three_states_for_the_request_and_the_menu() {
+        let mut doc = document();
+        doc.pages[0].elements = compiled("flowchart TD\n  a[开始] --> b[结束]\n");
+        let page = &doc.pages[0];
+        let a = id_of(page, "node:a");
+        let b = id_of(page, "node:b");
+        let wire = id_of(page, "edge:0");
+        assert_eq!(local_edit(page, &[a.clone()]), LocalEdit::Yes);
+        assert_eq!(local_edit(page, &[a.clone(), b.clone()]), LocalEdit::Yes);
+        // 选了节点和它们之间的连线：连线两端都在选中的节点里才带上，照样能改
+        assert_eq!(local_edit(page, &[a.clone(), wire.clone()]), LocalEdit::Yes);
+        // 空选区、只选连接线、两张图各选一个、手画的元素：都不是能局部改的图
+        assert_eq!(local_edit(page, &[]), LocalEdit::No);
+        assert_eq!(local_edit(page, std::slice::from_ref(&wire)), LocalEdit::No);
+        let copy = ops::clone_elements(page, &page.elements, 230., 120.);
+        let other = copy[1].base().id.clone();
+        doc.pages[0].elements.extend(copy);
+        let page = &doc.pages[0];
+        assert_eq!(local_edit(page, &[a, other]), LocalEdit::No);
+        let mut loose = elements("graph LR\nA");
+        base_mut(&mut loose[0]).mermaid = None;
+        let loose_id = loose[0].base().id.clone();
+        doc.pages[0].elements.push(loose[0].clone());
+        let page = &doc.pages[0];
+        assert_eq!(local_edit(page, &[loose_id]), LocalEdit::No);
+        // 选区里混进一个手画的元素：不是同一张代码图
+        let mut again = loose[0].clone();
+        base_mut(&mut again).id = "loose2".into();
+        doc.pages[0].elements.push(again);
+        let page = &doc.pages[0];
+        assert_eq!(
+            local_edit(page, &[id_of(page, "node:a"), "loose2".into()]),
+            LocalEdit::No
+        );
+        // 那张图不是流程图：明确说「不支持」
+        let mut doc = document();
+        doc.pages[0].elements = compiled("sequenceDiagram\n  Alice->>Bob: 你好\n");
+        let page = &doc.pages[0];
+        let first = page.elements[0].base().id.clone();
+        assert_eq!(
+            local_edit(page, std::slice::from_ref(&first)),
+            LocalEdit::Unsupported
+        );
+        // 所有者（存原文的那个元素）被藏起来的层收走了：没原文可发，不算不支持
+        let mut doc = document();
+        doc.pages[0].elements = compiled("flowchart TD\n  a[开始] --> b[结束]\n");
+        let page = &mut doc.pages[0];
+        let owner = id_of(page, "node:a");
+        let hidden = id_of(page, "node:b");
+        page.layers.push(crate::engine::model::Layer {
+            id: "L".into(),
+            name: "L".into(),
+            visible: false,
+            locked: false,
+            printable: None,
+        });
+        for element in page.elements.iter_mut() {
+            if element.base().id == owner {
+                base_mut(element).layer_id = Some("L".into());
+            }
+        }
+        assert_eq!(
+            local_edit(page, std::slice::from_ref(&hidden)),
+            LocalEdit::No
+        );
+        // 锁定 / 受保护：在代码图里但改不了（不是「不支持」）
+        let mut doc = document();
+        doc.pages[0].elements = compiled("flowchart TD\n  a[开始] --> b[结束]\n");
+        let page = &mut doc.pages[0];
+        let a = id_of(page, "node:a");
+        base_mut(&mut page.elements[0]).locked = true;
+        assert_eq!(local_edit(page, std::slice::from_ref(&a)), LocalEdit::No);
+        assert!(edit_subgraph(page, std::slice::from_ref(&a)).is_none());
     }
 }

@@ -357,19 +357,18 @@ fn kind_of(element: &Element) -> String {
     }
 }
 
-/// 墓碑清单最多列这么多条、整段最多这么多字。
+/// 墓碑清单最多列这么多条、整段最多这么多字；一条节点文字最多列这么多字（换行、引号换成空格）。
 const TOMBSTONES: usize = 60;
 const TOMBSTONE_CHARS: usize = 2000;
+const TOMBSTONE_LABEL_CHARS: usize = 60;
 
-/// 上一次把图示应用到这份文档之后，用户从页面上删掉的节点文字：历史里最近一条应用到这份文档的
-/// 记录（以最近一次应用为准）的 `labels`，减去当前页上还在的文字。
+/// 上一次把图示应用到这份文档之后，用户从页面上删掉的节点文字：这份文档最近一条应用记录的
+/// `labels`，减去当前页上还在的文字。每条先截短再过 `brief`；一条放不下就跳过它，后面的照列。
 fn deleted_labels(state: &EngineState, doc: &str, page: &Page) -> AppResult<Vec<String>> {
     let Some(labels) = state
         .db
-        .ai_history()?
-        .into_iter()
-        .filter_map(|row| serde_json::from_str::<AiExchange>(&row).ok())
-        .find(|entry| entry.doc.as_deref() == Some(doc))
+        .latest_tagged_ai_exchange(doc)?
+        .and_then(|row| serde_json::from_str::<AiExchange>(&row).ok())
         .and_then(|entry| entry.labels)
     else {
         return Ok(Vec::new());
@@ -394,16 +393,23 @@ fn deleted_labels(state: &EngineState, doc: &str, page: &Page) -> AppResult<Vec<
     let mut out: Vec<String> = Vec::new();
     let mut used = 0usize;
     for label in labels {
-        let label = label.trim();
-        if label.is_empty() || present.contains(label) || out.iter().any(|known| known == label) {
+        let full = label.trim();
+        if full.is_empty() || present.contains(full) {
             continue;
         }
-        let cost = label.chars().count() + 2;
-        if out.len() >= TOMBSTONES || used + cost > TOMBSTONE_CHARS {
-            break;
+        let shown = brief(full, TOMBSTONE_LABEL_CHARS);
+        if shown.is_empty() || out.contains(&shown) {
+            continue;
+        }
+        let cost = shown.chars().count() + 2;
+        if used + cost > TOMBSTONE_CHARS {
+            continue;
         }
         used += cost;
-        out.push(label.to_string());
+        out.push(shown);
+        if out.len() >= TOMBSTONES {
+            break;
+        }
     }
     Ok(out)
 }
@@ -442,17 +448,35 @@ fn labels_for_owner(page: &Page, owner: &str) -> Vec<String> {
     out
 }
 
-/// 当前页上源码正好是 `code` 的那张图：返回（所有者 id，存着的源码）。
+/// 当前页上源码正好是 `code` 的那张图：返回（所有者 id，存着的源码）。只认唯一命中——页上有两张
+/// 同码的图（复制过）就分不清是哪张，当作没有。
 fn diagram_with_code(page: &Page, code: &str) -> Option<(String, String)> {
-    let member = page.elements.iter().find(|element| {
+    let mut hits = page.elements.iter().filter(|element| {
         element
             .base()
             .mermaid
             .as_ref()
             .is_some_and(|member| member.code.as_deref() == Some(code))
-    })?;
-    let source = member.base().mermaid.as_ref()?;
-    Some((source.owner.clone(), source.code.clone()?))
+    });
+    let source = hits.next()?.base().mermaid.as_ref()?;
+    let stored = source.code.clone()?;
+    (hits.next().is_none()).then(|| (source.owner.clone(), stored))
+}
+
+/// 场景快照的选区里的那张代码图：插新图 / 原位重生成之后 `editor.selection` 就是它的全部成员，
+/// 其中的所有者（`mermaid.owner` 是自己的 id）存着源码。返回（所有者 id，存着的源码）；选区里
+/// 没有所有者、或不止一个（选区跨了几张图）就不认。
+fn owner_in_selection(page: &Page, scene: &SceneDto) -> Option<(String, String)> {
+    let ids = &scene.selection.as_ref()?.ids;
+    let mut owners = page.elements.iter().filter(|element| {
+        let Some(member) = element.base().mermaid.as_ref() else {
+            return false;
+        };
+        member.owner == element.base().id && ids.contains(&member.owner)
+    });
+    let source = owners.next()?.base().mermaid.as_ref()?;
+    let stored = source.code.clone()?;
+    (owners.next().is_none()).then(|| (source.owner.clone(), stored))
 }
 
 fn valid(state: &EngineState, source: &Snapshot) -> bool {
@@ -582,14 +606,13 @@ fn start(
         let Some(s) = &source else {
             return Ok(fail("selection"));
         };
+        let verdict = engine_mermaid::local_edit(&s.page, &s.selection);
         let Some((plan, code)) = engine_mermaid::edit_subgraph(&s.page, &s.selection) else {
-            return Ok(fail(
-                if engine_mermaid::selection_in_unsupported_diagram(&s.page, &s.selection) {
-                    "unsupported"
-                } else {
-                    "selection"
-                },
-            ));
+            return Ok(fail(if verdict == engine_mermaid::LocalEdit::Unsupported {
+                "unsupported"
+            } else {
+                "selection"
+            }));
         };
         canvas.push_str("\n\nSelected subgraph (Mermaid), the part to change:\n");
         canvas.push_str(&code);
@@ -842,6 +865,7 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
                 diagram: Some(Box::new(mermaid::MermaidParseResult {
                     issues: parsed.issues,
                     preview: None,
+                    missing_stencils: parsed.missing_stencils,
                 })),
                 fixes,
             });
@@ -1076,12 +1100,16 @@ fn apply(
             },
         )?,
     };
-    // 图示落到文档上了：记下是哪份文档、图里有哪些节点文字与当时的源码 / 所有者
+    // 图示落到文档上了：记下是哪份文档、图里有哪些节点文字与当时的源码 / 所有者。
+    // 所有者按场景快照的选区认（刚落下 / 重生成的图就是选区）：页上有两张同码的图（复制过）时
+    // 按源码找会认到更早的那张；选区里认不出才退回按源码找，且只认唯一命中
     if task.diagram() {
         if let (Some(row), Some(editor)) = (recorded_id, state.editor.as_ref()) {
             let page = active_page(editor)?;
             let doc = editor.doc.id.clone();
-            if let Some((owner, stored)) = diagram_with_code(page, &applied_answer) {
+            if let Some((owner, stored)) = owner_in_selection(page, &scene)
+                .or_else(|| diagram_with_code(page, &applied_answer))
+            {
                 let labels = labels_for_owner(page, &owner);
                 state.db.tag_ai_exchange(
                     row,
@@ -1208,7 +1236,9 @@ fn apply_version(state: &mut EngineState, mut entry: AiExchange, zoom: f64) -> A
             .as_ref()
             .ok_or_else(|| AppError::NotFound("document".into()))?;
         let page = active_page(editor)?;
-        let (owner, stored) = diagram_with_code(page, &snapshot.code)
+        // 刚替换 / 插入的图就是选区：按选区认所有者，页上有同码的图也不会认到别张
+        let (owner, stored) = owner_in_selection(page, &scene)
+            .or_else(|| diagram_with_code(page, &snapshot.code))
             .ok_or_else(|| AppError::InvalidInput("套用后找不到图".into()))?;
         let labels = labels_for_owner(page, &owner);
         (owner, stored, labels, editor.doc.id.clone())
@@ -1550,6 +1580,86 @@ flowchart TD
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn tombstone_labels_are_shortened_and_one_long_label_does_not_drop_the_rest() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let doc = state.editor.as_ref().unwrap().doc.id.clone();
+        // 页面上什么都没有：记录里的节点文字全都算「删掉了」
+        let long = format!("开头\n带\"引号\"的{}收尾", "长".repeat(2500));
+        let shorts: Vec<String> = (0..20).map(|n| format!("短{n}")).collect();
+        let mut labels = vec![long.clone(), "留着的".into(), "  ".into()];
+        labels.extend(shorts.iter().cloned());
+        labels.push("a\"b".into());
+        labels.push("a b".into());
+        let row = state
+            .db
+            .record_ai_exchange(Some(
+                &serde_json::json!({"task": "diagram", "prompt": "p", "answer": "a"}).to_string(),
+            ))
+            .unwrap()
+            .unwrap();
+        // 页面上还留着的那个不列
+        handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: crate::engine::model::ShapeKind::Rectangle,
+                x: 10.0,
+                y: 10.0,
+                width: 80.0,
+                height: 40.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: None,
+                onto: None,
+            },
+        )
+        .unwrap();
+        let kept = state.editor.as_ref().unwrap().selection[0].clone();
+        style::handle_text_commit(
+            &mut state,
+            TextCommitRequest {
+                id: kept,
+                content: "留着的".into(),
+                zoom: 1.0,
+            },
+        )
+        .unwrap();
+        state.db.tag_ai_exchange(row, &doc, &labels, None).unwrap();
+        let page = state.editor.as_ref().unwrap().doc.pages[0].clone();
+        let deleted = deleted_labels(&state, &doc, &page).unwrap();
+        // 原来第一条超 2000 字就整张清单清零；现在截到 60 字，换行与引号换成空格
+        assert_eq!(deleted.len(), 22, "{deleted:?}");
+        let first = &deleted[0];
+        assert_eq!(first.chars().count(), TOMBSTONE_LABEL_CHARS);
+        assert!(first.starts_with("开头 带 引号 的长"), "{first}");
+        assert!(!first.contains(['\n', '"']), "{first}");
+        assert!(!first.contains("收尾"), "截掉了尾巴");
+        assert!(!deleted.iter().any(|l| l == "留着的"), "页面上还在的不列");
+        assert_eq!(&deleted[1..21], shorts.as_slice(), "长标签后面的短标签照列");
+        // `a"b` 与 `a b` 截短之后是同一条：只列一次
+        assert_eq!(&deleted[21..], ["a b".to_string()]);
+        let total: usize = deleted.iter().map(|l| l.chars().count() + 2).sum();
+        assert!(total <= TOMBSTONE_CHARS, "{total}");
+        // 条数上限到了才停：后面的再短也不列
+        let many: Vec<String> = (0..80).map(|n| format!("节点{n}")).collect();
+        state.db.tag_ai_exchange(row, &doc, &many, None).unwrap();
+        let deleted = deleted_labels(&state, &doc, &page).unwrap();
+        assert_eq!(deleted.len(), TOMBSTONES);
+        assert!(deleted[0].starts_with("节点0"));
+        // 整段放不下那一条就跳过它、不挡后面的短标签：32 条 60 字（1984）之后再来一条长的放不下，短的放得下
+        let sixty = |n: usize| format!("长{n:02}{}", "x".repeat(57));
+        let mut mixed: Vec<String> = (0..33).map(sixty).collect();
+        mixed.push("短的".into());
+        state.db.tag_ai_exchange(row, &doc, &mixed, None).unwrap();
+        let deleted = deleted_labels(&state, &doc, &page).unwrap();
+        assert_eq!(deleted.len(), 33, "{deleted:?}");
+        assert_eq!(deleted[31], sixty(31));
+        assert_eq!(deleted[32], "短的");
     }
 }
 
@@ -1941,6 +2051,35 @@ mod recorded_tests {
                 "context",
                 1,
             ),
+            // HTTP 200 但流里发了一个错误对象（Ollama 的模型不存在是 404 带字符串，llama.cpp /
+            // vLLM 是 200 带 code / type）：按内容归类，不再一律说「结果无法应用」
+            (
+                Step {
+                    status: 200,
+                    headers: vec![("Content-Type", "text/event-stream".into())],
+                    chunks: vec![(
+                        "data: {\"error\":\"model 'x' not found\"}\n\n".into(),
+                        Duration::ZERO,
+                    )],
+                },
+                "model_missing",
+                1,
+            ),
+            (
+                Step::json(200, serde_json::json!({"error": {"message": "Invalid API key", "type": "invalid_api_key"}})),
+                "key",
+                1,
+            ),
+            // 流里说限流：没有状态码可认，等一会儿原样再发一次，还限流才算了
+            (
+                Step::json(
+                    200,
+                    serde_json::json!({"error": {"message": "The server is overloaded", "type": "rate_limit_error"}}),
+                )
+                .with_header("Retry-After", "0"),
+                "rate_limit",
+                2,
+            ),
         ] {
             let mut state = EngineState::in_memory();
             let server = record(vec![step.clone(), step]);
@@ -1973,6 +2112,23 @@ mod recorded_tests {
             began.elapsed() >= Duration::from_millis(900),
             "等够了 Retry-After"
         );
+        assert_eq!(server.requests.lock().unwrap().len(), 2);
+        // 流里报的限流也一样：等一会儿再发一次，第二次回正常的
+        let mut state = EngineState::in_memory();
+        let server = record(vec![
+            Step::json(
+                200,
+                serde_json::json!({"error": {"code": 429, "message": "busy"}}),
+            )
+            .with_header("Retry-After", "0"),
+            Step::sse(vec![("flowchart TD\n  a --> b", Duration::ZERO)]),
+        ]);
+        configure(&mut state, &server);
+        let id = start(&mut state, AiTask::Diagram);
+        match settle(&mut state, &id) {
+            AiReply::Ready { answer, .. } => assert_eq!(answer, "flowchart TD\n  a --> b"),
+            other => panic!("{}", kind(&other)),
+        }
         assert_eq!(server.requests.lock().unwrap().len(), 2);
         // 纯分类函数：几种服务对上下文太长的说法都认得
         for (status, body, expected) in [
@@ -2501,5 +2657,261 @@ mod recorded_tests {
         let page = &state.editor.as_ref().unwrap().doc.pages[0];
         assert!(page.elements.iter().any(|e| text_of(e).trim() == "审核"));
         assert!(page.elements.iter().any(|e| e.base().id == newest.owner));
+    }
+
+    #[test]
+    fn a_reply_that_picks_an_unloaded_stencil_is_ready_and_names_the_missing_stencils() {
+        let mut state = EngineState::in_memory();
+        let server = record(vec![Step::sse(vec![(
+            "flowchart TD\n  a@{ shape: rect, label: \"入库\", stencil: \"nope/box\" } --> b@{ shape: nope/lid, label: \"出库\" }\n  b --> c[\"结束\"]",
+            Duration::ZERO,
+        )])]);
+        configure(&mut state, &server);
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let id = start(&mut state, AiTask::Diagram);
+        let AiReply::Ready {
+            answer,
+            diagram,
+            fixes,
+            ..
+        } = settle(&mut state, &id)
+        else {
+            panic!("没装载的包不算问题，应当就绪");
+        };
+        let diagram = diagram.expect("图示结果带解析结果");
+        assert!(diagram.issues.is_empty(), "{:?}", diagram.issues);
+        assert!(diagram.preview.is_some(), "照内置形状画得出来");
+        assert_eq!(diagram.missing_stencils, ["nope/box", "nope/lid"]);
+        assert!(
+            answer.contains(":::stencil-nope-box") && answer.contains(":::stencil-nope-lid"),
+            "{answer}"
+        );
+        assert!(
+            fixes
+                .as_ref()
+                .is_some_and(|f| f.iter().any(|f| f.starts_with("新式节点写法"))),
+            "{fixes:?}"
+        );
+        assert_eq!(server.requests.lock().unwrap().len(), 1, "不回修");
+        // 照常应用
+        assert!(matches!(apply(&mut state, &id), AiReply::Applied { .. }));
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        let stencils: Vec<_> = page
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                Element::Shape(s) => Some(s.stencil.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stencils.len(), 3);
+        assert!(stencils.iter().all(|s| s.is_none()), "没装载的不挂");
+    }
+
+    #[test]
+    fn the_tagged_history_row_survives_thirty_more_exchanges() {
+        let mut state = EngineState::in_memory();
+        let server = record(vec![Step::sse(vec![(
+            "flowchart TD\n  a[\"开始\"] --> b[\"审核\"]",
+            Duration::ZERO,
+        )])]);
+        configure(&mut state, &server);
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let doc = state.editor.as_ref().unwrap().doc.id.clone();
+        let id = start(&mut state, AiTask::Diagram);
+        assert!(matches!(settle(&mut state, &id), AiReply::Ready { .. }));
+        assert!(matches!(apply(&mut state, &id), AiReply::Applied { .. }));
+        // 用户删掉「审核」
+        {
+            let editor = state.editor.as_mut().unwrap();
+            let b = editor.doc.pages[0]
+                .elements
+                .iter()
+                .find(|e| text_of(e).trim() == "审核")
+                .expect("有「审核」这个节点")
+                .base()
+                .id
+                .clone();
+            editor.selection = vec![b];
+        }
+        crate::commands::edit::handle_element_delete(
+            &mut state,
+            crate::engine::dto::DeleteRequest { zoom: 1.0 },
+        )
+        .unwrap();
+        // 之后在别处问了 30 次（不走模型，直接记历史）：带 doc 的那一行被挤出 30 条也不淘汰
+        for n in 0..30 {
+            let exchange = AiExchange {
+                task: AiTask::Help,
+                prompt: format!("问{n}"),
+                answer: "答".into(),
+                doc: None,
+                labels: None,
+                snapshot: None,
+            };
+            state
+                .db
+                .record_ai_exchange(Some(&serde_json::to_string(&exchange).unwrap()))
+                .unwrap();
+        }
+        let shown = history(&mut state);
+        assert_eq!(shown.len(), 30, "历史面板照旧 30 条");
+        assert!(
+            shown.iter().all(|e| e.doc.is_none()),
+            "应用过图的那一行已经不在 30 条里"
+        );
+        {
+            let editor = state.editor.as_ref().unwrap();
+            let page = active_page(editor).unwrap();
+            let note = tombstone_note(&state, &doc, page).unwrap();
+            assert!(note.contains("审核"), "墓碑还在：{note}");
+        }
+    }
+
+    #[test]
+    fn the_applied_diagram_is_recognized_by_the_selection_not_by_matching_code() {
+        let mut state = EngineState::in_memory();
+        let code = "flowchart TD\n  a[\"开始\"] --> b[\"审核\"]";
+        let server = record(vec![
+            Step::sse(vec![(code, Duration::ZERO)]),
+            Step::sse(vec![(code, Duration::ZERO)]),
+        ]);
+        configure(&mut state, &server);
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        // 页上有两张同码的图：第二张是刚插进去的
+        page_with_diagram(&mut state, code);
+        let first = state.editor.as_ref().unwrap().selection[0].clone();
+        let second = mermaid::handle_mermaid_insert(
+            &mut state,
+            mermaid::MermaidInsertRequest {
+                replace: None,
+                code: code.into(),
+                zoom: 1.0,
+                at: None,
+            },
+        )
+        .unwrap()
+        .selection
+        .unwrap()
+        .ids[0]
+            .clone();
+        assert_ne!(first, second);
+        // Agent 选区落在第二张里、模型回的是同一段代码：原位重生成的是第二张（成员换新 id），
+        // 历史记的也是它的所有者——按源码找会认到页上更早的第一张
+        let id = start(&mut state, AiTask::Agent);
+        assert!(matches!(settle(&mut state, &id), AiReply::Ready { .. }));
+        let AiReply::Applied { scene } = apply(&mut state, &id) else {
+            panic!("原位重生成应成功");
+        };
+        let second_now = {
+            let selected = scene.selection.unwrap().ids;
+            let page = &state.editor.as_ref().unwrap().doc.pages[0];
+            let regenerated = owner_within(page, &selected);
+            assert_ne!(regenerated, second, "重生成的图换了新 id");
+            assert!(
+                !page.elements.iter().any(|e| e.base().id == second),
+                "第二张的旧成员被换掉"
+            );
+            assert!(
+                page.elements.iter().any(|e| e.base().id == first),
+                "第一张没动"
+            );
+            regenerated
+        };
+        let entries = history(&mut state);
+        let snapshot = entries[0].snapshot.as_ref().expect("应用后带快照");
+        assert_eq!(snapshot.owner, second_now, "快照指向选区里的那张");
+        assert_ne!(snapshot.owner, first, "不是页上更早的那张");
+        assert_eq!(snapshot.code, code);
+        assert_eq!(
+            entries[0].labels,
+            Some(vec!["开始".to_string(), "审核".to_string()])
+        );
+        // 复制重生成后的那张图：副本的原文随图元重新编号。对副本跑 Agent，快照指向副本
+        let copy_owner = {
+            let editor = state.editor.as_mut().unwrap();
+            let page = &mut editor.doc.pages[0];
+            let members: Vec<Element> = page
+                .elements
+                .iter()
+                .filter(|e| {
+                    e.base()
+                        .mermaid
+                        .as_ref()
+                        .is_some_and(|m| m.owner == second_now)
+                })
+                .cloned()
+                .collect();
+            assert_eq!(members.len(), 3);
+            let copy = crate::engine::ops::clone_elements(page, &members, 230., 120.);
+            page.elements.extend(copy.clone());
+            let owner = owner_within(
+                page,
+                &copy.iter().map(|e| e.base().id.clone()).collect::<Vec<_>>(),
+            );
+            assert_ne!(owner, second_now, "副本的来源随图元重新编号");
+            editor.selection = copy.iter().map(|e| e.base().id.clone()).collect();
+            owner
+        };
+        let id = start(&mut state, AiTask::Agent);
+        assert_eq!(
+            state.ai.job.as_ref().unwrap().replace.as_deref(),
+            Some(copy_owner.as_str()),
+            "选区落在副本里"
+        );
+        assert!(matches!(settle(&mut state, &id), AiReply::Ready { .. }));
+        let AiReply::Applied { scene } = apply(&mut state, &id) else {
+            panic!("副本也应原位重生成");
+        };
+        let copy_now = {
+            let selected = scene.selection.unwrap().ids;
+            let page = &state.editor.as_ref().unwrap().doc.pages[0];
+            let regenerated = owner_within(page, &selected);
+            assert_ne!(regenerated, copy_owner);
+            assert_ne!(regenerated, first);
+            assert_ne!(regenerated, second_now, "原图的那张没被碰");
+            assert!(page.elements.iter().any(|e| e.base().id == second_now));
+            regenerated
+        };
+        let entries = history(&mut state);
+        assert_eq!(entries[0].snapshot.as_ref().unwrap().owner, copy_now);
+        // 套用历史版本（所有者已经不在页上 → 当新图插）：新快照指向刚插入的那张，不是同码的旧图
+        let mut entry = entries[0].clone();
+        entry.snapshot = Some(AiSnapshot {
+            code: code.into(),
+            owner: "gone".into(),
+        });
+        let AiReply::Applied { scene } =
+            handle_local_ai(&mut state, AiRequest::ApplyVersion { entry, zoom: 1.0 }).unwrap()
+        else {
+            panic!("所有者不在时应插入新图");
+        };
+        let third = {
+            let selected = scene.selection.unwrap().ids;
+            let page = &state.editor.as_ref().unwrap().doc.pages[0];
+            owner_within(page, &selected)
+        };
+        let entries = history(&mut state);
+        assert_eq!(entries[0].snapshot.as_ref().unwrap().owner, third);
+        assert_ne!(third, first);
+        assert_ne!(third, second_now);
+        assert_ne!(third, copy_now);
+        // 页上同码的图不止一张：只按源码找的兜底分不清是哪张，就不认
+        let page = &state.editor.as_ref().unwrap().doc.pages[0];
+        assert!(diagram_with_code(page, code).is_none());
+    }
+
+    /// 页面上 id 在 `ids` 里、而且是代码图所有者（原文在它身上）的那个元素。
+    fn owner_within(page: &Page, ids: &[String]) -> String {
+        page.elements
+            .iter()
+            .find(|e| {
+                e.base()
+                    .mermaid
+                    .as_ref()
+                    .is_some_and(|m| m.owner == e.base().id && ids.contains(&m.owner))
+            })
+            .map(|e| e.base().id.clone())
+            .expect("选区里有一张代码图的所有者")
     }
 }

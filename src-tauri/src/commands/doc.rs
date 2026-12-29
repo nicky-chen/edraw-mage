@@ -271,6 +271,11 @@ pub(super) fn page_preview(
     mut context: crate::engine::page_fields::FieldContext,
 ) -> PagePreview {
     context.index = index;
+    let items = render_page(
+        page,
+        &state.fonts,
+        &crate::engine::placeholders::TextEnv::of(page, &context),
+    );
     PagePreview {
         index: index as u32,
         id: page.id.clone(),
@@ -282,14 +287,32 @@ pub(super) fn page_preview(
         frame: page.frame.clone(),
         watermark: page.watermark.clone(),
         decorations: context.decorations(page, &state.fonts),
-        items: render_page(
-            page,
-            &state.fonts,
-            &crate::engine::placeholders::TextEnv::of(page, &context),
-        ),
+        // 动画分步只留本页画得出来的元素，一步不剩的丢掉（删掉元素、藏起图层之后不留悬空的 id）
+        steps: preview_steps(page, &items),
+        items,
         background_image: background_image_ref(page),
-        steps: page.steps.clone(),
     }
+}
+
+/// 放映用的动画分步：每步只留渲染项里有的元素 id，空步丢掉。
+fn preview_steps(
+    page: &crate::engine::model::Page,
+    items: &[crate::engine::render::RenderItem],
+) -> Vec<crate::engine::model::PageStep> {
+    let drawn: std::collections::HashSet<&str> =
+        items.iter().map(|item| item.id.as_str()).collect();
+    page.steps
+        .iter()
+        .map(|step| crate::engine::model::PageStep {
+            ids: step
+                .ids
+                .iter()
+                .filter(|id| drawn.contains(id.as_str()))
+                .cloned()
+                .collect(),
+        })
+        .filter(|step| !step.ids.is_empty())
+        .collect()
 }
 #[tauri::command]
 pub fn pages_render(
@@ -689,6 +712,99 @@ mod tests {
         // 只读：当前页与历史都不动
         let editor = state.editor.as_ref().expect("editor");
         assert_eq!(editor.doc.active_page, 1);
+    }
+
+    #[test]
+    fn preview_steps_only_keep_the_ids_the_page_actually_renders() {
+        use crate::commands::arrange::handle_page;
+        use crate::commands::layers::{
+            handle_layer_add, handle_layer_move_elements, handle_layer_set,
+        };
+        use crate::engine::dto::{LayerAddRequest, LayerMoveElementsRequest, LayerSetRequest};
+        use crate::engine::model::PageStep;
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("new doc");
+        insert_rectangle(&mut state, 10.0, 10.0);
+        insert_rectangle(&mut state, 200.0, 10.0);
+        let ids: Vec<String> = state.editor.as_ref().unwrap().doc.pages[0]
+            .elements
+            .iter()
+            .map(|element| element.base().id.clone())
+            .collect();
+        let (a, b) = (ids[0].clone(), ids[1].clone());
+        handle_page(
+            &mut state,
+            PageRequest {
+                action: PageAction::SetSteps {
+                    steps: vec![
+                        PageStep {
+                            ids: vec![a.clone()],
+                        },
+                        PageStep {
+                            ids: vec![b.clone()],
+                        },
+                    ],
+                },
+                zoom: 1.0,
+            },
+        )
+        .expect("设置分步");
+        assert_eq!(
+            handle_pages_render(&state, false).unwrap()[0].steps.len(),
+            2
+        );
+        // 把 a 藏进隐藏层：页面自己记的分步不动，放映预览里它的 id 不出现、空步不留下
+        let layer = handle_layer_add(
+            &mut state,
+            LayerAddRequest {
+                name: Some("藏层".to_string()),
+                zoom: 1.0,
+            },
+        )
+        .unwrap()
+        .page
+        .layers
+        .last()
+        .unwrap()
+        .id
+        .clone()
+        .unwrap();
+        handle_layer_move_elements(
+            &mut state,
+            LayerMoveElementsRequest {
+                layer: Some(layer.clone()),
+                ids: Some(vec![a.clone()]),
+                zoom: 1.0,
+                require_visible: None,
+            },
+        )
+        .unwrap();
+        handle_layer_set(
+            &mut state,
+            LayerSetRequest {
+                id: Some(layer),
+                visible: Some(false),
+                locked: None,
+                active: None,
+                zoom: 1.0,
+                printable: None,
+                view_only: None,
+            },
+        )
+        .unwrap();
+        let previews = handle_pages_render(&state, false).expect("render pages");
+        assert_eq!(previews[0].items.len(), 1);
+        assert_eq!(
+            previews[0].steps,
+            vec![PageStep {
+                ids: vec![b.clone()]
+            }]
+        );
+        assert_eq!(
+            state.editor.as_ref().unwrap().doc.pages[0].steps.len(),
+            2,
+            "预览只过滤下发的那一份"
+        );
     }
 
     #[test]

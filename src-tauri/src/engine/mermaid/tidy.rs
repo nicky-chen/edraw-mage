@@ -505,8 +505,9 @@ fn classic_shape(body: &str, id: &str) -> (String, Option<ShapeKind>, Option<Str
     let label = label.unwrap_or_else(|| id.to_string());
     // 传统写法里整段带引号，里面什么字符都可以；引号本身写成实体
     let quoted = format!("\"{}\"", label.replace('"', "#quot;"));
-    let shape = shape.to_ascii_lowercase();
-    let classic = match shape.trim() {
+    let name = shape.trim();
+    let lower = name.to_ascii_lowercase();
+    let classic = match lower.as_str() {
         "" | "rect" | "default" | "square" => format!("[{quoted}]"),
         "rounded" => format!("({quoted})"),
         "stadium" => format!("([{quoted}])"),
@@ -519,12 +520,16 @@ fn classic_shape(body: &str, id: &str) -> (String, Option<ShapeKind>, Option<Str
         "trapezoid" => format!("[/{quoted}\\]"),
         "flag" => format!(">{quoted}]"),
         // 其余内置形状（云形、文档……）：传统写法用矩形占位，形状记在类里由编译器挂上
-        other if builtin_kind(other.trim()).is_some() => {
+        other if builtin_kind(other).is_some() => {
             return (
                 format!("[{quoted}]"),
-                builtin_kind(other.trim()),
+                builtin_kind(other),
                 stencil_class(&stencil),
             );
+        }
+        // 模型把符号键写进了 `shape`（`shape: 包/符号`）：当符号键处理，形状按矩形
+        _ if name.contains('/') && stencil.is_empty() => {
+            return (format!("[{quoted}]"), None, stencil_class(name));
         }
         // 认不出的形状：文字还在，按矩形画
         _ => format!("[{quoted}]"),
@@ -771,6 +776,7 @@ mod tests {
         assert_eq!(shape.stencil.as_deref(), Some(key.as_str()));
         // 体积按符号的默认尺寸走（100×50），不按内置替身的下限
         assert_eq!((shape.base.width, shape.base.height), (100.0, 50.0));
+        assert!(built.missing_stencils.is_empty(), "装载着的不列");
         crate::engine::stencil::unregister(&id);
         // 卸掉之后：同一份代码照内置替身画，`stencil` 不挂
         let built = build(&out.code, &FakeMeasurer, &MermaidStyle::default());
@@ -788,6 +794,48 @@ mod tests {
             .expect("节点还在");
         assert!(shape.stencil.is_none());
         assert_eq!(shape.shape, ShapeKind::Rectangle);
+        // 卸掉之后：键列在 `missing_stencils` 里（装载着的时候是空的），界面据此提示
+        assert_eq!(built.missing_stencils, [format!("{id}/box")]);
+    }
+
+    #[test]
+    fn unloaded_stencils_are_listed_not_reported_and_the_nodes_fall_back_to_builtin_shapes() {
+        // 模型从手册里挑的包没装载（卸掉了、换了一台机器）：照内置替身画、不算问题也不回修，
+        // 键去重保序列在 `missing_stencils` 里让界面提示；模型把符号键写进 `shape` 的也认
+        let out = tidy(
+            "flowchart TD\n  a@{ shape: rect, label: \"一\", stencil: \"nope/box\" } --> b@{ shape: rect, label: \"二\", stencil: \"nope/box\" }\n  b --> c@{ shape: \"nope/lid\", label: \"三\" } --> d@{ shape: whatever/thing, label: \"四\" }",
+        );
+        assert_eq!(
+            out.code,
+            "flowchart TD\n  a[\"一\"]:::stencil-nope-box --> b[\"二\"]:::stencil-nope-box\n  b --> c[\"三\"]:::stencil-nope-lid --> d[\"四\"]:::stencil-whatever-thing"
+        );
+        let built = build(&out.code, &FakeMeasurer, &MermaidStyle::default());
+        assert!(built.issues.is_empty(), "{:?}", built.issues);
+        assert_eq!(
+            built.missing_stencils,
+            ["nope/box", "nope/lid", "whatever/thing"]
+        );
+        for shape in built.elements.iter().filter_map(|e| match e {
+            crate::engine::model::Element::Shape(s) => Some(s),
+            _ => None,
+        }) {
+            assert!(shape.stencil.is_none(), "没装载的不挂");
+            assert_eq!(shape.shape, ShapeKind::Rectangle);
+        }
+        // 同一行里既有 `stencil` 又把符号键写进了 `shape`：以 `stencil` 为准
+        assert_eq!(
+            tidy("flowchart TD\n  a@{ shape: nope/ghost, label: \"x\", stencil: \"nope/other\" }")
+                .code,
+            "flowchart TD\n  a[\"x\"]:::stencil-nope-other"
+        );
+        // 内置形状名里没有带斜杠的，不会被当成符号键
+        let plain = build(
+            &tidy("flowchart TD\n  a@{ shape: diamond, label: \"x\" } --> b[\"y\"]").code,
+            &FakeMeasurer,
+            &MermaidStyle::default(),
+        );
+        assert!(plain.missing_stencils.is_empty());
+        assert!(plain.issues.is_empty());
     }
 
     #[test]
@@ -801,6 +849,7 @@ mod tests {
         );
         let built = build(&out.code, &FakeMeasurer, &MermaidStyle::default());
         assert!(built.issues.is_empty(), "{:?}", built.issues);
+        assert_eq!(built.missing_stencils, ["nope/ghost"], "没装载的包要列出来");
         let shapes: Vec<_> = built
             .elements
             .iter()

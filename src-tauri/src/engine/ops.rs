@@ -1211,7 +1211,7 @@ pub fn duplicate_page(doc: &Document, page: &Page, name: &str, index: usize) -> 
     insert_page(doc, copy, Some(index))
 }
 
-/// 复制 / 重编号后改引用了其他 id 的页面级数据：折叠组、动画分步、元素链接里的动作。
+/// 复制 / 重编号后改引用了其他 id 的页面级数据：折叠组、钻取子组登记、动画分步、元素链接里的动作。
 /// 目标已经不在映射里的条目直接丢掉（忽略、不报错）。
 pub(super) fn remap_page_ids(
     page: &mut Page,
@@ -1225,6 +1225,16 @@ pub(super) fn remap_page_ids(
                 return false;
             };
             entry.group_id = id.clone();
+            true
+        });
+        // 钻取子组：组与父组都换成副本的新组 id，任一映射不到就丢
+        page.nested_groups.retain_mut(|entry| {
+            let (Some(group), Some(parent)) = (groups.get(&entry.group), groups.get(&entry.parent))
+            else {
+                return false;
+            };
+            entry.group = group.clone();
+            entry.parent = parent.clone();
             true
         });
     }

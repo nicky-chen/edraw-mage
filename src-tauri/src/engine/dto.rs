@@ -514,6 +514,11 @@ pub struct SelectionBox {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub container_locks: Option<Vec<(String, bool, bool)>>,
+    /// 选区能不能「按选区局部改图」：在流程图代码图里且全部可编辑为真、在代码图里但锁定 / 只有
+    /// 连接线为假；选区不在代码图里、或那张图不是流程图（不支持）时不带。右键菜单与功能区照它置灰。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_edit: Option<bool>,
 }
 
 /// `element_insert` 入参：在页面坐标 (x, y) 插入一个给定尺寸的基础图形。

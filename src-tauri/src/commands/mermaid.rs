@@ -43,6 +43,10 @@ pub struct MermaidParseRequest {
 pub struct MermaidParseResult {
     pub issues: Vec<MermaidIssue>,
     pub preview: Option<PagePreview>,
+    /// 代码里挑了、运行时却没装载的符号包符号（`包/符号`，去重保序）：先按内置形状画了，不算问题；
+    /// 界面据此提示。没有就不带（旧请求读得回来）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_stencils: Vec<String>,
 }
 
 /// `mermaid_insert` 入参：代码 + 图的中心落点（文档坐标）。
@@ -102,6 +106,7 @@ pub(super) fn preview_of(
         collapsed_groups: Vec::new(),
         steps: Vec::new(),
         view_drill: None,
+        nested_groups: Vec::new(),
     };
     PagePreview {
         index: 0,
@@ -135,6 +140,7 @@ pub fn handle_mermaid_parse(
     Ok(MermaidParseResult {
         issues: diagram.issues,
         preview,
+        missing_stencils: diagram.missing_stencils,
     })
 }
 
@@ -247,6 +253,7 @@ fn elements_center(elements: &[Element]) -> Option<Point> {
         collapsed_groups: Vec::new(),
         steps: Vec::new(),
         view_drill: None,
+        nested_groups: Vec::new(),
     };
     ops::elements_center(&page, elements)
 }
@@ -403,6 +410,34 @@ mod tests {
         assert_eq!(result.issues.len(), 1);
         assert_eq!(result.issues[0].line, 3);
         assert!(result.preview.is_some(), "其余部分照画");
+        // 挑了没装载的符号包符号：不算问题，照内置形状画，键列出来让界面提示；没挑就不带
+        let result = handle_mermaid_parse(
+            &state,
+            MermaidParseRequest {
+                code: "flowchart TD\n  a@{ shape: rect, label: \"一\", stencil: \"nope/box\" } --> b[\"二\"]".to_string(),
+            },
+        )
+        .expect("解析");
+        assert!(result.issues.is_empty(), "{:?}", result.issues);
+        assert_eq!(result.missing_stencils, ["nope/box"]);
+        assert!(result.preview.is_some());
+        let plain = handle_mermaid_parse(
+            &state,
+            MermaidParseRequest {
+                code: FLOWCHART.to_string(),
+            },
+        )
+        .expect("解析");
+        assert!(plain.missing_stencils.is_empty());
+        assert!(
+            !serde_json::to_string(&plain)
+                .unwrap()
+                .contains("missing_stencils"),
+            "没有就不序列化"
+        );
+        let old: MermaidParseResult =
+            serde_json::from_str(r#"{"issues":[],"preview":null}"#).unwrap();
+        assert!(old.missing_stencils.is_empty(), "旧回复读得回来");
     }
 
     #[test]

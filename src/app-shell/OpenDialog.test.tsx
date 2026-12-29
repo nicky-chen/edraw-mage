@@ -250,6 +250,73 @@ describe("「打开」对话框", () => {
     mocks.docList.mockResolvedValue([meta("c", "只有设计", false, { tags: ["设计"] })]);
   });
 
+  it("缩略图滚到看得见才取；过滤把行卸掉再挂回来不重取", async () => {
+    // 替身：只记下观察的对象，由测试决定哪一行「进了视口」
+    const watched: { el: Element; cb: IntersectionObserverCallback }[] = [];
+    class StubObserver {
+      private readonly cb: IntersectionObserverCallback;
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+      }
+      observe(el: Element) {
+        watched.push({ el, cb: this.cb });
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    const original = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = StubObserver as unknown as typeof IntersectionObserver;
+    try {
+      mocks.docList.mockResolvedValue([meta("a", "甲", false), meta("b", "乙", false)]);
+      mocks.docThumbnail.mockResolvedValue({
+        index: 0,
+        id: "p",
+        name: "页面-1",
+        width: 100,
+        height: 80,
+        background: null,
+        frame: null,
+        watermark: null,
+        decorations: [],
+        items: [],
+        background_image: null,
+      } as unknown as PagePreview);
+      renderDialog();
+      const root = await dialog();
+      await within(root).findByRole("button", { name: /甲/ });
+      // 列表画出来了，但还没有一行进视口：一个缩略图都不取
+      expect(root.querySelectorAll("[data-doc-thumb]")).toHaveLength(2);
+      expect(mocks.docThumbnail).not.toHaveBeenCalled();
+      const scrollIntoView = (id: string) => {
+        const el = root.querySelector(`[data-doc-thumb="${id}"]`);
+        watched
+          .find((entry) => entry.el === el)
+          ?.cb(
+            [{ target: el, isIntersecting: true } as unknown as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          );
+      };
+      scrollIntoView("b");
+      await waitFor(() => expect(mocks.docThumbnail).toHaveBeenCalledWith({ id: "b" }));
+      expect(mocks.docThumbnail).not.toHaveBeenCalledWith({ id: "a" });
+      scrollIntoView("a");
+      await waitFor(() => expect(mocks.docThumbnail).toHaveBeenCalledTimes(2));
+      // 按标题过滤把「甲」卸掉，再清掉：「甲」挂回来，缩略图用缓存，不重取
+      const search = within(root).getByRole("searchbox", { name: "按标题过滤" });
+      fireEvent.change(search, { target: { value: "乙" } });
+      expect(rows(root)).toHaveLength(1);
+      fireEvent.change(search, { target: { value: "" } });
+      expect(rows(root)).toHaveLength(2);
+      await waitFor(() => expect(root.querySelector('[data-doc-thumb="a"]')?.childElementCount).toBe(1));
+      expect(mocks.docThumbnail).toHaveBeenCalledTimes(2);
+    } finally {
+      globalThis.IntersectionObserver = original;
+    }
+  });
+
   it("切到英文后标题、搜索框、列头与标记都换语言", async () => {
     await changeLanguage("en");
     renderDialog();

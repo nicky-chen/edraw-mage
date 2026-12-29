@@ -61,6 +61,13 @@ export function useProjectFiles(
     (e: unknown) => setError({ message: e instanceof Error ? e.message : String(e) }),
     [],
   );
+  /**
+   * 打开工程文件的请求排成一条队：一次拖进 N 个文件时逐个发 IPC、逐个装进编辑器。各发各的话，
+   * 引擎按抢到锁的顺序换「当前编辑器」、前端按应答到达的顺序装场景，两个「最后一个」可以不是同一份
+   * （大工程序列化慢，被小工程反超）——界面显示 X、引擎里当前的是 Y。排成队之后请求的顺序就是
+   * 应答的顺序，也就是引擎最终停在的那一份，与用户拖进来的文件顺序一致。
+   */
+  const queue = useRef(Promise.resolve());
   const adopt = (reply: ProjectReply) => {
     if (reply.kind === "protected") {
       setProtection({ data: reply.data });
@@ -89,6 +96,10 @@ export function useProjectFiles(
       }
       report([t("project.warnings"), ...details].join(" "));
     }
+  };
+  /** 排到队尾：等前面的文件都装进编辑器，再发这一个的 IPC、再装它。失败只报错，不挡后面的。 */
+  const enqueue = (request: () => Promise<ProjectReply>) => {
+    queue.current = queue.current.then(request).then(adopt).catch(report);
   };
   const writeProject = useCallback(
     async (target: SaveTarget, saveAs: boolean) => {
@@ -128,15 +139,13 @@ export function useProjectFiles(
       return;
     }
     const reader = new FileReader();
+    // 读文件可以各读各的，发出去的请求要排队（见 enqueue）
     reader.onload = () =>
-      void project({ kind: "import", data: String(reader.result).split(",")[1] ?? "" })
-        .then(adopt)
-        .catch(report);
+      enqueue(() => project({ kind: "import", data: String(reader.result).split(",")[1] ?? "" }));
     reader.onerror = () => report(t("project.readError"));
     reader.readAsDataURL(file);
   };
-  const openPath = (path: string) =>
-    void project({ kind: "open_path", path }).then(adopt).catch(report);
+  const openPath = (path: string) => enqueue(() => project({ kind: "open_path", path }));
   const beforeClose = useCallback(
     async (id: string, title: string, proceed: () => void) => {
       if (!isTauri()) {

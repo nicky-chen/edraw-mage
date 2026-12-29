@@ -461,6 +461,8 @@ function Scrollbar({ vertical, track, visible, range, fraction, label, onChange 
 const TEXT_BOX = { width: 160, height: 40 };
 /** 拖动阈值（屏幕像素）：指针挪出这么多才算拖，否则按下再松开只是点击（手抖、双击的第二下不算拖）。 */
 const DRAG_THRESHOLD = 4;
+/** 橡皮擦路径的采样间距（屏幕像素）：指针离上一个采样点这么远才记一个，缩放多少点的疏密都一样。 */
+const ERASE_SPACING_PX = 2;
 /** 画完一个图形 / 文本框之后这么久之内（毫秒）的双击不算数：那是画的那一下点快了，不是要编辑文字或再放文本框。 */
 const AFTER_PLACE_DBLCLICK_MS = 500;
 const REPEAT_CLICK_MS = 320;
@@ -1211,6 +1213,11 @@ export function CanvasStage({
   /** 橡皮擦划的路径与命中的元素（预览：被划中的描红）；不在划时路径为空。 */
   const [erase, setErase] = useState<{ path: Point[]; hits: string[] }>({ path: [], hits: [] });
   const eraseSeq = useRef(0);
+  /** 橡皮擦预览已经查过路径的前几个点、有没有请求在途、是否还欠一次查询、按帧合并的句柄。 */
+  const eraseSent = useRef(0);
+  const eraseInFlight = useRef(false);
+  const eraseQueued = useRef(false);
+  const eraseFrame = useRef(0);
   /** 上一次用绘图 / 文本工具落下东西的时刻（`Date.now()`），给双击识别当冷却。 */
   const placedAt = useRef(0);
   const [gestureAlt, setGestureAlt] = useState(false);
@@ -1645,6 +1652,8 @@ export function CanvasStage({
     if (drag.current.kind === "erase" && tool !== "eraser") {
       drag.current = { kind: "idle" };
       eraseSeq.current++;
+      eraseSent.current = 0;
+      eraseQueued.current = false;
       setErase({ path: [], hits: [] });
     }
     if (tool === "draw" || tool === "text") return;
@@ -1843,6 +1852,8 @@ export function CanvasStage({
       at: menu.at,
       mod,
       t,
+      // 只读查看：自动扩展 / 适应到绘图 / 分散重叠置灰
+      readOnly: scene?.read_only === true,
       actions: {
         setTool: onToolChange,
         clipboard: actions.clipboard,
@@ -1899,15 +1910,48 @@ export function CanvasStage({
     session.pick(x, y, zoom, additive, nestedPick);
   /** 用绘图工具落一个图形：`exact` 让引擎就按给定矩形落、不找空位。会话的插入没有这两个开关，
    *  同样是直接发命令再重取场景。 */
-  /** 橡皮擦的预览：这条路径划过哪些元素（只读查询；迟到的回包按序号丢掉）。 */
-  const requestEraseHits = useCallback(async (path: Point[]) => {
-    const seq = ++eraseSeq.current;
-    try {
-      const hits = await eraserHits({ path });
-      if (eraseSeq.current === seq) setErase((current) => ({ ...current, hits }));
-    } catch {
-      // 查询失败不影响接着擦
+  /** 橡皮擦的预览：这条路径划过哪些元素。按帧合并、在途只留一个请求，并且只发还没查过的尾段
+   *  （带一个重叠点，连接段不漏）——引擎的 hits 对路径是无状态的，各段命中的并集就是整条路径的
+   *  命中，松开时再按整条路径兜一次。迟到的回包按序号丢掉；查询失败不影响接着擦。
+   *  回包之后要补查的那一下经 `eraseStep` 转一道，回调不引用自己。 */
+  const eraseStep = useRef<() => void>(() => undefined);
+  const requestEraseHits = useCallback(() => {
+    const path = drag.current.kind === "erase" ? drag.current.path : [];
+    if (path.length <= eraseSent.current) return;
+    if (eraseInFlight.current) {
+      eraseQueued.current = true;
+      return;
     }
+    eraseInFlight.current = true;
+    const seq = eraseSeq.current;
+    const tail = path.slice(Math.max(0, eraseSent.current - 1));
+    const sent = path.length;
+    eraserHits({ path: tail })
+      .then((hits) => {
+        if (eraseSeq.current !== seq) return;
+        eraseSent.current = sent;
+        setErase((current) => ({ ...current, hits: [...new Set([...current.hits, ...hits])] }));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        eraseInFlight.current = false;
+        // 在途期间路径又长了：补查一次（回包之后才发，本身就是合过帧的）
+        if (eraseQueued.current) {
+          eraseQueued.current = false;
+          requestAnimationFrame(() => eraseStep.current());
+        }
+      });
+  }, []);
+  useEffect(() => {
+    eraseStep.current = requestEraseHits;
+  }, [requestEraseHits]);
+  /** 指针移动时只排队，一帧最多查一次。 */
+  const scheduleEraseHits = useCallback(() => {
+    if (eraseFrame.current) return;
+    eraseFrame.current = requestAnimationFrame(() => {
+      eraseFrame.current = 0;
+      eraseStep.current();
+    });
   }, []);
   /** 橡皮擦松开：先按整条路径查命中的元素，选中它们再删除（选区不是撤销步，删除是一步）。 */
   const finishErase = async (path: Point[]) => {
@@ -2057,15 +2101,20 @@ export function CanvasStage({
    * 桌面端把文件拖进窗口：工程文件（.emage / draw.io）打开成文档；图片的路径逐个插到松开处（系统给的是物理像素，已换算成 CSS 像素）。
    * 松开处不在画布里（落在功能区这类地方）就插到可视区正中；两类都没有就不响应。
    * 导出的 SVG / PNG 里即使嵌着源数据也仍按图片插——要还原走「打开」。
+   * 图片和工程文件一起拖进来：先把图片插完（场景重取完）再去开工程文件——开文档会把编辑器换到
+   * 别的文档，图片那边回来时落点已经过期，会被拒收或静默丢弃。
    */
   const onNativeImageDrop = useCallback(
-    (paths: string[], client: { x: number; y: number }) => {
+    async (paths: string[], client: { x: number; y: number }) => {
       const { projects: archives, rest } = splitDroppedPaths(paths);
-      archives.forEach((path) => projects?.openPath(path));
+      const openArchives = () => archives.forEach((path) => projects?.openPath(path));
       const picks: ImagePick[] = rest
         .filter((path) => isImageFile({ name: path, type: "" }))
         .map((path) => ({ kind: "path", path }));
-      if (picks.length === 0) return;
+      if (picks.length === 0) {
+        openArchives();
+        return;
+      }
       const rect = viewportRef.current?.getBoundingClientRect();
       const inside =
         !!rect &&
@@ -2073,7 +2122,8 @@ export function CanvasStage({
         client.x <= rect.right &&
         client.y >= rect.top &&
         client.y <= rect.bottom;
-      insertImage(picks, inside ? dropPoint(client.x, client.y) : undefined);
+      await insertImage(picks, inside ? dropPoint(client.x, client.y) : undefined);
+      openArchives();
     },
     [insertImage, dropPoint, projects],
   );
@@ -2100,6 +2150,12 @@ export function CanvasStage({
    *  那就一开完立刻按松开点收掉，不让手势悬在引擎里（悬着的手势会被之后迟到的收尾拿旧快照
    *  盖掉其间的修改）。 */
   const startGesture = async (pending: PendingDrag, current: PointerSample) => {
+    // 按住裁剪手柄还没拖出阈值时按 Enter / Esc 退出了裁剪：这次拖动不再开一段会话
+    // （引擎里那个裁剪会话已经收尾，再开会被拒收、或把还原掉的裁剪又拖回来）
+    if (pending.gesture.kind === "crop" && pending.gesture.element !== cropId) {
+      drag.current = { kind: "idle" };
+      return;
+    }
     const seq = pressSeq.current;
     startingMove.current = current;
     const moving = pending.gesture.kind === "move";
@@ -2400,11 +2456,22 @@ export function CanvasStage({
       event.preventDefault();
       capturePointer(viewport, event.pointerId);
       drag.current = { kind: "erase", path: [point] };
+      // 新的一笔：上一笔没回来的查询作废（按序号丢掉），尾段进度归零，按下那一点先查一次
+      eraseSeq.current++;
+      eraseInFlight.current = false;
+      eraseSent.current = 0;
+      eraseQueued.current = false;
       setErase({ path: [point], hits: [] });
-      void requestEraseHits([point]);
+      void requestEraseHits();
       return;
     }
     if (event.button === 2) {
+      // 裁剪模式不弹右键菜单：按下的记录一并清掉，随后的 contextmenu 与松开都不会开菜单
+      if (cropId) {
+        rightPress.current = null;
+        pendingMenu.current = null;
+        return;
+      }
       // 右键：先让选择集跟上指针下的元素（已在选择集里就不动——多选的右键菜单作用于整个选择集；
       // 空白处会清空选择）。菜单在随后的 contextmenu 里开，用的是这次拾取回来的场景
       const id = contextElementId(target);
@@ -2872,6 +2939,9 @@ export function CanvasStage({
     if (current.kind === "erase") {
       setErase({ path: [], hits: [] });
       eraseSeq.current++;
+      eraseQueued.current = false;
+      cancelAnimationFrame(eraseFrame.current);
+      eraseFrame.current = 0;
       if (event.type !== "pointercancel") void finishErase(current.path);
       return;
     }
@@ -3085,11 +3155,12 @@ export function CanvasStage({
       }
       const point = toDoc(event);
       const lastPoint = dragging.path[dragging.path.length - 1];
-      if (Math.hypot(point.x - lastPoint.x, point.y - lastPoint.y) < 2) return;
+      // 采样间距按屏幕像素算：缩放多少，点的疏密都一样（原来按文档 pt，放大后手抖一下就成两点）
+      if (Math.hypot(point.x - lastPoint.x, point.y - lastPoint.y) < ERASE_SPACING_PX / zoom) return;
       dragging.path.push(point);
       lastPointer.current = { x: point.x, y: point.y, mods: modsOf(sampleOf(event)) };
       setErase((current) => ({ path: [...dragging.path], hits: current.hits }));
-      void requestEraseHits(dragging.path);
+      scheduleEraseHits();
       return;
     }
     if (drag.current.kind === "drawing") {
@@ -3222,7 +3293,8 @@ export function CanvasStage({
       actions.openPrecision(drawTool, toDoc(event));
       return;
     }
-    if (!scene || editing || tool !== "select") return;
+    // 裁剪模式：双击落在裁剪手柄上（手柄不在元素组里，识别不成元素），不进文字编辑、也不放文本框
+    if (!scene || editing || cropId || tool !== "select") return;
     // 只读查看模式：双击不进文字编辑、也不放文本框
     if (scene.read_only) return;
     // 刚用绘图 / 文本工具画过：紧跟着的双击是那一下点快了，不再放文本框 / 进文字编辑
@@ -3263,6 +3335,12 @@ export function CanvasStage({
     if (id === undefined || currentHit !== pressHit.current) return;
     if (id) {
       const item = sceneItem(scene.items, id);
+      // 折叠组的占位框：双击是「展开这个组」，不进文字编辑（占位框的 id 是占位代表的元素，
+      // 编辑框里的标签文字会写进那个成员）
+      if (item?.placeholder) {
+        actions.arrange({ kind: "expand_group", group: item.placeholder.group });
+        return;
+      }
       if (item) editObject(item);
       return;
     }
@@ -3305,6 +3383,8 @@ export function CanvasStage({
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
     // 右键归画布：不弹网页 / 系统的默认菜单（正在编辑的文字框自己拦住了这个事件，保留输入框的原生菜单）
     event.preventDefault();
+    // 裁剪模式：不弹菜单（没经过按下就来的 contextmenu——键盘调出的那种——也在这里拦下）
+    if (cropId) return;
     const press = rightPress.current;
     if (press && event.buttons & 2) {
       // 右键还按着：先挂起，按下的记录留着——松开时才知道它是不是拖过
@@ -3488,7 +3568,9 @@ export function CanvasStage({
                 ))
                   libraryDrop.clear();
               }}
-              onDrop={(event) => {
+              // 这个处理器是异步的：图片和工程文件一起拖进来时，先把图片插完（场景重取完）再去开
+              // 工程文件——开文档会把编辑器换到别的文档，图片那边回来时落点已经过期，会被丢掉
+              onDrop={async (event) => {
                 const role = readStructureDrop(event.dataTransfer);
                 if (role) {
                   event.preventDefault();
@@ -3504,14 +3586,14 @@ export function CanvasStage({
                   // 工程文件（.emage / draw.io）打开成文档；图片照旧插到松开处。
                   // 一个图片都不是：把头一个文件照样交过去，由引擎报出「认不出这个图片」
                   const { projects: archives, images, rest } = splitDroppedFiles(files);
-                  archives.forEach((file) => projects?.openFile(file));
                   const dropped = images.length ? images : archives.length ? [] : rest.slice(0, 1);
                   if (dropped.length > 0) {
-                    insertImage(
+                    await insertImage(
                       dropped.map((file) => ({ kind: "file", file })),
                       dropPoint(event.clientX, event.clientY),
                     );
                   }
+                  archives.forEach((file) => projects?.openFile(file));
                   return;
                 }
                 const insertMaterial = materialDrop(event);

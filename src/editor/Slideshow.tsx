@@ -12,7 +12,7 @@ import { pagesRender } from "@/lib/ipc";
 import {
   LASER_FADE_MS,
   appendLaserPoint,
-  laserChunks,
+  laserBands,
   type LaserChunk,
   type LaserPoint,
 } from "@/lib/laserStroke";
@@ -214,22 +214,38 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       return !on;
     });
   }, [wake]);
-  // 激光笔轨迹的动画帧：没淡完的点（或激光笔开着）就每帧重画一遍，点都淡完就停
+  // 激光笔轨迹的动画帧：有没淡完的点就每帧重画一遍，淡完就停——激光笔开着但没在画时不空转；
+  // 指针落点 / 移动追加点了之后再由 wakeLaser 把循环叫起来
+  const laserFrame = useRef(0);
+  const laserTicking = useRef(false);
+  const laserTick = useRef<() => void>(() => undefined);
+  const wakeLaser = useCallback(() => {
+    if (laserTicking.current) return;
+    laserTicking.current = true;
+    laserFrame.current = requestAnimationFrame(() => laserTick.current());
+  }, []);
   useEffect(() => {
-    let frame = 0;
     const same = (a: LaserChunk[], b: LaserChunk[]) =>
       a.length === b.length &&
       a.every((chunk, i) => chunk.d === b[i].d && Math.abs(chunk.opacity - b[i].opacity) < 0.01);
-    const tick = () => {
+    laserTick.current = () => {
       const now = performance.now();
       laserPoints.current = laserPoints.current.filter((p) => now - p.t < LASER_FADE_MS);
-      const next = laserChunks(laserPoints.current, now);
+      const next = laserBands(laserPoints.current, now);
       setLaserTrail((current) => (same(current, next) ? current : next));
-      if (laserPoints.current.length || laser) frame = requestAnimationFrame(tick);
+      if (laserPoints.current.length) {
+        laserFrame.current = requestAnimationFrame(() => laserTick.current());
+      } else {
+        laserTicking.current = false;
+      }
     };
-    if (laser || laserPoints.current.length) frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [laser]);
+    // 挂载时如果还留着没淡完的点（比如切了分步）接着淡
+    if (laserPoints.current.length) wakeLaser();
+    return () => {
+      cancelAnimationFrame(laserFrame.current);
+      laserTicking.current = false;
+    };
+  }, [wakeLaser]);
 
   // WebKit 可先由浏览器处理 Esc，页面只收到离开全屏的事件。
   useEffect(() => {
@@ -480,23 +496,41 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       }}
       onPointerMove={(event) => {
         wake();
-        if (!laser || laserDrawing.current !== event.pointerId) return;
+        if (laserDrawing.current !== event.pointerId) return;
+        // 抬起没送到这里（捕获失败后在窗口外松开）：无按键的移动视同抬起，别接着画
+        if (event.buttons === 0) {
+          laserDrawing.current = null;
+          return;
+        }
         laserPoints.current = appendLaserPoint(
           laserPoints.current,
           event.clientX,
           event.clientY,
           performance.now(),
         );
+        wakeLaser();
       }}
       onPointerDown={(event) => {
         if (!laser || event.button !== 0) return;
+        // 工具条上的点击是用笔点按钮，不画点；捕获会把随后的 click 落到根节点上，按钮就点不动了
+        if (event.target instanceof Element && event.target.closest("[data-slideshow-toolbar]")) return;
         laserDrawing.current = event.pointerId;
         laserPoints.current = appendLaserPoint([], event.clientX, event.clientY, performance.now());
+        // 捕获指针：拖出窗口再拖回来轨迹不断，窗口外的松开也收得到（捕获不到就靠「无按键的移动」兜底）
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // 指针已失效时捕获会抛错，不影响画点
+        }
+        wakeLaser();
       }}
       onPointerUp={(event) => {
         if (laserDrawing.current === event.pointerId) laserDrawing.current = null;
       }}
       onPointerCancel={(event) => {
+        if (laserDrawing.current === event.pointerId) laserDrawing.current = null;
+      }}
+      onLostPointerCapture={(event) => {
         if (laserDrawing.current === event.pointerId) laserDrawing.current = null;
       }}
       className={cn(
@@ -510,6 +544,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-10 h-full w-full"
         >
+          {/* 按不透明度分档合并后的片段：整条轨迹最多十几条路径 */}
           {laserTrail.map((chunk, index) => (
             <path
               key={index}

@@ -14,8 +14,8 @@ mod regenerate;
 mod relations;
 use super::layered as layout;
 pub use regenerate::{
-    apply_selection_edit, attach_source_with_keys, edit_subgraph, regenerate, regenerate_any,
-    selected_source, selection_in_unsupported_diagram, EditPlan, MermaidMember,
+    apply_selection_edit, attach_source_with_keys, edit_subgraph, local_edit, regenerate,
+    regenerate_any, selected_source, EditPlan, LocalEdit, MermaidMember,
 };
 pub use tidy::{header_word, tidy};
 mod sequence;
@@ -89,10 +89,28 @@ pub struct MermaidDiagram {
     pub height: f64,
     /// 每个元素的稳定来源键（按选区局部改图 / 保留位置重生成时认「对上的」元素）。
     pub keys: Vec<Option<String>>,
+    /// 代码里挑了、运行时却没装载的符号包符号（`包/符号`，去重保序）。不算问题、不回修：没装载的
+    /// 照内置替身画，界面拿它提示「先按内置形状画」。
+    pub missing_stencils: Vec<String>,
 }
 
 /// 代码的长度上限（字节）：再长不排。
 const MAX_CODE_BYTES: usize = 100_000;
+
+/// 图里挑了、运行时却没装载的符号包符号（`包/符号`），去重保序。
+fn missing_stencils(graph: &flowchart::Graph) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for key in graph
+        .nodes
+        .iter()
+        .filter_map(|node| node.stencil.as_deref())
+    {
+        if !stencil_lookup(key) && !out.iter().any(|known| known == key) {
+            out.push(key.to_string());
+        }
+    }
+    out
+}
 
 /// Mermaid 里叫得出名字、这里还画不了的图：报「暂不支持」。其余认不出的第一行算缺少声明。
 const OTHER_DIAGRAMS: &[&str] = &[
@@ -122,6 +140,7 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
         width: 0.0,
         height: 0.0,
         keys: Vec::new(),
+        missing_stencils: Vec::new(),
     };
     if code.len() > MAX_CODE_BYTES {
         return nothing(vec![MermaidIssue {
@@ -160,8 +179,11 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
                 );
             }
             let graph = flowchart::parse(&statements, direction, &style.line, &mut issues);
+            let missing = missing_stencils(&graph);
             let (elements, keys) = flowchart::compile_with_keys(&graph, measurer, style);
-            finish(elements, keys, issues)
+            let mut diagram = finish(elements, keys, issues);
+            diagram.missing_stencils = missing;
+            diagram
         }
         Header::Sequence => {
             // 时序图一句就是一行（消息文字里可以有分号）
@@ -207,8 +229,11 @@ pub fn build(code: &str, measurer: &dyn TextMeasurer, style: &MermaidStyle) -> M
                 }
             }
             let graph = relations::parse(&name, &statements, style, &mut issues);
+            let missing = missing_stencils(&graph);
             let (elements, keys) = flowchart::compile_with_keys(&graph, measurer, style);
-            finish(elements, keys, issues)
+            let mut diagram = finish(elements, keys, issues);
+            diagram.missing_stencils = missing;
+            diagram
         }
         Header::Other(name) => {
             let supported = "目前支持流程图、时序图、类图、状态图、实体关系图和思维导图（flowchart / graph、sequenceDiagram、classDiagram、stateDiagram-v2、erDiagram、mindmap）";
@@ -257,6 +282,7 @@ fn finish(
         collapsed_groups: Vec::new(),
         steps: Vec::new(),
         view_drill: None,
+        nested_groups: Vec::new(),
     };
     let Some(bounds) = ops::content_bounds(&page) else {
         return MermaidDiagram {
@@ -265,6 +291,7 @@ fn finish(
             width: 0.0,
             height: 0.0,
             keys,
+            missing_stencils: Vec::new(),
         };
     };
     let (dx, dy) = (-bounds.min_x.round(), -bounds.min_y.round());
@@ -277,6 +304,7 @@ fn finish(
         width: (bounds.max_x + dx).round().max(1.0),
         height: (bounds.max_y + dy).round().max(1.0),
         keys,
+        missing_stencils: Vec::new(),
     }
 }
 

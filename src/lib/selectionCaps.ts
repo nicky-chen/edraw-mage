@@ -146,15 +146,29 @@ export interface StyleCaps {
   shadow: boolean;
 }
 
-/** 文字内容与文字样式分别受保护。 */
-export function canEditText(item: RenderItem) {
-  return item.kind !== "image" && !item.locked && !item.layer_locked && !item.protection?.text;
+/** 文字内容与文字样式分别受保护。只读查看（`readOnly`）时文字一律不可改。折叠组的占位框
+ *  （`placeholder`）不是真的元素文字——它的 id 是占位代表的元素，改了会写进那个成员——不可编辑。 */
+export function canEditText(item: RenderItem, readOnly = false) {
+  return (
+    !readOnly &&
+    !item.placeholder &&
+    item.kind !== "image" &&
+    !item.locked &&
+    !item.layer_locked &&
+    !item.protection?.text
+  );
 }
 
-/** 和引擎的 style_blocked、fill_blocked 及文字保护共用同一组条件。 */
-export function allowsStyle(item: RenderItem, count: number, field: "style" | "fill" | "text" = "style") {
+/** 和引擎的 style_blocked、fill_blocked 及文字保护共用同一组条件。只读查看（`readOnly`）时样式一律不可改。 */
+export function allowsStyle(
+  item: RenderItem,
+  count: number,
+  field: "style" | "fill" | "text" = "style",
+  readOnly = false,
+) {
   const protection = item.protection;
-  if (item.locked || item.layer_locked || protection?.style || (count > 1 && protection?.group_style)) return false;
+  if (readOnly || item.locked || item.layer_locked || protection?.style || (count > 1 && protection?.group_style))
+    return false;
   if (field === "text") return canEditText(item);
   if (field === "fill") return (item.kind === "shape" || item.kind === "text") && !(count > 1 && protection?.group_fill);
   return true;
@@ -172,10 +186,11 @@ export function fontCaps(scene: SceneDto | null) {
   };
 }
 
-/** 只有空选或纯图片选区进入绘制工具。方向混合时先统一为竖排。 */
+/** 只有空选或纯图片选区进入绘制工具。方向混合时先统一为竖排。只读查看时绘制与改写都不可用，
+ *  方向照样回显原值。 */
 export function verticalTextCaps(caps: SelectionCaps) {
-  const draw = caps.count === caps.imageCount;
-  const writable = caps.items.filter(item => allowsStyle(item, caps.count, "text"));
+  const draw = !caps.readOnly && caps.count === caps.imageCount;
+  const writable = caps.items.filter(item => allowsStyle(item, caps.count, "text", caps.readOnly));
   const targets = writable.length ? writable : caps.items.filter(item => item.kind !== "image");
   return {
     draw,
@@ -369,8 +384,10 @@ export const protectionSections = [
 
 // 搜索结果逐项取状态，同一选区只过滤一次锁定图层。
 const editableTargets = new WeakMap<SelectionCaps, RenderItem[]>();
+/** 保护清单与搜索命令的作用对象。只读查看时没有可保护的目标（清单与命令一律不可用）。 */
 export function protectionTargets(scene: SceneDto | null) {
   const caps = selectionCaps(scene);
+  if (caps.readOnly) return [];
   const cached = editableTargets.get(caps);
   if (cached) return cached;
   const targets = caps.items.filter(item => !item.layer_locked);
@@ -378,7 +395,7 @@ export function protectionTargets(scene: SceneDto | null) {
   return targets;
 }
 
-/** 同一组可见项供锁定下拉和搜索使用。 */
+/** 同一组可见项供锁定下拉和搜索使用；只读查看时 `protectionTargets` 给的是空表，每一项都不可用。 */
 export function canProtect(items: RenderItem[], aspect: ProtectionAspect) {
   if (aspect === "start" || aspect === "end") return items.some(item => item.kind === "connector");
   if (aspect === "text") return items.some(item => item.raw_text != null);
@@ -419,29 +436,32 @@ export function someProtection(items: RenderItem[]): boolean {
   return items.some((item) => item.protection != null && Object.values(item.protection).some(Boolean));
 }
 
-/** 可选的目标由引擎按整组计算。旧场景只检查选择集和目标层。 */
+/** 可选的目标由引擎按整组计算。旧场景只检查选择集和目标层。只读查看时不能把元素挪到别的层。 */
 export function canMoveToLayer(scene: SceneDto | null, layer: LayerSummary) {
   const selection = scene?.selection;
+  if (scene?.read_only === true) return false;
   return !!selection?.ids.length && !selection.all_locked && layer.visible && !layer.locked &&
     (selection.layer_targets?.includes(layer.id) ?? true);
 }
 
-/** 使用引擎按组、按层计算的方向。旧场景没有方向字段时沿用原来的可用条件。 */
+/** 使用引擎按组、按层计算的方向。旧场景没有方向字段时沿用原来的可用条件。只读查看时层级不动。 */
 export function canReorder(scene:SceneDto|null,order:Reorder){
  const selection=scene?.selection;
- if(!selection||selection.all_locked) return false;
+ if(scene?.read_only === true || !selection || selection.all_locked) return false;
  return (order==="to_front"||order==="forward"?selection.can_raise:selection.can_lower)??true;
 }
 
-/** 符号编辑区操作的是选中的图形。开始页工具可先激活再点画布。 */
+/** 符号编辑区操作的是选中的图形。开始页工具可先激活再点画布。只读查看时连接点与文字框工具都不可用。 */
 export function symbolEditCaps(scene: SceneDto | null) {
-  const { count, focus } = selectionCaps(scene);
+  const { count, focus, readOnly } = selectionCaps(scene);
+  if (readOnly) return { ports: false, text: false };
   const ports = count === 1 && focus?.kind === "shape" && !focus.locked;
   return { ports, text: ports && !focus.protection?.text && !focus.protection?.select };
 }
 
-/** 批量换图只列出选区中允许改图像内容的对象。 */
+/** 批量换图只列出选区中允许改图像内容的对象。只读查看时一张都不列。 */
 export function editableImages(caps: SelectionCaps) {
+  if (caps.readOnly) return [];
   return caps.imageCount < 2 ? [] : caps.items.filter(
     item => item.kind === "image" && item.href && !item.locked &&
       !item.protection?.style && !item.protection?.select,

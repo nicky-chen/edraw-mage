@@ -372,17 +372,19 @@ function FillTab() {
             : t("image.sizeUnknown")}
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
+          {/* 替换图片不看锁定（引擎允许换掉锁定图片的内容），只读查看时置灰 */}
           <button
             type="button"
+            disabled={sel.readOnly}
             onClick={() => replaceImage(focus.id)}
-            className="rounded-sm border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary"
+            className="rounded-sm border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary disabled:opacity-50"
           >
             {t("image.replace")}
           </button>
           {/* 非破坏裁剪：拖手柄改裁剪区，Enter 应用、Esc 还原 */}
           <button
             type="button"
-            disabled={focus.locked || !!focus.layer_locked}
+            disabled={sel.readOnly || focus.locked || !!focus.layer_locked}
             onClick={() => cropImage(focus.id)}
             className="rounded-sm border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary disabled:opacity-50"
           >

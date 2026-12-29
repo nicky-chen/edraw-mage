@@ -103,7 +103,8 @@ function StatusButton({
 }
 
 /** 页面标签：单击切换，双击或右键菜单重命名（回车 / 失焦提交，Esc 取消）；右键菜单还有
- *  新建 / 删除 / 复制 / 左移 / 右移。拖动排序由外层的标签栏统一处理（见 `PageTabs`）。 */
+ *  新建 / 删除 / 复制 / 左移 / 右移。拖动排序由外层的标签栏统一处理（见 `PageTabs`）。
+ *  只读查看（`readOnly`）：双击不进改名，右键菜单里改页面的项置灰。 */
 function PageTab({
   page,
   index,
@@ -114,6 +115,7 @@ function PageTab({
   hidden = false,
   section = null,
   hasSections = false,
+  readOnly = false,
   swallowClickRef,
   onSelect,
   onRename,
@@ -134,6 +136,8 @@ function PageTab({
   /** 所在分节；未分节（或指向已不存在的节）为 null。 */
   section?: { id: string; name: string } | null;
   hasSections?: boolean;
+  /** 只读查看：双击不改名，菜单里改页面的项置灰。 */
+  readOnly?: boolean;
   /** 拖动排序松开后紧跟的那一下点击不切换页面（标记由标签栏写、这里读掉即清）。 */
   swallowClickRef: MutableRefObject<boolean>;
   onSelect: () => void;
@@ -174,6 +178,7 @@ function PageTab({
     pageCount,
     section,
     hasSections,
+    readOnly,
     actions: {
       page: pageAction,
       rename: enterRename,
@@ -199,7 +204,7 @@ function PageTab({
       data-page-tab={index}
       data-page-order={index}
       data-page-section={section?.id ?? ""}
-      onDoubleClick={enterRename}
+      onDoubleClick={readOnly ? undefined : enterRename}
       onClick={() => {
         // 拖动排序松开后紧跟的那一下点击不算切换
         if (swallowClickRef.current) {
@@ -281,11 +286,13 @@ function DropMark() {
   return <span data-page-drop="" aria-hidden="true" className="h-full w-0.5 shrink-0 bg-primary" />;
 }
 
-/** 页面标签栏：标签多了横向可滚（溢出时两端出滚动箭头）；在标签上水平拖动排序。 */
+/** 页面标签栏：标签多了横向可滚（溢出时两端出滚动箭头）；在标签上水平拖动排序。
+ *  只读查看（`readOnly`）时不挂拖动排序，标签上的删除按钮也不出。 */
 function PageTabs({
   pages,
   sections = [],
   activePage,
+  readOnly = false,
   onPageSwitch,
   onPageRename,
   onPageDelete,
@@ -298,6 +305,8 @@ function PageTabs({
   pages: PageSummary[];
   sections?: DocumentSection[];
   activePage: number;
+  /** 只读查看：标签不能拖动排序，也没有删除按钮。 */
+  readOnly?: boolean;
   onPageSwitch: (index: number) => void;
   onPageRename: (index: number, name: string) => void;
   onPageDelete: (index: number) => void;
@@ -415,7 +424,8 @@ function PageTabs({
           const list = event.currentTarget;
           setScroll({ left: list.scrollLeft, max: list.scrollWidth - list.clientWidth });
         }}
-        {...handlers}
+        // 只读查看：拖动排序会改页序，不挂
+        {...(readOnly ? {} : handlers)}
       >
         <div ref={contentRef} className="flex h-full w-max shrink-0 items-stretch">
           {pages.map((page, index) => {
@@ -457,11 +467,12 @@ function PageTabs({
                   index={index}
                   pageCount={pages.length}
                   active={index === activePage}
-                  canDelete={pages.length > 1}
+                  canDelete={pages.length > 1 && !readOnly}
                   dragged={drop?.index === index}
                   hidden={isCollapsed}
                   section={section}
                   hasSections={sections.length > 0}
+                  readOnly={readOnly}
                   swallowClickRef={swallowClickRef}
                   onSelect={() => onPageSwitch(index)}
                   onRename={(name) => onPageRename(index, name)}
@@ -614,7 +625,8 @@ export function StatusBar({
       checkbox(`goto-page-${page.id}`, page.name, index === activePage, () => onPageSwitch(index)),
     ),
     menuSeparator,
-    item("page-add", t("status.addPage"), onPageAdd, "plus"),
+    // 只读查看：跳页照常，新建页面置灰
+    { ...item("page-add", t("status.addPage"), onPageAdd, "plus"), disabled: readOnly },
   ];
   return (
     <footer className="flex h-8 shrink-0 items-stretch bg-secondary text-xs text-foreground">
@@ -663,8 +675,9 @@ export function StatusBar({
           type="button"
           title={t("status.addPage")}
           aria-label={t("status.addPage")}
+          disabled={readOnly}
           onClick={onPageAdd}
-          className="flex h-full w-10 shrink-0 items-center justify-center hover:bg-background"
+          className="flex h-full w-10 shrink-0 items-center justify-center hover:bg-background disabled:opacity-40 disabled:hover:bg-transparent"
         >
           <Plus aria-hidden size={16} />
         </button>
@@ -672,6 +685,7 @@ export function StatusBar({
           pages={pages}
           sections={sections}
           activePage={activePage}
+          readOnly={readOnly}
           onPageSwitch={onPageSwitch}
           onPageRename={onPageRename}
           onPageDelete={onPageDelete}
@@ -769,6 +783,7 @@ export function StatusBar({
             <div data-layers-dialog="">
               <LayersDialog
                 popup
+                readOnly={readOnly}
                 onClose={onCloseLayers}
                 className="bottom-full left-1/2 mb-2 w-72 -translate-x-1/2"
               />

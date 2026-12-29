@@ -22,7 +22,8 @@ use crate::commands::edit::{
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, commit_change_record,
-    commit_change_with_sections, editor_of_mut, expand_bulk_selection, scene_snapshot,
+    commit_change_with_sections, editor_of_mut, expand_bulk_selection, prune_page_groups,
+    scene_snapshot,
 };
 use crate::engine::dto::{
     ArrangeAction, ArrangeRequest, ArrangeTarget, ClipboardAction, ClipboardImportRequest,
@@ -75,8 +76,10 @@ pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppRe
             })
             .map(|element| element.base().id.clone())
             .collect();
-        // 折叠组只选出占位代表：展开成整组成员（与普通全选里整组选中一致）。
-        editor.selection = crate::engine::groups::expand_collapsed(page, &ids);
+        // 折叠组只画出占位代表：先按整组扩开（跳过藏着的层里的、锁定的），再展开成全部成员——
+        // 折叠组要整组一起动，藏在层里的成员也跟着（与点选占位框一致）
+        let expanded = expand_bulk_selection(page, &ids);
+        editor.selection = crate::engine::groups::expand_collapsed(page, &expanded);
     }
     scene_snapshot(state, req.zoom)
 }
@@ -136,11 +139,13 @@ pub fn handle_selection_by_kind(
             })
             .map(|element| element.base().id.clone())
             .collect();
-        editor.selection = if req.nested.unwrap_or(false) {
-            crate::engine::groups::expand_collapsed(page, &ids)
+        // 先按整组扩开，再把命中的占位代表展开成折叠组的全部成员（藏在层里的也算）
+        let expanded = if req.nested.unwrap_or(false) {
+            ids
         } else {
-            expand_bulk_selection(page, &crate::engine::groups::expand_collapsed(page, &ids))
+            expand_bulk_selection(page, &ids)
         };
+        editor.selection = crate::engine::groups::expand_collapsed(page, &expanded);
     }
     scene_snapshot(state, req.zoom)
 }
@@ -447,6 +452,17 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
         // （各命令只动未锁定的元素），选中框也不画缩放手柄
         // 对齐 / 分布与移动同形（都只改位置）：历史的种类得由命令给
         let mut kind = super::history::arrange_history_kind(&req.action);
+        // 组合 / 解组：种类按动作给，别等变更内容判——解组子组时成员归进别的组，折成整页快照之后
+        // 内容判出来会成了「组合」
+        match &req.action {
+            ArrangeAction::Group => {
+                kind.get_or_insert(HistoryKind::ArrangeGroup);
+            }
+            ArrangeAction::Ungroup => {
+                kind.get_or_insert(HistoryKind::ArrangeUngroup);
+            }
+            _ => {}
+        }
         let collapsing = matches!(req.action, ArrangeAction::CollapseGroup { .. });
         let table_group = match &req.action {
             ArrangeAction::Table { group, .. } => Some(group.clone()),
@@ -637,26 +653,11 @@ pub fn handle_arrange(state: &mut EngineState, req: ArrangeRequest) -> AppResult
                 .collect();
         }
         if collapsing {
-            // 折叠后成员都藏着：选区换成占位代表，别让看不见的成员留在选区里（Delete 会删掉它）
+            // 折叠后成员都藏着：选区里命中占位代表的展开成整组（与点选占位框的结果一致）——
+            // 之后拖动占位框整组一起动，藏在层里的成员也在选区里
             let page = active_page(editor)?;
-            let groups: Vec<String> = page
-                .elements
-                .iter()
-                .filter(|el| editor.selection.contains(&el.base().id))
-                .filter_map(|el| el.base().group_id.clone())
-                .collect();
-            editor.selection = page
-                .elements
-                .iter()
-                .filter(|el| {
-                    el.base()
-                        .group_id
-                        .as_ref()
-                        .is_some_and(|group| groups.contains(group))
-                        && crate::engine::groups::is_placeholder(page, el)
-                })
-                .map(|el| el.base().id.clone())
-                .collect();
+            let expanded = crate::engine::groups::expand_collapsed(page, &editor.selection);
+            editor.selection = expanded;
         }
         if let Some(id) = smart_source {
             let page = active_page(editor)?;
@@ -870,25 +871,6 @@ pub(super) fn transform_area(
         .filter(|t| *t != ArrangeTarget::Selection)
         .or_else(|| (!page.auto_expand).then_some(ArrangeTarget::Page));
     arrangement_page_bounds(page, target.unwrap_or_default())
-}
-
-/// 组 / 解组之后若把某个折叠组拆没了，连同折叠记录一起写成整页快照（撤销后折叠状态也回来）。
-fn prune_collapsed_with(
-    editor: &Editor,
-    page: &Page,
-    change: ops::ChangeSet,
-) -> AppResult<ops::ChangeSet> {
-    if page.collapsed_groups.is_empty() || change.elements.is_empty() {
-        return Ok(change);
-    }
-    let mut after = page.clone();
-    ops::apply_elements(&mut after.elements, &change.elements);
-    crate::engine::groups::prune(&mut after);
-    if after.collapsed_groups == page.collapsed_groups {
-        Ok(change)
-    } else {
-        ops::update_page(&editor.doc, after)
-    }
 }
 
 /// 折叠 / 展开作用的组：没给 id 时取当前选择集里唯一的组。
@@ -1270,7 +1252,7 @@ fn plan_arrange(
                 }
                 _ => ops::ChangeSet::default(),
             };
-            prune_collapsed_with(editor, page, change)?
+            prune_page_groups(editor, page, change)?
         }
         ArrangeAction::CollapseGroup { ref group } => {
             let group = resolve_group(page, group.as_deref(), &editor.selection)?;

@@ -379,6 +379,7 @@ impl PageRow {
                     .unwrap_or_default(),
                 steps: json_column(self.steps, "steps").unwrap_or_default(),
                 view_drill: None,
+                nested_groups: Vec::new(),
             },
             notes,
         ))

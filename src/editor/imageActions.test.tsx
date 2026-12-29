@@ -78,7 +78,7 @@ beforeEach(() => {
 describe("插入图片", () => {
   it("「图片」按钮（没给现成的图片）：浏览器里弹文件选择框，选完读成 data URL 插到可视区正中，带上可视区", async () => {
     const flow = setup();
-    act(() => flow.insertImage());
+    act(() => { flow.insertImage(); });
     await chooseInDialog(picture("dot.png"));
     await waitFor(() => expect(flow.session.loadScene).toHaveBeenCalledTimes(1));
     expect(insertMock).toHaveBeenCalledTimes(1);
@@ -97,7 +97,7 @@ describe("插入图片", () => {
   it("拖进画布的文件：中心落在松开处，不弹文件选择框", async () => {
     const flow = setup();
     const file = picture("dropped.jpg", "image/jpeg");
-    act(() => flow.insertImage({ kind: "file", file }, { x: 100.5, y: 200 }));
+    act(() => { flow.insertImage({ kind: "file", file }, { x: 100.5, y: 200 }); });
     await waitFor(() => expect(insertMock).toHaveBeenCalledTimes(1));
     expect(insertMock).toHaveBeenCalledWith({
       data_url: "data:image/jpeg;base64,iVBORw0KGgo=",
@@ -114,7 +114,8 @@ describe("插入图片", () => {
     const flow = setup();
     // 第二张晚一点才插进去：第一张必须已经在它前面
     insertMock.mockImplementationOnce(() => new Promise((done) => setTimeout(done, 20)));
-    act(() =>
+    // `insertImage` 现在返回 Promise：不把它交给 `act`（同步 act 收到 thenable 会变成没 await 的异步 act）
+    act(() => {
       flow.insertImage(
         [
           { kind: "file", file: picture("a.png") },
@@ -122,8 +123,8 @@ describe("插入图片", () => {
           { kind: "path", path: "/tmp/c.png" },
         ],
         { x: 50, y: 60 },
-      ),
-    );
+      );
+    });
     await waitFor(() => expect(flow.session.loadScene).toHaveBeenCalledTimes(1));
     expect(insertMock.mock.calls.map(([request]) => request.name)).toEqual(["a.png", "b.png", "c.png"]);
     // 本地路径由引擎按路径读
@@ -135,12 +136,12 @@ describe("插入图片", () => {
     insertMock
       .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error("认不出这个图片：请选择 PNG、JPG、GIF、WebP 或 SVG"));
-    act(() =>
+    act(() => {
       flow.insertImage(
         [{ kind: "file", file: picture("a.png") }, { kind: "file", file: picture("b.png") }],
         { x: 50, y: 60 },
-      ),
-    );
+      );
+    });
     await waitFor(() => expect(flow.onError).toHaveBeenCalledTimes(1));
     expect(flow.onError).toHaveBeenCalledWith("认不出这个图片：请选择 PNG、JPG、GIF、WebP 或 SVG");
     expect(insertMock).toHaveBeenCalledTimes(2);
@@ -149,7 +150,7 @@ describe("插入图片", () => {
 
   it("用户取消选文件：什么都不发，也不重取场景", async () => {
     const flow = setup();
-    act(() => flow.insertImage());
+    act(() => { flow.insertImage(); });
     const input = await waitFor(() => {
       const found = document.querySelector<HTMLInputElement>("input[type='file']");
       expect(found).not.toBeNull();
@@ -160,7 +161,7 @@ describe("插入图片", () => {
     expect(insertMock).not.toHaveBeenCalled();
     expect(flow.session.loadScene).not.toHaveBeenCalled();
     // 这次流程已经结束：再点一次照常弹
-    act(() => flow.insertImage());
+    act(() => { flow.insertImage(); });
     await waitFor(() => expect(document.querySelector("input[type='file']")).not.toBeNull());
   });
 
@@ -168,8 +169,8 @@ describe("插入图片", () => {
     isTauriMock.mockReturnValue(true);
     pickMock.mockReturnValue(new Promise(() => undefined));
     const flow = setup();
-    act(() => flow.insertImage());
-    act(() => flow.insertImage());
+    act(() => { flow.insertImage(); });
+    act(() => { flow.insertImage(); });
     act(() => flow.replaceImage("img1"));
     expect(pickMock).toHaveBeenCalledTimes(1);
   });
@@ -177,14 +178,14 @@ describe("插入图片", () => {
   it("超过大小上限的文件：不读就提示，请求不发", async () => {
     const huge = { name: "huge.png", size: MAX_IMAGE_BYTES + 1, type: "image/png" } as File;
     const flow = setup();
-    act(() => flow.insertImage({ kind: "file", file: huge }, { x: 50, y: 60 }));
+    act(() => { flow.insertImage({ kind: "file", file: huge }, { x: 50, y: 60 }); });
     await waitFor(() => expect(flow.onError).toHaveBeenCalledWith(TOO_LARGE));
     expect(insertMock).not.toHaveBeenCalled();
   });
 
   it("画布还没量出尺寸：请求里不带可视区（引擎只按上限缩，页面按需长大），落点是页面中心", async () => {
     const flow = setup({ within: null });
-    act(() => flow.insertImage({ kind: "file", file: picture("dot.png") }));
+    act(() => { flow.insertImage({ kind: "file", file: picture("dot.png") }); });
     await waitFor(() => expect(insertMock).toHaveBeenCalledTimes(1));
     expect(insertMock).toHaveBeenCalledWith({
       data_url: PNG_DATA_URL,
@@ -200,7 +201,7 @@ describe("插入图片", () => {
     const picked: ImageContent = { name: "dot.png", data_url: "data:image/png;base64,AAAA" };
     pickMock.mockResolvedValue({ ...picked, mime: "image/png", width: 1, height: 1 });
     const flow = setup();
-    act(() => flow.insertImage());
+    act(() => { flow.insertImage(); });
     await waitFor(() => expect(insertMock).toHaveBeenCalledTimes(1));
     expect(pickMock).toHaveBeenCalledTimes(1);
     expect(insertMock).toHaveBeenCalledWith({
@@ -212,6 +213,56 @@ describe("插入图片", () => {
       within: WITHIN,
     });
     expect(document.querySelector("input[type='file']")).toBeNull();
+  });
+
+  it("返回的 Promise 在场景重取完才落定（混合拖放靠它把图片排在工程文件前面）；出错与被忽略时也落定", async () => {
+    const flow = setup();
+    // 场景重取一直挂着，直到用例自己放它回来
+    let finishLoad!: () => void;
+    vi.mocked(flow.session.loadScene).mockImplementationOnce(
+      () => new Promise<null>((resolve) => (finishLoad = () => resolve(null))),
+    );
+    let settled = false;
+    let pending!: Promise<void>;
+    act(() => {
+      pending = flow.insertImage({ kind: "file", file: picture("a.png") }, { x: 50, y: 60 });
+    });
+    pending.then(() => {
+      settled = true;
+    });
+    await waitFor(() => expect(flow.session.loadScene).toHaveBeenCalledTimes(1));
+    expect(insertMock).toHaveBeenCalledTimes(1);
+    // 图片已经插进去、场景还没重取回来：Promise 还没落定（这时去开工程文件就会把落点弄过期）
+    await act(async () => undefined);
+    expect(settled).toBe(false);
+    await act(async () => {
+      finishLoad();
+    });
+    await pending;
+    expect(settled).toBe(true);
+
+    // 出错：报出原因后照样落定，不挂死
+    insertMock.mockRejectedValueOnce(new Error("认不出这个图片"));
+    await act(async () => {
+      await flow.insertImage({ kind: "file", file: picture("bad.png") }, { x: 50, y: 60 });
+    });
+    expect(flow.onError).toHaveBeenCalledWith("认不出这个图片");
+    const calls = insertMock.mock.calls.length;
+    expect(calls).toBe(2);
+
+    // 另一个流程正跑着（文件对话框开着、永远不返回）：第二次调用被忽略，Promise 立即落定、不再弹
+    isTauriMock.mockReturnValue(true);
+    pickMock.mockReturnValue(new Promise(() => undefined));
+    act(() => { flow.insertImage(); });
+    let ignored: Promise<void> | null = null;
+    act(() => {
+      ignored = flow.insertImage();
+    });
+    await act(async () => {
+      await ignored;
+    });
+    expect(pickMock).toHaveBeenCalledTimes(1);
+    expect(insertMock).toHaveBeenCalledTimes(calls);
   });
 });
 

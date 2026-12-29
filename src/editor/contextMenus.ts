@@ -112,6 +112,8 @@ export interface CanvasMenuContext {
   mod: Modifier;
   t: Translate;
   actions: CanvasMenuActions;
+  /** 只读查看：改页面的项（自动扩展 / 适应到绘图 / 分散重叠）置灰，其余照常。 */
+  readOnly?: boolean;
 }
 
 export interface PageMenuContext {
@@ -122,6 +124,8 @@ export interface PageMenuContext {
   section?: { id: string; name: string } | null;
   /** 文档里有没有分节可选「移到分节」。 */
   hasSections?: boolean;
+  /** 只读查看：增删 / 复制 / 重命名 / 分节 / 转移 / 移动页面都置灰，保存与导出照常。 */
+  readOnly?: boolean;
   actions: {
     page: (action: PageAction) => void;
     transfer?: () => void;
@@ -199,6 +203,8 @@ export function buildElementMenu({
   const grouping = arrangeCaps(caps);
   const chosen = caps.items;
   const locked = selection.all_locked ?? caps.allLocked;
+  /** 改文档的项置灰的条件：全锁定，或只读查看。出不出「锁定 / 解除锁定」仍按真实的锁定状态算。 */
+  const frozen = locked || caps.readOnly;
   const clipboard = clipboardCaps(scene);
   const only = ids.length === 1 ? chosen[0] : undefined;
   const allOf = (...kinds: ElementKindTag[]) =>
@@ -213,7 +219,7 @@ export function buildElementMenu({
     kind: "item",
     id,
     label,
-    disabled: locked || disabled,
+    disabled: frozen || disabled,
     shortcut: key
       ? arrangeKeys(key, mod === "⌘")
       : action.kind === "group" || action.kind === "ungroup"
@@ -244,7 +250,7 @@ export function buildElementMenu({
     id: "connector-style",
     label: t("menu.connectorStyle"),
     icon: "connectorStyle",
-    disabled: locked || !chosen.some((item) => allowsStyle(item, caps.count)),
+    disabled: frozen || !chosen.some((item) => allowsStyle(item, caps.count)),
     items: [
       ...CONNECTOR_KINDS.map((kind) =>
         choice(
@@ -346,7 +352,7 @@ export function buildElementMenu({
         id: "edit-text",
         label: t("menu.editText"),
         icon: "vectorText",
-        disabled: locked || !canEditText(only),
+        disabled: frozen || !canEditText(only),
         onPick: actions.editText,
       },
     // 超链接与注释：作用于整个选择集——链接可以批量设置，注释对话框作用于最后选中的元素
@@ -361,17 +367,17 @@ export function buildElementMenu({
     selection.auto_members != null && {
       kind: "checkbox",
       id: "auto-members",
-      label: t("interaction.autoMembers"),
-      checked: selection.auto_members,
-      disabled: locked,
+        label: t("interaction.autoMembers"),
+        checked: selection.auto_members,
+        disabled: frozen,
       onPick: () => actions.arrange({ kind: "set_auto_members", on: !selection.auto_members }),
     },
     // 布局容器：成员增减、挪动之后自动按横排 / 竖排 / 网格重排
     selection.auto_members != null && {
       kind: "submenu",
       id: "child-layout",
-      label: t("interaction.childLayout"),
-      disabled: locked,
+        label: t("interaction.childLayout"),
+        disabled: frozen,
       items: [
         ["row", t("interaction.childLayoutRow")],
         ["column", t("interaction.childLayoutColumn")],
@@ -466,9 +472,9 @@ export function buildElementMenu({
           task === "edit_selection"
             ? !selection.mermaid_source
             : task === "rewrite"
-              ? locked || !only?.raw_text || only.protection?.text
+              ? frozen || !only?.raw_text || only.protection?.text
               : ["cutout", "erase", "enhance", "ocr"].includes(task) &&
-                (locked || only?.kind !== "image"),
+                (frozen || only?.kind !== "image"),
         onPick: () => actions.openAi?.(task),
       })),
     },
@@ -502,7 +508,7 @@ export function buildElementMenu({
         id: "crop-image",
         label: t("image.cropMenu"),
         icon: "crop",
-        disabled: locked || !!only.layer_locked,
+        disabled: frozen || !!only.layer_locked,
         onPick: () => actions.cropImage?.(only.id),
       },
     grouping.grouped || (!selection.group_actions && selection.grouped === true)
@@ -564,7 +570,7 @@ export function buildElementMenu({
         kind: "submenu",
         id: "separate-lines",
         label: t("menu.separateLines", { count: selection.parallel_count }),
-        disabled: locked,
+        disabled: frozen,
         items: [8, 16, 24].map((spacing) =>
           arrangeItem(`separate-lines-${spacing}`, t("menu.lineSpacing", { spacing }), {
             kind: "separate_lines",
@@ -580,7 +586,7 @@ export function buildElementMenu({
       id: "align",
       label: t("ribbon.align"),
       icon: "align",
-      disabled: locked || !grouping.align,
+      disabled: frozen || !grouping.align,
       items: ALIGNMENTS.map(([alignment, key]) =>
         arrangeItem(
           `align-${alignment}`,
@@ -600,7 +606,7 @@ export function buildElementMenu({
       id: "flip",
       label: t("ribbon.flip"),
       icon: "flip",
-      disabled: locked || !grouping.flip,
+      disabled: frozen || !grouping.flip,
       items: [
         arrangeItem(
           "flip-horizontal",
@@ -629,7 +635,7 @@ export function buildElementMenu({
       id: "rotate",
       label: t("ribbon.rotate"),
       icon: "rotate",
-      disabled: locked || !grouping.rotate,
+      disabled: frozen || !grouping.rotate,
       items: [
         arrangeItem(
           "rotate-right",
@@ -740,13 +746,15 @@ export function buildCanvasMenu({
   mod,
   t,
   actions,
+  readOnly = false,
 }: CanvasMenuContext): ContextMenuEntry[] {
   const toggle = (
     id: string,
     label: string,
     checked: boolean,
     apply: () => void,
-  ): MenuCheckbox => ({ kind: "checkbox", id, label, checked, onPick: apply });
+    disabled = false,
+  ): MenuCheckbox => ({ kind: "checkbox", id, label, checked, disabled, onPick: apply });
   const viewToggle = (
     key: "grid" | "ruler" | "pageBreak" | "guides" | "snap",
     label: string,
@@ -801,8 +809,12 @@ export function buildCanvasMenu({
     },
     menuSeparator,
     viewToggle("grid", t("ribbon.gridlines")),
-    toggle("toggle-auto-expand", t("ribbon.autoExpand"), autoExpand, () =>
-      actions.page({ kind: "set_auto_expand", enabled: !autoExpand }),
+    toggle(
+      "toggle-auto-expand",
+      t("ribbon.autoExpand"),
+      autoExpand,
+      () => actions.page({ kind: "set_auto_expand", enabled: !autoExpand }),
+      readOnly,
     ),
     viewToggle("ruler", t("ribbon.showRuler")),
     viewToggle("pageBreak", t("ribbon.pageBreak")),
@@ -814,7 +826,7 @@ export function buildCanvasMenu({
       id: "fit-to-drawing",
       label: t("ribbon.fitToDrawing"),
       icon: "fitToDrawing",
-      disabled: !hasContent,
+      disabled: readOnly || !hasContent,
       onPick: () => actions.page({ kind: "fit_to_drawing" }),
     },
     {
@@ -822,7 +834,7 @@ export function buildCanvasMenu({
       kind: "item",
       id: "spread",
       label: t("autoLayout.spread"),
-      disabled: !hasContent,
+      disabled: readOnly || !hasContent,
       onPick: () => actions.arrange({ kind: "spread" }),
     },
     {
@@ -836,12 +848,14 @@ export function buildCanvasMenu({
   ];
 }
 
-/** 页面标签的右键菜单：新建 / 删除 / 复制 / 重命名 / 左移 / 右移。 */
+/** 页面标签的右键菜单：新建 / 删除 / 复制 / 重命名 / 左移 / 右移。只读查看时改页面的项全部置灰，
+ *  保存 / 导出照常。 */
 export function buildPageMenu({
   index,
   pageCount,
   section = null,
   hasSections = false,
+  readOnly = false,
   actions,
   t,
 }: PageMenuContext): ContextMenuEntry[] {
@@ -849,7 +863,7 @@ export function buildPageMenu({
     kind: "item",
     id,
     label,
-    disabled,
+    disabled: readOnly || disabled,
     onPick: () => actions.page(action),
   });
   return [
@@ -860,7 +874,7 @@ export function buildPageMenu({
       kind: "item",
       id: "page-rename",
       label: t("menu.page.rename"),
-      disabled: false,
+      disabled: readOnly,
       onPick: actions.rename,
     },
     ...(actions.newSection
@@ -869,7 +883,7 @@ export function buildPageMenu({
             kind: "item" as const,
             id: "page-section-new",
             label: t("menu.page.newSection"),
-            disabled: false,
+            disabled: readOnly,
             onPick: actions.newSection,
           },
         ]
@@ -880,7 +894,7 @@ export function buildPageMenu({
             kind: "item" as const,
             id: "page-section-move",
             label: t("menu.page.moveSection"),
-            disabled: false,
+            disabled: readOnly,
             onPick: actions.moveSection,
           },
         ]
@@ -891,7 +905,7 @@ export function buildPageMenu({
             kind: "item" as const,
             id: "page-section-rename",
             label: t("menu.page.renameSection"),
-            disabled: false,
+            disabled: readOnly,
             onPick: actions.renameSection,
           },
         ]
@@ -931,7 +945,7 @@ export function buildPageMenu({
             kind: "item" as const,
             id: "page-transfer",
             label: t("transfer.title"),
-            disabled: false,
+            disabled: readOnly,
             onPick: actions.transfer,
           },
         ]

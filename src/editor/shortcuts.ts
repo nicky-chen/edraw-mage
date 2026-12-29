@@ -39,9 +39,13 @@ export const SHORTCUTS = {
   fitSelection: { key: "2", shift: true },
   /** 专注模式。 */
   focusMode: { key: "f", mod: true, ctrl: true },
-  /** 页面导航：后退 / 前进一页（跨页跳转）。⌘[ / ⌘] 已归「下移 / 上移一层」，这一对用 ⌥ 补位。 */
-  navBack: { key: "ArrowLeft", mod: true, alt: true },
-  navForward: { key: "ArrowRight", mod: true, alt: true },
+  /**
+   * 页面导航：后退 / 前进一页（跨页跳转）。⌘[ / ⌘] 已归「下移 / 上移一层」，Alt + 方向键是接图形；
+   * ⌘⌥← / ⌘⌥→ 在 macOS 的 Chrome 系浏览器里是「切换标签页」（页面拦不住）、KDE 上 Ctrl+Alt+← / →
+   * 切虚拟桌面，所以这一对用 ⌘⌥[ / ⌘⌥]：贴近浏览器「⌘[ / ⌘]」的前进后退习惯，全平台没有占用。
+   */
+  navBack: { key: "[", mod: true, alt: true },
+  navForward: { key: "]", mod: true, alt: true },
 } as const satisfies Record<string, ShortcutSpec>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

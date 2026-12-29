@@ -38,6 +38,10 @@ export function HoverCard({
     latest.current = items;
   }, [items]);
   const [spot, setSpot] = useState<Spot | null>(null);
+  /** 收起卡片并取消计时，连卡片状态一起清（不看监听闭包里记到哪）；指针监听挂在视口上期间才有。 */
+  const dismissRef = useRef<(() => void) | null>(null);
+  /** 正在计时的元素（卡片还没出来）：元素离开场景时连计时一起作废。 */
+  const armedRef = useRef<string | null>(null);
   const card = useRef<HTMLDivElement>(null);
   /** 卡片与视口（去掉留白）的尺寸：卡片贴边不出视口。 */
   const [layout, setLayout] = useState({ width: 0, height: 0, roomWidth: 0, roomHeight: 0 });
@@ -49,12 +53,11 @@ export function HoverCard({
       return;
     }
     let timer = 0;
-    /** 正在计时的元素与卡片正显示的元素。 */
-    let armed: string | null = null;
+    /** 卡片正显示的元素（正在计时的是 `armedRef`）。 */
     let shown: string | null = null;
     const hide = () => {
       window.clearTimeout(timer);
-      armed = null;
+      armedRef.current = null;
       if (shown) {
         shown = null;
         setSpot(null);
@@ -74,26 +77,43 @@ export function HoverCard({
         setSpot(at);
         return;
       }
-      if (armed !== id) {
+      if (armedRef.current !== id) {
         window.clearTimeout(timer);
-        armed = id;
+        armedRef.current = id;
         timer = window.setTimeout(() => {
           shown = id;
-          armed = null;
+          armedRef.current = null;
           setSpot(at);
         }, HOVER_CARD_MS);
       }
     };
+    dismissRef.current = () => {
+      hide();
+      setSpot(null);
+    };
     viewport.addEventListener("pointermove", onMove);
     viewport.addEventListener("pointerleave", hide);
     viewport.addEventListener("pointerdown", hide);
+    // 滚轮平移 / 缩放之后图形多半已经不在指针底下，卡片别停在原处（指针不动就没有 pointermove）
+    viewport.addEventListener("wheel", hide, { passive: true });
     return () => {
       window.clearTimeout(timer);
+      armedRef.current = null;
+      dismissRef.current = null;
       viewport.removeEventListener("pointermove", onMove);
       viewport.removeEventListener("pointerleave", hide);
       viewport.removeEventListener("pointerdown", hide);
+      viewport.removeEventListener("wheel", hide);
     };
   }, [viewportRef, enabled]);
+
+  // 指针停着的那个元素（卡片正显示的、或正在计时的）离开了场景（删除 / 撤销 / 换页）：卡片收起、
+  // 计时作废——元素回来也不在旧坐标重现，要重新停住才出
+  useEffect(() => {
+    const watched = spot?.id ?? armedRef.current;
+    if (!watched || items?.some((item) => item.id === watched)) return;
+    dismissRef.current?.();
+  }, [items, spot]);
 
   const item = spot && items?.find((candidate) => candidate.id === spot.id);
   const tip = item && hoverTipOf(item);

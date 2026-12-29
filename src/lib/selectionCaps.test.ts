@@ -7,6 +7,7 @@ import { selectionTextStyles } from "./editorActions";
 import { movableUnits, canMeasure, canMatch, sizeFocus, editableImages, allowsStyle, arrangeCaps, quickStyleKind, selectionCaps, styleCaps, verticalTextCaps } from "./selectionCaps";
 import type { RenderItem } from "./types/bindings/RenderItem";
 import type { SceneDto } from "./types/bindings/SceneDto";
+import type { LayerSummary } from "./types/bindings/LayerSummary";
 
 /** 一个矩形图形的渲染项（其余种类在它上面改字段）。 */
 export const shape = (overrides: Partial<RenderItem> = {}): RenderItem => ({
@@ -514,5 +515,96 @@ describe("只读查看模式下的可用条件", () => {
     // 不能派发排列命令
     expect(canArrange(readOnlyScene, { kind: "nudge", dx: 1, dy: 0, target: null } as never)).toBe(false);
     expect(canArrange(readOnlyScene, { kind: "replace_shape", shape: "rounded_rectangle", stencil: null })).toBe(false);
+  });
+
+  it("只读时同样关掉的：移到图层 / 层级 / 符号编辑 / 批量换图 / 竖排文字工具 / 保护清单 / 改文字与样式", async () => {
+    const {
+      canMoveToLayer,
+      canReorder,
+      symbolEditCaps,
+      protectionTargets,
+      canProtect,
+      someProtection,
+      canEditText,
+      allowsStyle,
+    } = await import("./selectionCaps");
+    const a = shape({ kind: "image", id: "a", href: "asset:a" });
+    const b = shape({ kind: "image", id: "b", href: "asset:b" });
+    const scene = sceneOf([a, b]);
+    const layer: LayerSummary = {
+      id: "l1",
+      name: "标注",
+      visible: true,
+      locked: false,
+      active: false,
+      view_hidden: false,
+    };
+    const vertical = shape({
+      id: "v",
+      text_style: { writing_mode: "vertical_rl" } as NonNullable<RenderItem["text_style"]>,
+    });
+    const readOnlyOf = (writable: ReturnType<typeof sceneOf>) =>
+      ({ ...writable, read_only: true }) as typeof writable;
+    const imageScene = readOnlyOf(scene);
+    const oneShape = readOnlyOf(sceneOf([shape()]));
+
+    // 可写时：纯图片选区与空选区都进绘制工具（enabled 随 draw）
+    expect(canMoveToLayer(scene, layer)).toBe(true);
+    expect(canReorder(scene, "to_front")).toBe(true);
+    expect(symbolEditCaps(sceneOf([shape()]))).toEqual({ ports: true, text: true });
+    expect(editableImages(selectionCaps(scene))).toEqual([a, b]);
+    expect(verticalTextCaps(selectionCaps(scene))).toMatchObject({ draw: true, enabled: true });
+    expect(verticalTextCaps(selectionCaps(sceneOf([])))).toMatchObject({ draw: true, enabled: true });
+    expect(verticalTextCaps(selectionCaps(sceneOf([vertical])))).toMatchObject({
+      draw: false,
+      enabled: true,
+      vertical: true,
+    });
+    expect(protectionTargets(scene)).toEqual([a, b]);
+    expect(canProtect([a], "width")).toBe(true);
+    expect(someProtection([shape({ protection: { width: true } as RenderItem["protection"] })])).toBe(true);
+    expect(canEditText(shape())).toBe(true);
+    expect(allowsStyle(shape(), 1)).toBe(true);
+
+    // 移到图层 / 层级
+    expect(canMoveToLayer(imageScene, layer)).toBe(false);
+    expect(canMoveToLayer({ ...scene, read_only: false }, layer)).toBe(true);
+    for (const order of ["to_front", "to_back", "forward", "backward"] as const) {
+      expect(canReorder(imageScene, order), order).toBe(false);
+    }
+    expect(canReorder({ ...scene, read_only: false }, "to_back")).toBe(true);
+    // 符号编辑区：连接点 / 文字框工具
+    expect(symbolEditCaps(oneShape)).toEqual({ ports: false, text: false });
+    // 批量换图：一张都不列
+    expect(editableImages(selectionCaps(imageScene))).toEqual([]);
+    // 竖排文字工具：纯图片选区与空选区都不再进绘制工具，方向照样回显原值
+    expect(verticalTextCaps(selectionCaps(imageScene))).toMatchObject({ draw: false, enabled: false });
+    expect(verticalTextCaps(selectionCaps(readOnlyOf(sceneOf([]))))).toMatchObject({
+      draw: false,
+      enabled: false,
+    });
+    expect(verticalTextCaps(selectionCaps(readOnlyOf(sceneOf([vertical]))))).toMatchObject({
+      draw: false,
+      enabled: false,
+      vertical: true,
+    });
+    // 保护清单：没有可保护的目标，逐项与「取消所有保护」都不可用
+    expect(protectionTargets(imageScene)).toEqual([]);
+    for (const aspect of ["width", "text", "start", "ungroup"] as const) {
+      expect(canProtect(protectionTargets(imageScene), aspect), aspect).toBe(false);
+    }
+    expect(someProtection(protectionTargets(oneShape))).toBe(false);
+    // 改文字 / 样式：带上只读标志就不可用
+    expect(canEditText(shape(), true)).toBe(false);
+    expect(allowsStyle(shape(), 1, "style", true)).toBe(false);
+    expect(allowsStyle(shape(), 1, "fill", true)).toBe(false);
+    expect(allowsStyle(shape(), 1, "text", true)).toBe(false);
+  });
+
+  it("折叠组的占位框不是元素文字：不可编辑文字", async () => {
+    const { canEditText } = await import("./selectionCaps");
+    const placeholder = { ...shape(), placeholder: { group: "g", count: 2 } };
+    expect(canEditText(placeholder)).toBe(false);
+    expect(canEditText(shape())).toBe(true);
   });
 });

@@ -168,6 +168,15 @@ pub struct PageStep {
     pub ids: Vec<String>,
 }
 
+/// 钻取子组：在钻取 `parent` 这个组时落进页面的编组（表格、粘贴进来的组），登记后它算在
+/// `parent` 的钻取范围内（见 `engine::groups::in_drill`）。只影响钻取可见性，组与表格的语义不变。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/NestedGroup.ts")]
+pub struct NestedGroup {
+    pub group: String,
+    pub parent: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Page.ts")]
 pub struct Page {
@@ -249,6 +258,10 @@ pub struct Page {
     #[serde(skip)]
     #[ts(skip)]
     pub view_drill: Option<String>,
+    /// 钻取子组（见 [`NestedGroup`]）：钻取时落进页面的编组，算在被钻取的组的范围内。随页面序列化，
+    /// 旧页面没有这个字段时按没有算。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nested_groups: Vec<NestedGroup>,
 }
 
 impl Page {
@@ -277,6 +290,7 @@ impl Page {
             collapsed_groups: Vec::new(),
             steps: Vec::new(),
             view_drill: None,
+            nested_groups: Vec::new(),
         }
     }
 }
@@ -2658,9 +2672,11 @@ mod tests {
         .expect("缺折叠组 / 分步的旧页面");
         assert!(page.collapsed_groups.is_empty());
         assert!(page.steps.is_empty());
+        assert!(page.nested_groups.is_empty());
         let json = serde_json::to_string(&page).expect("serialize");
         assert!(!json.contains("collapsed_groups"));
         assert!(!json.contains("steps"));
+        assert!(!json.contains("nested_groups"));
         let link: ElementLink =
             serde_json::from_str(r#"{"url":"https://example.com"}"#).expect("旧链接");
         assert_eq!(link.actions, None);
@@ -2673,10 +2689,15 @@ mod tests {
         page.steps.push(PageStep {
             ids: vec!["e1".to_string(), "e2".to_string()],
         });
+        page.nested_groups.push(NestedGroup {
+            group: "table1".to_string(),
+            parent: "g1".to_string(),
+        });
         let back: Page =
             serde_json::from_str(&serde_json::to_string(&page).expect("serialize")).expect("back");
         assert_eq!(back.collapsed_groups, page.collapsed_groups);
         assert_eq!(back.steps, page.steps);
+        assert_eq!(back.nested_groups, page.nested_groups);
         let link = ElementLink {
             url: String::new(),
             links: None,

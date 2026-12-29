@@ -120,7 +120,7 @@ import { tableSize } from "@/lib/tableSizes";
 import { outlineInsert, tableInsert } from "@/lib/ipc";
 import { dispatchPaste } from "@/lib/pasteDispatch";
 import { extractHtml, hasRichImage } from "@/lib/htmlPaste";
-import { undoHintOf } from "@/lib/undoHint";
+import { undoHintOf, type UndoHint } from "@/lib/undoHint";
 import { UndoHintBar } from "./UndoHintBar";
 import { TooltipDialog } from "./TooltipDialog";
 import { CsvDiagramDialog } from "./CsvDiagramDialog";
@@ -630,11 +630,14 @@ export function EditorView({
   const [sketchRecognize, setSketchRecognize] = useState(false);
   /** 正在编辑文字的元素；null 表示没在编辑。双击与回车 / F2 进入，提交 / Esc 退出。 */
   const [editingId, setEditingId] = useState<string | null>(null);
-  /** 「打字即编辑」敲进来的那个字：编辑框打开时拿它替换原文。编辑一结束就清掉。 */
-  const [editPrefill, setEditPrefill] = useState<string | null>(null);
+  /** 「打字即编辑」敲进来的那个字，连同它是敲给哪个元素的：编辑框打开时拿它替换原文。
+   *  只对那一个元素有效，编辑一结束（或换了别的元素）就清掉——留着的话下次进编辑会把旧字符当全文、
+   *  失焦提交就把原文盖掉了。 */
+  const [editPrefill, setEditPrefill] = useState<{ id: string; char: string } | null>(null);
   const endEditing = useCallback((id: string | null) => {
     setEditingId(id);
-    if (!id) setEditPrefill(null);
+    // 结束编辑、或者换成别的元素：预填作废（同一个元素接着编辑才留着）
+    setEditPrefill((current) => (!id || current?.id !== id ? null : current));
   }, []);
   const [tooltipDialogOpen, setTooltipDialogOpen] = useState(false);
   const [csvOpen, setCsvOpen] = useState(false);
@@ -706,6 +709,9 @@ export function EditorView({
   const [qrOpen, setQrOpen] = useState<{ id: string; spec: QrSpec } | "new">();
 
   const scene = session.scene;
+  // 被编辑的元素从场景里没了（外部改图 / AI / 慢命令回包）：画布已经不画编辑框，这里的编辑态要跟着结束——
+  // 不然它和「打字即编辑」预填的那个字会留给下一个进编辑的元素。渲染时直接收掉（只动本组件的状态）
+  if (scene && editingId && !scene.items.some((item) => item.id === editingId)) endEditing(null);
   /** 打开时页面里有个别坏元素、已跳过或修好：提示一次，改过一下后端就不再带。 */
   const repairKey = scene?.repair_report?.join("\n") ?? null;
   const repairBanner =
@@ -985,7 +991,8 @@ export function EditorView({
     },
     [session, zoom],
   );
-  /** 收尾裁剪模式：`apply` 为真把整段裁剪落成一步（Enter）；为假整段还原（Esc，正在拖的那一下一并取消）。 */
+  /** 收尾裁剪模式：`apply` 为真把整段裁剪落成一步（Enter）；为假整段还原（Esc，正在拖的那一下一并取消）。
+   *  应用与还原都只走一次往返：命令返回的场景直接换上，不再另取一遍（大文档省一次渲染）。 */
   const finishCrop = useCallback(
     async (apply: boolean) => {
       if (!cropId) return;
@@ -995,8 +1002,7 @@ export function EditorView({
           await session.cancel(zoom);
           return;
         }
-        await imageCrop({ apply, zoom });
-        await session.loadScene(zoom);
+        await session.runSceneCommand(() => imageCrop({ apply, zoom }), zoom);
       } catch (error) {
         setActionError(error instanceof Error ? error.message : String(error));
       }
@@ -1194,13 +1200,15 @@ export function EditorView({
         editTarget && session.scene ? sceneItem(session.scene.items, editTarget) : undefined;
       const editKind = currentItem?.kind;
       // Tab / Shift + Tab：单个图形在自己的符号分类里轮换（同分类内置形状或同一个符号包）；
-      // 输入框 / 文字编辑框 / 放映 / 大纲面板里（不在画布上）不接管，Tab 照常走焦点
+      // 输入框 / 文字编辑框 / 放映 / 大纲面板里（不在画布上）不接管，Tab 照常走焦点。
+      // 手势进行中不轮换：拖动中换形会拿旧快照盖掉手势（与下面的「接兄弟图形」同一条规矩）
       const tabChoice =
         event.key === "Tab" &&
         !mod &&
         !event.altKey &&
         !event.isComposing &&
         !editingId &&
+        !session.inGesture() &&
         tool === "select" &&
         editTarget &&
         currentItem?.kind === "shape" &&
@@ -1390,7 +1398,7 @@ export function EditorView({
         // （与全选后打字一样），提交后一步撤销。空格是平移，不在此列；输入法组字的键在前面滤掉了
         event.preventDefault();
         if (!event.repeat) {
-          setEditPrefill(event.key);
+          setEditPrefill({ id: editTarget, char: event.key });
           setEditingId(editTarget);
         }
       } else if (
@@ -2067,7 +2075,7 @@ export function EditorView({
   // 窄窗整图适配时主题只有几像素高。进入编辑再放大，浏览大纲、手动缩放时保留原来的视点。
   const editOutlineItem = (id: string, next: NonNullable<typeof scene>) => {
     const item = next.items.find((candidate) => candidate.id === id);
-    if (!item || !canEditText(item)) return;
+    if (!item || !canEditText(item, next.read_only === true)) return;
     if (autoFitTemplate.current && zoom < 0.65 * ACTUAL_SIZE) {
       setZoom(ACTUAL_SIZE);
       setPan(
@@ -2117,7 +2125,7 @@ export function EditorView({
       // 不支持 insertText 时保留尚未提交的内容，不能用上次落库的文字覆盖草稿。
       const raw = editor.innerText ?? editor.textContent ?? "";
       void session.commitText(editingId, raw + char, zoom).then((next) => {
-        if (next) setEditingId(null);
+        if (next) endEditing(null);
       });
       return;
     }
@@ -2249,11 +2257,11 @@ export function EditorView({
     // 「粘贴到此处」：剪贴板内容的中心落到右键的位置上，不逐次错位
     pasteAt: (at) => void runSceneCommand(() => clipboardRequest({ action: "paste", zoom, at })),
     remove: () => void session.remove(zoom),
-    // 进入文字编辑：编辑唯一选中的元素（保护清单里「阻止编辑文本」的进不去）
+    // 进入文字编辑：编辑唯一选中的元素（保护清单里「阻止编辑文本」的进不去）；只读查看不进
     editText: () => {
       const [only] = scene?.selection?.ids ?? [];
       const item = only ? scene?.items.find((candidate) => candidate.id === only) : undefined;
-      if (item && canEditText(item)) setEditingId(item.id);
+      if (item && canEditText(item, scene?.read_only === true)) setEditingId(item.id);
     },
     undo: () => void session.undo(zoom),
     redo: () => void session.redo(zoom),
@@ -2823,6 +2831,16 @@ export function EditorView({
   /** 画布与页面导航器：正常视图与专注模式共用（导航器浮在画布右下角、状态栏上方）。 */
   // 删除 / 剪切之后的「已删除 N 个元素 · 撤销」提示条：随撤销栈顶算，历史一变就收
   const undoHint = useMemo(() => undoHintOf(scene?.history?.undo), [scene?.history]);
+  /**
+   * 提示条上的「撤销」：撤的是提示条对应的那一步（撤销栈顶的删除 / 剪切），提示条把它整个交过来。
+   * TODO: 等 `undo_to` 支持 `expect_top` 后，在这里按 `hint`（`depth` / `kind` / `count`）核对引擎的栈顶，
+   * 对不上就不动——慢命令（粘大表格、Mermaid 转图、AI、自动布局、查找替换）在「引擎已提交、场景还没回包」
+   * 期间栈顶可能已经是新的一步，无条件撤会撤错。现在只能拿场景里的摘要核对（提示条就是按它算的）。
+   */
+  const undoHinted = (hint: UndoHint) => {
+    if (hint.key !== undoHint?.key) return;
+    void session.undo(zoom);
+  };
   // 油漆桶的填充色：上次用过的填充，没用过取当前主题的第一个填充色。
   // 上次要是「无填充」就不能拿它当颜色（引擎不收空色，这一下会静默失效、重启也照旧）：退回主题的填充色
   const bucketFillColor = (() => {
@@ -2858,7 +2876,7 @@ export function EditorView({
         onViewportChange={setViewport}
         editingId={editingId}
         onEditingChange={endEditing}
-        editPrefill={editingId ? editPrefill : null}
+        editPrefill={editPrefill?.id === editingId ? editPrefill.char : null}
         cropId={cropActive}
         session={session}
         tool={tool}
@@ -2917,7 +2935,7 @@ export function EditorView({
         }
         item={selectionCount === 1 ? (selectionFocus ?? undefined) : undefined}
       />
-      <UndoHintBar hint={undoHint} onUndo={() => void session.undo(zoom)} />
+      <UndoHintBar hint={undoHint} onUndo={undoHinted} />
       {scene.read_only && (
         <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center">
           <div
@@ -3422,7 +3440,11 @@ export function EditorView({
                 // 非模态，画布照常可以点。`data-layers-dialog` 让编辑器的按键处理认得出「这一下
                 // 按在浮窗里」（Esc 关浮窗，不连画布的取消选择一起触发）
                 <div data-layers-dialog className="relative w-0 shrink-0">
-                  <LayersDialog className="right-6 top-8 w-72" onClose={closeLayers} />
+                  <LayersDialog
+                    className="right-6 top-8 w-72"
+                    readOnly={scene?.read_only === true}
+                    onClose={closeLayers}
+                  />
                 </div>
               )}
             </div>

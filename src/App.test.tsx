@@ -340,6 +340,10 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       // 在浏览器里不会被调到
       insertImage: vi.fn(scene),
       replaceImage: vi.fn(scene),
+      // 图片的非破坏裁剪收尾（Enter 应用 / Esc 还原）
+      imageCrop: vi.fn(scene),
+      // 工程文件（拖进来的 .emage 等）打开时经 Projects 发的命令；默认回「没打开」
+      project: vi.fn(() => Promise.resolve({ kind: "cancelled" })),
       assetGet: vi
         .fn<() => Promise<ImageAsset>>()
         .mockRejectedValue(new Error("这条用例没有配置图片资源替身")),
@@ -880,6 +884,25 @@ describe("编辑会话接线", () => {
       metaKey: true,
     });
     expect(mocks.undoScene).not.toHaveBeenCalled();
+  });
+
+  it("删除之后的提示条：点「撤销」走撤销命令，交出去的是提示条对应的那一步", async () => {
+    // 删除之后回的场景：元素没了，撤销栈顶是这一步删除
+    const deleted = sceneWithRect({
+      items: [],
+      selection: null,
+      history: { undo: [{ kind: "delete", count: 1 }], redo: [], limit: 60 },
+    });
+    mocks.undoScene.mockResolvedValue(sceneWithRect());
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    mocks.deleteSelection.mockResolvedValue(deleted);
+
+    fireEvent.keyDown(window, { key: "Delete" });
+    await waitFor(() => expect(container.querySelector("[data-undo-hint]")).not.toBeNull());
+    expect(container.querySelector("[data-undo-hint]")).toHaveTextContent("已删除 1 个元素");
+    fireEvent.click(within(container.querySelector("[data-undo-hint]")!).getByRole("button"));
+    expect(mocks.undoScene).toHaveBeenCalledTimes(1);
+    expect(mocks.undoScene).toHaveBeenCalledWith(1);
   });
 
   it("Delete 键删除当前选择", async () => {
@@ -2870,6 +2893,38 @@ describe("编辑会话接线", () => {
     expect(mocks.setSelection).toHaveBeenCalledWith({ ids: [], zoom: 1 });
   });
 
+  it("手势进行中按 Tab 不轮换形状：拖动结束后再按才换（拖动中换形会拿旧快照盖掉手势）", async () => {
+    const { container } = await openEditorWith({ selection: selectionOfRect });
+    const group = canvasNodes(container).item as SVGGElement;
+    const viewport = viewportOf(container);
+    const replaceShapeCalls = () =>
+      mocks.arrangeElements.mock.calls.map(
+        (call: unknown[]) => (call[0] as { action: { kind: string } }).action,
+      ).filter((action) => action.kind === "replace_shape");
+
+    // 拖起来了：手势在引擎里开着（已 begin、还没 end）
+    pointer(viewport, "down", group, 150, 125);
+    pointer(viewport, "move", undefined, 190, 125);
+    await waitFor(() => expect(mocks.beginGesture).toHaveBeenCalled());
+    expect(mocks.endGesture).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "Tab" });
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    await settle();
+    expect(replaceShapeCalls()).toHaveLength(0);
+    expect(mocks.endGesture).not.toHaveBeenCalled();
+
+    // 松开、手势结束：Tab 照常在自己的符号分类里轮换（矩形 → 圆角矩形；Shift + Tab 反向绕到圆柱）
+    pointer(viewport, "up", undefined, 190, 125);
+    await waitFor(() => expect(mocks.endGesture).toHaveBeenCalled());
+    await settle();
+    fireEvent.keyDown(window, { key: "Tab" });
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(replaceShapeCalls()).toEqual([
+      { kind: "replace_shape", shape: "rounded_rectangle", stencil: null },
+      { kind: "replace_shape", shape: "cylinder", stencil: null },
+    ]);
+  });
+
   it("右键：不弹网页默认菜单；指针下的元素不在选择集里就先选中它，不开手势", async () => {
     const { container } = await openEditor();
     const { item } = canvasNodes(container);
@@ -3488,6 +3543,71 @@ describe("编辑会话接线", () => {
     // 带修饰键的不算（⌘A 是全选）
     fireEvent.keyDown(window, { key: "a", metaKey: true });
     expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+  });
+
+  it("打字即编辑：Esc 退出后按回车再进入，编辑框是原文——上次敲的字不残留", async () => {
+    await openEditorWith({
+      items: [{ ...sceneWithRect().items[0], raw_text: "矩形原文" }],
+      selection: selectionOfRect,
+    });
+    expect(fireEvent.keyDown(window, { key: "a" })).toBe(false);
+    expect(screen.getByRole("textbox", { name: "文字编辑" })).toHaveTextContent("a");
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "文字编辑" }), { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+    // 回车进入是「全选原文」那种：内容是原文，不是上次敲的 a
+    expect(fireEvent.keyDown(window, { key: "Enter" })).toBe(false);
+    expect(screen.getByRole("textbox", { name: "文字编辑" })).toHaveTextContent("矩形原文");
+  });
+
+  it("打字即编辑：被编辑的元素从场景里没了（外部改图的回包），编辑态连预填的那个字一起收掉", async () => {
+    const base = sceneWithRect();
+    const first = { ...base.items[0], raw_text: "第一个的原文" };
+    const second = { ...base.items[0], id: "e2", x: 300, raw_text: "第二个的原文" };
+    await openEditorWith({ items: [first, second], selection: selectionOfRect });
+    expect(fireEvent.keyDown(window, { key: "a" })).toBe(false);
+    const editor = screen.getByRole("textbox", { name: "文字编辑" });
+    expect(editor).toHaveTextContent("a");
+    // 聚焦的元素被卸掉时浏览器不触发 blur（jsdom 会）：拦下这一次，编辑框消失就只是消失——
+    // 不然失焦提交会顺手结束编辑态，把要钉的这个缺口盖住
+    editor.addEventListener("blur", (event) => event.stopPropagation());
+    // 外部改图（这里借撤销的回包）：新场景里已经没有 e1，选中的换成了 e2——画布不再画编辑框
+    mocks.undoScene.mockResolvedValue(
+      sceneWithRect({ items: [second], selection: { ...selectionOfRect, ids: ["e2"] } }),
+    );
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument(),
+    );
+    expect(mocks.commitElementText).not.toHaveBeenCalled();
+    // 对 e2 按回车进入编辑：内容是 e2 的原文，不是上次敲给 e1 的 a（那样一失焦提交就把原文盖掉了）
+    expect(fireEvent.keyDown(window, { key: "Enter" })).toBe(false);
+    expect(screen.getByRole("textbox", { name: "文字编辑" })).toHaveTextContent("第二个的原文");
+  });
+
+  it("打字即编辑：被编辑的元素从场景里没了又回来（外部改图的中途），编辑态已经结束——不带着敲的字重新冒出来", async () => {
+    const base = sceneWithRect();
+    const items = [{ ...base.items[0], raw_text: "矩形原文" }];
+    await openEditorWith({ items, selection: selectionOfRect });
+    expect(fireEvent.keyDown(window, { key: "a" })).toBe(false);
+    const editor = screen.getByRole("textbox", { name: "文字编辑" });
+    expect(editor).toHaveTextContent("a");
+    // 聚焦的元素被卸掉时浏览器不触发 blur（jsdom 会）：拦下这一次，编辑框消失就只是消失
+    editor.addEventListener("blur", (event) => event.stopPropagation());
+    // 外部改图（这里借两次撤销的回包）：这一帧的图里还没有 e1，画布不再画编辑框
+    mocks.undoScene.mockResolvedValue(sceneWithRect({ items: [], selection: null }));
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument(),
+    );
+    // 下一帧 e1 回来了（还是选中的）：编辑态已经结束，编辑框不自己复活
+    mocks.undoScene.mockResolvedValue(sceneWithRect({ items, selection: selectionOfRect }));
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() => expect(mocks.undoScene).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(screen.queryByRole("textbox", { name: "文字编辑" })).not.toBeInTheDocument();
+    // 再按回车才进编辑，内容是原文
+    expect(fireEvent.keyDown(window, { key: "Enter" })).toBe(false);
+    expect(screen.getByRole("textbox", { name: "文字编辑" })).toHaveTextContent("矩形原文");
   });
 
   it("回车 / F2：唯一选中的连接线同样进入文字编辑", async () => {
@@ -7385,6 +7505,64 @@ describe("右键菜单与状态栏", () => {
     await screen.findByText("1 / 1");
   });
 
+  it("只读查看：状态栏「新建页面」、页面菜单里改页面的项、双击改名与拖动排序都不可用；切页、另存为与放映照常", async () => {
+    const { container } = await openEditor({ ...threePages(), read_only: true });
+    // 状态栏的「+」置灰
+    expect(screen.getByRole("button", { name: "新建页面" })).toBeDisabled();
+    const list = screen.getByRole("tablist", { name: "页面" });
+    const tabs = within(list).getAllByRole("tab");
+    // 标签上没有删除按钮；双击不进改名
+    expect(container.querySelector("[data-page-close]")).toBeNull();
+    fireEvent.doubleClick(tabs[1]);
+    expect(screen.queryByRole("textbox", { name: "页面" })).not.toBeInTheDocument();
+
+    // 拖动排序不响应：过阈值也不画插入位、不发 Move
+    tabs.forEach((tab, index) => {
+      vi.spyOn(tab, "getBoundingClientRect").mockReturnValue(rect(index * 100, 0, 100, 24));
+    });
+    fireEvent.pointerDown(tabs[1], { button: 0, buttons: 1, clientX: 150, clientY: 8, pointerId: 5 });
+    fireEvent.pointerMove(list, { buttons: 1, clientX: 30, clientY: 8, pointerId: 5 });
+    fireEvent.pointerUp(list, { button: 0, clientX: 30, clientY: 8, pointerId: 5 });
+    expect(container.querySelector("[data-page-drop]")).toBeNull();
+    expect(pageCalls().filter(([req]) => req.action.kind === "move")).toHaveLength(0);
+
+    // 页面标签右键：改页面的项置灰，「将该页另存为」照常
+    fireEvent.contextMenu(tabs[1], { clientX: 300, clientY: 590 });
+    const menu = await screen.findByRole("menu", { name: "页面菜单" });
+    const rows = within(menu).getAllByRole("menuitem");
+    expect(
+      rows.filter((row) => row.getAttribute("aria-disabled") === "true").map((row) => row.textContent),
+    ).toEqual(["新建页", "删除", "复制", "重命名", "新建分节", "移动至其他文件", "左移", "右移"]);
+    expect(within(menu).getByRole("menuitem", { name: "将该页另存为" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    });
+
+    // 跳页下拉：跳页照常，里面的「新建页面」置灰
+    fireEvent.click(screen.getByTitle("选择页面"));
+    const pagesMenu = await screen.findByRole("menu", { name: "选择页面" });
+    expect(within(pagesMenu).getByRole("menuitem", { name: "新建页面" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    fireEvent.click(within(pagesMenu).getByRole("menuitemcheckbox", { name: "流程" }));
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({ action: { kind: "switch", index: 1 }, zoom: 1 });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    // 点标签切页照常
+    fireEvent.click(tabs[2]);
+    expect(mocks.pageAction).toHaveBeenLastCalledWith({ action: { kind: "switch", index: 2 }, zoom: 1 });
+    // 除了切页没有别的页面命令
+    expect(pageCalls().map(([req]) => req.action.kind)).toEqual(["switch", "switch"]);
+
+    // 放映照常
+    fireEvent.click(screen.getByRole("button", { name: "幻灯片放映" }));
+    await screen.findByText("1 / 3");
+    fireEvent.keyDown(window, { key: "Escape" });
+  });
+
   it("状态栏缩放下拉：档位标出当前值，选 150% 滑杆跟着走；页宽 / 整页 / 实际大小回到适配值", async () => {
     await openEditor();
     const slider = screen.getByRole("slider", { name: "缩放" });
@@ -8597,6 +8775,39 @@ describe("图片元素", () => {
     expect(imageRequestNames()).toEqual(["a.png", "b.jpg"]);
   });
 
+  it("图片和工程文件一起拖进来：先把图片插完再去开工程文件（并行的话开文档会让图片的落点过期、被丢掉）", async () => {
+    const order: string[] = [];
+    // 图片在引擎里慢：直到用例放行才插完
+    type Scene = Awaited<ReturnType<typeof mocks.insertImage>>;
+    let finishInsert!: (scene: Scene) => void;
+    mocks.insertImage.mockImplementationOnce(
+      () => new Promise<Scene>((resolve) => (finishInsert = resolve)),
+    );
+    mocks.project.mockImplementation(() => {
+      order.push("project");
+      return Promise.resolve({ kind: "cancelled" });
+    });
+    const { container } = await openEditorWith();
+    expect(dropFiles("drop", viewportOf(container), [
+      new File([PNG_BYTES], "a.png", { type: "image/png" }),
+      new File(["{}"], "demo.emage", { type: "" }),
+    ])).toBe(false);
+    await waitFor(() => expect(mocks.insertImage).toHaveBeenCalledTimes(1));
+    expect(lastImageRequest()?.name).toBe("a.png");
+    // 给足时间让工程文件读完（修之前它不等图片、这时已经发出去了）
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 60));
+    });
+    expect(order).toEqual([]);
+    // 图片插完之后才开工程文件
+    await act(async () => {
+      finishInsert(sceneWithRect());
+    });
+    await waitFor(() => expect(mocks.project).toHaveBeenCalledTimes(1));
+    expect(mocks.project).toHaveBeenCalledWith({ kind: "import", data: expect.any(String) });
+    expect(order).toEqual(["project"]);
+  });
+
   it("拖进来的不是图片：照样拦下默认行为，交给引擎拒收，原因出在横幅里", async () => {
     const { container } = await openEditorWith();
     // 引擎认不出这个文件：原样报错
@@ -8742,6 +8953,56 @@ describe("图片元素", () => {
         name: "new.png",
       }),
     );
+  });
+
+  it("裁剪模式：右键不弹菜单、双击裁剪手柄不放文本框；Enter 应用只发一次 image_crop 并直接用返回的场景", async () => {
+    const imageScene = () =>
+      Promise.resolve(
+        sceneWithRect({
+          items: [imageItem({ href: "asset:a4" })],
+          selection: { ...selectionOfRect, ids: ["img1"] },
+        }),
+      );
+    mocks.assetGet.mockImplementation(() => Promise.resolve(asset("a4")));
+    mocks.imageCrop.mockImplementation(imageScene);
+    window.localStorage.setItem("editor.panel", "style");
+    const { container } = await openEditorWith({
+      items: [imageItem({ href: "asset:a4" })],
+      selection: { ...selectionOfRect, ids: ["img1"] },
+    });
+    // 样式面板 →「裁剪」：进入裁剪模式（画布上出裁剪手柄）
+    const section = screen.getByRole("heading", { name: "图片" }).closest("section")!;
+    fireEvent.click(within(section).getByRole("button", { name: "裁剪" }));
+    const viewport = viewportOf(container);
+    await waitFor(() => expect(container.querySelector("[data-crop-handle]")).not.toBeNull());
+
+    // 右键：按下与 contextmenu 都不弹菜单（系统的默认菜单照旧拦下）
+    fireEvent.pointerDown(viewport, { button: 2, buttons: 2, clientX: 300, clientY: 200, pointerId: 9 });
+    expect(fireEvent.contextMenu(viewport, { clientX: 300, clientY: 200 })).toBe(false);
+    fireEvent.pointerUp(viewport, { button: 2, clientX: 300, clientY: 200, pointerId: 9 });
+    fireEvent.contextMenu(viewport, { clientX: 300, clientY: 200 });
+    await act(async () => undefined);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(mocks.pickAt).not.toHaveBeenCalled();
+
+    // 双击落在裁剪手柄上：手柄不在元素组里，识别不成元素——不能当成点了空白去放文本框
+    const handle = container.querySelector("[data-crop-handle]") as Element;
+    fireEvent.pointerDown(handle, { button: 0, buttons: 1, clientX: 300, clientY: 200, pointerId: 8 });
+    fireEvent.doubleClick(viewport, { clientX: 300, clientY: 200 });
+    fireEvent.pointerUp(viewport, { button: 0, clientX: 300, clientY: 200, pointerId: 8 });
+    await act(async () => undefined);
+    expect(mocks.insertText).not.toHaveBeenCalled();
+    expect(mocks.beginGesture).not.toHaveBeenCalled();
+
+    // Enter 应用：只发一次 image_crop，场景直接用它的返回值（不再另取一遍）
+    await act(async () => undefined);
+    const scenesBefore = mocks.getScene.mock.calls.length;
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(mocks.imageCrop).toHaveBeenCalledTimes(1));
+    expect(mocks.imageCrop).toHaveBeenCalledWith({ apply: true, zoom: 1 });
+    await act(async () => undefined);
+    expect(mocks.getScene.mock.calls.length).toBe(scenesBefore);
+    await waitFor(() => expect(container.querySelector("[data-crop-handle]")).toBeNull());
   });
 });
 

@@ -1399,6 +1399,7 @@
     "mcpTokenPending": "保存后生成访问令牌"
   },
   "editor": {
+    "groupPlaceholder": "组（{{count}} 个元素）",
     "textEditor": "文字编辑",
     "scrollVertical": "垂直滚动条",
     "scrollHorizontal": "水平滚动条",
@@ -1975,7 +1976,10 @@
     },
     "shape_data": "设置形状数据",
     "tooltip": "悬停提示",
-    "crop": "裁剪图片"
+    "crop": "裁剪图片",
+    "table": {
+      "clear": "清空单元格"
+    }
   },
   "image": {
     "downloadOriginal": "下载原图",
@@ -2432,7 +2436,8 @@
     "compareTitle": "版本对比",
     "versionOld": "上一版",
     "versionNew": "这一版",
-    "comparePending": "正在解析预览…"
+    "comparePending": "正在解析预览…",
+    "stencilMissing": "有 {{count}} 个节点引用的符号包没有装载（{{list}}），先按内置形状画"
   },
   "replaceColors": {
     "layout": "一键调整布局",
@@ -4000,7 +4005,8 @@
     "properties": "属性"
   },
   "undoHint": {
-    "message": "已{{action}} {{count}} 个元素"
+    "message": "已{{action}} {{count}} 个元素",
+    "clearMessage": "已清空 {{count}} 个单元格"
   },
   "csvDiagram": {
     "title": "CSV 转成图",

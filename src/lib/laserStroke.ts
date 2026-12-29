@@ -94,3 +94,27 @@ export function laserChunks(
   }
   return chunks;
 }
+
+/** 整条轨迹最多画这么多条路径（不透明度分这么多档）。 */
+export const LASER_BANDS = 16;
+
+/**
+ * 把 [`laserChunks`] 的片段按不透明度分档合并：相邻且同一档的片段并成一条路径，整条轨迹最多
+ * `bands` 个片段——点按时间从旧到新、不透明度单调上升，所以同一档的片段总是连着的。
+ * 每档的不透明度取档的中间值。
+ */
+export function laserBands(
+  points: readonly LaserPoint[],
+  now: number,
+  fadeMs = LASER_FADE_MS,
+  bands = LASER_BANDS,
+): LaserChunk[] {
+  const merged: (LaserChunk & { band: number })[] = [];
+  for (const chunk of laserChunks(points, now, fadeMs)) {
+    const band = Math.min(bands - 1, Math.floor(chunk.opacity * bands));
+    const last = merged[merged.length - 1];
+    if (last && last.band === band) last.d += chunk.d;
+    else merged.push({ d: chunk.d, band, opacity: (band + 0.5) / bands });
+  }
+  return merged.map(({ d, opacity }) => ({ d, opacity }));
+}

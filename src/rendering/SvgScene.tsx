@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { useImageAsset } from "@/lib/imageSources";
 import { CardImage, ImageNode } from "./ImageNode";
 import { ExpandedNotes, MetaBadges } from "./MetaBadges";
@@ -253,6 +254,7 @@ export function ItemNode({
   showMeta?: boolean;
   showNote?: boolean;
 }) {
+  const { t } = useTranslation();
   const shapeTransform = itemTransform(item, true);
   const textTransform = itemTransform(item, false);
   // 填充：单色是色值，渐变 / 图案指向 <defs> 里的定义（图案时 `fill` 是背景色，整块引用单元）；
@@ -412,6 +414,23 @@ export function ItemNode({
         />
       )}
       {!hideText && renderItemText(item,textTransform)}
+      {/* 折叠组的占位框：标签按界面语言写（引擎只给组与数量），只在编辑器画布画——演示、打印、
+          导出里只有那个中性的虚线框，不带界面文字 */}
+      {showMeta && item.placeholder && (
+        <text
+          data-placeholder-label
+          x={item.width / 2}
+          y={item.height / 2}
+          transform={shapeTransform}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={12}
+          className="fill-muted-foreground"
+          pointerEvents="none"
+        >
+          {t("editor.groupPlaceholder", { count: item.placeholder.count })}
+        </text>
+      )}
       {/* 链接 / 注释角标：画在元素组里，点角标等于点元素 */}
       {showMeta && <MetaBadges item={item} zoom={zoom} showNote={showNote} />}
     </g>

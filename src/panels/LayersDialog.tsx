@@ -51,6 +51,9 @@ export interface LayersDialogProps {
   /** 位置与尺寸（相对于最近的定位祖先）。 */
   className?: string;
   popup?: boolean;
+  /** 只读查看：图层的写操作（新建 / 删除 / 改名 / 显隐 / 锁定 / 当前层 / 排序 / 打印 / 移到这一层）
+   *  全部禁用；「仅本视图」是会话状态，照常可用。 */
+  readOnly?: boolean;
 }
 
 /**
@@ -60,7 +63,7 @@ export interface LayersDialogProps {
  * 上移 / 下移；顶部是新建 / 删除（删的是当前层）。默认层删不掉、改不了名、挪不动。
  * 图层本身全在引擎里：这里只发 `LayerAction`，成功后场景由编辑器换新；失败的原因留在对话框里。
  */
-export function LayersDialog({ onClose, className, popup = false }: LayersDialogProps) {
+export function LayersDialog({ onClose, className, popup = false, readOnly = false }: LayersDialogProps) {
   const [pinned, setPinned] = useState(false);
   const [removing, setRemoving] = useState<LayerSummary | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -124,6 +127,8 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
   const activeName = activeRow ? nameOf(activeRow) : t("layer.defaultName");
 
   const act = async (action: LayerAction) => {
+    // 只读查看：只有「仅本视图」是会话状态照常发，其余写操作一律不发（控件已经禁用，这里是最后一道）
+    if (readOnly && !(action.kind === "set" && "view_only" in action)) return;
     setMessage(null);
     try {
       await layerAction(action);
@@ -132,9 +137,9 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
     }
   };
 
-  /** 点名字：把这一层设为当前层。已经是当前层、或这一层藏着 / 锁着时不出请求。 */
+  /** 点名字：把这一层设为当前层。已经是当前层、或这一层藏着 / 锁着时不出请求。只读查看不改当前层。 */
   const activate = (layer: LayerSummary) => {
-    if (layer.active) return;
+    if (readOnly || layer.active) return;
     if (!layer.visible || layer.locked) {
       setMessage({ text: t("layer.notUsable"), error: false });
       return;
@@ -167,7 +172,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
   }, [pageId]);
   const clickName = (layer: LayerSummary, button: HTMLButtonElement, detail: number) => {
     pendingName.current?.finish(false);
-    if (!pageId || detail === 0 || layer.id === null || layer.active) {
+    if (readOnly || !pageId || detail === 0 || layer.id === null || layer.active) {
       activate(layer);
       return;
     }
@@ -182,7 +187,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
   };
   const startRename = (layer: LayerSummary) => {
     pendingName.current?.finish(false);
-    if (layer.id === null) return;
+    if (readOnly || layer.id === null) return;
     renameDone.current = false;
     composing.current = false;
     setDraft(layer.name);
@@ -216,7 +221,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
   const panel = (
     <ModelessDialog title={t("layer.title")} onClose={onClose} className={className}>
       <div ref={toolbar} className="flex items-center gap-1 border-b border-border px-3 py-2">
-        <Button size="sm" variant="outline" onClick={() => void act({ kind: "add" })}>
+        <Button size="sm" variant="outline" disabled={readOnly} onClick={() => void act({ kind: "add" })}>
           <Icon name="plus" size={16} />
           {t("layer.add")}
         </Button>
@@ -227,7 +232,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
           <Button
             size="sm"
             variant="outline"
-            disabled={currentLayer === null}
+            disabled={currentLayer === null || readOnly}
             onClick={(event) => {
               const source = layers.find((layer) => layer.id === currentLayer);
               if (!source || source.id === null) return;
@@ -261,7 +266,8 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
           const name = nameOf(layer);
           const isDefault = layer.id === null;
           const usable = layer.visible && !layer.locked;
-          const canMove = canMoveToLayer(scene, layer);
+          // 只读查看：选择集还在也不给移（`canMoveToLayer` 同样看场景的只读标志，这里再按 prop 拦一道）
+          const canMove = !readOnly && canMoveToLayer(scene, layer);
           const blocksSelection = layer.locked && lockedLayers?.includes(layer.id);
           // 最前面的一层不能再上移；紧挨默认层的一层不能再下移
           const top = row === 0;
@@ -323,6 +329,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                         startRename(layer);
                       }
                     }}
+                    disabled={readOnly}
                     className={cn(
                       "h-6 w-full truncate rounded-sm px-1 text-left text-xs select-none hover:bg-secondary",
                       layer.active ? "font-medium text-primary" : "text-foreground",
@@ -358,7 +365,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                     type="button"
                     title={t("layer.moveUp", { name })}
                     aria-label={t("layer.moveUp", { name })}
-                    disabled={isDefault || top}
+                    disabled={readOnly || isDefault || top}
                     onClick={() => {
                       if (layer.id !== null)
                         void act({ kind: "reorder", id: layer.id, order: "up" });
@@ -373,7 +380,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                     type="button"
                     title={t("layer.moveDown", { name })}
                     aria-label={t("layer.moveDown", { name })}
-                    disabled={isDefault || bottom}
+                    disabled={readOnly || isDefault || bottom}
                     onClick={() => {
                       if (layer.id !== null)
                         void act({ kind: "reorder", id: layer.id, order: "down" });
@@ -393,6 +400,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                   title={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
                   aria-label={layer.visible ? t("layer.hide", { name }) : t("layer.show", { name })}
                   aria-pressed={layer.visible}
+                  disabled={readOnly}
                   onClick={() => void act({ kind: "set", id: layer.id, visible: !layer.visible })}
                   className={ICON_BUTTON}
                 >
@@ -420,6 +428,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                     layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })
                   }
                   aria-pressed={layer.locked}
+                  disabled={readOnly}
                   onClick={() => void act({ kind: "set", id: layer.id, locked: !layer.locked })}
                   className={ICON_BUTTON}
                 >
@@ -430,7 +439,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                   aria-label={t("layer.activate", { name })}
                   title={t("layer.activate", { name })}
                   aria-pressed={layer.active}
-                  disabled={!layer.visible || layer.locked}
+                  disabled={readOnly || !layer.visible || layer.locked}
                   className={cn(ICON_BUTTON, layer.active && "text-primary")}
                   onClick={() => activate(layer)}
                 >
@@ -441,6 +450,7 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                   title={t("layer.printLayer", { name })}
                   aria-label={t("layer.printLayer", { name })}
                   aria-pressed={layer.printable !== false}
+                  disabled={readOnly}
                   className={cn(
                     ICON_BUTTON,
                     "relative",

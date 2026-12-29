@@ -273,8 +273,8 @@ impl ChatStream {
             self.done = true;
         } else {
             let event: Value = serde_json::from_slice(&self.data).map_err(|_| "response")?;
-            if event.get("error").is_some_and(|e| !e.is_null()) {
-                return Err("response");
+            if let Some(error) = event.get("error").filter(|e| !e.is_null()) {
+                return Err(stream_error(error));
             }
             let choices = event["choices"].as_array().ok_or("response")?;
             if let Some(choice) = choices.first() {
@@ -424,7 +424,25 @@ async fn peek_body(response: &mut Response) -> String {
     String::from_utf8_lossy(&reason).to_ascii_lowercase()
 }
 
-/// 服务说上下文太长的几种说法（Ollama、LM Studio、llama.cpp、vLLM 以及中文服务）。
+/// 拒绝正文里的文字先摊平（小写；非字母数字一律换成空格、压成一个）再比对：`context_length_exceeded`
+/// 这样带下划线的 `code` / `type` 与带空格的说法命中同一条标记，中文照旧保留。
+fn flatten(reason: &str) -> String {
+    let mut out = String::with_capacity(reason.len());
+    let mut space = true;
+    for c in reason.chars() {
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+            space = false;
+        } else if !space {
+            out.push(' ');
+            space = true;
+        }
+    }
+    out
+}
+
+/// 服务说上下文太长的几种说法（Ollama、LM Studio、llama.cpp、vLLM 以及中文服务；`context_length`
+/// 这类下划线写法摊平之后也是 `context length`）。
 const CONTEXT_MARKERS: &[&str] = &[
     "context length",
     "context window",
@@ -438,23 +456,86 @@ const CONTEXT_MARKERS: &[&str] = &[
     "上下文",
     "过长",
 ];
+/// 凭据无效的说法（`invalid_api_key` 摊平后是 `invalid api key`）。
+const KEY_MARKERS: &[&str] = &[
+    "invalid api key",
+    "incorrect api key",
+    "api key",
+    "apikey",
+    "unauthorized",
+    "authentication",
+    "credentials",
+];
+/// 限流的说法（`rate_limit_error` 摊平后是 `rate limit error`）。
+const RATE_MARKERS: &[&str] = &[
+    "rate limit",
+    "ratelimit",
+    "rate limited",
+    "too many requests",
+    "slow down",
+    "overloaded",
+    "throttl",
+    "quota",
+];
+/// 模型不存在的说法：要同时提到 `model` 才算（404 的 `Not Found` 是路径不存在，不是模型）。
+const MODEL_MARKERS: &[&str] = &[
+    "not found",
+    "does not exist",
+    "not exist",
+    "unknown model",
+    "no such model",
+    "not installed",
+    "not loaded",
+    "try pulling",
+];
 
-/// 非成功状态的分类：凭据无效、模型不存在、限流、上下文过长；`None` 是归不到哪一类的服务出错。
+/// 非成功状态的分类：状态码捷径（401 / 403 凭据无效、429 限流）之后看正文——凭据、限流、上下文过长、
+/// 模型不存在；`None` 是归不到哪一类的服务出错。
 pub(super) fn rejection(status: u16, reason: &str) -> Option<&'static str> {
-    let reason = reason.to_ascii_lowercase();
     if matches!(status, 401 | 403) {
         return Some("key");
     }
     if status == 429 {
         return Some("rate_limit");
     }
-    if status == 404 && reason.contains("model") {
-        return Some("model_missing");
+    let reason = flatten(reason);
+    if KEY_MARKERS.iter().any(|m| reason.contains(m)) {
+        return Some("key");
     }
-    CONTEXT_MARKERS
-        .iter()
-        .any(|marker| reason.contains(marker))
-        .then_some("context")
+    if RATE_MARKERS.iter().any(|m| reason.contains(m)) {
+        return Some("rate_limit");
+    }
+    if CONTEXT_MARKERS.iter().any(|m| reason.contains(m)) {
+        return Some("context");
+    }
+    let mentions_model = reason.split(' ').any(|w| w == "model" || w == "models");
+    ((status == 404 && mentions_model)
+        || mentions_model && MODEL_MARKERS.iter().any(|m| reason.contains(m)))
+    .then_some("model_missing")
+}
+
+/// 回复正文里带的 `error`（HTTP 200 也可能带：流里 / 整段回复里发一个错误对象）归成失败原因。
+/// Ollama 是一个字符串，llama.cpp、vLLM 是带 `message` / `type` / `code` 的对象：文字并在一起按拒绝
+/// 正文分类，数字 `code` 当状态码；什么都看不出来算「连接」——服务没给可读的原因。
+fn stream_error(error: &Value) -> &'static str {
+    let mut text = String::new();
+    let mut push = |part: &str| {
+        if !part.is_empty() {
+            text.push_str(part);
+            text.push(' ');
+        }
+    };
+    if let Some(message) = error.as_str() {
+        push(message);
+    }
+    push(error["message"].as_str().unwrap_or_default());
+    push(error["type"].as_str().unwrap_or_default());
+    push(error["code"].as_str().unwrap_or_default());
+    let status = error["code"]
+        .as_u64()
+        .and_then(|code| u16::try_from(code).ok())
+        .unwrap_or(200);
+    rejection(status, &text).unwrap_or("connection")
 }
 
 /// 本机服务明确拒绝流式参数（才改成非流式重发一次）。认证失败、网络中断、生成中途断流不重试。
@@ -606,8 +687,8 @@ async fn read_chat(
         body.extend_from_slice(&bytes);
     }
     let value: Value = serde_json::from_slice(&body).map_err(|_| "response")?;
-    if value.get("error").is_some_and(|v| !v.is_null()) {
-        return Err("response");
+    if let Some(error) = value.get("error").filter(|e| !e.is_null()) {
+        return Err(stream_error(error));
     }
     let choice = &value["choices"][0];
     let truncated = match choice["finish_reason"].as_str() {
@@ -623,6 +704,43 @@ async fn read_chat(
         text: text.to_string(),
         truncated,
     })
+}
+
+/// 读完一次回答。服务在成功的状态里报限流（流里 / 整段回复里带 `error`，没有状态码可认）时，
+/// 等一会儿把同一个请求再发一次，还限流就算了。
+async fn read_chat_again(
+    client: &Client,
+    root: &str,
+    key: &str,
+    body: &Value,
+    response: Response,
+    limit: usize,
+    deadline: Instant,
+    preview: &std::sync::Mutex<String>,
+) -> Result<Output, &'static str> {
+    let retry_after = retry_after(&response);
+    let streaming = is_event_stream(&response);
+    match read_chat(response, streaming, limit, Some(preview)).await {
+        Err("rate_limit") => {
+            let wait = retry_after
+                .unwrap_or(RATE_LIMIT_WAIT)
+                .min(RATE_LIMIT_WAIT_MAX);
+            match deadline.checked_duration_since(Instant::now()) {
+                Some(left) if left > wait => tokio::time::sleep(wait).await,
+                _ => return Err("timeout"),
+            }
+            // 上一次已经流出来的预览不要了：模型会从头再写一遍
+            if let Ok(mut draft) = preview.lock() {
+                draft.clear();
+            }
+            let again = post_chat(client, root, key, body.clone(), deadline)
+                .await
+                .map_err(|refused| refused.reason)?;
+            let streaming = is_event_stream(&again);
+            read_chat(again, streaming, limit, Some(preview)).await
+        }
+        other => other,
+    }
 }
 
 /// 聊天任务：一次问答；被长度上限截断就带着前面的内容让模型接着写。限流（429）等一会儿再发一次，
@@ -653,8 +771,17 @@ async fn chat_run(
         }
         Err(refused) => return Err(refused.reason),
     };
-    let streaming = is_event_stream(&response);
-    let mut output = read_chat(response, streaming, ANSWER_LIMIT, Some(preview)).await?;
+    let mut output = read_chat_again(
+        &client,
+        &root,
+        &key,
+        &body,
+        response,
+        ANSWER_LIMIT,
+        deadline,
+        preview,
+    )
+    .await?;
     let mut continuations = 0;
     while output.truncated {
         if continuations >= MAX_CONTINUATIONS || output.text.len() >= ANSWER_LIMIT {
@@ -669,15 +796,18 @@ async fn chat_run(
             {"role": "assistant", "content": output.text},
             {"role": "user", "content": CONTINUE},
         ]);
-        let response = post_chat(&client, &root, &key, next, deadline)
+        let response = post_chat(&client, &root, &key, next.clone(), deadline)
             .await
             .map_err(|refused| refused.reason)?;
-        let streaming = is_event_stream(&response);
-        let more = read_chat(
+        let more = read_chat_again(
+            &client,
+            &root,
+            &key,
+            &next,
             response,
-            streaming,
             ANSWER_LIMIT - output.text.len(),
-            Some(preview),
+            deadline,
+            preview,
         )
         .await?;
         // 模型没接着写、又从头写了一遍：拼上去就是重复的半张图，不要
@@ -843,6 +973,76 @@ mod tests {
         assert!(ChatStream::new(6)
             .feed("data: {\"choices\":[{\"delta\":{\"content\":\"测试中文字\"}}]}\n\n".as_bytes())
             .is_err());
+    }
+    #[test]
+    fn an_error_inside_a_successful_reply_is_classified_like_a_rejected_status() {
+        // HTTP 200 + 流里发 `{"error": …}`（Ollama 是字符串，llama.cpp / vLLM 带 code / type）
+        for (event, expected) in [
+            (json!({"error": "model 'llama' not found"}), "model_missing"),
+            (
+                json!({"error": {"code": 401, "message": "Invalid API key", "type": "invalid_api_key"}}),
+                "key",
+            ),
+            (
+                json!({"error": {"type": "rate_limit_error", "message": "The server is overloaded"}}),
+                "rate_limit",
+            ),
+            (
+                json!({"error": {"message": "Requested tokens exceed the context window", "code": "context_length_exceeded"}}),
+                "context",
+            ),
+            (
+                json!({"error": {"code": 429, "message": "server busy"}}),
+                "rate_limit",
+            ),
+            (json!({"error": {}}), "connection"),
+            (json!({"error": "something went wrong"}), "connection"),
+        ] {
+            assert_eq!(stream_error(&event["error"]), expected, "{event}");
+            let mut events = ChatStream::new(ANSWER_LIMIT);
+            let err = events
+                .feed(format!("data: {event}\n\n").as_bytes())
+                .unwrap_err();
+            assert_eq!(err, expected, "{event}");
+        }
+        // 文字已经流出来一段才报错：照样按类失败，不把半截当回答
+        let head = "data: {\"choices\":[{\"delta\":{\"content\":\"flowchart TD\\n  a\"}}]}\n\n";
+        let mut events = ChatStream::new(ANSWER_LIMIT);
+        events.feed(head.as_bytes()).unwrap();
+        assert_eq!(events.text, "flowchart TD\n  a");
+        assert_eq!(
+            events
+                .feed(format!("{head}data: {{\"error\":\"model 'x' not found\"}}\n\n").as_bytes())
+                .unwrap_err(),
+            "model_missing"
+        );
+        // 纯分类函数：下划线的 type / code、数字 code 当状态码、什么都看不出来归连接
+        for (status, body, expected) in [
+            (
+                401,
+                r#"{"error":{"message":"invalid api key"}}"#,
+                Some("key"),
+            ),
+            (
+                400,
+                r#"{"error":{"type":"invalid_request_error","code":"context_length_exceeded"}}"#,
+                Some("context"),
+            ),
+            (
+                500,
+                r#"{"error":{"code":503,"message":"server overloaded"}}"#,
+                Some("rate_limit"),
+            ),
+            (
+                400,
+                r#"{"error":{"message":"Model not found"}}"#,
+                Some("model_missing"),
+            ),
+            (404, "Not Found", None),
+            (400, "bad request", None),
+        ] {
+            assert_eq!(rejection(status, body), expected, "{body}");
+        }
     }
     #[test]
     fn a_cut_off_answer_is_flagged_for_continuation_not_accepted_as_complete() {

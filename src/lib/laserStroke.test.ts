@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  LASER_BANDS,
   LASER_FADE_MS,
   LASER_MAX_POINTS,
   appendLaserPoint,
   aliveLaserPoints,
+  laserBands,
   laserChunks,
 } from "./laserStroke";
 
@@ -61,5 +63,25 @@ describe("激光笔轨迹（纯函数）", () => {
     expect(chunks).toHaveLength(1);
     expect(chunks[0].d).toBe("M30 40L30.5 40");
     expect(chunks[0].opacity).toBe(1);
+  });
+
+  it("分档合并：整条轨迹最多 LASER_BANDS 条路径，不透明度从旧到新单调上升，没活点返回空", () => {
+    // 160 个点横跨 1.1 秒：逐点画是 160 个片段，分档后最多 LASER_BANDS 个
+    const points = Array.from({ length: 160 }, (_, i) => ({ x: i * 5, y: 0, t: i * 7 }));
+    const now = 159 * 7;
+    expect(laserChunks(points, now).length).toBeGreaterThan(LASER_BANDS);
+    const bands = laserBands(points, now);
+    expect(bands.length).toBeLessThanOrEqual(LASER_BANDS);
+    expect(bands.length).toBeGreaterThan(1);
+    for (let i = 1; i < bands.length; i++) {
+      expect(bands[i].opacity).toBeGreaterThan(bands[i - 1].opacity);
+    }
+    // 同一档的片段首尾相接拼成一条路径：整条轨迹从第一个点画到最后一个点
+    expect(bands[0].d.startsWith("M0 0")).toBe(true);
+    expect(bands.at(-1)?.d.endsWith("L795 0")).toBe(true);
+    // 每档的不透明度取档的中间值（最新的那一档接近 1）
+    expect(bands.at(-1)?.opacity).toBeCloseTo(0.96875, 5);
+    expect(laserBands([], now)).toEqual([]);
+    expect(laserBands(points, now + LASER_FADE_MS + 7)).toEqual([]);
   });
 });

@@ -514,6 +514,21 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub crop: Option<CropRect>,
+    /// 折叠组的占位框（只有折叠组的占位代表有）：渲染项 `text` 为空，标签由界面按这里的组与
+    /// 成员数自己写（走 i18n）。不是占位框为 `None`，不写出去；旧场景没有这个字段时按 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub placeholder: Option<PlaceholderTag>,
+}
+
+/// 折叠组占位框的标签数据（渲染项的 `placeholder`）：标签文字由界面翻译，引擎只给组与成员数。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PlaceholderTag.ts")]
+pub struct PlaceholderTag {
+    /// 折叠着的组。
+    pub group: String,
+    /// 组里的成员数。
+    pub count: u32,
 }
 
 /// 渲染项里缺省为「真」的开关。这几个字段取缺省值时不出现在 JSON 里（前端按缺省值补），
@@ -966,8 +981,9 @@ pub(crate) fn render_index(
     }
 }
 
-/// 折叠组的占位框：按成员当下的外接框画一个虚线圆角框，中间写「组（N 个元素）」。
-/// 渲染项的 id 用占位代表的元素 id（拾取到它即整组）；不参与跳线与避障。
+/// 折叠组的占位框：按成员当下的外接框画一个虚线圆角框，不带文字——标签的数据（组、成员数）
+/// 放在渲染项的 `placeholder` 里，文字由界面按语言写。渲染项的 id 用占位代表的元素 id
+/// （拾取到它即整组）；锁定与保护清单按全组成员汇总；不参与跳线与避障。
 fn render_placeholder(
     page: &Page,
     element: &Element,
@@ -977,33 +993,31 @@ fn render_placeholder(
 ) -> RenderItem {
     let base = element.base();
     let group = base.group_id.as_deref().unwrap_or_default();
-    let bounds = groups::placeholder_bounds(page, group).unwrap_or_else(|| {
-        let b = super::geom::element_bounds(base);
-        Bounds::from_rect(b.min_x, b.min_y, b.width().max(24.0), b.height().max(24.0))
-    });
+    let bounds = groups::placeholder_bounds(page, group)
+        .unwrap_or_else(|| groups::placeholder_frame(super::geom::element_bounds(base)));
     let mut shape = super::model::ShapeElement::new(
         bounds.min_x,
         bounds.min_y,
-        bounds.width().max(24.0),
-        bounds.height().max(24.0),
+        bounds.width(),
+        bounds.height(),
         ShapeKind::RoundedRectangle,
     );
     shape.base.id = base.id.clone();
     shape.base.group_id = Some(group.to_string());
     shape.base.layer_id = base.layer_id.clone();
-    shape.base.locked = base.locked;
+    let (locked, protection) = groups::placeholder_guard(page, group);
+    shape.base.locked = locked;
+    shape.base.protection = protection;
     shape.style.fill = Fill::none();
     shape.style.stroke.color = "#6b7280".to_string();
     shape.style.stroke.width = 1.2;
     shape.style.stroke.dash = DashStyle::Dash;
-    let count = groups::members(page, group).len();
-    let label = format!("组（{count} 个元素）");
-    let style = TextStyle {
-        color: "#374151".to_string(),
-        ..Default::default()
-    };
-    shape.text = Some(TextProps::new(label, style));
-    render_element(page, &Element::Shape(shape), measurer, jumps, None, env)
+    let mut item = render_element(page, &Element::Shape(shape), measurer, jumps, None, env);
+    item.placeholder = Some(PlaceholderTag {
+        group: group.to_string(),
+        count: groups::members(page, group).len() as u32,
+    });
+    item
 }
 
 /// 渲染单个元素（页面上别的元素照常参与：端点解析、避障、跨线记号都要看全页）。
@@ -1360,6 +1374,7 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         flow_sections: None,
         image_fill: None,
         crop: None,
+        placeholder: None,
     }
 }
 

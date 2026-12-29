@@ -27,6 +27,28 @@ export interface ShortcutKeyState {
   shiftKey: boolean;
   /** 有没有按 Alt（不给按没按算：老调用方没有这个字段）。 */
   altKey?: boolean;
+  /** 物理键位（`event.code`）：按着 ⌥ 时 macOS 把 `key` 报成 ⌥ 变出来的字符（⌥[ 是 “），靠它认回去。 */
+  code?: string;
+}
+
+/** 物理键位 → 不加 ⌥ 时的字符（US 布局）：字母、数字与标点。 */
+const CODE_CHARS: Record<string, string> = {
+  bracketleft: "[",
+  bracketright: "]",
+  semicolon: ";",
+  quote: "'",
+  comma: ",",
+  period: ".",
+  slash: "/",
+  backslash: "\\",
+  minus: "-",
+  equal: "=",
+};
+
+function keyFromCode(code?: string): string | null {
+  if (!code) return null;
+  const letter = /^Key([A-Z])$/.exec(code)?.[1] ?? /^Digit([0-9])$/.exec(code)?.[1];
+  return letter ? letter.toLowerCase() : (CODE_CHARS[code.toLowerCase()] ?? null);
 }
 
 /** macOS 上的符号写法。 */
@@ -84,9 +106,13 @@ export function keyLabel(key: string, mac: boolean, symbolArrows = true): string
 /**
  * 这次按键是不是这个快捷键。主修饰键 ⌘ 与 Ctrl 都认（与编辑器一贯的处理一致）；
  * 修饰键必须正好一致——多按了 Shift 就不算（`ctrl` 在非 macOS 上按 Shift 算）。
+ * 带 ⌥ 的快捷键在 macOS 上 `key` 是 ⌥ 变出来的字符（⌥[ 报成 “），按物理键位（`code`）认回去。
  */
 export function matchesSpec(event: ShortcutKeyState, spec: ShortcutSpec, mac: boolean): boolean {
-  if (event.key.toLowerCase() !== spec.key.toLowerCase()) return false;
+  const wanted = spec.key.toLowerCase();
+  const pressed = event.key.toLowerCase();
+  const byCode = Boolean(spec.alt) && pressed !== wanted && keyFromCode(event.code) === wanted;
+  if (pressed !== wanted && !byCode) return false;
   if (Boolean(spec.mod) !== (event.metaKey || event.ctrlKey)) return false;
   // Alt 只在快捷键自己要求时才算数（排列类快捷键多按了 Alt 照旧命中，见 styleOptions 的测试）
   if (spec.alt && !event.altKey) return false;

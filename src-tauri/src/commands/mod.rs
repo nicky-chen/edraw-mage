@@ -51,7 +51,7 @@ use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::resize::ResizeLimits;
 use crate::engine::geom::Bounds;
 use crate::engine::history_kind::{history_count, HistoryKind};
-use crate::engine::model::{Document, Element, Page, ShapeKind};
+use crate::engine::model::{Document, Element, ElementBase, Page, ShapeKind};
 use crate::engine::ops::{self, apply_elements, ChangeSet, PageChange};
 use crate::engine::ports as port_geometry;
 use crate::engine::protection::ProtectionAspect;
@@ -358,8 +358,10 @@ fn commit_change_record(
         }
     }
     // 钻取视图里画出来 / 插入的元素归进被钻取的组：否则它落在钻取范围之外，既不渲染也拾取不到，
-    // 用户以为没插上，退出钻取才冒出来。自带编组的（表格、粘贴进来的组）不动，进不了钻取范围是已知限制
-    if let Some(drill) = editor.drill.clone() {
+    // 用户以为没插上，退出钻取才冒出来。自带编组的（表格、粘贴进来的组）组不变，改把它们登记成
+    // 钻取组的子组（`Page.nested_groups`），连同成员一起算在钻取范围内（见 `register_carried`）
+    let drill = editor.drill.clone();
+    if let Some(drill) = &drill {
         for inserted in change
             .elements
             .iter_mut()
@@ -373,6 +375,11 @@ fn commit_change_record(
             }
         }
     }
+    // 这次修改带进来的编组要在变更折成整页快照之前认出来
+    let carried = drill
+        .as_deref()
+        .map(|drill| carried_groups(&change, drill))
+        .unwrap_or_default();
     crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
@@ -431,6 +438,29 @@ fn commit_change_record(
             change=ops::diff_elements(&page.id,&page.elements,&updated.elements);
         }
     }
+    // 删掉元素之后，折叠记录、动画分步与钻取子组登记里悬空的条目一并清掉，与这次删除折成整页快照
+    // （撤销时它们跟着回来）。页面上没有这些数据、或清完没变，就仍是逐元素的修改
+    if change.pages.is_empty()
+        && change.elements.iter().any(|c| c.after.is_none())
+        && change
+            .page_id
+            .as_deref()
+            .and_then(|id| editor.doc.pages.iter().find(|page| page.id == id))
+            .is_some_and(|page| {
+                !(page.collapsed_groups.is_empty()
+                    && page.steps.is_empty()
+                    && page.nested_groups.is_empty())
+            })
+    {
+        let page = change
+            .page_id
+            .as_deref()
+            .and_then(|id| editor.doc.pages.iter().find(|page| page.id == id))
+            .expect("上面已经找到这一页");
+        if let Some(folded) = pruned_page(&editor.doc, page, &change.elements)? {
+            change = folded;
+        }
+    }
     // 在自动扩展折成整页快照前识别单独新建的空文本框。粘贴、再制等保留自己的语义。
     let draft = match change.elements.as_slice() {
         [insert]
@@ -443,6 +473,9 @@ fn commit_change_record(
         _ => None,
     };
     let expanded_ids = auto_expand(&editor.doc, &mut change);
+    if !carried.is_empty() {
+        register_carried(editor, &mut change, &carried)?;
+    }
     change.apply(&mut editor.doc)?;
     if let Some(id) = draft {
         editor.history.commit_text_draft(change, id);
@@ -466,6 +499,152 @@ fn commit_change_record(
     }
     sync_view_hidden(editor);
     Ok(())
+}
+
+/// 这次修改里新带上某个组的元素所在的组（按出现次序去重）：插入时自带的组（表格、粘贴进来的组），
+/// 或改了组归属之后的新组（钻取里组合出来的）。`drill` 自己、原本就在这个组里的元素不算。
+fn carried_groups(change: &ChangeSet, drill: &str) -> Vec<String> {
+    let mut carried: Vec<String> = Vec::new();
+    for change in &change.elements {
+        let Some(after) = change.after.as_ref() else {
+            continue;
+        };
+        let Some(group) = after
+            .base()
+            .group_id
+            .as_deref()
+            .filter(|group| *group != drill)
+        else {
+            continue;
+        };
+        let already = change
+            .before
+            .as_ref()
+            .and_then(|before| before.base().group_id.as_deref())
+            == Some(group);
+        if !already && !carried.iter().any(|known| known == group) {
+            carried.push(group.to_string());
+        }
+    }
+    carried
+}
+
+/// 把逐元素的修改应用到页面副本上，清掉折叠记录 / 动画分步 / 钻取子组登记里悬空的条目。
+/// 清完页面级的数据变了才折成整页快照（`Some`）；没变返回 `None`，调用方保留逐元素的修改。
+fn pruned_page(
+    doc: &Document,
+    page: &Page,
+    elements: &[ops::ElementChange],
+) -> AppResult<Option<ChangeSet>> {
+    let mut after = page.clone();
+    apply_elements(&mut after.elements, elements);
+    crate::engine::groups::prune(&mut after);
+    crate::engine::groups::prune_steps(&mut after);
+    let same = after.collapsed_groups == page.collapsed_groups
+        && after.steps == page.steps
+        && after.nested_groups == page.nested_groups;
+    Ok((!same).then(|| ops::update_page(doc, after)).transpose()?)
+}
+
+/// 钻取时把这次修改带进来的编组登记成钻取组的子组。已经折成整页快照的补进当前页快照的后像；
+/// 还是逐元素修改的，按 [`prune_page_groups`] 的做法应用到页面副本上再折成整页快照。种类与
+/// 数量在它之前已经算好，折过也不受影响。
+fn register_carried(editor: &Editor, change: &mut ChangeSet, carried: &[String]) -> AppResult<()> {
+    let Some(drill) = editor.drill.as_deref() else {
+        return Ok(());
+    };
+    if !change.pages.is_empty() {
+        let active = editor
+            .doc
+            .pages
+            .get(editor.doc.active_page)
+            .map(|page| page.id.as_str());
+        let snapshot = change
+            .pages
+            .iter_mut()
+            .rev()
+            .find(|change| Some(change.id.as_str()) == active);
+        if let Some(after) = snapshot.and_then(|change| change.after.as_mut()) {
+            for group in carried {
+                crate::engine::groups::register_nested(after, group, drill);
+            }
+        }
+        return Ok(());
+    }
+    let page = active_page(editor)?;
+    let mut after = page.clone();
+    apply_elements(&mut after.elements, &change.elements);
+    let mut added = false;
+    for group in carried {
+        added |= crate::engine::groups::register_nested(&mut after, group, drill);
+    }
+    if added {
+        *change = ops::update_page(&editor.doc, after)?;
+    }
+    Ok(())
+}
+
+/// 组 / 解组之后若把某个折叠组拆没了，连同折叠记录一起写成整页快照（撤销后折叠状态也回来）；
+/// 同一处也清掉悬空的动画分步与钻取子组登记。钻取里解组子组时成员归进被钻取的组（否则它们
+/// 落在钻取范围之外，看起来像没了）；钻取里组合出的新组登记成钻取子组。页面级的数据没变时
+/// 保留逐元素的修改。
+pub(crate) fn prune_page_groups(
+    editor: &Editor,
+    page: &Page,
+    mut change: ChangeSet,
+) -> AppResult<ChangeSet> {
+    if change.elements.is_empty() {
+        return Ok(change);
+    }
+    let drill = editor.drill.as_deref();
+    // 钻取里解组：解组前登记在被钻取的组名下的子组，成员出来后归进被钻取的组（只是换了组的成员
+    // ——比如被并进别的新组——不动，新组另有登记）
+    let nested: HashSet<&str> = drill
+        .map(|drill| {
+            page.nested_groups
+                .iter()
+                .filter(|entry| entry.parent == drill)
+                .map(|entry| entry.group.as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    let released = |change: &ops::ElementChange| {
+        change
+            .before
+            .as_ref()
+            .and_then(|before| before.base().group_id.as_deref())
+            .is_some_and(|group| nested.contains(group))
+            && change
+                .after
+                .as_ref()
+                .is_some_and(|after| after.base().group_id.is_none())
+    };
+    if let Some(drill) = drill {
+        for change in change.elements.iter_mut().filter(|c| c.after.is_some()) {
+            if released(change) {
+                if let Some(after) = change.after.as_mut() {
+                    ops::set_group(after, Some(drill.to_string()));
+                }
+            }
+        }
+    }
+    let mut after = page.clone();
+    apply_elements(&mut after.elements, &change.elements);
+    if let Some(drill) = drill {
+        for group in carried_groups(&change, drill) {
+            crate::engine::groups::register_nested(&mut after, &group, drill);
+        }
+    }
+    crate::engine::groups::prune(&mut after);
+    crate::engine::groups::prune_steps(&mut after);
+    let same = after.collapsed_groups == page.collapsed_groups
+        && after.steps == page.steps
+        && after.nested_groups == page.nested_groups;
+    if same {
+        Ok(change)
+    } else {
+        ops::update_page(&editor.doc, after)
+    }
 }
 
 /// 把会话级的「仅本视图隐藏」同步到每页的临时字段。页面上的快照（历史条目的前后页、
@@ -861,14 +1040,32 @@ fn scene_frame(
             })
             .collect()
     };
-    let mut selection = if selected.is_empty() {
+    // 选区里的折叠组按占位框算（与画出来的同一个框），每组合成一个矩形参与选中框，成员本身不逐个参与
+    let mut bases: Vec<ElementBase> = Vec::with_capacity(selected.len());
+    let mut collapsed: HashSet<&str> = HashSet::new();
+    for element in &selected {
+        match element
+            .base()
+            .group_id
+            .as_deref()
+            .filter(|group| crate::engine::groups::is_collapsed(page, group))
+        {
+            Some(group) => {
+                if collapsed.insert(group) {
+                    bases.extend(
+                        crate::engine::groups::placeholder_bounds(page, group)
+                            .map(crate::engine::groups::placeholder_base),
+                    );
+                }
+            }
+            None => bases.push(presented_base(page, element)),
+        }
+    }
+    let mut selection = if selected.is_empty() || bases.is_empty() {
         None
     } else {
-        let bases: Vec<_> = selected
-            .iter()
-            .map(|element| presented_base(page, element))
-            .collect();
-        let mut geometry = selection_geometry(&bases, zoom)
+        let bases = &bases;
+        let mut geometry = selection_geometry(bases, zoom)
             .ok_or_else(|| AppError::InvalidInput("空选区不应有选中框".to_string()))?;
         let movable: Vec<Element> = selected
             .iter()
@@ -1033,6 +1230,20 @@ fn scene_frame(
             },
             mermaid_source: if editor.gesture.is_none() {
                 crate::engine::mermaid::selected_source(page, &selected)
+            } else {
+                None
+            },
+            // 「按选区局部改图」能不能用：引擎一个判定，右键菜单与功能区只读它（不在代码图里 / 不支持不带）
+            local_edit: if editor.gesture.is_none() {
+                match crate::engine::mermaid::local_edit(page, &editor.selection) {
+                    crate::engine::mermaid::LocalEdit::Yes => Some(true),
+                    crate::engine::mermaid::LocalEdit::No
+                        if selected.iter().any(|e| e.base().mermaid.is_some()) =>
+                    {
+                        Some(false)
+                    }
+                    _ => None,
+                }
             } else {
                 None
             },

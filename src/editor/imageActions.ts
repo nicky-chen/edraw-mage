@@ -50,11 +50,15 @@ export function useImageActions({
   useLayoutEffect(()=>{latest.current=session.scene},[session.scene]);
   const { target, isCurrent } = usePageTarget(session.scene);
 
+  /** 跑一段插入 / 替换的流程，同一时刻只跑一个（见 `busy`）。返回的 Promise 在流程整个收尾
+   *  （包括重取场景）之后才落定——混合拖放里要先等图片落定、再去开工程文件；
+   *  另一个流程正跑着时这次调用被忽略，Promise 立即落定。 */
   const run = useCallback(
-    (flow: () => Promise<unknown>) => {
-      if (busy.current) return;
+    (flow: () => Promise<unknown>): Promise<void> => {
+      if (busy.current) return Promise.resolve();
       busy.current = true;
-      flow()
+      return flow()
+        .then(() => undefined)
         .catch((error: unknown) => {
           onError(
             error instanceof ImageTooLargeError
@@ -71,9 +75,10 @@ export function useImageActions({
     [onError, tooLargeMessage],
   );
 
+  /** 插入图片。返回的 Promise 在场景重取完才落定（见 `run`），拖放里图片和工程文件一起进来时靠它排先后。 */
   const insertImage = useCallback(
-    (pick?: ImagePick | ImagePick[], at?: Point) => {
-      void run(async () => {
+    (pick?: ImagePick | ImagePick[], at?: Point): Promise<void> =>
+      run(async () => {
         // 可视区（比它大的图片引擎会等比缩到装得下，找空位也不出它）与它的正中
         const spot = placeAtVisibleCenter(0, 0);
         const center = at ?? { x: spot.x, y: spot.y };
@@ -114,8 +119,7 @@ export function useImageActions({
           // 中途有失败：前面已经插进去的也要显示出来
           if (inserted && isCurrent()) await session.loadScene(zoom);
         }
-      });
-    },
+      }),
     [placeAtVisibleCenter, run, session, zoom, target, isCurrent],
   );
 
@@ -135,7 +139,7 @@ export function useImageActions({
 
   const chooseBackgroundImage = useCallback(() => {
     const fit = session.scene?.page.background_image?.fit ?? "stretch";
-    run(async () => {
+    void run(async () => {
       const pick = await chooseImage();
       if (!pick || !isCurrent()) return;
       const image = await readImagePick(pick);

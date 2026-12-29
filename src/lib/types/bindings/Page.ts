@@ -6,6 +6,7 @@ import type { Element } from "./Element";
 import type { GuideLine } from "./GuideLine";
 import type { Layer } from "./Layer";
 import type { LineJumpStyle } from "./LineJumpStyle";
+import type { NestedGroup } from "./NestedGroup";
 import type { PageFields } from "./PageFields";
 import type { PageFrame } from "./PageFrame";
 import type { PageSetup } from "./PageSetup";
@@ -76,4 +77,9 @@ collapsed_groups?: Array<CollapsedGroup>,
 /**
  * 动画分步（见 [`PageStep`]）：放映时先逐步显示本页的元素再翻页。
  */
-steps?: Array<PageStep>, };
+steps?: Array<PageStep>, 
+/**
+ * 钻取子组（见 [`NestedGroup`]）：钻取时落进页面的编组，算在被钻取的组的范围内。随页面序列化，
+ * 旧页面没有这个字段时按没有算。
+ */
+nested_groups?: Array<NestedGroup>, };

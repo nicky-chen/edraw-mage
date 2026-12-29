@@ -1485,7 +1485,8 @@
       "layoutTile": "Tiled",
       "layoutCenter": "Centered",
       "hint": "Changes apply immediately; Cancel or Esc restores the original."
-    }
+    },
+    "groupPlaceholder": "Group ({{count}} elements)"
   },
   "shadow": {
     "none": "No shadow",
@@ -1934,6 +1935,9 @@
       "add": "New section",
       "rename": "Rename section",
       "assign": "Change section"
+    },
+    "table": {
+      "clear": "Clear cells"
     }
   },
   "image": {
@@ -2391,7 +2395,8 @@
     "compareTitle": "Compare versions",
     "versionOld": "Previous version",
     "versionNew": "This version",
-    "comparePending": "Rendering previews…"
+    "comparePending": "Rendering previews…",
+    "stencilMissing": "{{count}} nodes use stencil packs that are not loaded ({{list}}); drawn with built-in shapes for now"
   },
   "replaceColors": {
     "layout": "Adjust layout",
@@ -3966,7 +3971,8 @@
     "properties": "Properties"
   },
   "undoHint": {
-    "message": "{{action}}: {{count}} elements"
+    "message": "{{action}}: {{count}} elements",
+    "clearMessage": "Cleared {{count}} cells"
   },
   "csvDiagram": {
     "title": "CSV to diagram",

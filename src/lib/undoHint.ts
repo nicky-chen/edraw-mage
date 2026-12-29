@@ -6,8 +6,8 @@ import type { TFunction } from "i18next";
 
 import type { HistoryEntry } from "@/lib/types/bindings/HistoryEntry";
 
-/** 会出提示条的历史种类：删掉东西的那几种。 */
-const HINTED: ReadonlySet<string> = new Set(["delete", "cut"]);
+/** 会出提示条的历史种类：删掉东西的那几种，以及清空表格单元格（元素还在、文字没了）。 */
+const HINTED: ReadonlySet<string> = new Set(["delete", "cut", "table.clear"]);
 
 /** 提示条停这么久自己消失。 */
 export const UNDO_HINT_MS = 6000;
@@ -15,6 +15,8 @@ export const UNDO_HINT_MS = 6000;
 export interface UndoHint {
   /** 这一步的标识：撤销栈深度 + 种类 + 数量。历史一变它就变。 */
   key: string;
+  /** 这一步离栈顶多深：撤销栈的长度，1 就是栈顶。交给引擎核对「栈顶还是不是这一步」用。 */
+  depth: number;
   kind: string;
   count: number;
 }
@@ -23,10 +25,12 @@ export interface UndoHint {
 export function undoHintOf(undo: readonly HistoryEntry[] | null | undefined): UndoHint | null {
   const top = undo?.[0];
   if (!top || !HINTED.has(top.kind)) return null;
-  return { key: `${undo.length}:${top.kind}:${top.count}`, kind: top.kind, count: top.count };
+  const depth = undo.length;
+  return { key: `${depth}:${top.kind}:${top.count}`, depth, kind: top.kind, count: top.count };
 }
 
-/** 提示条的文案：「已删除 3 个元素」。 */
+/** 提示条的文案：「已删除 3 个元素」；清空单元格是「已清空 2 个单元格」。 */
 export function undoHintText(hint: UndoHint, t: TFunction): string {
+  if (hint.kind === "table.clear") return t("undoHint.clearMessage", { count: hint.count });
   return t("undoHint.message", { action: t(`history.${hint.kind}`), count: hint.count });
 }

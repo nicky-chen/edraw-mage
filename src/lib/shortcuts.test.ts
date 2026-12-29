@@ -49,6 +49,8 @@ describe("快捷键清单", () => {
       "arrowdown",
       "arrowleft",
       "arrowright",
+      "[",
+      "]",
     ]);
     const isKey = (token: string) =>
       known.has(token) || /^[a-z]$/.test(token) || /^f\d{1,2}$/.test(token);
@@ -70,6 +72,27 @@ describe("快捷键清单", () => {
       expect(editor.has(item.id)).toBe(false);
     }
   });
+
+  it("页面后退 / 前进用 ⌘⌥[ / ⌘⌥]：清单里不再有 ⌘ / Ctrl + Alt + 方向键", () => {
+    // ⌘⌥← / ⌘⌥→ 是 macOS 上 Chrome 系浏览器的「切换标签页」、KDE 上切虚拟桌面，页面拦不住
+    expect(
+      EDITOR_SHORTCUTS.filter((row) => row.id === "navBack" || row.id === "navForward"),
+    ).toEqual([
+      { id: "navBack", combo: ["mod", "alt", "["] },
+      { id: "navForward", combo: ["mod", "alt", "]"] },
+    ]);
+    for (const { id, combo } of EDITOR_SHORTCUTS) {
+      const arrow = combo.some((token) => token.startsWith("arrow"));
+      if (arrow) expect(combo.includes("alt") && combo.includes("mod"), id).toBe(false);
+    }
+    // 这一对只归页面导航：别的带方括号的组合没有 ⌥
+    expect(
+      EDITOR_SHORTCUTS.filter((row) => row.combo.includes("[") || row.combo.includes("]")),
+    ).toEqual([
+      { id: "navBack", combo: ["mod", "alt", "["] },
+      { id: "navForward", combo: ["mod", "alt", "]"] },
+    ]);
+  });
 });
 
 describe("按键写法", () => {
@@ -83,6 +106,13 @@ describe("按键写法", () => {
     expect(formatCombo(["mod", "c"], false)).toBe("Ctrl C");
     expect(formatCombo(["shift", "arrowleft"], true)).toBe("⇧ ←");
     expect(formatCombo(["shift", "arrowleft"], false)).toBe("Shift Left");
+  });
+
+  it("页面导航的方括号键照原样显示", () => {
+    expect(formatCombo(["mod", "alt", "["], true)).toBe("⌥ ⌘ [");
+    expect(formatCombo(["mod", "alt", "]"], true)).toBe("⌥ ⌘ ]");
+    expect(formatCombo(["mod", "alt", "["], false)).toBe("Ctrl Alt [");
+    expect(formatCombo(["mod", "alt", "]"], false)).toBe("Ctrl Alt ]");
   });
 
   it("字母大写、功能键保留编号、方向键是箭头", () => {

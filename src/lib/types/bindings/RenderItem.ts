@@ -23,6 +23,7 @@ import type { MapPart } from "./MapPart";
 import type { NoteContent } from "./NoteContent";
 import type { PatternPaint } from "./PatternPaint";
 import type { PerspectiveShadow } from "./PerspectiveShadow";
+import type { PlaceholderTag } from "./PlaceholderTag";
 import type { Point } from "./Point";
 import type { Protection } from "./Protection";
 import type { RenderItemKind } from "./RenderItemKind";
@@ -208,4 +209,9 @@ flow_path_end?: number, flow_sections?: Array<FlowSection>,
  * 图片的非破坏裁剪区（像素比例坐标，见 `model::CropRect`）：只画这一块、拉伸铺满元素框。
  * 没有裁剪为 `None`；旧数据没有这个字段按整张图算。
  */
-crop?: CropRect, };
+crop?: CropRect, 
+/**
+ * 折叠组的占位框（只有折叠组的占位代表有）：渲染项 `text` 为空，标签由界面按这里的组与
+ * 成员数自己写（走 i18n）。不是占位框为 `None`，不写出去；旧场景没有这个字段时按 `None`。
+ */
+placeholder?: PlaceholderTag, };

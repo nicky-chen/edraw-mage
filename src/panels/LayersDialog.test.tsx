@@ -44,22 +44,26 @@ function renderDialog({
   layers = [layer({ active: true })],
   currentLayer = null,
   selection = null,
+  readOnly = false,
 }: {
   layers?: LayerSummary[];
   currentLayer?: string | null;
   selection?: string[] | null;
+  /** 只读查看：图层的写操作全部禁用。 */
+  readOnly?: boolean;
 } = {}) {
   const layerAction = vi.fn(() => Promise.resolve(null));
   const onClose = vi.fn();
   const actions: Partial<EditorActions> = {
-    scene: sceneOf(selection),
+    // 只读时场景也带着只读标志（调用方就是从它取的 `readOnly`）
+    scene: readOnly ? ({ ...sceneOf(selection), read_only: true } as unknown as EditorActions["scene"]) : sceneOf(selection),
     layers,
     currentLayer,
     layerAction,
   };
   const view = render(
     <Harness actions={actions}>
-      <LayersDialog onClose={onClose} />
+      <LayersDialog onClose={onClose} readOnly={readOnly} />
     </Harness>,
   );
   return { layerAction, onClose, unmount: view.unmount };
@@ -304,6 +308,42 @@ describe("图层对话框", () => {
     const move = within(rowOf("标注")).getByRole("button", { name: /移到图层「标注」/ });
     expect(move).toBeDisabled();
     expect(move.parentElement).toHaveAttribute("title", "先在画布上选中元素，再把它移到这一层");
+  });
+
+  it("只读查看：写操作全部禁用（新建 / 删除 / 显隐 / 锁定 / 当前层 / 排序 / 打印 / 移到这一层 / 改名），「仅本视图」照常", async () => {
+    // 两层、选了元素、当前层是「标注」：可写时这些控件都是可点的
+    const layers = [
+      layer(),
+      layer({ id: "a", name: "标注", active: true }),
+      layer({ id: "b", name: "底稿" }),
+    ];
+    const writable = renderDialog({ layers, currentLayer: "a", selection: ["e1"] });
+    for (const name of ["新建图层", "删除图层"]) expect(screen.getByRole("button", { name })).toBeEnabled();
+    const moveOf = () => within(rowOf("底稿")).getByRole("button", { name: /移到图层「底稿」/ });
+    expect(moveOf()).toBeEnabled();
+    writable.unmount();
+
+    const { layerAction } = renderDialog({ layers, currentLayer: "a", selection: ["e1"], readOnly: true });
+    for (const name of ["新建图层", "删除图层"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    expect(moveOf()).toBeDisabled();
+    // 每一行：显隐、锁定、设为当前层、上移 / 下移、打印、名字都禁用
+    for (const name of ["标注", "底稿", "默认图层"]) {
+      const row = within(rowOf(name));
+      for (const button of row.getAllByRole("button")) {
+        if (button.getAttribute("aria-label") === "仅本视图") continue;
+        expect(button, `${name}：${button.getAttribute("aria-label") ?? button.textContent}`).toBeDisabled();
+      }
+      expect(row.getByRole("button", { name: "仅本视图" })).toBeEnabled();
+    }
+    // 双击名字、F2 都不进改名
+    fireEvent.doubleClick(within(rowOf("标注")).getByRole("button", { name: "标注" }));
+    fireEvent.keyDown(within(rowOf("底稿")).getByRole("button", { name: "底稿" }), { key: "F2" });
+    expect(screen.queryByRole("textbox", { name: "图层名称" })).not.toBeInTheDocument();
+
+    // 「仅本视图」是会话状态：照常发
+    fireEvent.click(within(rowOf("标注")).getByRole("button", { name: "仅本视图" }));
+    await waitFor(() => expect(layerAction).toHaveBeenCalledTimes(1));
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "set", id: "a", view_only: true });
   });
 
   it("引擎拒收时原因留在浮窗里，浮窗不关", async () => {

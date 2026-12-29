@@ -3,16 +3,17 @@
 //! 判「穿过」只看几何：图形的轮廓（[`shapes::outline_subpaths`]，含自定义路径 / 符号包 / 圆角）、
 //! 文本框与图片的框、连接线的路线（[`render::route_of`] 展开成折线）。笔迹的任一段与轮廓的任一条
 //! 边相交（[`segments_intersect`]），或笔迹的任一点离轮廓够近（[`distance_to_polyline`]），就算
-//! 打中了。只点一下（单点笔迹）时，落在闭合轮廓里面也算。锁定、所在层锁定或受「删除」保护的
-//! 不参与；藏着的层里的本来就不参与。
+//! 打中。笔迹的点落在「画着东西的地方」也算：有填充的图形的填充范围（nonzero、镜像都在内）、
+//! 文本框与图片的框里面；空心图形的中间是空的，要碰到轮廓才算。点一下与划过是同一条规则——
+//! 点一下就是只有一个点的笔迹。锁定、所在层锁定或受「删除」保护的不参与；藏着的层里的本来就不参与。
 
 use super::geom::hit::{
-    distance_to_polyline, distance_to_segment, point_in_polygon, segments_intersect,
+    distance_to_polyline, distance_to_segment, hit_shape, point_in_polygon, segments_intersect,
 };
 use super::geom::{self, Bounds, Point};
 use super::groups;
 use super::layers;
-use super::model::{Element, Page};
+use super::model::{Element, FillKind, Page};
 use super::protection::ProtectionAspect;
 use super::render;
 use super::routing;
@@ -42,19 +43,18 @@ pub fn hits(page: &Page, path: &[Point]) -> Vec<String> {
         {
             continue;
         }
-        // 连接线的 base 只是占位，外接框要按路线算；别的按元素框
-        let bounds = match element {
+        // 连接线的 base 只是占位，外接框要按路线算（路线只算一次，预筛与命中共用）；别的按元素框
+        let (bounds, slack) = match element {
             Element::Connector(connector) => {
                 let route = render::route_of(page, connector);
                 let points = routing::flatten(&route, CONNECTOR_SAMPLES);
-                Bounds::from_points(points.iter().copied())
+                (
+                    Bounds::from_points(points.iter().copied()),
+                    // 预筛的容差要跟命中一致：粗线离中心线远一点也算碰到
+                    ERASER_TOLERANCE + connector.style.width / 2.0,
+                )
             }
-            _ => Some(geom::element_bounds(base)),
-        };
-        // 预筛的容差要跟命中一致：粗线离中心线远一点也算碰到
-        let slack = match element {
-            Element::Connector(connector) => ERASER_TOLERANCE + connector.style.width / 2.0,
-            _ => ERASER_TOLERANCE,
+            _ => (Some(geom::element_bounds(base)), ERASER_TOLERANCE),
         };
         if bounds.is_none_or(|bounds| !bounds_touch(&stroke, &bounds, slack)) {
             continue;
@@ -65,7 +65,7 @@ pub fn hits(page: &Page, path: &[Point]) -> Vec<String> {
                 let height = shape.base.height;
                 let geometry = Geometry::of(shape);
                 let flipped = geometry.flipped(shape.base.flip_h, shape.base.flip_v);
-                shapes::outline_subpaths(geometry, width, height)
+                let touches = shapes::outline_subpaths(geometry, width, height)
                     .into_iter()
                     .filter(|sub| sub.points.len() >= 2)
                     .map(|sub| {
@@ -76,17 +76,24 @@ pub fn hits(page: &Page, path: &[Point]) -> Vec<String> {
                             .collect();
                         (points, sub.closed)
                     })
-                    .any(|ring| stroke_hits_ring(path, &ring, ERASER_TOLERANCE))
+                    .any(|ring| stroke_hits_ring(path, &ring, ERASER_TOLERANCE, false));
+                // 有填充的图形：笔迹落在填充范围里也算碰到
+                touches
+                    || (is_filled(shape)
+                        && path.iter().any(|p| {
+                            hit_shape(&shape.base, Geometry::of(shape), 0.0, *p, true, 0.0)
+                        }))
             }
             Element::Text(_) | Element::Image(_) => {
+                // 文本框与图片：框里面画着东西，笔迹落在里面也算
                 let ring = (geom::element_corners(base).to_vec(), true);
-                stroke_hits_ring(path, &ring, ERASER_TOLERANCE)
+                stroke_hits_ring(path, &ring, ERASER_TOLERANCE, true)
             }
             Element::Connector(connector) => {
                 let route = render::route_of(page, connector);
                 let points = routing::flatten(&route, CONNECTOR_SAMPLES);
                 let tolerance = ERASER_TOLERANCE + connector.style.width / 2.0;
-                stroke_hits_ring(path, &(points, false), tolerance)
+                stroke_hits_ring(path, &(points, false), tolerance, false)
             }
         };
         if hit {
@@ -94,6 +101,11 @@ pub fn hits(page: &Page, path: &[Point]) -> Vec<String> {
         }
     }
     ids
+}
+
+/// 图形有没有看得见的填充（图案 / 纹理 / 图片填充的前景都算画着东西）。
+fn is_filled(shape: &super::model::ShapeElement) -> bool {
+    !matches!(shape.style.fill.kind, FillKind::None) && shape.style.fill.opacity > 0.0
 }
 
 fn stroke_bounds(path: &[Point]) -> Bounds {
@@ -114,9 +126,9 @@ fn bounds_touch(a: &Bounds, b: &Bounds, slack: f64) -> bool {
         && a.max_y + slack >= b.min_y
 }
 
-/// 笔迹是不是碰到这个轮廓：任一点离轮廓够近、任一段与轮廓的边相交；闭合环里只点一下时
-/// 落在里面也算。
-fn stroke_hits_ring(path: &[Point], ring: &Ring, tolerance: f64) -> bool {
+/// 笔迹是不是碰到这个轮廓：任一点离轮廓够近、任一段与轮廓的边相交；`interior` 为真时闭合环
+/// 里面画着东西（文本框、图片的框），笔迹的点落在里面也算。
+fn stroke_hits_ring(path: &[Point], ring: &Ring, tolerance: f64, interior: bool) -> bool {
     let (points, closed) = ring;
     if points.len() < 2 {
         return false;
@@ -136,7 +148,7 @@ fn stroke_hits_ring(path: &[Point], ring: &Ring, tolerance: f64) -> bool {
     {
         return true;
     }
-    if path.len() == 1 && *closed && point_in_polygon(path[0], points) {
+    if interior && *closed && path.iter().any(|p| point_in_polygon(*p, points)) {
         return true;
     }
     if path.len() >= 2 {
@@ -186,12 +198,70 @@ mod tests {
         // 从上方经过，离得远
         let above = [point(60.0, 20.0), point(260.0, 20.0)];
         assert!(hits(&page, &above).is_empty());
-        // 只点一下：点在矩形里面算打中，点在外边不算
+        // 只点一下：点在有填充的矩形里面算打中，点在外边不算
         assert_eq!(hits(&page, &[point(160.0, 140.0)]), vec![id.clone()]);
         assert!(hits(&page, &[point(160.0, 40.0)]).is_empty());
         // 贴着边经过（容差内）也算
         let near = [point(60.0, 98.0), point(260.0, 98.0)];
         assert_eq!(hits(&page, &near), vec![id]);
+    }
+
+    #[test]
+    fn a_click_and_a_scrub_inside_follow_the_same_rule() {
+        let (mut page, id) = page_with_rect();
+        // 有填充的图形：点一下里面、在里面来回划，都算碰到——点一下就是只有一个点的笔迹
+        let scrub = [
+            point(130.0, 130.0),
+            point(150.0, 145.0),
+            point(170.0, 135.0),
+        ];
+        assert_eq!(hits(&page, &[point(160.0, 140.0)]), vec![id.clone()]);
+        assert_eq!(hits(&page, &scrub), vec![id.clone()]);
+        // 空心图形：中间是空的，点一下 / 划过里面都不算，要碰到轮廓
+        {
+            let Element::Shape(shape) = &mut page.elements[0] else {
+                unreachable!()
+            };
+            shape.style.fill = crate::engine::model::Fill::none();
+        }
+        assert!(
+            hits(&page, &[point(160.0, 140.0)]).is_empty(),
+            "空心图形点中间不删"
+        );
+        assert!(hits(&page, &scrub).is_empty(), "空心图形划过中间不删");
+        let near_edge = [point(60.0, 98.0), point(260.0, 98.0)];
+        assert_eq!(hits(&page, &near_edge), vec![id.clone()], "碰到轮廓才算");
+        // 文本框：框里面画着字，点一下里面也算
+        let text = crate::engine::model::TextElement {
+            base: crate::engine::model::ElementBase::new(300.0, 100.0, 120.0, 40.0),
+            text: crate::engine::model::TextProps::new(
+                "说明",
+                crate::engine::model::TextStyle::default(),
+            ),
+            style: Default::default(),
+        };
+        let text_id = text.base.id.clone();
+        page.elements.push(Element::Text(text));
+        assert_eq!(hits(&page, &[point(310.0, 110.0)]), vec![text_id]);
+    }
+
+    #[test]
+    fn hits_are_stateless_so_the_preview_can_query_only_the_new_tail() {
+        // 前端的预览只发新增的尾段（带一个重叠点）：各段命中的并集就是整条路径的命中
+        let (page, id) = page_with_rect();
+        let path = [
+            point(60.0, 20.0),
+            point(60.0, 140.0),
+            point(260.0, 140.0),
+            point(260.0, 300.0),
+        ];
+        let whole = hits(&page, &path);
+        let mut tail_union = hits(&page, &path[..2]);
+        tail_union.extend(hits(&page, &path[1..]));
+        tail_union.sort();
+        tail_union.dedup();
+        assert_eq!(whole, vec![id.clone()]);
+        assert_eq!(tail_union, vec![id]);
     }
 
     #[test]

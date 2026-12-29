@@ -1076,7 +1076,8 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             .cloned()
             .ok_or_else(|| AppError::NotFound(format!("元素 {} 不存在", req.id)))
     };
-    // 保护清单的「阻止编辑文本」：文字提交不生效（界面不会让它进入编辑，这里是给程序调用的兜底）
+    // 保护清单的「阻止编辑文本」：文字提交不生效（界面不会让它进入编辑，这里是给程序调用的兜底）。
+    // 折叠组的占位代表同理：渲染项的 id 是它，但双击占位框是展开整组，文字不能写进它
     if state
         .editor
         .as_ref()
@@ -1085,7 +1086,8 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             page.elements.iter().any(|element| {
                 element.base().id == req.id
                     && (!layers::allows_edit(page, element)
-                        || element.base().protects(ProtectionAspect::Text))
+                        || element.base().protects(ProtectionAspect::Text)
+                        || crate::engine::groups::is_placeholder(page, element))
             })
         })
     {

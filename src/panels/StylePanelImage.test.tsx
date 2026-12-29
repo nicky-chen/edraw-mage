@@ -80,9 +80,15 @@ function actionsFor(scene: SceneDto): PanelActions {
   };
 }
 
-/** 面板是分页签的（填充 / 线条 / 阴影）：按用例要看的页签渲染。 */
-function renderPanel(item: ReturnType<typeof imageItem>, tab: StyleTab = "fill") {
-  const actions = actionsFor(sceneOf(item));
+/** 面板是分页签的（填充 / 线条 / 阴影）：按用例要看的页签渲染。`readOnly` 让场景带上只读查看标志。 */
+function renderPanel(
+  item: ReturnType<typeof imageItem>,
+  tab: StyleTab = "fill",
+  readOnly = false,
+) {
+  const scene = sceneOf(item);
+  if (readOnly) scene.read_only = true;
+  const actions = actionsFor(scene);
   if (item.kind !== "image") {
     actions.theme = "business";
     actions.themeColors = ["#0b5ed7", "#c0392b"].flatMap((color) =>
@@ -127,6 +133,22 @@ describe("样式面板 · 图片", () => {
   it("锁定的图片：「裁剪」置灰", () => {
     renderPanel(imageItem({ locked: true }), "fill");
     expect(screen.getByRole("button", { name: "裁剪" })).toBeDisabled();
+    // 「替换图片」不看锁定：引擎允许换掉锁定图片的内容
+    expect(screen.getByRole("button", { name: "替换图片…" })).toBeEnabled();
+  });
+
+  it("只读查看：「替换图片」与「裁剪」都置灰，尺寸照常显示", async () => {
+    const { actions } = renderPanel(imageItem(), "fill", true);
+    await screen.findByText("原始尺寸：400 × 300 像素");
+    const replace = screen.getByRole("button", { name: "替换图片…" });
+    const crop = screen.getByRole("button", { name: "裁剪" });
+    expect(replace).toBeDisabled();
+    expect(crop).toBeDisabled();
+    // 置灰的按钮点下去不发动作
+    replace.click();
+    crop.click();
+    expect(actions.replaceImage).not.toHaveBeenCalled();
+    expect(actions.cropImage).not.toHaveBeenCalled();
   });
 
   it("线条页签：默认没有边框（「无线条」是当前值），点「实线」只给线宽、不带填充", () => {

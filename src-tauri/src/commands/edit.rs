@@ -543,8 +543,9 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
                     .find(|el| el.base().id == id)
                     .is_some_and(|el| crate::engine::groups::is_placeholder(page, el));
                 let members = if placeholder {
-                    // 折叠组的占位代表：点一下选中整组，不进入组内。
-                    expand_groups(page, std::slice::from_ref(&id))
+                    // 折叠组的占位代表：点一下选中整组，不进入组内。藏在层里的成员也选上，
+                    // 整组一起动（与折叠后 / 框选的结果一致）
+                    crate::engine::groups::expand_collapsed(page, std::slice::from_ref(&id))
                 } else if editor.graph.borrow().independent(page) || req.nested.unwrap_or(false) {
                     vec![id.clone()]
                 } else {
@@ -648,12 +649,13 @@ fn lasso_selection(page: &Page, points: &[Point], nested: bool) -> Vec<String> {
         })
         .map(|item| item.base().id.clone())
         .collect::<Vec<_>>();
-    let expanded = crate::engine::groups::expand_collapsed(page, &hits);
-    if nested {
-        expanded
+    // 先按整组扩开，再把命中的占位代表展开成折叠组的全部成员（藏在层里的也算）
+    let expanded = if nested {
+        hits
     } else {
-        super::expand_bulk_selection(page, &expanded)
-    }
+        super::expand_bulk_selection(page, &hits)
+    };
+    crate::engine::groups::expand_collapsed(page, &expanded)
 }
 
 fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) -> Vec<String> {
@@ -687,12 +689,13 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) ->
         })
         .map(|element| element.base().id.clone())
         .collect();
-    let expanded = crate::engine::groups::expand_collapsed(page, &hit);
-    if nested {
-        expanded
+    // 先按整组扩开，再把命中的占位代表展开成折叠组的全部成员（藏在层里的也算）
+    let expanded = if nested {
+        hit
     } else {
-        super::expand_bulk_selection(page, &expanded)
-    }
+        super::expand_bulk_selection(page, &hit)
+    };
+    crate::engine::groups::expand_collapsed(page, &expanded)
 }
 
 pub fn handle_element_delete(state: &mut EngineState, req: DeleteRequest) -> AppResult<SceneDto> {
@@ -1494,6 +1497,7 @@ fn complete_gesture(
             Modifiers::of(&req),
         );
         plan = editor.render_plan.take();
+        let zoom = req.zoom;
         let gesture = editor.gesture.take();
         editor.guides.clear();
         editor.snap_glue.clear();
@@ -1507,7 +1511,7 @@ fn complete_gesture(
                 ..
             }) => {
                 // 手绘识别落成了图形 / 直线：整份场景重算，别拿连接线形状的旧渲染计划
-                if settle_new_connector(editor, id, smooth, recognize) {
+                if settle_new_connector(editor, id, smooth, recognize, zoom) {
                     plan = None;
                 }
                 finish_gesture(editor)
@@ -1569,8 +1573,15 @@ fn complete_gesture(
 /// 新拉的连接线收尾：两头几乎重合、又没画出采样点的丢掉（误操作）；自由曲线去掉紧挨终点的
 /// 尾部采样点（终点吸附到了胶点上时指针多半差着几pt，留着会折出一个小钩），按设置做一遍
 /// 笔迹平滑；开了「手绘识别」再试识别——命中就换成对应的图形（或直线 / 箭头），没命中照旧
-/// 留曲线。返回是不是换成了别的东西（调用方要丢掉缓存的渲染计划）。
-fn settle_new_connector(editor: &mut Editor, id: &str, smooth: bool, recognize: bool) -> bool {
+/// 留曲线。返回是不是换成了别的东西（调用方要丢掉缓存的渲染计划）。`zoom` 只给识别出来的
+/// 直线钉连接点用（吸附容差是屏幕像素）。
+fn settle_new_connector(
+    editor: &mut Editor,
+    id: &str,
+    smooth: bool,
+    recognize: bool,
+    zoom: f64,
+) -> bool {
     drop_degenerate_connector(editor, id);
     let (start, end) = {
         let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
@@ -1597,13 +1608,13 @@ fn settle_new_connector(editor: &mut Editor, id: &str, smooth: bool, recognize: 
     if !recognize {
         return false;
     }
-    recognize_stroke(editor, id, start, end)
+    recognize_stroke(editor, id, start, end, zoom)
 }
 
 /// 手绘识别：把刚画完的自由曲线（起点 → 采样点 → 终点）交给 [`sketch_recognize::recognize`]，
 /// 认出直线 / 箭头就把它拉直成对应线型，认出矩形 / 椭圆 / 菱形 / 三角形就换成对应图形
 /// （线型带过去、不填充）；认不出来保持曲线不动。返回是不是改成了别的东西。
-fn recognize_stroke(editor: &mut Editor, id: &str, start: Point, end: Point) -> bool {
+fn recognize_stroke(editor: &mut Editor, id: &str, start: Point, end: Point, zoom: f64) -> bool {
     use crate::engine::sketch_recognize::SketchKind;
     let index = editor.doc.active_page;
     let Some(page) = editor.doc.pages.get(index) else {
@@ -1621,6 +1632,17 @@ fn recognize_stroke(editor: &mut Editor, id: &str, start: Point, end: Point) -> 
     let Some(found) = crate::engine::sketch_recognize::recognize(&points) else {
         return false;
     };
+    let Some(page) = editor.doc.pages.get(index) else {
+        return false;
+    };
+    // 认成直线 / 箭头：两头落在图形上就钉到它的连接点上——用户从 A 画到 B，期望线是连着的；
+    // 落在空白处的照旧是自由端点。「阻止连接」的图形照旧不接（`connection_target` 自己判）
+    let pinned = matches!(found.kind, SketchKind::Line | SketchKind::Arrow).then(|| {
+        (
+            connection_target(page, id, found.from, zoom).0,
+            connection_target(page, id, found.to, zoom).0,
+        )
+    });
     let Some(page) = editor.doc.pages.get_mut(index) else {
         return false;
     };
@@ -1636,8 +1658,12 @@ fn recognize_stroke(editor: &mut Editor, id: &str, start: Point, end: Point) -> 
             connector.connector = ConnectorKind::Straight;
             connector.samples.clear();
             connector.waypoints.clear();
-            connector.start = Endpoint::Free { point: found.from };
-            connector.end = Endpoint::Free { point: found.to };
+            let (pinned_start, pinned_end) = pinned.unwrap_or((
+                Endpoint::Free { point: found.from },
+                Endpoint::Free { point: found.to },
+            ));
+            connector.start = pinned_start;
+            connector.end = pinned_end;
             connector.style.begin_arrow = Arrowhead::None;
             connector.style.end_arrow = if found.kind == SketchKind::Arrow {
                 match connector.style.end_arrow {
@@ -1789,7 +1815,8 @@ pub(crate) fn abandon_gesture(editor: &mut Editor) {
         ..
     } = gesture
     {
-        settle_new_connector(editor, id, smooth, recognize);
+        // 放弃时没有缩放可参考：识别出来的直线按 100% 的吸附容差钉连接点
+        settle_new_connector(editor, id, smooth, recognize, 1.0);
     }
     // 拖裁剪手柄时来了别的命令：整个裁剪会话就此落定（不再等 Enter）
     editor.crop_session = None;
@@ -1929,7 +1956,8 @@ fn selected_bases(page: &Page, editor: &Editor) -> Vec<ElementBase> {
 }
 
 /// 选中的、可动的元素（手势与排列操作的参与者），按页面顺序：自己没锁定、也不在锁定的层里；
-/// 藏着的层里的元素不算（选不中，就算选择集里留着它的 id 也不动它）。
+/// 藏着的层里的元素不算（选不中，就算选择集里留着它的 id 也不动它）。折叠组的成员例外：
+/// 组折叠着时整组一起动，藏在层里的成员也跟着走（选区是按占位框整组选上的）。
 pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
     let graph = editor.graph.borrow();
     if let [id] = editor.selection.as_slice() {
@@ -1947,7 +1975,8 @@ pub(crate) fn movable_selected(page: &Page, editor: &Editor) -> Vec<Element> {
         .filter(|element| {
             selected.contains(&element.base().id)
                 && !layers::is_locked(page, element)
-                && !layers::is_hidden(page, element)
+                && (!layers::is_hidden(page, element)
+                    || crate::engine::groups::collapsed_member(page, element))
         })
         .cloned()
         .collect()
@@ -7893,6 +7922,72 @@ mod tests {
             samples_of(&state, &id),
             vec![(130.0, 100.0), (130.0, 130.0)]
         );
+    }
+
+    /// 开着「手绘识别」画一笔自由曲线（`recognize` 随起手请求带上）。
+    fn freehand_stroke_recognizing(state: &mut EngineState, path: &[(f64, f64)]) -> String {
+        let (x, y) = path[0];
+        handle_gesture_begin(
+            state,
+            GestureBeginRequest {
+                kind: connect_freehand(x, y),
+                x,
+                y,
+                zoom: 1.0,
+                copy: None,
+                recognize: Some(true),
+                spring: None,
+            },
+        )
+        .expect("起手");
+        for (x, y) in &path[1..path.len() - 1] {
+            handle_gesture_update(state, at(*x, *y)).expect("手势帧");
+        }
+        let (x, y) = path[path.len() - 1];
+        handle_gesture_end(state, at(x, y)).expect("收尾");
+        page(state).elements.last().expect("新线").base().id.clone()
+    }
+
+    #[test]
+    fn a_recognized_line_connects_the_shapes_it_was_drawn_between() {
+        let mut state = EngineState::in_memory();
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        let a = put_rect(&mut state, 100.0, 100.0, 80.0, 60.0);
+        let b = put_rect(&mut state, 400.0, 100.0, 80.0, 60.0);
+        // 从 A 画一条直线到 B：识别成直线后两头钉在两个矩形上（从 A 画到 B，期望线是连着的）
+        let line = freehand_stroke_recognizing(
+            &mut state,
+            &[
+                (150.0, 130.0),
+                (250.0, 131.0),
+                (350.0, 130.0),
+                (430.0, 130.0),
+            ],
+        );
+        let connector = connector_element_of(&state, &line);
+        assert_eq!(connector.connector, ConnectorKind::Straight);
+        let Endpoint::Port { element_id, .. } = &connector.start else {
+            panic!("起点钉在图形上")
+        };
+        assert_eq!(element_id, &a);
+        let Endpoint::Port { element_id, .. } = &connector.end else {
+            panic!("终点钉在图形上")
+        };
+        assert_eq!(element_id, &b);
+        // 画在空白处的直线两头仍是自由端点
+        let free = freehand_stroke_recognizing(
+            &mut state,
+            &[
+                (300.0, 400.0),
+                (340.0, 401.0),
+                (380.0, 400.0),
+                (420.0, 400.0),
+            ],
+        );
+        let connector = connector_element_of(&state, &free);
+        assert_eq!(connector.connector, ConnectorKind::Straight);
+        assert!(matches!(connector.start, Endpoint::Free { .. }));
+        assert!(matches!(connector.end, Endpoint::Free { .. }));
     }
 
     #[test]

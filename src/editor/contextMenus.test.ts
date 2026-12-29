@@ -776,6 +776,7 @@ const canvasMenu = (
     autoExpand: boolean;
     canPaste: boolean;
     hasContent: boolean;
+    readOnly?: boolean;
   }> = {},
 ) => {
   const actions = canvasActions();
@@ -785,6 +786,7 @@ const canvasMenu = (
     autoExpand: options.autoExpand ?? false,
     canPaste: options.canPaste ?? false,
     hasContent: options.hasContent ?? true,
+    readOnly: options.readOnly,
     at,
     mod: "⌘",
     t,
@@ -889,6 +891,31 @@ describe("buildCanvasMenu", () => {
     expect(actions.openPasteSpecial).toHaveBeenCalledOnce();
     expect(actions.pasteAt).not.toHaveBeenCalled();
   });
+
+  it("只读查看：自动扩展 / 适应到绘图 / 分散重叠置灰，选择 / 显示开关 / 居中照常", () => {
+    const { entries, actions } = canvasMenu({ readOnly: true, hasContent: true, canPaste: true });
+    // 只读比可写多出来的置灰项恰好是改页面的三项
+    const writable = disabledIds(canvasMenu({ hasContent: true, canPaste: true }).entries);
+    expect(disabledIds(entries).filter((id) => !writable.includes(id))).toEqual([
+      "toggle-auto-expand",
+      "fit-to-drawing",
+      "spread",
+    ]);
+    // 页面没内容时同样只多出「自动扩展」（另两项本来就置灰）
+    const empty = disabledIds(canvasMenu({ readOnly: true, hasContent: false }).entries);
+    const emptyWritable = disabledIds(canvasMenu({ hasContent: false }).entries);
+    expect(empty.filter((id) => !emptyWritable.includes(id))).toEqual(["toggle-auto-expand"]);
+    // 照常可用的：选择工具、全选、按类型选择、显示开关、居中（有的项没设 disabled，按「没置灰」算）
+    for (const id of ["select-tool", "select-all", "select-by-kind", "toggle-grid", "toggle-ruler", "toggle-snap", "recenter"]) {
+      expect(byId(entries, id).disabled, id).not.toBe(true);
+    }
+    pick(entries, "select-tool");
+    expect(actions.setTool).toHaveBeenCalledWith("select");
+    pick(entries, "toggle-snap");
+    expect(actions.setView).toHaveBeenLastCalledWith({ snap: !DEFAULT_VIEW.snap });
+    // 不给 readOnly（旧调用方）时照常可用
+    expect(byId(canvasMenu().entries, "toggle-auto-expand").disabled).toBe(false);
+  });
 });
 
 describe("buildPageMenu", () => {
@@ -981,6 +1008,68 @@ describe("buildPageMenu", () => {
     expect(renameSection).toHaveBeenCalledTimes(1);
     pick(grouped, "page-section-leave");
     expect(page).toHaveBeenCalledWith({ kind: "move_to_section", index: 1 });
+  });
+
+  it("只读查看：增删 / 复制 / 重命名 / 分节 / 转移 / 左右移动全置灰，保存与导出照常", () => {
+    const page = vi.fn();
+    const save = vi.fn();
+    const exportCurrent = vi.fn();
+    const actions = {
+      page,
+      rename: vi.fn(),
+      newSection: vi.fn(),
+      moveSection: vi.fn(),
+      renameSection: vi.fn(),
+      transfer: vi.fn(),
+      save,
+      exportCurrent,
+    };
+    const menu = buildPageMenu({
+      index: 1,
+      pageCount: 3,
+      section: { id: "s1", name: "第一节" },
+      hasSections: true,
+      readOnly: true,
+      actions,
+      t,
+    });
+    expect(idsOf(menu)).toEqual([
+      "page-add",
+      "page-delete",
+      "page-duplicate",
+      "page-rename",
+      "page-section-new",
+      "page-section-move",
+      "page-section-rename",
+      "page-section-leave",
+      "page-save",
+      "page-export",
+      "page-transfer",
+      "page-move-left",
+      "page-move-right",
+    ]);
+    expect(disabledIds(menu)).toEqual([
+      "page-add",
+      "page-delete",
+      "page-duplicate",
+      "page-rename",
+      "page-section-new",
+      "page-section-move",
+      "page-section-rename",
+      "page-section-leave",
+      "page-transfer",
+      "page-move-left",
+      "page-move-right",
+    ]);
+    // 保存与导出照常可点
+    pick(menu, "page-save");
+    expect(save).toHaveBeenCalledTimes(1);
+    pick(menu, "page-export");
+    expect(exportCurrent).toHaveBeenCalledTimes(1);
+    expect(page).not.toHaveBeenCalled();
+    // 同一份菜单不给 readOnly（旧调用方）时只有到头那一侧禁用
+    const writable = buildPageMenu({ index: 0, pageCount: 3, actions, t });
+    expect(disabledIds(writable)).toEqual(["page-move-left"]);
   });
 });
 
@@ -1111,5 +1200,78 @@ describe("buildElementMenu · 裁剪图片", () => {
     expect(idsOf(many)).not.toContain("crop-image");
     // 编辑器没给这个动作也不出
     expect(idsOf(elementMenu([image], { ids: ["img"] }))).not.toContain("crop-image");
+  });
+
+  it("只读查看：未锁定的图片也出项但置灰（只看锁定会漏掉这一项）", () => {
+    const cropImage = vi.fn();
+    const image = item("img", "image", { href: "asset:a1" });
+    const readOnly = {
+      ...sceneWith([image], { ids: ["img"] }),
+      read_only: true,
+    } as SceneDto;
+    const menu = buildElementMenu({
+      scene: readOnly,
+      canPaste: false,
+      at,
+      mod: "⌘",
+      t,
+      actions: elementActions({ cropImage }),
+    });
+    expect(byId(menu, "crop-image")).toMatchObject({ disabled: true });
+  });
+});
+
+describe("buildElementMenu · 只读查看", () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage("zh");
+  });
+
+  /** 把一份可写场景标成只读（渲染项与选择集不变）。 */
+  const readOnlyScene = (scene: SceneDto): SceneDto => ({ ...scene, read_only: true });
+  const menuOf = (scene: SceneDto, actions: Partial<ElementMenuActions> = {}) =>
+    buildElementMenu({ scene, canPaste: false, at, mod: "⌘", t, actions: elementActions(actions) });
+
+  it("多选：改文档的项全置灰——自动成员 / 子项排布 / 排列 / 组合 / 层级 / 移到图层 / 锁定；复制照常", () => {
+    const scene = sceneWith([rect, item("b", "text")], { ids: ["a", "b"], auto_members: true });
+    scene.page.layers = [
+      { id: null, name: "", visible: true, locked: false, active: true, view_hidden: false },
+      { id: "l", name: "标注", visible: true, locked: false, active: false, view_hidden: false },
+    ];
+    // 可写时这些项都可用（否则下面的置灰说明不了是只读造成的）
+    const writable = disabledIds(menuOf(scene, { moveToLayer: vi.fn() }));
+    for (const id of ["auto-members", "child-layout", "spread", "align", "flip", "rotate", "group", "reorder-to_front", "send-to-layer", "lock"]) {
+      expect(writable, id).not.toContain(id);
+    }
+    const disabled = disabledIds(menuOf(readOnlyScene(scene), { moveToLayer: vi.fn() }));
+    for (const id of ["auto-members", "child-layout", "spread", "align", "flip", "rotate", "group", "reorder-to_front", "send-to-layer", "lock"]) {
+      expect(disabled, id).toContain(id);
+    }
+    // 剪切与删除不可用，复制照常
+    expect(disabled).toContain("cut");
+    expect(disabled).toContain("delete");
+    expect(disabled).not.toContain("copy");
+    // 出项仍按真实的锁定状态：没锁定时出「锁定」（置灰），不出「解除锁定」
+    expect(idsOf(menuOf(readOnlyScene(scene)))).toContain("lock");
+    expect(idsOf(menuOf(readOnlyScene(scene)))).not.toContain("unlock");
+    // 「移到图层」子菜单里每一层都不可选
+    const send = byId(menuOf(readOnlyScene(scene), { moveToLayer: vi.fn() }), "send-to-layer");
+    if (send.kind !== "submenu") throw new Error("send-to-layer 是子菜单");
+    expect(disabledIds(send.items)).toEqual(["layer-id-l", "layer-default"]);
+  });
+
+  it("单选图形：编辑文字 / 换形状置灰，打开面板与导出照常；全锁定时出置灰的「解除锁定」", () => {
+    const single = menuOf(readOnlyScene(sceneWith([rect], { ids: ["a"] })), { openExport: vi.fn() });
+    for (const id of ["edit-text", "replace-shape", "lock", "cut", "delete"]) {
+      expect(disabledIds(single), id).toContain(id);
+    }
+    for (const id of ["copy", "shape-data", "export-selection", "format"]) {
+      expect(disabledIds(single), id).not.toContain(id);
+    }
+    expect(idsOf(single)).not.toContain("unlock");
+    // 只读且全锁定：回显仍是「解除锁定」，但置灰
+    const locked = menuOf(readOnlyScene(sceneWith([rect], { ids: ["a"], all_locked: true })));
+    expect(idsOf(locked)).toContain("unlock");
+    expect(idsOf(locked)).not.toContain("lock");
+    expect(byId(locked, "unlock").disabled).toBe(true);
   });
 });

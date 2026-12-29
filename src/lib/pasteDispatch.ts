@@ -29,8 +29,24 @@ const MERMAID_HEADERS =
 const OUTLINE_LINE_MAX = 80;
 /** 大纲最多认这么多行。 */
 const OUTLINE_LINES_MAX = 400;
+/** 缩进大纲认的缩进单位（空格数）：每行都带项目符号 / 序号时放宽成任意单位。 */
+const OUTLINE_INDENT_UNITS = [2, 4];
+/** 行首的项目符号或序号，后面要跟空白（引擎 `outline_text` 也这么认）。 */
+const OUTLINE_BULLET = /^(?:[-*+•]|\d+[.)]|[a-zA-Z][.)])\s+/;
+/** Markdown 标题：1–6 个井号，后面跟空白或到行尾。 */
+const OUTLINE_HEADING = /^(#{1,6})(?=\s|$)/;
+/**
+ * 代码味：分号、花括号、等号、尖括号之外，还有函数调用、行尾的 ASCII 冒号（YAML / def / 字典）、
+ * 反引号、网址、块注释、`::`、箭头。
+ */
+const CODE_SMELL = /[;{}=<>`]|\w\(|:\/\/|\/\*|::|->|=>|:$/;
 /** 制表符表格的上限（与插入表格的行列上限一致）。 */
 const TABLE_LIMITS = { rows: 20, cols: 20 };
+/**
+ * 每个单元格最多收这么多字（按码点，与引擎 `commands/table.rs` 的 `MAX_CELL_TEXT` 一致）：
+ * 超了引擎整张拒收，这里先判出来，省一次失败往返。
+ */
+const TABLE_CELL_TEXT_MAX = 2000;
 
 /**
  * 粘贴内容按哪条路走。`plain` 为真（「选择性粘贴」里选了纯文本）跳过所有识别，只按文字粘。
@@ -68,10 +84,57 @@ export function mermaidSource(text: string): string | null {
   return MERMAID_HEADERS.test(first) ? bare : null;
 }
 
+/** 一行的大纲主题：去掉行首的项目符号 / 序号 / 井号。 */
+const topicOf = (line: string) => line.replace(/^(?:[-*+•]|\d+[.)]|[a-zA-Z][.)]|#+)\s+/, "");
+
+/** Markdown 标题的层级（井号个数）；不是标题返回 `null`。 */
+const headingLevel = (line: string) => OUTLINE_HEADING.exec(line)?.[1].length ?? null;
+
+/** 标题模式：第一行是 `#` 标题。引擎把不是标题的行当正文直接丢掉，所以只有全是标题才当大纲。 */
+function isHeadingOutline(lines: string[]): boolean {
+  // 与引擎一致：标题行带缩进也算（按去掉首尾空白之后的算）
+  const levels = lines.map((line) => headingLevel(line.trim()));
+  const first = levels[0];
+  return (
+    first !== null &&
+    levels.every((level) => level !== null) &&
+    levels.some((level) => level !== null && level > first)
+  );
+}
+
 /**
- * 像不像大纲：第一行顶格、至少一行往下一级（缩进，或多一个井号的 Markdown 小节）、每行都不长、
- * 没有代码味（分号、花括号、等号、尖括号），行里不夹制表符（那是表格）。
- * 项目符号、序号与 Markdown 标题去掉之后才是主题——引擎也这么认。
+ * 缩进模式：第一行顶格，缩进是同一个单位（2 或 4 个空格）的整数倍、一级一级往下
+ * （第一处缩进正好一级，每行至多比上一行深一级）。每行都带项目符号 / 序号时单位放宽
+ * （Markdown 有序列表的子项缩进 3 个空格）。
+ */
+function isIndentOutline(lines: string[]): boolean {
+  const widths = lines.map((line) => line.length - line.trimStart().length);
+  if (widths[0] !== 0) return false;
+  const bulleted = lines.every((line) => OUTLINE_BULLET.test(line.trim()));
+  let unit = 0;
+  let depth = 0;
+  for (const width of widths) {
+    if (width === 0) {
+      depth = 0;
+      continue;
+    }
+    if (unit === 0) {
+      if (!bulleted && !OUTLINE_INDENT_UNITS.includes(width)) return false;
+      unit = width;
+    }
+    if (width % unit !== 0) return false;
+    const next = width / unit;
+    if (next > depth + 1) return false;
+    depth = next;
+  }
+  return unit !== 0;
+}
+
+/**
+ * 像不像大纲：第一行顶格（或是 Markdown 标题）、至少一行往下一级、每行都不长、没有代码味，
+ * 行里不夹制表符（那是表格）。项目符号、序号与 Markdown 标题去掉之后才是主题——引擎也这么认。
+ * 判定只是「像不像」，宁可不认：Python、YAML、diff 这类靠缩进表结构的代码会被画成思维导图，
+ * 标题里夹着正文段落的 Markdown 则会被引擎丢掉正文。
  */
 export function isOutlineText(text: string): boolean {
   const lines = text
@@ -79,16 +142,15 @@ export function isOutlineText(text: string): boolean {
     .split("\n")
     .filter((line) => line.trim());
   if (lines.length < 2 || lines.length > OUTLINE_LINES_MAX) return false;
-  const deeper = (line: string) => /^\s/.test(line) || /^#{2,6}\s/.test(line);
-  if (deeper(lines[0]) || !lines.some(deeper)) return false;
-  return lines.every((line) => {
-    if (line.includes("\t")) return false;
-    const topic = line.trim().replace(/^(?:[-*+•]|\d+[.)]|[a-zA-Z][.)]|#+)\s+/, "");
-    return topic.length > 0 && topic.length <= OUTLINE_LINE_MAX && !/[;{}=<>]/.test(topic);
-  });
+  if (lines.some((line) => line.includes("\t"))) return false;
+  const topics = lines.map((line) => topicOf(line.trim()));
+  if (topics.some((topic) => !topic || topic.length > OUTLINE_LINE_MAX || CODE_SMELL.test(topic))) {
+    return false;
+  }
+  return headingLevel(lines[0]) !== null ? isHeadingOutline(lines) : isIndentOutline(lines);
 }
 
-/** 制表符表格：每一行都有制表符、两行两列以上、在上限以内；否则 `null`。 */
+/** 制表符表格：每一行都有制表符、两行两列以上、在上限以内、没有超长单元格；否则 `null`。 */
 export function tableRows(text: string): string[][] | null {
   const lines = text
     .replace(/\r\n?/g, "\n")
@@ -96,5 +158,9 @@ export function tableRows(text: string): string[][] | null {
     .filter((line) => line.trim());
   if (lines.length < 2 || !lines.every((line) => line.includes("\t"))) return null;
   const rows = readTableText(text, "\t", TABLE_LIMITS);
-  return rows && rows.length >= 2 && rows[0].length >= 2 ? rows : null;
+  if (!rows || rows.length < 2 || rows[0].length < 2) return null;
+  const tooLong = rows.some((row) =>
+    row.some((cell) => Array.from(cell).length > TABLE_CELL_TEXT_MAX),
+  );
+  return tooLong ? null : rows;
 }

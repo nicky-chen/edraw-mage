@@ -1485,7 +1485,8 @@
       "layoutTile": "平鋪",
       "layoutCenter": "置中",
       "hint": "改動即時生效；取消或按 Esc 恢復原樣。"
-    }
+    },
+    "groupPlaceholder": "群組（{{count}} 個元素）"
   },
   "shadow": {
     "none": "無陰影",
@@ -1934,6 +1935,9 @@
       "add": "新增分節",
       "rename": "重新命名分節",
       "assign": "調整分節歸屬"
+    },
+    "table": {
+      "clear": "清空儲存格"
     }
   },
   "image": {
@@ -2391,7 +2395,8 @@
     "compareTitle": "版本對比",
     "versionOld": "上一版",
     "versionNew": "這一版",
-    "comparePending": "正在解析預覽…"
+    "comparePending": "正在解析預覽…",
+    "stencilMissing": "有 {{count}} 個節點引用的符號包沒有裝載（{{list}}），先按內建形狀畫"
   },
   "replaceColors": {
     "layout": "一鍵調整版面配置",
@@ -3966,7 +3971,8 @@
     "properties": "屬性"
   },
   "undoHint": {
-    "message": "已{{action}} {{count}} 個元素"
+    "message": "已{{action}} {{count}} 個元素",
+    "clearMessage": "已清空 {{count}} 個儲存格"
   },
   "csvDiagram": {
     "title": "CSV 轉成圖",

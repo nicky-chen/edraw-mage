@@ -1,4 +1,4 @@
-// 第 5 批「页面与视图」：页面导航的后退 / 前进（状态栏按钮、⌘⌥← / ⌘⌥→、点页面链接也压栈）、
+// 第 5 批「页面与视图」：页面导航的后退 / 前进（状态栏按钮、⌘⌥[ / ⌘⌥]、点页面链接也压栈）、
 // 只读查看模式（横幅、按钮置灰、能选不能拖、框选与切页照常、换文档恢复可写）、Tab 轮换形状。
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -99,10 +99,10 @@ try {
     await backButton.click();
     await waitActive(0);
     assert(await forwardButton.isEnabled(), "退过之后「前进」可用");
-    // 键盘 ⌘⌥→ / ⌘⌥←
-    await p.keyboard.press(`${mod}+Alt+ArrowRight`);
+    // 键盘 ⌘⌥] / ⌘⌥[（⌥ 加方括号在 macOS 上 key 会变成 ⌥ 变出来的字符，按物理键位认）
+    await p.keyboard.press(`${mod}+Alt+]`);
     await waitActive(1);
-    await p.keyboard.press(`${mod}+Alt+ArrowLeft`);
+    await p.keyboard.press(`${mod}+Alt+[`);
     await waitActive(0);
 
     // ---- 只读查看模式 ----
