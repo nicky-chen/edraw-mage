@@ -222,6 +222,7 @@ fn gesture(state: &mut EngineState, kind: GestureKind, from: Point, to: Point) -
             zoom: 1.0,
             copy: None,
             recognize: None,
+            spring: None,
         },
     )
     .expect("开手势");
@@ -1631,6 +1632,7 @@ fn check_new_connections(lock: bool) {
             zoom: 1.0,
             copy: None,
             recognize: None,
+            spring: None,
         },
     )
     .expect("拉线");

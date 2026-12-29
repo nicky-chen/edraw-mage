@@ -16,6 +16,7 @@ import type { FloorPlan } from "./FloorPlan";
 import type { FlowSection } from "./FlowSection";
 import type { LineCap } from "./LineCap";
 import type { LinearGradient } from "./LinearGradient";
+import type { LinkAction } from "./LinkAction";
 import type { LinkClick } from "./LinkClick";
 import type { LinkEntry } from "./LinkEntry";
 import type { MapPart } from "./MapPart";
@@ -175,6 +176,10 @@ pattern?: PatternPaint,
  * 元素超链接的地址（画布给带链接的元素画右下角角标；Cmd / Ctrl + 点击时打开）。没有为 `None`。
  */
 link?: string, 
+/**
+ * 链接动作（显示 / 隐藏图层、折叠 / 展开组）：点链接时由编辑器执行；没有为 `None`。
+ */
+link_actions?: Array<LinkAction>, 
 /**
  * 元素注释的全文（画布给带注释的元素画左上角角标，悬浮显示它）。没有为 `None`。
  */

@@ -15,6 +15,7 @@ use ts_rs::TS;
 
 use super::fill_tiles::{self, PatternPaint};
 use super::geom::{element_center, Bounds, Point};
+use super::groups;
 use super::layers;
 use super::line_jump;
 use super::model::{
@@ -372,6 +373,10 @@ pub struct RenderItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link: Option<String>,
+    /// 链接动作（显示 / 隐藏图层、折叠 / 展开组）：点链接时由编辑器执行；没有为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link_actions: Option<Vec<super::model::LinkAction>>,
     /// 元素注释的全文（画布给带注释的元素画左上角角标，悬浮显示它）。没有为 `None`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -577,7 +582,7 @@ pub(crate) fn render_preview(
         env,
         page.elements
             .iter()
-            .filter(|e| !layers::is_hidden(page, e))
+            .filter(|e| groups::visible(page, e))
             .inspect(|e| tasks |= matches!(e,Element::Shape(s) if s.task.is_some())),
     );
     if tasks {
@@ -597,7 +602,7 @@ pub(crate) struct SceneBase {
 impl SceneBase {
     // 只有图元数和顺序不变的手势可以复用。隐藏层不占可见下标。
     pub fn advance(&mut self, page: &Page, replacements: &[RenderItem], content: Option<Bounds>) {
-        let visible = page.elements.iter().filter(|e| !layers::is_hidden(page, e));
+        let visible = page.elements.iter().filter(|e| groups::visible(page, e));
         let mut changed = replacements.iter().peekable();
         for (element, slot) in visible.zip(&mut self.bounds) {
             let Some(item) = changed.peek() else {
@@ -705,7 +710,7 @@ impl GestureRenderPlan {
             .elements
             .iter()
             .enumerate()
-            .filter(|(_, e)| !layers::is_hidden(page, e));
+            .filter(|(_, e)| groups::visible(page, e));
         for ((index, element), extent) in visible.zip(bounds) {
             let direct = moving.contains(element.base().id.as_str());
             let follows = follows_selection(element, moving);
@@ -796,14 +801,7 @@ impl GestureRenderPlan {
             return (Vec::new(), self.fixed);
         }
         if let Some(i) = self.indexed_move {
-            let item = render_element(
-                page,
-                &page.elements[i],
-                measurer,
-                &line_jump::PageJumps::of(page),
-                None,
-                env,
-            );
+            let item = render_index(page, i, measurer, &line_jump::PageJumps::of(page), env);
             let bounds = item.within_content(self.fixed);
             return (vec![item], Some(bounds));
         }
@@ -936,16 +934,76 @@ fn render_elements<'a>(
     let labels = super::topic_numbers::labels(page);
     elements
         .map(|element| {
-            render_element(
-                page,
-                element,
-                measurer,
-                &jumps,
-                labels.get(element.base().id.as_str()).map(String::as_str),
-                env,
-            )
+            if groups::is_placeholder(page, element) {
+                render_placeholder(page, element, measurer, &jumps, env)
+            } else {
+                render_element(
+                    page,
+                    element,
+                    measurer,
+                    &jumps,
+                    labels.get(element.base().id.as_str()).map(String::as_str),
+                    env,
+                )
+            }
         })
         .collect()
+}
+
+/// 渲染页面上第 `i` 个元素；折叠组的占位代表画出占位框。
+pub(crate) fn render_index(
+    page: &Page,
+    i: usize,
+    measurer: &dyn TextMeasurer,
+    jumps: &line_jump::PageJumps,
+    env: &TextEnv,
+) -> RenderItem {
+    let element = &page.elements[i];
+    if groups::is_placeholder(page, element) {
+        render_placeholder(page, element, measurer, jumps, env)
+    } else {
+        render_element(page, element, measurer, jumps, None, env)
+    }
+}
+
+/// 折叠组的占位框：按成员当下的外接框画一个虚线圆角框，中间写「组（N 个元素）」。
+/// 渲染项的 id 用占位代表的元素 id（拾取到它即整组）；不参与跳线与避障。
+fn render_placeholder(
+    page: &Page,
+    element: &Element,
+    measurer: &dyn TextMeasurer,
+    jumps: &line_jump::PageJumps,
+    env: &TextEnv,
+) -> RenderItem {
+    let base = element.base();
+    let group = base.group_id.as_deref().unwrap_or_default();
+    let bounds = groups::placeholder_bounds(page, group).unwrap_or_else(|| {
+        let b = super::geom::element_bounds(base);
+        Bounds::from_rect(b.min_x, b.min_y, b.width().max(24.0), b.height().max(24.0))
+    });
+    let mut shape = super::model::ShapeElement::new(
+        bounds.min_x,
+        bounds.min_y,
+        bounds.width().max(24.0),
+        bounds.height().max(24.0),
+        ShapeKind::RoundedRectangle,
+    );
+    shape.base.id = base.id.clone();
+    shape.base.group_id = Some(group.to_string());
+    shape.base.layer_id = base.layer_id.clone();
+    shape.base.locked = base.locked;
+    shape.style.fill = Fill::none();
+    shape.style.stroke.color = "#6b7280".to_string();
+    shape.style.stroke.width = 1.2;
+    shape.style.stroke.dash = DashStyle::Dash;
+    let count = groups::members(page, group).len();
+    let label = format!("组（{count} 个元素）");
+    let style = TextStyle {
+        color: "#374151".to_string(),
+        ..Default::default()
+    };
+    shape.text = Some(TextProps::new(label, style));
+    render_element(page, &Element::Shape(shape), measurer, jumps, None, env)
 }
 
 /// 渲染单个元素（页面上别的元素照常参与：端点解析、避障、跨线记号都要看全页）。
@@ -1256,7 +1314,12 @@ fn base_item(base: &ElementBase, kind: RenderItemKind) -> RenderItem {
         protection: base.protection,
         perspective: None,
         pattern: None,
-        link: base.link.as_ref().map(|link| link.url.clone()),
+        link: base
+            .link
+            .as_ref()
+            .map(|link| link.url.clone())
+            .filter(|url| !url.is_empty()),
+        link_actions: base.link.as_ref().and_then(|link| link.actions.clone()),
         note: base.note.clone(),
         note_content: base.note_content.clone(),
         tooltip: base.tooltip.clone(),
@@ -6405,6 +6468,7 @@ mod tests {
                 link_click: None,
                 links: None,
                 url: "https://example.com/docs".to_string(),
+                actions: None,
             });
             shape.base.note = Some("评审前先看这一段".to_string());
         }

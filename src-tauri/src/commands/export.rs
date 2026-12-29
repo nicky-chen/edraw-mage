@@ -36,13 +36,14 @@ fn export_document(state: &EngineState) -> AppResult<std::borrow::Cow<'_, Docume
     if doc
         .pages
         .iter()
-        .all(|page| page.view_hidden_layers.is_empty())
+        .all(|page| page.view_hidden_layers.is_empty() && page.view_drill.is_none())
     {
         return Ok(std::borrow::Cow::Borrowed(doc));
     }
     let mut clean = doc.clone();
     for page in &mut clean.pages {
         page.view_hidden_layers.clear();
+        page.view_drill = None;
     }
     Ok(std::borrow::Cow::Owned(clean))
 }

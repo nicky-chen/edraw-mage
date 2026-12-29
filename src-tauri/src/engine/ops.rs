@@ -1037,16 +1037,26 @@ pub const CONTENT_MARGIN: f64 = 20.0;
 /// 隐藏的层里的东西不算（它们不参与页面自动扩展与「适应到绘图」）。
 pub fn content_bounds(page: &Page) -> Option<Bounds> {
     let routes = super::render::RouteIndex::build(page);
-    page.elements
+    let mut bounds: Option<Bounds> = None;
+    for element in page
+        .elements
         .iter()
-        .filter(|element| !layers::is_hidden(page, element))
-        .fold(None, |bounds, element| {
-            let next = element_bounds(&super::render::indexed_base(page, element, routes.as_ref()));
-            Some(match bounds {
-                Some(current) => current.union(next),
-                None => next,
-            })
-        })
+        .filter(|e| super::groups::visible(page, e))
+    {
+        if super::groups::hidden_by_collapse(page, element) {
+            continue;
+        }
+        let next = if let Some(box_) = super::groups::placeholder_box(page, element) {
+            box_
+        } else {
+            element_bounds(&super::render::indexed_base(page, element, routes.as_ref()))
+        };
+        bounds = Some(match bounds {
+            Some(current) => current.union(next),
+            None => next,
+        });
+    }
+    bounds
 }
 
 /// 页面适应到绘图：页面缩放到刚好装下全部内容（四周留 [`CONTENT_MARGIN`]），内容平移到
@@ -1186,16 +1196,80 @@ pub(super) fn cloned_ids(before: &[Element], after: &[Element]) -> HashMap<Strin
 /// 钉在页内元素上的连接线仍钉在副本上，成组的元素整组换成新的组 id（见 [`clone_elements`]）。
 /// 副本插到下标 `index`。
 pub fn duplicate_page(doc: &Document, page: &Page, name: &str, index: usize) -> ChangeSet {
+    let (elements, groups) = clone_page_elements_mapped(page);
     let mut copy = Page {
         id: new_id(),
         name: name.to_string(),
-        elements: clone_page_elements(page),
+        elements,
         ..page.clone()
     };
+    let page_shapes = cloned_ids(&page.elements, &copy.elements);
     let pages = HashMap::from([(page.id.clone(), copy.id.clone())]);
-    let shapes = HashMap::from([(page.id.clone(), cloned_ids(&page.elements, &copy.elements))]);
+    let shapes = HashMap::from([(page.id.clone(), page_shapes.clone())]);
     remap_links(&mut copy, &pages, &shapes);
+    remap_page_ids(&mut copy, Some(&page_shapes), Some(&groups), None);
     insert_page(doc, copy, Some(index))
+}
+
+/// 复制 / 重编号后改引用了其他 id 的页面级数据：折叠组、动画分步、元素链接里的动作。
+/// 目标已经不在映射里的条目直接丢掉（忽略、不报错）。
+pub(super) fn remap_page_ids(
+    page: &mut Page,
+    shapes: Option<&HashMap<String, String>>,
+    groups: Option<&HashMap<String, String>>,
+    layers: Option<&HashMap<String, String>>,
+) {
+    if let Some(groups) = groups {
+        page.collapsed_groups.retain_mut(|entry| {
+            let Some(id) = groups.get(&entry.group_id) else {
+                return false;
+            };
+            entry.group_id = id.clone();
+            true
+        });
+    }
+    if let Some(shapes) = shapes {
+        for step in &mut page.steps {
+            step.ids.retain(|id| shapes.contains_key(id));
+            for id in &mut step.ids {
+                if let Some(new) = shapes.get(id) {
+                    *id = new.clone();
+                }
+            }
+        }
+        page.steps.retain(|step| !step.ids.is_empty());
+    }
+    for element in &mut page.elements {
+        let Some(link) = &mut crate::engine::protection::base_mut(element).link else {
+            continue;
+        };
+        let Some(actions) = &mut link.actions else {
+            continue;
+        };
+        actions.retain_mut(|action| match action {
+            super::model::LinkAction::ShowLayer { layer, .. } => {
+                if let Some(layers) = layers {
+                    let Some(id) = layers.get(layer.as_str()) else {
+                        return false;
+                    };
+                    *layer = id.clone();
+                }
+                true
+            }
+            super::model::LinkAction::CollapseGroup { group, .. } => {
+                if let Some(groups) = groups {
+                    let Some(id) = groups.get(group.as_str()) else {
+                        return false;
+                    };
+                    *group = id.clone();
+                }
+                true
+            }
+        });
+        if actions.is_empty() {
+            link.actions = None;
+        }
+    }
 }
 
 /// 移动页面：把 `page_id` 挪到下标 `to`。写成「从原位置删掉、按新下标插回」两条记录（应用时
@@ -2730,8 +2804,9 @@ pub fn set_group(element: &mut Element, group_id: Option<String>) {
     }
 }
 
-/// 整页副本没有需要回挂的原件，所有系列都必须重新编号。
-pub(super) fn clone_page_elements(page: &Page) -> Vec<Element> {
+/// 整页副本没有需要回挂的原件，所有系列都必须重新编号。返回副本与旧组 id → 新组 id 的映射
+///（折叠组 / 分步 / 动作链接跟着改）。
+pub(super) fn clone_page_elements_mapped(page: &Page) -> (Vec<Element>, HashMap<String, String>) {
     clone_with_bindings(page, &page.elements, 0., 0., true)
 }
 
@@ -2740,7 +2815,7 @@ pub(super) fn clone_page_elements(page: &Page) -> Vec<Element> {
 /// 在 `page` 上解析出来的位置、再随副本偏移——副本不会回头连到原件（或别的页上凑巧同 id
 /// 的元素）上，粘到别处也不会跟着原件跑。`page` 是这些元素当前所在的页。
 pub fn clone_elements(page: &Page, elements: &[Element], dx: f64, dy: f64) -> Vec<Element> {
-    clone_with_bindings(page, elements, dx, dy, false)
+    clone_with_bindings(page, elements, dx, dy, false).0
 }
 
 fn clone_with_bindings(
@@ -2749,7 +2824,7 @@ fn clone_with_bindings(
     dx: f64,
     dy: f64,
     entire_page: bool,
-) -> Vec<Element> {
+) -> (Vec<Element>, HashMap<String, String>) {
     let id_of: HashMap<&str, String> = elements
         .iter()
         .map(|element| (element.base().id.as_str(), new_id()))
@@ -2792,7 +2867,7 @@ fn clone_with_bindings(
         .map(|group| (group, new_id()))
         .collect();
     let offset = Point::new(dx, dy);
-    elements
+    let copied: Vec<Element> = elements
         .iter()
         .map(|element| {
             let mut copy = translate_element(element, dx, dy);
@@ -2893,7 +2968,12 @@ fn clone_with_bindings(
             }
             copy
         })
-        .collect()
+        .collect();
+    let groups = group_of
+        .into_iter()
+        .map(|(old, new)| (old.to_string(), new))
+        .collect();
+    (copied, groups)
 }
 
 /// 选中元素（带几何），按传入顺序。

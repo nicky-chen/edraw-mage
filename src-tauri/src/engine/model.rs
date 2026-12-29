@@ -152,6 +152,22 @@ impl BackgroundImage {
     }
 }
 
+/// 折叠起来的组：成员不渲染、不参与拾取 / 吸附 / 全选 / 内容范围，只画一个占位框。
+/// `bounds` 是折叠时成员的外接框（占位框的初始位置；成员移动后占位框按成员当下位置重算）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/CollapsedGroup.ts")]
+pub struct CollapsedGroup {
+    pub group_id: String,
+    pub bounds: super::geom::Bounds,
+}
+
+/// 动画分步里的一步：放映时一次显示的元素 id 清单（先显示不在任何步里的元素，再逐步显示）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/PageStep.ts")]
+pub struct PageStep {
+    pub ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Page.ts")]
 pub struct Page {
@@ -223,6 +239,16 @@ pub struct Page {
     #[serde(skip)]
     #[ts(skip)]
     pub view_hidden_layers: Vec<Option<String>>,
+    /// 折叠起来的组（见 [`CollapsedGroup`]）：成员不渲染、不拾取，按占位框显示。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collapsed_groups: Vec<CollapsedGroup>,
+    /// 动画分步（见 [`PageStep`]）：放映时先逐步显示本页的元素再翻页。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<PageStep>,
+    /// 仅在本编辑视图里钻取的组：只渲染 / 拾取该组成员与组内连接线（会话级，序列化跳过）。
+    #[serde(skip)]
+    #[ts(skip)]
+    pub view_drill: Option<String>,
 }
 
 impl Page {
@@ -248,6 +274,9 @@ impl Page {
             style_rules: None,
             section_id: None,
             view_hidden_layers: Vec::new(),
+            collapsed_groups: Vec::new(),
+            steps: Vec::new(),
+            view_drill: None,
         }
     }
 }
@@ -454,11 +483,23 @@ pub enum LinkClick {
     Shape,
 }
 
+/// 链接动作：点链接时对页面视图做的改动（由编辑器的 openLink 调现成的图层 / 组命令执行）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export, export_to = "../../src/lib/types/bindings/LinkAction.ts")]
+pub enum LinkAction {
+    /// 显示 / 隐藏一个图层。
+    ShowLayer { layer: String, visible: bool },
+    /// 折叠 / 展开一个组。
+    CollapseGroup { group: String, collapsed: bool },
+}
+
 /// 元素超链接：默认地址与可选清单，打开方式由界面决定（`link_open` 命令按平台交给系统浏览器）。
+/// 带 `actions` 时地址可以为空——点链接只执行动作、不打开网页。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/ElementLink.ts")]
 pub struct ElementLink {
-    /// 地址：http / https / mailto，或相对链接。命令层校验非空、不超过 2000 字符。
+    /// 地址：http / https / mailto，或相对链接。没有动作时非空、不超过 2000 字符；有动作时可为空。
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -466,6 +507,10 @@ pub struct ElementLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_click: Option<LinkClick>,
+    /// 点击链接时执行的动作（显示图层 / 折叠组等）；为空按普通超链接处理。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub actions: Option<Vec<LinkAction>>,
 }
 
 /// 可选的链接清单；默认点击目标仍记在 link，兼容单地址文档。
@@ -2606,6 +2651,47 @@ mod tests {
     }
 
     #[test]
+    fn old_json_without_collapsed_groups_steps_and_link_actions_loads_empty() {
+        let page: Page = serde_json::from_str(
+            r#"{"id":"p1","name":"页面-1","size":{"width":842,"height":595},"elements":[]}"#,
+        )
+        .expect("缺折叠组 / 分步的旧页面");
+        assert!(page.collapsed_groups.is_empty());
+        assert!(page.steps.is_empty());
+        let json = serde_json::to_string(&page).expect("serialize");
+        assert!(!json.contains("collapsed_groups"));
+        assert!(!json.contains("steps"));
+        let link: ElementLink =
+            serde_json::from_str(r#"{"url":"https://example.com"}"#).expect("旧链接");
+        assert_eq!(link.actions, None);
+        // 有值时整份往返
+        let mut page = Page::new("页面-1", PageSize::A4_LANDSCAPE);
+        page.collapsed_groups.push(CollapsedGroup {
+            group_id: "g1".to_string(),
+            bounds: crate::engine::geom::Bounds::from_rect(10.0, 20.0, 100.0, 50.0),
+        });
+        page.steps.push(PageStep {
+            ids: vec!["e1".to_string(), "e2".to_string()],
+        });
+        let back: Page =
+            serde_json::from_str(&serde_json::to_string(&page).expect("serialize")).expect("back");
+        assert_eq!(back.collapsed_groups, page.collapsed_groups);
+        assert_eq!(back.steps, page.steps);
+        let link = ElementLink {
+            url: String::new(),
+            links: None,
+            link_click: None,
+            actions: Some(vec![LinkAction::CollapseGroup {
+                group: "g1".to_string(),
+                collapsed: true,
+            }]),
+        };
+        let back: ElementLink =
+            serde_json::from_str(&serde_json::to_string(&link).expect("serialize")).expect("back");
+        assert_eq!(back, link);
+    }
+
+    #[test]
     fn old_json_without_style_rules_loads_with_none_and_none_is_not_written() {
         use crate::engine::style_rules::{RuleOperator, RuleStyle, StyleRule};
         let page: Page = serde_json::from_str(
@@ -3030,6 +3116,7 @@ mod tests {
             link_click: None,
             links: None,
             url: "https://example.com/a?b=1".to_string(),
+            actions: None,
         });
         linked_base.note.replace("先看需求文档".to_string());
         let json = serde_json::to_value(&linked).expect("serialize");

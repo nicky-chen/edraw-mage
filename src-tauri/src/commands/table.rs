@@ -765,6 +765,7 @@ mod tests {
                 zoom: 1.,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();
@@ -952,6 +953,7 @@ mod tests {
                     zoom: 1.,
                     copy: None,
                     recognize: None,
+                    spring: None,
                 },
             )
             .unwrap();
@@ -966,6 +968,7 @@ mod tests {
                 zoom: 1.,
                 copy: Some(true),
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();

@@ -45,6 +45,9 @@ pub struct Editor {
     /// 每页的临时字段（`Page.view_hidden_layers`），只在编辑画布（渲染、拾取、吸附、全选、
     /// 内容范围）生效；放映与导出照文档的显隐。换文档会重建编辑器，隐藏集合清空。
     pub view_hidden_layers: Vec<Option<String>>,
+    /// 钻取视图当前进入的组（会话级视图状态）：只渲染 / 拾取该组成员与组内连接线，不进撤销与落库；
+    /// 换页、换文档或 `view_drill` 退出时清掉。
+    pub drill: Option<String>,
     /// 吸附命中的参考线（手势帧里更新，手势结束清空）。
     pub guides: Vec<GuideLine>,
     /// 连接线手势当前的吸附目标元素的胶点（手势帧里更新，手势结束清空）。
@@ -87,6 +90,7 @@ impl Editor {
             nav: NavHistory::default(),
             read_only: false,
             view_hidden_layers: Vec::new(),
+            drill: None,
             guides: Vec::new(),
             snap_glue: Vec::new(),
             slideshows: Vec::new(),
@@ -163,6 +167,10 @@ pub enum Gesture {
         // 即时预览是一层整体位移，只能提前画全体共同可动的轴。
         preview_pointer: Option<Bounds>,
         containers: Option<std::sync::Arc<crate::engine::containers::DropPlan>>,
+        /// 推挤移动：拖动时把被新外框压到的其他元素沿重叠较小的轴推开。
+        spring: bool,
+        /// 上一帧被推开的元素与它们的原始快照：下一帧先复原再按新位置重算。
+        pushed: Vec<(String, Element)>,
     },
     /// 按手柄缩放：单个形状 / 文本沿自身的边伸缩（旋转过的也是），选了多个时整组按选区框缩放。
     /// `originals` 是跟着走的未锁定元素（形状、文本，以及有自由端点 / 拐点的连接线）；

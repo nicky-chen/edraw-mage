@@ -65,6 +65,8 @@ export interface ElementMenuActions {
   openAttachments?: () => void;
   /** 进入图片的非破坏裁剪模式；只对单张图片出这一项。 */
   cropImage?: (id: string) => void;
+  /** 进入 / 退出组钻取视图。 */
+  viewDrill?: (group: string | null) => void;
   /** 内置符号目录：「替换形状」的子菜单照它列。 */
   symbols: SymbolGroup[];
 }
@@ -494,6 +496,55 @@ export function buildElementMenu({
     grouping.grouped || (!selection.group_actions && selection.grouped === true)
       ? arrangeItem("ungroup", t("ribbon.menu.ungroup"), { kind: "ungroup" })
       : arrangeItem("group", t("ribbon.menu.group"), { kind: "group" }, !grouping.group),
+    ...(() => {
+      const group = chosen.find((item) => item.group_id)?.group_id;
+      if (!group) {
+        return scene.drill && actions.viewDrill
+          ? [
+              {
+                kind: "item" as const,
+                id: "exit-group",
+                label: t("menu.exitGroup"),
+                onPick: () => actions.viewDrill?.(null),
+              },
+            ]
+          : [];
+      }
+      const collapsed = (scene.page.collapsed_groups ?? []).some(
+        (entry) => entry.group_id === group,
+      );
+      return [
+        ...(collapsed
+          ? [arrangeItem("expand-group", t("menu.expandGroup"), { kind: "expand_group", group })]
+          : [
+              arrangeItem("collapse-group", t("menu.collapseGroup"), {
+                kind: "collapse_group",
+                group,
+              }),
+            ]),
+        ...(scene.drill
+          ? actions.viewDrill
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "exit-group",
+                  label: t("menu.exitGroup"),
+                  onPick: () => actions.viewDrill?.(null),
+                },
+              ]
+            : []
+          : actions.viewDrill
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "enter-group",
+                  label: t("menu.enterGroup"),
+                  onPick: () => actions.viewDrill?.(group),
+                },
+              ]
+            : []),
+      ];
+    })(),
     // 只选了连接线：线型 / 箭头
     allOf("connector") && connectorStyle,
     allOf("connector") &&

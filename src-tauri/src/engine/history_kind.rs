@@ -76,6 +76,10 @@ history_kinds! {
     ArrangeSpread => "arrange.spread",
     ArrangeGroup => "arrange.group",
     ArrangeUngroup => "arrange.ungroup",
+    /// 折叠组（成员收成占位框）。
+    ArrangeCollapse => "arrange.collapse",
+    /// 展开组。
+    ArrangeExpand => "arrange.expand",
     ArrangeFlip => "arrange.flip",
     ArrangeReorder => "arrange.reorder",
     ArrangeLock => "arrange.lock",
@@ -124,7 +128,9 @@ history_kinds! {
     /// 把页面移进分节 / 移出分节。
     SectionAssign => "section.assign",
     PageResize => "page.resize",
- PageSetup => "page.setup",
+    PageSetup => "page.setup",
+    /// 设置当前页的动画分步。
+    PageSteps => "page.steps",
     ShapeData => "shape_data",
     PageFields => "page.fields",
     PageGuide => "page.guide",

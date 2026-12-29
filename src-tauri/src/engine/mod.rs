@@ -31,6 +31,7 @@ pub mod floor;
 pub(crate) mod flow_routing;
 pub mod freehand;
 pub mod gantt;
+pub mod groups;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod history;
 pub mod history_kind;
@@ -75,6 +76,7 @@ pub mod slideshow;
 pub mod smart_shape;
 pub mod snap;
 pub mod splice;
+pub mod spring;
 pub mod stencil;
 pub mod structure;
 pub mod style_rules;

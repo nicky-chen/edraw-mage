@@ -11,6 +11,8 @@ import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
 import type { SlideshowSaveRequest } from "@/lib/types/bindings/SlideshowSaveRequest";
 import type { SlideshowRemoveRequest } from "@/lib/types/bindings/SlideshowRemoveRequest";
 import type { SlideshowState } from "./Slideshow";
+import type { PageStep } from "@/lib/types/bindings/PageStep";
+import { SlideStepsDialog } from "./SlideStepsDialog";
 import { usePagePreviews } from "./PagePreviewStrip";
 import { PreviewPaper } from "@/rendering/PreviewPaper";
 
@@ -118,12 +120,14 @@ export function SlidesPanel({
   save,
   remove,
   play,
+  applySteps,
 }: {
   scene: SceneDto;
   zoom: number;
   save: (req: SlideshowSaveRequest) => Promise<unknown>;
   remove: (req: SlideshowRemoveRequest) => Promise<unknown>;
   play: (state: SlideshowState) => void;
+  applySteps?: (steps: PageStep[]) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const { previews, failed } = usePagePreviews(scene);
@@ -137,6 +141,7 @@ export function SlidesPanel({
         .find((r) => r.region)?.region?.wide ?? true,
   );
   const [capture, setCapture] = useState<string | null>(null);
+  const [stepsOpen, setStepsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
@@ -198,6 +203,17 @@ export function SlidesPanel({
             <option>16:9</option>
           </select>
         </label>
+        {applySteps && (
+          <button
+            type="button"
+            data-slide-steps-open=""
+            disabled={locked}
+            className="mt-2 h-7 w-full rounded-md border border-border text-left px-2 hover:bg-menu-hover disabled:text-disabled"
+            onClick={() => setStepsOpen(true)}
+          >
+            {t("steps.open")}
+          </button>
+        )}
         <div className="-mx-5 mt-5 grid grid-cols-2 text-ribbon-ink">
           <button
             className="flex flex-col items-center gap-1 rounded-md py-1 hover:bg-menu-hover"
@@ -315,6 +331,9 @@ export function SlidesPanel({
             if (region) void write([...rows, { page: scene.doc.active_page, region }]);
           }}
         />
+      )}
+      {stepsOpen && applySteps && (
+        <SlideStepsDialog scene={scene} apply={applySteps} onClose={() => setStepsOpen(false)} />
       )}
       {exporting &&
         createPortal(

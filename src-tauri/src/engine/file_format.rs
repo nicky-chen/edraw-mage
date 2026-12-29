@@ -434,8 +434,9 @@ pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
             .as_ref()
             .and_then(|key| mapping.get(key))
             .cloned();
-        let copied = ops::clone_page_elements(page);
-        shapes.insert(old_id, ops::cloned_ids(&page.elements, &copied));
+        let (copied, groups) = ops::clone_page_elements_mapped(page);
+        let shape_map = ops::cloned_ids(&page.elements, &copied);
+        shapes.insert(old_id.clone(), shape_map.clone());
         page.elements = copied;
         for element in &mut page.elements {
             let layer = element
@@ -446,6 +447,7 @@ pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
                 .cloned();
             layers::set_layer(element, layer);
         }
+        ops::remap_page_ids(page, Some(&shape_map), Some(&groups), Some(&mapping));
         layers::normalize(page);
     }
     for page in &mut doc.pages {

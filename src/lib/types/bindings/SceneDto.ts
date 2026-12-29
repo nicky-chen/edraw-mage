@@ -92,4 +92,8 @@ read_only: boolean,
 /**
  * 文档的页面分节（有序）：状态栏页面标签按它分段显示。旧场景没有这一项时按没有分节算。
  */
-sections: Array<DocumentSection>, };
+sections: Array<DocumentSection>, 
+/**
+ * 当前钻取的组（会话级视图状态）：只渲染 / 拾取该组成员与组内连接线；`None` 是不在钻取。
+ */
+drill?: string, };

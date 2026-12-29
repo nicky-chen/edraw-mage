@@ -321,6 +321,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开手势");
@@ -732,6 +733,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect_err("下标超界");
@@ -748,6 +750,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect_err("图形不存在");

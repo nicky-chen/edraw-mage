@@ -20,6 +20,8 @@ const pages: PageSummary[] = [0, 1, 2].map((index) => ({
   default_layer: { visible: true, locked: false },
   active_layer: undefined,
   decorations: [],
+  collapsed_groups: [],
+  steps: [],
 }));
 
 const plan = (id: string, name: string, indices: number[]): SlideshowSummary => ({

@@ -239,6 +239,9 @@ fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
         background_image: None,
         section_id: None,
         view_hidden_layers: Vec::new(),
+        collapsed_groups: Vec::new(),
+        steps: Vec::new(),
+        view_drill: None,
     };
     let Some(bounds) = ops::content_bounds(&page) else {
         return MermaidDiagram {

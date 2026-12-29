@@ -56,6 +56,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { Ribbon } from "@/ribbon/Ribbon";
 import {
+  viewDrill as viewDrillRequest,
   shapeDataSet,
   docStats,
   mermaidInsert,
@@ -826,6 +827,20 @@ export function EditorView({
   const themeColors = useMemo(
     () => activeScheme(themeSummary, themeScheme)?.colors ?? [],
     [themeSummary, themeScheme],
+  );
+  /** 推挤移动：拖动时把被新外框压到的其他元素推开（默认关，记在本地）。 */
+  const [springMove, setSpringMove] = useState(false);
+  /** 组钻取：进入 / 退出（会话级视图状态，不改文档）。 */
+  const changeDrill = useCallback(
+    async (group: string | null) => {
+      try {
+        await viewDrillRequest({ ...(group ? { group } : {}), zoom });
+        await session.loadScene(zoom);
+      } catch (error) {
+        setActionError(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [session, zoom],
   );
   /** 主题画廊 / 配色方案悬停预览：给定时在画布上盖一层按该主题渲染的当前页（不接指针）。 */
   const [themePreview, setThemePreview] = useState<ThemePreviewSelection | null>(null);
@@ -2143,13 +2158,19 @@ export function EditorView({
   };
   /** 应用链接（null 是去掉）：命令一步撤销，随后重取场景；失败原样抛出，原因留在对话框里。 */
   const applyLink = useCallback(
-    async (link: string | null, links?: LinkEntry[], link_click?: LinkClick) => {
+    async (
+      link: string | null,
+      links?: LinkEntry[],
+      link_click?: LinkClick,
+      actions?: import("@/lib/types/bindings/LinkAction").LinkAction[],
+    ) => {
       // 不给 ids = 当前选择集；null 在契约里是「不带这个字段」，后端按去掉链接处理
       await elementLinkSet({
         link: link ?? undefined,
         link_click,
         zoom,
         ...(links ? { links } : {}),
+        ...(actions?.length ? { actions } : {}),
       });
       await session.loadScene(zoom);
     },
@@ -2287,6 +2308,9 @@ export function EditorView({
       void session.applyTheme(id, zoom, scheme, extras);
     },
     setThemePreview,
+    springMove,
+    setSpringMove,
+    viewDrill: (group) => void changeDrill(group),
     fonts: session.fonts,
     loadFonts: session.loadFonts,
     fontsLoading: session.fontsLoading,
@@ -2488,7 +2512,33 @@ export function EditorView({
     },
     openQrCode: () => setQrOpen("new"),
     // 打开链接：交给系统的默认浏览器；失败走编辑器的错误横幅
-    openLink: (url) => {
+    openLink: (url, actions) => {
+      if (actions?.length) {
+        void (async () => {
+          try {
+            for (const action of actions) {
+              if (action.kind === "show_layer") {
+                await runLayerAction(
+                  { kind: "set", id: action.layer, visible: action.visible },
+                  zoom,
+                );
+              } else {
+                await session.arrange(
+                  {
+                    kind: action.collapsed ? "collapse_group" : "expand_group",
+                    group: action.group,
+                  },
+                  zoom,
+                );
+              }
+            }
+            await session.loadScene(zoom);
+          } catch (error) {
+            setActionError(error instanceof Error ? error.message : String(error));
+          }
+        })();
+        if (!url) return;
+      }
       const target = pageTarget(url);
       if (target) {
         const to = scene?.pages.find((page) => page.id === target.page);
@@ -2729,6 +2779,7 @@ export function EditorView({
         <LinkDialog
           initial={selectionFocus?.link ?? null}
           entries={selectionFocus?.links}
+          actions={selectionFocus?.link_actions}
           activation={selectionFocus?.link_click}
           mapping={linkDialogOpen === "mapping"}
           onApply={applyLink}
@@ -2822,9 +2873,21 @@ export function EditorView({
         avoidObstacles={avoidObstacles}
         repeatTool={repeatTool}
         nestedPick={nestedPick}
+        springMove={springMove}
         formatBrush={formatBrush}
         bucketFillColor={bucketFillColor}
       />
+      {scene?.drill && (
+        <div
+          data-drill-breadcrumb=""
+          className="absolute left-3 top-3 z-30 flex items-center gap-2 rounded-md border border-border bg-background px-2 py-1 text-xs"
+        >
+          <span>{t("menu.drillInside")}</span>
+          <Button size="sm" variant="outline" onClick={() => void changeDrill(null)}>
+            {t("menu.exitGroup")}
+          </Button>
+        </div>
+      )}
       {themePreview && themePreviewPage?.key === themePreviewKey && (
         <div
           data-theme-preview=""
@@ -3403,6 +3466,7 @@ export function EditorView({
                   save={session.saveSlideshow}
                   remove={session.removeSlideshow}
                   play={setSlideshow}
+                  applySteps={(steps) => session.page({ kind: "set_steps", steps }, zoom)}
                 />
               ) : panel === "guide" ? (
                 <GuidePanel insertChart={(spec) => setChart({ spec })} />

@@ -354,8 +354,11 @@ fn hit_at(
 ) -> Option<String> {
     let graph = editor.graph.borrow();
     let test = |el: &Element| {
-        if layers::is_hidden(page, el) {
+        if !crate::engine::groups::visible(page, el) {
             return false;
+        }
+        if let Some(box_) = crate::engine::groups::placeholder_box(page, el) {
+            return !el.base().protection.select && box_.contains_point(point);
         }
         if interior && !el.base().protection.select && editor.selection.contains(&el.base().id) {
             if let Element::Shape(shape) = el {
@@ -534,9 +537,15 @@ fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
         }
         match hit_id {
             Some(id) => {
-                let members = if editor.graph.borrow().independent(page)
-                    || req.nested.unwrap_or(false)
-                {
+                let placeholder = page
+                    .elements
+                    .iter()
+                    .find(|el| el.base().id == id)
+                    .is_some_and(|el| crate::engine::groups::is_placeholder(page, el));
+                let members = if placeholder {
+                    // 折叠组的占位代表：点一下选中整组，不进入组内。
+                    expand_groups(page, std::slice::from_ref(&id))
+                } else if editor.graph.borrow().independent(page) || req.nested.unwrap_or(false) {
                     vec![id.clone()]
                 } else {
                     let group = expand_groups(page, std::slice::from_ref(&id));
@@ -613,11 +622,21 @@ fn lasso_selection(page: &Page, points: &[Point], nested: bool) -> Vec<String> {
         .elements
         .iter()
         .filter(|item| {
-            if layers::is_hidden(page, item)
+            if !crate::engine::groups::visible(page, item)
+                || crate::engine::groups::hidden_by_collapse(page, item)
                 || layers::is_locked(page, item)
                 || item.base().protection.select
             {
                 return false;
+            }
+            if let Some(box_) = crate::engine::groups::placeholder_box(page, item) {
+                let corners = [
+                    Point::new(box_.min_x, box_.min_y),
+                    Point::new(box_.max_x, box_.min_y),
+                    Point::new(box_.max_x, box_.max_y),
+                    Point::new(box_.min_x, box_.max_y),
+                ];
+                return lasso_touches(points, &corners, true);
             }
             if let Element::Connector(line) = item {
                 let path = routing::flatten(&render::route_of(page, line), 24);
@@ -629,10 +648,11 @@ fn lasso_selection(page: &Page, points: &[Point], nested: bool) -> Vec<String> {
         })
         .map(|item| item.base().id.clone())
         .collect::<Vec<_>>();
+    let expanded = crate::engine::groups::expand_collapsed(page, &hits);
     if nested {
-        hits
+        expanded
     } else {
-        super::expand_bulk_selection(page, &hits)
+        super::expand_bulk_selection(page, &expanded)
     }
 }
 
@@ -646,22 +666,32 @@ fn marquee_selection(page: &Page, rect: Bounds, contains: bool, nested: bool) ->
         .elements
         .iter()
         .filter(|element| {
-            // 藏着的、锁定的（自己锁了，或在锁定的层里）、「阻止选中」的框不到
+            // 藏着的、折叠组里不占位代表的成员、锁定的（自己锁了，或在锁定的层里）、「阻止选中」的框不到
             if layers::is_locked(page, element)
-                || layers::is_hidden(page, element)
+                || !crate::engine::groups::visible(page, element)
+                || crate::engine::groups::hidden_by_collapse(page, element)
                 || element.base().protection.select
             {
                 return false;
+            }
+            if let Some(bounds) = crate::engine::groups::placeholder_box(page, element) {
+                let picked = if contains {
+                    rect.contains(bounds)
+                } else {
+                    bounds.intersects(rect)
+                };
+                return picked && !bounds.contains(rect);
             }
             let base = render::presented_base(page, element);
             test(&base, rect) && !element_bounds(&base).contains(rect)
         })
         .map(|element| element.base().id.clone())
         .collect();
+    let expanded = crate::engine::groups::expand_collapsed(page, &hit);
     if nested {
-        hit
+        expanded
     } else {
-        super::expand_bulk_selection(page, &hit)
+        super::expand_bulk_selection(page, &expanded)
     }
 }
 
@@ -748,6 +778,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
         }
         let point = Point::new(req.x, req.y);
         let recognize = req.recognize.unwrap_or(false);
+        let spring = req.spring.unwrap_or(false);
         let gesture = match req.kind {
             GestureKind::Move { target } => {
                 let page = active_page(editor)?;
@@ -820,6 +851,8 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                         originals,
                         axes,
                         bounds,
+                        spring,
+                        pushed: Vec::new(),
                     })
                 }
             }
@@ -2520,8 +2553,26 @@ fn apply_gesture_geometry(
             axes,
             bounds,
             limits,
+            spring,
+            pushed,
             ..
         } => {
+            // 上一帧推开的元素先回原位，再按这一帧的落点重算；指针移开时它们自然恢复。
+            if !pushed.is_empty() {
+                let page = &mut editor.doc.pages[editor.doc.active_page];
+                for (id, original) in &pushed {
+                    if let Some(slot) = page
+                        .elements
+                        .iter_mut()
+                        .find(|element| element.base().id == *id)
+                    {
+                        *slot = original.clone();
+                    }
+                }
+                if let Some(Gesture::Move { pushed: slot, .. }) = editor.gesture.as_mut() {
+                    slot.clear();
+                }
+            }
             let mut delta = point.sub(anchor);
             // Shift 锁轴：只走分量大的那个方向
             if modifiers.shift {
@@ -2597,6 +2648,39 @@ fn apply_gesture_geometry(
                     if y { final_delta.y } else { 0.0 },
                 );
                 store_element(editor, ops::move_element(original, step.x, step.y));
+            }
+            if spring && !wires_only {
+                let moving_ids: std::collections::HashSet<&str> = originals
+                    .iter()
+                    .map(|element| element.base().id.as_str())
+                    .collect();
+                let targets: Vec<(String, Element, Point)> = {
+                    let page = &editor.doc.pages[editor.doc.active_page];
+                    crate::engine::spring::pushes(page, bounds.translate(final_delta), &moving_ids)
+                        .into_iter()
+                        .filter_map(|(id, step)| {
+                            let original = pushed
+                                .iter()
+                                .find(|(pushed_id, _)| *pushed_id == id)
+                                .map(|(_, element)| element.clone())
+                                .or_else(|| {
+                                    page.elements
+                                        .iter()
+                                        .find(|element| element.base().id == id)
+                                        .cloned()
+                                })?;
+                            Some((id, original, step))
+                        })
+                        .collect()
+                };
+                let mut next = Vec::with_capacity(targets.len());
+                for (id, original, step) in targets {
+                    store_element(editor, ops::move_element(&original, step.x, step.y));
+                    next.push((id, original));
+                }
+                if let Some(Gesture::Move { pushed: slot, .. }) = editor.gesture.as_mut() {
+                    *slot = next;
+                }
             }
             // 边界优先于磁吸，不能保留已经不在落点上的对齐提示。
             editor.guides = if requested == final_delta {
@@ -3570,6 +3654,7 @@ mod tests {
             zoom: 1.,
             copy: None,
             recognize: None,
+            spring: None,
         };
         let started = handle_gesture_begin(&mut state, req.clone()).unwrap();
         let limits = started.selection.unwrap().move_pointer.unwrap();
@@ -3613,6 +3698,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开拖");
@@ -3654,6 +3740,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("拉线");
@@ -3737,6 +3824,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开手势");
@@ -3804,6 +3892,7 @@ mod tests {
                     zoom: 1.,
                     copy: None,
                     recognize: None,
+                    spring: None,
                 }),
             ),
         )
@@ -3877,6 +3966,7 @@ mod tests {
                 zoom: 1.,
                 copy: Some(copy),
                 recognize: None,
+                spring: None,
             }))
         };
         assert!(handle_scene_interaction(&mut state, start(true))
@@ -3986,6 +4076,7 @@ mod tests {
                 zoom: 1.,
                 copy: Some(true),
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();
@@ -4809,6 +4900,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -4900,6 +4992,7 @@ mod tests {
                     zoom: 1.,
                     copy: None,
                     recognize: None,
+                    spring: None,
                 },
             )
             .unwrap();
@@ -4989,6 +5082,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5050,6 +5144,7 @@ mod tests {
             zoom: 1.,
             copy: None,
             recognize: None,
+            spring: None,
         };
         handle_gesture_begin(&mut state, start.clone()).unwrap();
         let updated = handle_gesture_update(&mut state, at(150., 178.)).unwrap();
@@ -5317,6 +5412,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5378,6 +5474,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5410,6 +5507,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5442,6 +5540,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5487,6 +5586,7 @@ mod tests {
                 zoom: 1.,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();
@@ -5507,6 +5607,7 @@ mod tests {
                 zoom: 1.,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();
@@ -5536,6 +5637,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5616,6 +5718,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5653,6 +5756,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5697,6 +5801,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始");
@@ -5709,6 +5814,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("再次开始");
@@ -6659,6 +6765,7 @@ mod tests {
                 zoom: 1.0,
                 copy: Some(true),
                 recognize: None,
+                spring: None,
             },
         )
         .expect("拖出副本");
@@ -6703,6 +6810,7 @@ mod tests {
                 zoom: 1.0,
                 copy: Some(true),
                 recognize: None,
+                spring: None,
             },
         )
         .expect("拖出副本");
@@ -7134,6 +7242,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始拉线");
@@ -7378,6 +7487,7 @@ mod tests {
                     zoom: 1.,
                     copy: None,
                     recognize: None,
+                    spring: None,
                 },
             )
             .unwrap();
@@ -7565,6 +7675,7 @@ mod tests {
                     zoom: 1.0,
                     copy: None,
                     recognize: None,
+                    spring: None,
                 },
             )
             .expect("开始框选");

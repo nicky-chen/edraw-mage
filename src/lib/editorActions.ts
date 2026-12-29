@@ -17,6 +17,7 @@ import type { ElementKindTag } from "@/lib/types/bindings/ElementKindTag";
 import type { LayerIdRequest } from "@/lib/types/bindings/LayerIdRequest";
 import type { LayerOrder } from "@/lib/types/bindings/LayerOrder";
 import type { LayerSummary } from "@/lib/types/bindings/LayerSummary";
+import type { LinkAction } from "@/lib/types/bindings/LinkAction";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PageStats } from "@/lib/types/bindings/PageStats";
@@ -431,8 +432,8 @@ export interface EditorActions {
   insertTable: (rows: number, cols: number, header: boolean, at?: Point) => void;
   /** 打开「插入二维码」对话框（插入 → 插图 → 二维码）。 */
   openQrCode: () => void;
-  /** 打开一个链接（交给系统的默认浏览器）；失败时走编辑器的错误横幅。 */
-  openLink: (url: string) => void;
+  /** 打开一个链接（交给系统的默认浏览器）；带动作时先执行动作（显示图层 / 折叠组），失败时走编辑器的错误横幅。 */
+  openLink: (url: string, actions?: LinkAction[]) => void;
   /** 打开「超链接」对话框（右键菜单与「插入 → 其他」共用）：预填当前选择集现有的链接。 */
   openLinkDialog: () => void;
   /** 打开「注释」对话框（右键菜单与「插入 → 其他」共用）：作用于最后选中的元素。 */
@@ -513,6 +514,11 @@ export interface EditorActions {
   setSketchRecognize: (on: boolean) => void;
   /** 主题画廊 / 配色方案的悬停预览：给定时画布暂时盖上按该主题（与方案）渲染的当前页，`null` 收起。 */
   setThemePreview: (preview: { theme: string; scheme: number } | null) => void;
+  /** 推挤移动：拖动时把被新外框压到的其他元素沿重叠较小的轴推开（默认关，记在本地）。 */
+  springMove: boolean;
+  setSpringMove: (on: boolean) => void;
+  /** 组钻取：进入某个组（只看 / 只改组内成员与组内连接线）或退出（`null`）。 */
+  viewDrill: (group: string | null) => void;
 }
 
 const noop = () => undefined;
@@ -684,6 +690,9 @@ const EMPTY_ACTIONS: EditorActions = {
   sketchRecognize: false,
   setSketchRecognize: noop,
   setThemePreview: noop,
+  springMove: false,
+  setSpringMove: noop,
+  viewDrill: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

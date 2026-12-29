@@ -70,12 +70,13 @@ pub fn handle_selection_all(state: &mut EngineState, req: SceneRequest) -> AppRe
             .filter(|element| {
                 !layers::is_locked(page, element)
                     && !layers::is_hidden(page, element)
+                    && !crate::engine::groups::hidden_by_collapse(page, element)
                     && !element.base().protection.select
             })
             .map(|element| element.base().id.clone())
             .collect();
-        // 全页已经逐个过滤，无需再按组查一次。
-        editor.selection = ids;
+        // 折叠组只选出占位代表：展开成整组成员（与普通全选里整组选中一致）。
+        editor.selection = crate::engine::groups::expand_collapsed(page, &ids);
     }
     scene_snapshot(state, req.zoom)
 }
@@ -118,6 +119,7 @@ pub fn handle_selection_by_kind(
             .filter(|element| {
                 !layers::is_locked(page, element)
                     && !layers::is_hidden(page, element)
+                    && !crate::engine::groups::hidden_by_collapse(page, element)
                     && !element.base().protection.select
                     && if let Some(related) = &related {
                         related.contains(element.base().id.as_str())
@@ -135,9 +137,9 @@ pub fn handle_selection_by_kind(
             .map(|element| element.base().id.clone())
             .collect();
         editor.selection = if req.nested.unwrap_or(false) {
-            ids
+            crate::engine::groups::expand_collapsed(page, &ids)
         } else {
-            expand_bulk_selection(page, &ids)
+            expand_bulk_selection(page, &crate::engine::groups::expand_collapsed(page, &ids))
         };
     }
     scene_snapshot(state, req.zoom)
@@ -847,6 +849,49 @@ pub(super) fn transform_area(
     arrangement_page_bounds(page, target.unwrap_or_default())
 }
 
+/// 组 / 解组之后若把某个折叠组拆没了，连同折叠记录一起写成整页快照（撤销后折叠状态也回来）。
+fn prune_collapsed_with(
+    editor: &Editor,
+    page: &Page,
+    change: ops::ChangeSet,
+) -> AppResult<ops::ChangeSet> {
+    if page.collapsed_groups.is_empty() || change.elements.is_empty() {
+        return Ok(change);
+    }
+    let mut after = page.clone();
+    ops::apply_elements(&mut after.elements, &change.elements);
+    crate::engine::groups::prune(&mut after);
+    if after.collapsed_groups == page.collapsed_groups {
+        Ok(change)
+    } else {
+        ops::update_page(&editor.doc, after)
+    }
+}
+
+/// 折叠 / 展开作用的组：没给 id 时取当前选择集里唯一的组。
+fn resolve_group(page: &Page, group: Option<&str>, selection: &[String]) -> AppResult<String> {
+    if let Some(group) = group {
+        if !crate::engine::groups::exists(page, group) {
+            return Err(AppError::NotFound(format!("组 {group} 不存在")));
+        }
+        return Ok(group.to_string());
+    }
+    let wanted: HashSet<&str> = selection.iter().map(String::as_str).collect();
+    let mut groups: Vec<String> = page
+        .elements
+        .iter()
+        .filter(|element| wanted.contains(element.base().id.as_str()))
+        .filter_map(|element| element.base().group_id.clone())
+        .collect();
+    groups.sort();
+    groups.dedup();
+    match groups.len() {
+        0 => Err(AppError::InvalidInput("请先选中一个组".to_string())),
+        1 => Ok(groups.remove(0)),
+        _ => Err(AppError::InvalidInput("一次只能操作一个组".to_string())),
+    }
+}
+
 /// 算出排列操作的变更；第二个返回值是撤销合并键（连续微调并成一步）。
 fn plan_arrange(
     editor: &Editor,
@@ -1193,7 +1238,7 @@ fn plan_arrange(
         // 这是按钮可点但无事发生的情形，不该弹错误
         ArrangeAction::Group | ArrangeAction::Ungroup => {
             let targets = group_targets(page, &movable.iter().collect::<Vec<_>>());
-            match action {
+            let change = match action {
                 ArrangeAction::Group if targets.group => {
                     ops::group_elements(page, &targets.ids, &new_id())?
                 }
@@ -1201,6 +1246,21 @@ fn plan_arrange(
                     ops::ungroup_elements(page, &targets.ids)?
                 }
                 _ => ops::ChangeSet::default(),
+            };
+            prune_collapsed_with(editor, page, change)?
+        }
+        ArrangeAction::CollapseGroup { ref group } => {
+            let group = resolve_group(page, group.as_deref(), &editor.selection)?;
+            match crate::engine::groups::collapse(page, &group) {
+                Some(after) => ops::update_page(&editor.doc, after)?,
+                None => ops::ChangeSet::default(),
+            }
+        }
+        ArrangeAction::ExpandGroup { ref group } => {
+            let group = resolve_group(page, group.as_deref(), &editor.selection)?;
+            match crate::engine::groups::expand(page, &group) {
+                Some(after) => ops::update_page(&editor.doc, after)?,
+                None => ops::ChangeSet::default(),
             }
         }
         ArrangeAction::Align { alignment, target } => {
@@ -1958,12 +2018,14 @@ fn transfer_pages(
 /// 凡换过当前页（切页、加页、复制页、删当前页、传入页……），换之前那一页记进导航栈——状态栏的
 /// 后退能退回来；`nav_back` / `nav_forward` 自己切页时不经过这里，不再压栈。
 pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
     let before = state
         .editor
         .as_ref()
         .and_then(|editor| editor.doc.pages.get(editor.doc.active_page))
         .map(|page| page.id.clone());
     let mut scene = handle_page_inner(state, req)?;
+    let mut cleared_drill = false;
     if let (Some(before), Some(editor)) = (before, state.editor.as_mut()) {
         let now = editor
             .doc
@@ -1972,10 +2034,18 @@ pub fn handle_page(state: &mut EngineState, req: PageRequest) -> AppResult<Scene
             .map(|page| page.id.clone());
         if now.is_some() && now.as_deref() != Some(before.as_str()) {
             editor.nav.push(&before);
+            // 换了页就不留在原来那一页的钻取里
+            if editor.drill.take().is_some() {
+                super::sync_view_hidden(editor);
+                cleared_drill = true;
+            }
             // 场景是压栈之前拍的快照：导航的可用状态要按压栈之后补上
             scene.nav_back = editor.nav.can_back(&editor.doc);
             scene.nav_forward = editor.nav.can_forward(&editor.doc);
         }
+    }
+    if cleared_drill {
+        scene = scene_snapshot(state, zoom)?;
     }
     Ok(scene)
 }
@@ -2018,6 +2088,8 @@ pub fn handle_nav(state: &mut EngineState, back: bool, req: SceneRequest) -> App
             editor.nav.back.push(current);
         }
         editor.doc.active_page = index;
+        editor.drill = None;
+        super::sync_view_hidden(editor);
         after_structural_change(editor);
         let id = editor.doc.id.clone();
         state.db.remember_page(&id, index)?;
@@ -2327,6 +2399,37 @@ fn handle_page_inner(state: &mut EngineState, req: PageRequest) -> AppResult<Sce
                     ops::update_page(&editor.doc, after)?,
                     None,
                     HistoryKind::ShapeData,
+                )?;
+            }
+            PageAction::SetSteps { steps } => {
+                // 页面属性：滤掉页面上已经不在的元素 id 与重复；空步丢掉。整页更新、一步撤销。
+                let page = active_page(editor)?.clone();
+                let valid: std::collections::HashSet<String> = page
+                    .elements
+                    .iter()
+                    .map(|element| element.base().id.clone())
+                    .collect();
+                let mut seen = std::collections::HashSet::new();
+                let mut cleaned = Vec::new();
+                for step in steps {
+                    let ids: Vec<String> = step
+                        .ids
+                        .into_iter()
+                        .filter(|id| valid.contains(id) && seen.insert(id.clone()))
+                        .collect();
+                    if !ids.is_empty() {
+                        cleaned.push(crate::engine::model::PageStep { ids });
+                    }
+                }
+                let after = Page {
+                    steps: cleaned,
+                    ..page
+                };
+                commit_change_as(
+                    editor,
+                    ops::update_page(&editor.doc, after)?,
+                    None,
+                    HistoryKind::PageSteps,
                 )?;
             }
             PageAction::SetFrame { frame, session } => {
@@ -5665,6 +5768,7 @@ mod tests {
                     zoom: 1.0,
                     copy: None,
                     recognize: None,
+                    spring: None,
                 },
             )
             .expect("开始")

@@ -119,6 +119,12 @@ pub struct PageSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub section_id: Option<String>,
+    /// 折叠起来的组（组 id + 占位框）：画布、右键菜单按它识别折叠状态。
+    #[serde(default)]
+    pub collapsed_groups: Vec<super::model::CollapsedGroup>,
+    /// 当前页的动画分步（放映设置与幻灯片按它逐步显示）。
+    #[serde(default)]
+    pub steps: Vec<super::model::PageStep>,
 }
 
 /// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
@@ -219,6 +225,10 @@ pub struct SceneDto {
     /// 文档的页面分节（有序）：状态栏页面标签按它分段显示。旧场景没有这一项时按没有分节算。
     #[serde(default)]
     pub sections: Vec<super::model::DocumentSection>,
+    /// 当前钻取的组（会话级视图状态）：只渲染 / 拾取该组成员与组内连接线；`None` 是不在钻取。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub drill: Option<String>,
 }
 
 /// `set_read_only` 入参：只读查看模式开关（会话级，换文档即恢复可写）与视口缩放。
@@ -226,6 +236,16 @@ pub struct SceneDto {
 #[ts(export, export_to = "../../src/lib/types/bindings/ReadOnlyRequest.ts")]
 pub struct ReadOnlyRequest {
     pub on: bool,
+    pub zoom: f64,
+}
+
+/// `view_drill` 入参：进入某个组的钻取视图（`group` 为 `None` 退出），以及视口缩放。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ViewDrillRequest.ts")]
+pub struct ViewDrillRequest {
+    #[serde(default)]
+    #[ts(optional)]
+    pub group: Option<String>,
     pub zoom: f64,
 }
 
@@ -675,6 +695,10 @@ pub struct GestureBeginRequest {
     #[serde(default)]
     #[ts(optional)]
     pub recognize: Option<bool>,
+    /// 推挤移动：拖动时把被新外框压到的其他元素沿重叠较小的轴推开（与移动同一步撤销）。
+    #[serde(default)]
+    #[ts(optional)]
+    pub spring: Option<bool>,
 }
 
 /// `eraser_hits` 入参：橡皮擦拖动收的那条路径（文档坐标折线，至少一个点）。
@@ -824,6 +848,18 @@ pub enum ArrangeAction {
     Unlock,
     Group,
     Ungroup,
+    /// 折叠组：`group` 不给时按当前选择集里所在的组；成员不渲染 / 不拾取，只画占位框。
+    CollapseGroup {
+        #[serde(default)]
+        #[ts(optional)]
+        group: Option<String>,
+    },
+    /// 展开组：`group` 不给时按当前选择集里所在的折叠组。
+    ExpandGroup {
+        #[serde(default)]
+        #[ts(optional)]
+        group: Option<String>,
+    },
     /// 对齐到选择集的包围盒；`target` 是 `page` 时对齐到页面（单选也能用）。
     /// 旧请求不带 `target`，按相对选区算。
     Align {
@@ -1474,6 +1510,10 @@ pub enum PageAction {
     SetStyleRules {
         rules: Vec<super::style_rules::StyleRule>,
     },
+    /// 设置当前页的动画分步：每步是一组要显示的元素 id（放映时逐步显示）。空数组是清空。
+    SetSteps {
+        steps: Vec<super::model::PageStep>,
+    },
 }
 
 /// `theme_apply` 入参：给当前页套用内置主题的某一组配色方案。
@@ -1556,6 +1596,9 @@ pub struct PagePreview {
     #[serde(default)]
     #[ts(optional)]
     pub background_image: Option<BackgroundImageRef>,
+    /// 动画分步：放映时先逐步显示本页的元素再翻页。
+    #[serde(default)]
+    pub steps: Vec<super::model::PageStep>,
 }
 
 /// `glue_points_get` 入参：取某个元素的胶点（「极速连接」：悬浮到图形上就能直接拉线）。
@@ -2637,6 +2680,10 @@ pub struct ElementLinkSetRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub link_click: Option<super::model::LinkClick>,
+    /// 链接动作（显示 / 隐藏图层、折叠 / 展开组）。给了动作时地址可以为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub actions: Option<Vec<super::model::LinkAction>>,
 }
 
 /// `element_note_set` 入参：给一个元素设注释（`note` 为 `None` 或空白是删除注释）。

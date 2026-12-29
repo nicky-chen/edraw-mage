@@ -417,7 +417,8 @@
       "shapes": "拖曳繪製圖形或線條。按住 Shift 鍵可等比例繪製圖形。",
       "text": "在畫布上插入文字方塊，展開可設定大小和自動換行。",
       "connector": "拖曳連接兩個物件，展開可選擇線型或編輯連接點。",
-      "paste": "貼上剪貼簿中的內容，展開可選擇貼上格式。"
+      "paste": "貼上剪貼簿中的內容，展開可選擇貼上格式。",
+      "springMove": "拖曳時把被外框壓到的其他圖形沿較小重疊方向推開"
     },
     "style": {
       "fillType": "填滿類型",
@@ -505,7 +506,8 @@
       "alignTitle": "對齊與分佈",
       "sizeTitle": "大小和位置",
       "mirror": "鏡像",
-      "dial": "角度盤"
+      "dial": "角度盤",
+      "springMove": "推擠移動"
     },
     "moreOptions": "{{label}}：更多選項",
     "moreOptionsNamed": "{{name}}更多選項",
@@ -1102,8 +1104,8 @@
       "nudgeBig": "大幅微調位置",
       "editText": "編輯文字",
       "deselect": "取消選取 / 取消拖曳",
-      "slideNext": "播放：下一頁",
-      "slidePrev": "播放：上一頁",
+      "slideNext": "播放：下一步 / 下一頁",
+      "slidePrev": "播放：上一步 / 上一頁",
       "slideExit": "播放：結束",
       "treeChild": "新增子主題或下屬",
       "treeParent": "插入父主題或上級",
@@ -1788,7 +1790,12 @@
       "moveSection": "移至分節",
       "renameSection": "重新命名分節",
       "leaveSection": "解除分節"
-    }
+    },
+    "enterGroup": "進入群組",
+    "exitGroup": "退出群組",
+    "drillInside": "正在群組內編輯",
+    "collapseGroup": "摺疊群組",
+    "expandGroup": "展開群組"
   },
   "ruler": {
     "unitMenu": "尺規單位",
@@ -1874,7 +1881,9 @@
       "lock": "鎖定",
       "unlock": "解除鎖定",
       "replace_shape": "取代圖形",
-      "spread": "分散重疊"
+      "spread": "分散重疊",
+      "collapse": "摺疊群組",
+      "expand": "展開群組"
     },
     "connector": {
       "insert": "插入連接線",
@@ -1909,7 +1918,8 @@
       "move": "移動頁面",
       "setup": "頁面設定",
       "fields": "設定頁碼和日期",
-      "guide": "編輯參考線"
+      "guide": "編輯參考線",
+      "steps": "設定動畫分步"
     },
     "shape_data": "設定圖形資料",
     "tooltip": "懸停提示",
@@ -2245,7 +2255,17 @@
     "leftClick": "對應滑鼠左鍵事件",
     "action": "圖形動作",
     "shapeHint": "按一下執行此物件的按兩下編輯操作。",
-    "clickHint": "按一下開啟預設連結，拖曳仍可移動物件。"
+    "clickHint": "按一下開啟預設連結，拖曳仍可移動物件。",
+    "actions": "動作",
+    "actionsHint": "點擊連結時執行的動作（可只設動作、位址留空）",
+    "addAction": "新增動作…",
+    "removeAction": "移除動作",
+    "showLayer": "顯示圖層",
+    "hideLayer": "隱藏圖層",
+    "collapseGroup": "摺疊群組",
+    "expandGroup": "展開群組",
+    "groupOption": "群組 {{n}}",
+    "defaultLayer": "預設圖層"
   },
   "note": {
     "title": "註解",
@@ -3989,5 +4009,19 @@
     "confirm": "確定",
     "cancel": "取消",
     "none": "沒有可選的分節"
+  },
+  "steps": {
+    "title": "動畫分步",
+    "hint": "放映目前頁面時：先顯示不在任何步裡的元素，再按空白鍵 / → 依序顯示每一步（← 回退）。點選元素加入目前步。",
+    "elements": "頁面元素",
+    "steps": "分步",
+    "open": "動畫分步…",
+    "addStep": "新增一步",
+    "step": "第 {{n}} 步",
+    "empty": "還沒有分步",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "removeStep": "刪除這一步",
+    "removeElement": "從這一步移除"
   }
 }

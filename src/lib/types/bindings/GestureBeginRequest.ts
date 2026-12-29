@@ -12,4 +12,8 @@ copy?: boolean,
 /**
  * 手绘识别：铅笔 / 自由曲线收尾时先试识别成图形（命中落图形、否则照旧落曲线）。
  */
-recognize?: boolean, };
+recognize?: boolean, 
+/**
+ * 推挤移动：拖动时把被新外框压到的其他元素沿重叠较小的轴推开（与移动同一步撤销）。
+ */
+spring?: boolean, };

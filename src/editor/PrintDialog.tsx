@@ -34,6 +34,7 @@ async function selectionPage(page: PrintPage, ids: string[]): Promise<PrintPage>
     items,
     background: null,
     decorations: [],
+    steps: [],
   };
 }
 
@@ -76,8 +77,8 @@ export function PrintDialog({
   // 只将引擎允许打印的图元交给选区裁切，避免被排除的图层撑大纸张。
   const ids = useMemo(() => {
     if (!originalIds.length || !here) return [];
-    const printable = new Set(here.items.map(item => item.id));
-    return originalIds.filter(id => printable.has(id));
+    const printable = new Set(here.items.map((item) => item.id));
+    return originalIds.filter((id) => printable.has(id));
   }, [originalIds, here]);
   useEffect(() => {
     if (scope !== "selection" || !here || crop) return;

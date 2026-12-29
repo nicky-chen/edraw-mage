@@ -11,7 +11,7 @@ use crate::database::SOURCE_BLANK;
 use crate::engine::dto::{
     DocCloseRequest, DocCloseResult, DocOpenRequest, DocOpenResult, DocSetTagsRequest,
     DocThumbnailRequest, DocumentMeta, NewDocRequest, PagePreview, ReadOnlyRequest, SceneDto,
-    SceneInstance, SceneRequest,
+    SceneInstance, SceneRequest, ViewDrillRequest,
 };
 use crate::engine::model::Document;
 use crate::engine::render::render_page;
@@ -247,11 +247,12 @@ pub fn handle_pages_render(state: &EngineState, printing: bool) -> AppResult<Vec
         .map(|(index, page)| {
             // 演示 / 打印 / 预览照文档自己的图层显隐：去掉「仅本视图隐藏」的会话集合
             let mut visible_page;
-            let shown = if page.view_hidden_layers.is_empty() {
+            let shown = if page.view_hidden_layers.is_empty() && page.view_drill.is_none() {
                 page
             } else {
                 visible_page = page.clone();
                 visible_page.view_hidden_layers.clear();
+                visible_page.view_drill = None;
                 &visible_page
             };
             let mut preview = page_preview(state, index, shown, context.clone());
@@ -287,6 +288,7 @@ pub(super) fn page_preview(
             &crate::engine::placeholders::TextEnv::of(page, &context),
         ),
         background_image: background_image_ref(page),
+        steps: page.steps.clone(),
     }
 }
 #[tauri::command]
@@ -316,6 +318,38 @@ pub fn handle_set_read_only(state: &mut EngineState, req: ReadOnlyRequest) -> Ap
 pub fn set_read_only(state: State<'_, SharedState>, req: ReadOnlyRequest) -> AppResult<SceneDto> {
     let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
     handle_set_read_only(&mut guard, req)
+}
+
+/// 进入 / 退出组钻取视图（会话级，不改文档、不进撤销）：只渲染 / 拾取该组成员与组内连接线。
+pub fn handle_view_drill(state: &mut EngineState, req: ViewDrillRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    {
+        let editor = crate::commands::editor_of_mut(state)?;
+        crate::commands::edit::abandon_gesture(editor);
+        if let Some(group) = &req.group {
+            let page = crate::commands::active_page(editor)?;
+            if !crate::engine::groups::exists(page, group) {
+                return Err(AppError::NotFound(format!("组 {group} 不存在")));
+            }
+        }
+        editor.drill = req.group;
+        crate::commands::sync_view_hidden(editor);
+        let page = crate::commands::active_page(editor)?;
+        let keep: std::collections::HashSet<String> = page
+            .elements
+            .iter()
+            .filter(|element| crate::engine::groups::in_drill(page, element))
+            .map(|element| element.base().id.clone())
+            .collect();
+        editor.selection.retain(|id| keep.contains(id));
+    }
+    scene_snapshot(state, zoom)
+}
+
+#[tauri::command]
+pub fn view_drill(state: State<'_, SharedState>, req: ViewDrillRequest) -> AppResult<SceneDto> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_view_drill(&mut guard, req)
 }
 
 /// 启动恢复：读回标签条上最后打开的那一份文档并打开它（修改都已自动落库，没有单独的「草稿」）。
@@ -1206,6 +1240,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("移动手势");
@@ -1237,6 +1272,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("框选手势");

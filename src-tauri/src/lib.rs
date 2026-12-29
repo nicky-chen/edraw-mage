@@ -48,6 +48,7 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::arrange::nav_back,
         commands::arrange::nav_forward,
         commands::doc::set_read_only,
+        commands::doc::view_drill,
         commands::arrange::selection_all,
         commands::edit::element_insert,
         commands::edit::selection_set,
@@ -523,6 +524,8 @@ mod tests {
                 "set_read_only",
                 json!({ "req": { "on": false, "zoom": 1.0 } }),
             ),
+            // 组钻取：样例里退出（没有钻取时无事发生）
+            ("view_drill", json!({ "req": { "zoom": 1.0 } })),
             (
                 "style_copy",
                 json!({ "req": { "source": "", "targets": [], "zoom": 1.0 } }),

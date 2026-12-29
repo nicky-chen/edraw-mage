@@ -97,6 +97,8 @@ pub(crate) fn arrange_history_kind(action: &ArrangeAction) -> Option<HistoryKind
             Some(HistoryKind::ArrangeDistribute)
         }
         ArrangeAction::Spread { .. } => Some(HistoryKind::ArrangeSpread),
+        ArrangeAction::CollapseGroup { .. } => Some(HistoryKind::ArrangeCollapse),
+        ArrangeAction::ExpandGroup { .. } => Some(HistoryKind::ArrangeExpand),
         _ => None,
     }
 }
@@ -400,6 +402,7 @@ mod tests {
                 zoom: 1.0,
                 copy,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开手势");
@@ -1222,7 +1225,7 @@ mod tests {
 
     #[test]
     fn the_summary_and_the_jumps_travel_over_the_bridge_as_json() {
-        let state = std::sync::Mutex::new(new_doc());
+        let state = std::sync::Arc::new(std::sync::Mutex::new(new_doc()));
         let state_ref = &state;
         crate::ipc_bridge::call(
             state_ref,

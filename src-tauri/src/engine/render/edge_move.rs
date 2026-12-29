@@ -156,7 +156,7 @@ impl EdgeMove {
         let jumps = line_jump::PageJumps::subset(page, self.index.clone(), routes);
         let items: Vec<_> = dirty
             .iter()
-            .map(|&i| render_element(page, &page.elements[i], measurer, &jumps, None, env))
+            .map(|&i| super::render_index(page, i, measurer, &jumps, env))
             .collect();
         let fixed = plan
             .indices

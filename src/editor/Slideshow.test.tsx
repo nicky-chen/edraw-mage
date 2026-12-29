@@ -15,6 +15,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: mocks.getCurrentWin
 
 import { changeLanguage } from "@/i18n";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
+import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import { Slideshow } from "./Slideshow";
 
 /** 三页空的预览页（下标 0–2）。 */
@@ -26,6 +27,7 @@ const previews: PagePreview[] = [0, 1, 2].map((index) => ({
   height: 595,
   background: null,
   decorations: [],
+  steps: [],
   items: [],
 }));
 
@@ -281,6 +283,70 @@ describe("幻灯片演示", () => {
     expect(screen.getByText("结束")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("dialog", { name: "幻灯片演示" }));
     expect(view.onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it("有动画分步的页先逐步显示元素，再翻页；往前先退步", async () => {
+    const shape = (id: string) =>
+      ({
+        id,
+        kind: "shape",
+        x: 0,
+        y: 0,
+        width: 20,
+        height: 20,
+        rotation: 0,
+        flip_h: false,
+        flip_v: false,
+        path: "M0 0 H20 V20 H0 Z",
+        marker_path: null,
+        detail_path: null,
+        fill: "#ffffff",
+        fill_opacity: 1,
+        gradient: null,
+        stroke: "#191919",
+        stroke_width: 1,
+        stroke_opacity: 1,
+        stroke_dasharray: null,
+        dash: "solid",
+        shadow: null,
+        locked: false,
+        group_id: null,
+        shape: "rectangle",
+        stencil: null,
+        connector_kind: null,
+        begin_arrow: null,
+        end_arrow: null,
+        text: [],
+        text_style: null,
+        raw_text: id,
+        ends: [],
+        text_box: { min_x: 0, min_y: 0, max_x: 20, max_y: 20 },
+        avoid: true,
+        text_wrap: true,
+        auto_fit: "none",
+        href: null,
+        protection: {},
+      }) as unknown as RenderItem;
+    const stepped = previews.map((page, i) =>
+      i === 0 ? { ...page, items: [shape("a"), shape("b")], steps: [{ ids: ["b"] }] } : page,
+    );
+    mocks.pagesRender.mockResolvedValue(stepped);
+    const view = await show([0, 1]);
+    const shown = () =>
+      Array.from(document.querySelectorAll('[data-canvas="slide"] [data-element-id]'), (node) =>
+        node.getAttribute("data-element-id"),
+      );
+    expect(shown()).toEqual(["a"]);
+    expect(counter()).toHaveTextContent("1 / 2");
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(shown()).toEqual(["a", "b"]);
+    expect(counter()).toHaveTextContent("1 / 2");
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(counter()).toHaveTextContent("2 / 2");
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(counter()).toHaveTextContent("1 / 2");
+    expect(shown()).toEqual(["a"]);
     view.unmount();
   });
 

@@ -64,6 +64,7 @@ fn begin_freehand(state: &mut EngineState, start: Point, recognize: Option<bool>
             zoom: 1.0,
             copy: None,
             recognize,
+            spring: None,
         },
     )
     .expect("起笔");

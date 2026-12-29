@@ -336,6 +336,15 @@ fn scratchpad_tags_and_sections_survive_a_file_reopen() {
             name: "第一节".to_string(),
         });
         doc.pages[0].section_id = Some("s1".to_string());
+        doc.pages[0]
+            .collapsed_groups
+            .push(crate::engine::model::CollapsedGroup {
+                group_id: "g1".to_string(),
+                bounds: crate::engine::geom::Bounds::from_rect(1.0, 2.0, 30.0, 20.0),
+            });
+        doc.pages[0].steps.push(crate::engine::model::PageStep {
+            ids: vec!["a".to_string(), "b".to_string()],
+        });
         id = doc.id.clone();
         db.insert_document(&doc, SOURCE_BLANK).expect("insert");
         db.set_document_tags(&id, &["设计".to_string(), "归档".to_string()])
@@ -352,6 +361,10 @@ fn scratchpad_tags_and_sections_survive_a_file_reopen() {
         assert_eq!(doc.sections.len(), 1);
         assert_eq!(doc.sections[0].name, "第一节");
         assert_eq!(doc.pages[0].section_id.as_deref(), Some("s1"));
+        assert_eq!(doc.pages[0].collapsed_groups.len(), 1);
+        assert_eq!(doc.pages[0].collapsed_groups[0].group_id, "g1");
+        assert_eq!(doc.pages[0].steps.len(), 1);
+        assert_eq!(doc.pages[0].steps[0].ids, vec!["a", "b"]);
         let scratch = db.list_scratch().expect("scratch list");
         assert_eq!(scratch.len(), 1);
         assert_eq!(scratch[0].data, "[{\"type\":\"shape\"}]");

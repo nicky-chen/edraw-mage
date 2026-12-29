@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS pages (
     background_image TEXT,
     style_rules TEXT,
     section_id  TEXT,
+    collapsed_groups TEXT,
+    steps TEXT,
     UNIQUE (document_id, position)
 );
 
@@ -219,6 +221,9 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(conn, "documents", "tags", "TEXT")?;
     ensure_column(conn, "documents", "sections", "TEXT")?;
     ensure_column(conn, "pages", "section_id", "TEXT")?;
+    // 组折叠（折叠组列表的 JSON）与动画分步（每步元素 id 列表的 JSON）
+    ensure_column(conn, "pages", "collapsed_groups", "TEXT")?;
+    ensure_column(conn, "pages", "steps", "TEXT")?;
     // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
     // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
     if version < 1 {

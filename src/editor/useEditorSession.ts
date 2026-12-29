@@ -631,6 +631,7 @@ export function useEditorSession() {
       zoom: number,
       copy = false,
       recognize = false,
+      spring = false,
     ) => {
       dropGesture();
       const epoch = gestureEpoch.current;
@@ -643,6 +644,7 @@ export function useEditorSession() {
         zoom,
         ...(copy ? { copy: true } : {}),
         ...(recognize ? { recognize: true } : {}),
+        ...(spring ? { spring: true } : {}),
       };
       const base = await apply(
         () => interact({ kind: "begin", request }, () => beginGesture(request)),

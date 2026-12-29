@@ -161,6 +161,9 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("set_read_only", |state, body| {
             bridge(state, body, "req", commands::doc::handle_set_read_only)
         }),
+        ("view_drill", |state, body| {
+            bridge(state, body, "req", commands::doc::handle_view_drill)
+        }),
         ("element_style_set", |state, body| {
             bridge(
                 state,

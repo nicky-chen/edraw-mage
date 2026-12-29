@@ -87,6 +87,8 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
   const { t } = useTranslation();
   const [previews, setPreviews] = useState<PagePreview[] | null>(null);
   const [step, changeStep] = useState(0);
+  /** 当前页已经显示到第几步（0 = 还没开始演示动画；见页面 `steps`）。 */
+  const [reveal, setReveal] = useState(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
   /** 浮动工具条是否显示。 */
   const [chrome, setChrome] = useState(true);
@@ -203,6 +205,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
     laserPoints.current = [];
     laserDrawing.current = null;
     changeStep(index);
+    setReveal(0);
   }, []);
   const toggleLaser = useCallback(() => {
     wake();
@@ -241,7 +244,8 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
     return () => root?.removeEventListener("fullscreenchange", changed);
   }, [onClose]);
 
-  /** 往后翻：最后一页再往后是「结束」，「结束」再按一次就退出。 */
+  const stepCount = deck[Math.min(step, Math.max(0, last))]?.page.steps?.length ?? 0;
+  /** 往后翻：先走完本页的动画分步，再翻页；最后一页再往后是「结束」，「结束」再按一次就退出。 */
   const next = useCallback(() => {
     wake();
     if (ended) {
@@ -250,6 +254,10 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       return;
     }
     if (last < 0) return;
+    if (reveal < stepCount) {
+      setReveal(reveal + 1);
+      return;
+    }
     if (step >= last && loop) {
       setStep(0);
       return;
@@ -261,17 +269,21 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       return;
     }
     setStep(step + 1);
-  }, [wake, ended, step, last, loop, onClose, setStep]);
+  }, [wake, ended, reveal, stepCount, step, last, loop, onClose, setStep]);
 
-  /** 往前翻：「结束」提示里往前翻回到最后一页。 */
+  /** 往前翻：先退本页的动画分步，再退一页；「结束」提示里往前翻回到最后一页。 */
   const prev = useCallback(() => {
     wake();
     if (ended) {
       setEnded(false);
       return;
     }
+    if (reveal > 0 && reveal <= stepCount) {
+      setReveal(reveal - 1);
+      return;
+    }
     setStep(loop && step === 0 ? last : Math.max(0, step - 1));
-  }, [wake, ended, step, loop, last, setStep]);
+  }, [wake, ended, reveal, stepCount, step, loop, last, setStep]);
 
   /** 跳到某一页（Home / End）。 */
   const goTo = useCallback(
@@ -345,24 +357,39 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
     return () => window.removeEventListener("keydown", onKey);
   }, [next, prev, goTo, last, onClose, wake, toggleLaser]);
 
-  // 默认停在末页。开启循环时，末页同样停留一个完整间隔。
+  // 默认停在末页。开启循环时，末页同样停留一个完整间隔。动画分步也按间隔逐步显示。
   useEffect(() => {
     if (!autoplay || ended) return;
     const timer = window.setTimeout(() => {
+      if (reveal < stepCount) {
+        setReveal(reveal + 1);
+        return;
+      }
       if (step >= last) {
         if (loop) setStep(0);
         else setAutoplay(false);
         return;
       }
       setStep(step + 1);
-      // 这一翻就到最后一页了：停
-      if (!loop && step + 1 >= last) setAutoplay(false);
+      // 这一翻就到最后一页、且末页没有分步：停
+      const nextIndex = pages[step + 1];
+      const nextSteps = nextIndex === undefined ? 0 : (previews?.[nextIndex]?.steps?.length ?? 0);
+      if (!loop && step + 1 >= last && nextSteps === 0) setAutoplay(false);
     }, interval * 1000);
     return () => window.clearTimeout(timer);
-  }, [autoplay, interval, step, last, ended, loop, setStep]);
+  }, [autoplay, interval, step, last, ended, loop, setStep, reveal, stepCount, pages, previews]);
 
   const slide = ended ? undefined : deck[Math.min(step, Math.max(0, deck.length - 1))];
   const current = slide?.page;
+  const currentSteps = current?.steps ?? [];
+  const hiddenIds = (() => {
+    const hidden = new Set<string>();
+    for (let i = reveal; i < currentSteps.length; i++) {
+      for (const id of currentSteps[i]!.ids) hidden.add(id);
+    }
+    return hidden;
+  })();
+  const shownItems = current ? current.items.filter((item) => !hiddenIds.has(item.id)) : [];
   const box = slide?.region ?? {
     x: 0,
     y: 0,
@@ -547,6 +574,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
             width={box.width * zoom}
             height={box.height * zoom}
             viewBox={viewBox}
+            data-slide-step={reveal}
             className="m-auto shrink-0 select-none bg-canvas-paper shadow-md"
             style={{ backgroundColor: current.background ?? undefined }}
           >
@@ -558,7 +586,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
               dur="0.32s"
             />
             <defs>
-              {current.items.map((item) => (
+              {shownItems.map((item) => (
                 <ItemDefs key={item.id} item={item} />
               ))}
             </defs>
@@ -569,7 +597,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
               height={current.height}
             />
             <PageDecorations decorations={current.decorations ?? []} />
-            {current.items.map((item) => (
+            {shownItems.map((item) => (
               <ItemNode key={item.id} item={item} zoom={zoom} hideText={false} />
             ))}
           </svg>

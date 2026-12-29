@@ -121,17 +121,26 @@ const SAME = [
   ["size", "sameSize", Scaling],
 ] as const;
 
-export function AlignPopup({ caps, floating, page, setPage }: { caps: ArrangeCaps } & (
+export function AlignPopup({
+  caps,
+  floating,
+  page,
+  setPage,
+}: { caps: ArrangeCaps } & (
   | { floating: true; page?: never; setPage?: never }
   | { floating?: false; page: boolean; setPage: (value: boolean) => void }
 )) {
   const { t } = useTranslation();
   const m = (id: string) => t("ribbon.menu." + id);
   const a = (id: string) => t("ribbon.arrange." + id);
-  const { scene, arrange } = useEditorActions();
+  const h = (id: string) => t("ribbon.hint." + id);
+  const { scene, arrange, springMove, setSpringMove } = useEditorActions();
   const target = page ? "page" : alignmentTarget(caps);
   const selection = selectionCaps(scene);
-  const counts = { horizontal: movableUnits(selection, "x"), vertical: movableUnits(selection, "y") };
+  const counts = {
+    horizontal: movableUnits(selection, "x"),
+    vertical: movableUnits(selection, "y"),
+  };
   return (
     <PopupBody className="flex flex-col gap-3 px-2 py-1.5 text-menu">
       <FieldSet title={m("alignSection")}>
@@ -140,23 +149,38 @@ export function AlignPopup({ caps, floating, page, setPage }: { caps: ArrangeCap
             <GridButton
               key={id}
               label={m(id)}
-              disabled={!caps.align || (alignmentAxis(alignment) === "x" ? counts.horizontal : counts.vertical) === 0}
+              disabled={
+                !caps.align ||
+                (alignmentAxis(alignment) === "x" ? counts.horizontal : counts.vertical) === 0
+              }
               onPick={() => arrange({ kind: "align", alignment, target })}
             >
               <Glyph name={id} />
             </GridButton>
           ))}
         </div>
-        {!floating && <label className="flex h-6 items-center gap-2 -mb-0.5">
+        {!floating && (
+          <label className="flex h-6 items-center gap-2 -mb-0.5">
+            <input
+              type="checkbox"
+              className="accent-primary"
+              checked={target === "page"}
+              disabled={!caps.alignToSelection}
+              onChange={(e) => setPage(e.target.checked)}
+            />
+            {a("targetPage")}
+          </label>
+        )}
+        <label className="flex h-6 items-center gap-2" title={h("springMove")}>
           <input
             type="checkbox"
             className="accent-primary"
-            checked={target === "page"}
-            disabled={!caps.alignToSelection}
-            onChange={(e) => setPage(e.target.checked)}
+            data-spring-move=""
+            checked={springMove}
+            onChange={(e) => setSpringMove(e.target.checked)}
           />
-          {a("targetPage")}
-        </label>}
+          {a("springMove")}
+        </label>
       </FieldSet>
       <div role="separator" className="h-px bg-border" />
       <FieldSet title={m("distributeSection")}>
@@ -173,39 +197,43 @@ export function AlignPopup({ caps, floating, page, setPage }: { caps: ArrangeCap
           ))}
         </div>
       </FieldSet>
-      {!floating && (<>
-        <div role="separator" className="h-px bg-border" />
-        <FieldSet title={a("gap")}>
-          {(["vertical", "horizontal"] as const).map((axis) => {
-            const gap =
-              axis === "vertical" ? scene?.selection?.vertical_gap : scene?.selection?.horizontal_gap;
-            const Axis = axis === "vertical" ? ArrowUpDown : ArrowLeftRight;
-            return (
-              <div
-                key={axis}
-                className="flex h-8 items-center justify-between gap-2 px-1"
-                title={a(axis + "Gap")}
-              >
-                <Axis size={16} />
-                <NumberField
-                  label={a(axis + "Gap")}
-                  hideLabel
-                  suffix="mm"
-                  value={toRulerUnit(gap ?? 0, "mm")}
-                  inlineUnit
-                  mixed={caps.alignToSelection && gap == null}
-                  disabled={!caps.alignToSelection || counts[axis] < 2}
-                  min={toRulerUnit(-ELEMENT_SIZE_MAX, "mm")}
-                  max={toRulerUnit(ELEMENT_SIZE_MAX, "mm")}
-                  onCommit={(value) =>
-                    arrange({ kind: "set_gap", axis, gap: fromRulerUnit(value, "mm") })
-                  }
-                />
-              </div>
-            );
-          })}
-        </FieldSet>
-      </>)}
+      {!floating && (
+        <>
+          <div role="separator" className="h-px bg-border" />
+          <FieldSet title={a("gap")}>
+            {(["vertical", "horizontal"] as const).map((axis) => {
+              const gap =
+                axis === "vertical"
+                  ? scene?.selection?.vertical_gap
+                  : scene?.selection?.horizontal_gap;
+              const Axis = axis === "vertical" ? ArrowUpDown : ArrowLeftRight;
+              return (
+                <div
+                  key={axis}
+                  className="flex h-8 items-center justify-between gap-2 px-1"
+                  title={a(axis + "Gap")}
+                >
+                  <Axis size={16} />
+                  <NumberField
+                    label={a(axis + "Gap")}
+                    hideLabel
+                    suffix="mm"
+                    value={toRulerUnit(gap ?? 0, "mm")}
+                    inlineUnit
+                    mixed={caps.alignToSelection && gap == null}
+                    disabled={!caps.alignToSelection || counts[axis] < 2}
+                    min={toRulerUnit(-ELEMENT_SIZE_MAX, "mm")}
+                    max={toRulerUnit(ELEMENT_SIZE_MAX, "mm")}
+                    onCommit={(value) =>
+                      arrange({ kind: "set_gap", axis, gap: fromRulerUnit(value, "mm") })
+                    }
+                  />
+                </div>
+              );
+            })}
+          </FieldSet>
+        </>
+      )}
     </PopupBody>
   );
 }
@@ -317,7 +345,10 @@ function SizePopup({
             title={a("lockRatio")}
             aria-label={a("lockRatio")}
             aria-pressed={linked}
-            disabled={protectedRatio || (!canMeasure(sel, "width", false) && !canMeasure(sel, "height", false))}
+            disabled={
+              protectedRatio ||
+              (!canMeasure(sel, "width", false) && !canMeasure(sel, "height", false))
+            }
             onClick={() => setKeepRatio(!keepRatio)}
             className={cn(
               "flex h-6 w-6 items-center justify-center rounded-sm hover:bg-menu-hover",
@@ -547,92 +578,98 @@ function useArrangementMenus(compact: boolean) {
   const [options, setOptions] = useState(DEFAULT_DISPLAY);
   return {
     position: (
-        <RibbonMenu
-          searchCommand={compact ? undefined : "home.position"}
-          iconOnly={compact}
-          icon="position"
-          label={b("position")}
-          pinTitle={b("position")}
-          popupClassName="min-w-position-popup h-position-popup-h py-1"
-          description={h("position")}
-          disabled={!caps.position}
-          items={[
-            {
-              label: m("toFront"),
-              iconNode: <Glyph name="toFront" />,
-              shortcut: key("bringToFront"),
-              disabled: !canReorder(actions.scene, "to_front"),
-              onPick: () => arrange({ kind: "reorder", order: "to_front" }),
-            },
-            {
-              label: m("toBack"),
-              iconNode: <Glyph name="toBack" />,
-              shortcut: key("sendToBack"),
-              disabled: !canReorder(actions.scene, "to_back"),
-              onPick: () => arrange({ kind: "reorder", order: "to_back" }),
-            },
-            {
-              label: m("forward"),
-              iconNode: <Glyph name="forward" />,
-              shortcut: key("bringForward"),
-              disabled: !canReorder(actions.scene, "forward"),
-              onPick: () => arrange({ kind: "reorder", order: "forward" }),
-            },
-            {
-              label: m("backward"),
-              iconNode: <Glyph name="backward" />,
-              shortcut: key("sendBackward"),
-              disabled: !canReorder(actions.scene, "backward"),
-              onPick: () => arrange({ kind: "reorder", order: "backward" }),
-            },
-          ]}
-        />
+      <RibbonMenu
+        searchCommand={compact ? undefined : "home.position"}
+        iconOnly={compact}
+        icon="position"
+        label={b("position")}
+        pinTitle={b("position")}
+        popupClassName="min-w-position-popup h-position-popup-h py-1"
+        description={h("position")}
+        disabled={!caps.position}
+        items={[
+          {
+            label: m("toFront"),
+            iconNode: <Glyph name="toFront" />,
+            shortcut: key("bringToFront"),
+            disabled: !canReorder(actions.scene, "to_front"),
+            onPick: () => arrange({ kind: "reorder", order: "to_front" }),
+          },
+          {
+            label: m("toBack"),
+            iconNode: <Glyph name="toBack" />,
+            shortcut: key("sendToBack"),
+            disabled: !canReorder(actions.scene, "to_back"),
+            onPick: () => arrange({ kind: "reorder", order: "to_back" }),
+          },
+          {
+            label: m("forward"),
+            iconNode: <Glyph name="forward" />,
+            shortcut: key("bringForward"),
+            disabled: !canReorder(actions.scene, "forward"),
+            onPick: () => arrange({ kind: "reorder", order: "forward" }),
+          },
+          {
+            label: m("backward"),
+            iconNode: <Glyph name="backward" />,
+            shortcut: key("sendBackward"),
+            disabled: !canReorder(actions.scene, "backward"),
+            onPick: () => arrange({ kind: "reorder", order: "backward" }),
+          },
+        ]}
+      />
     ),
     align: (
-        <RibbonMenu
-          searchCommand={compact ? undefined : "home.align"}
-          iconOnly={compact}
-          icon="align"
-          label={b("align")}
-          pinTitle={t("ribbon.arrange.alignTitle")}
-          onOpen={() => setPage(false)}
-          popupClassName="!w-align-popup py-1 text-menu"
-          description={h("align")}
-          disabled={!caps.align}
-        >
-          <AlignPopup caps={caps} page={page} setPage={setPage} />
-        </RibbonMenu>
+      <RibbonMenu
+        searchCommand={compact ? undefined : "home.align"}
+        iconOnly={compact}
+        icon="align"
+        label={b("align")}
+        pinTitle={t("ribbon.arrange.alignTitle")}
+        onOpen={() => setPage(false)}
+        popupClassName="!w-align-popup py-1 text-menu"
+        description={h("align")}
+        disabled={!caps.align}
+      >
+        <AlignPopup caps={caps} page={page} setPage={setPage} />
+      </RibbonMenu>
     ),
     size: (
-        <RibbonMenu
-          searchCommand={compact ? undefined : "home.size"}
-          iconOnly={compact}
-          icon="size"
-          label={b("size")}
-          pinTitle={t("ribbon.arrange.sizeTitle")}
-          onOpen={() => setOptions(readDisplay())}
-          popupClassName="!w-size-popup py-1 text-menu"
-          description={h("size")}
-          disabled={!caps.size}
-        >
-          <SizePopup
-            options={options}
-            setOptions={setOptions}
-            caps={caps}
-            sel={sel}
-            onSize={(size) => arrange({ kind: "set_size", ...size })}
-            onPosition={(position) => arrange({ kind: "set_center", ...position })}
-            onRotation={(degrees) => arrange({ kind: "set_rotation", degrees })}
-            onMakeSame={(what) => arrange({ kind: "make_same", what })}
-          />
-        </RibbonMenu>
+      <RibbonMenu
+        searchCommand={compact ? undefined : "home.size"}
+        iconOnly={compact}
+        icon="size"
+        label={b("size")}
+        pinTitle={t("ribbon.arrange.sizeTitle")}
+        onOpen={() => setOptions(readDisplay())}
+        popupClassName="!w-size-popup py-1 text-menu"
+        description={h("size")}
+        disabled={!caps.size}
+      >
+        <SizePopup
+          options={options}
+          setOptions={setOptions}
+          caps={caps}
+          sel={sel}
+          onSize={(size) => arrange({ kind: "set_size", ...size })}
+          onPosition={(position) => arrange({ kind: "set_center", ...position })}
+          onRotation={(degrees) => arrange({ kind: "set_rotation", degrees })}
+          onMakeSame={(what) => arrange({ kind: "make_same", what })}
+        />
+      </RibbonMenu>
     ),
   };
 }
 
 export function FocusArrangeMenus() {
   const menus = useArrangementMenus(true);
-  return <>{menus.position}{menus.align}{menus.size}</>;
+  return (
+    <>
+      {menus.position}
+      {menus.align}
+      {menus.size}
+    </>
+  );
 }
 
 /** 「开始」选项卡的排列组。 */

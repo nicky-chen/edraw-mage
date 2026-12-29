@@ -465,6 +465,63 @@ describe("buildElementMenu · 出项", () => {
     }
   });
 
+  it("组操作：折叠 / 展开、进入 / 退出钻取", () => {
+    const grouped = [
+      item("a", "shape", { group_id: "g1" }),
+      item("b", "shape", { group_id: "g1" }),
+    ];
+    const base = sceneWith(grouped, { ids: ["a", "b"], grouped: true });
+    const actions = elementActions({ viewDrill: vi.fn() });
+    const menu = buildElementMenu({
+      scene: base,
+      canPaste: false,
+      at,
+      mod: "⌘",
+      t,
+      actions,
+    });
+    expect(idsOf(menu)).toContain("collapse-group");
+    expect(idsOf(menu)).not.toContain("expand-group");
+    pick(menu, "collapse-group");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "collapse_group", group: "g1" });
+    pick(menu, "enter-group");
+    expect(actions.viewDrill).toHaveBeenCalledWith("g1");
+
+    const collapsed = {
+      ...base,
+      page: {
+        ...base.page,
+        collapsed_groups: [
+          { group_id: "g1", bounds: { min_x: 0, min_y: 0, max_x: 100, max_y: 80 } },
+        ],
+      },
+    } as SceneDto;
+    const cmenu = buildElementMenu({
+      scene: collapsed,
+      canPaste: false,
+      at,
+      mod: "⌘",
+      t,
+      actions,
+    });
+    expect(idsOf(cmenu)).toContain("expand-group");
+    expect(idsOf(cmenu)).not.toContain("collapse-group");
+    pick(cmenu, "expand-group");
+    expect(actions.arrange).toHaveBeenLastCalledWith({ kind: "expand_group", group: "g1" });
+
+    const drilled = { ...base, drill: "g1" } as SceneDto;
+    const dmenu = buildElementMenu({
+      scene: drilled,
+      canPaste: false,
+      at,
+      mod: "⌘",
+      t,
+      actions,
+    });
+    pick(dmenu, "exit-group");
+    expect(actions.viewDrill).toHaveBeenLastCalledWith(null);
+  });
+
   it("选区里有成组的元素：出「取消组合」而不是「组合」", () => {
     const menu = elementMenu([rect, item("b", "shape")], { ids: ["a", "b"], grouped: true });
     expect(idsOf(menu)).toContain("ungroup");

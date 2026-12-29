@@ -2,6 +2,7 @@
 import type { BackgroundImageRef } from "./BackgroundImageRef";
 import type { Decoration } from "./Decoration";
 import type { PageFrame } from "./PageFrame";
+import type { PageStep } from "./PageStep";
 import type { RenderItem } from "./RenderItem";
 import type { Watermark } from "./Watermark";
 
@@ -28,4 +29,8 @@ decorations: Array<Decoration>, items: Array<RenderItem>,
 /**
  * 背景图；`None` 是没有。
  */
-background_image?: BackgroundImageRef, };
+background_image?: BackgroundImageRef, 
+/**
+ * 动画分步：放映时先逐步显示本页的元素再翻页。
+ */
+steps: Array<PageStep>, };

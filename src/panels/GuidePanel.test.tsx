@@ -22,7 +22,12 @@ describe("操作指南面板", () => {
   it("两页签用方向键循环切换，Home 和 End 跟随焦点", () => {
     render(<GuidePanel />);
     const [guide, keys] = screen.getAllByRole("tab");
-    for (const [key, target] of [["ArrowLeft", keys], ["ArrowRight", guide], ["End", keys], ["Home", guide]] as const) {
+    for (const [key, target] of [
+      ["ArrowLeft", keys],
+      ["ArrowRight", guide],
+      ["End", keys],
+      ["Home", guide],
+    ] as const) {
       fireEvent.keyDown(screen.getByRole("tab", { selected: true }), { key });
       expect(target).toHaveFocus();
       expect(target).toHaveAttribute("aria-selected", "true");
@@ -44,15 +49,15 @@ describe("操作指南面板", () => {
   it("普通文档指南可按说明搜索页面设置、展开五个主题并返回", () => {
     render(<GuidePanel />);
     fireEvent.change(search(), { target: { value: "透明度" } });
-    fireEvent.click(screen.getByRole("button", {name:"页面设置"}));
-    expect(screen.getByRole("heading", {name:"页面设置"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "页面设置" }));
+    expect(screen.getByRole("heading", { name: "页面设置" })).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(5);
-    fireEvent.click(screen.getByRole("button", {name:"水印"}));
+    fireEvent.click(screen.getByRole("button", { name: "水印" }));
     expect(screen.getByText(/预设.*透明度/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", {name:"页面布局"}));
+    fireEvent.click(screen.getByRole("button", { name: "页面布局" }));
     expect(screen.queryByText(/预设.*透明度/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name:"首页"}));
-    expect(screen.getByRole("heading", {name:"如何制作流程图？"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "首页" }));
+    expect(screen.getByRole("heading", { name: "如何制作流程图？" })).toBeInTheDocument();
   });
 
   it("点一条在面板里展开自写的分步说明，再点收起", () => {
@@ -157,7 +162,9 @@ describe("操作指南面板", () => {
     expect(screen.getByText("重做").nextElementSibling).toHaveTextContent("Ctrl Shift Z");
     expect(screen.getByText("重做").nextElementSibling).toHaveTextContent("Ctrl Y");
     expect(screen.getByText("大幅微调位置").nextElementSibling).toHaveTextContent("Shift Left");
-    expect(screen.getByText("演示：下一页").nextElementSibling).toHaveTextContent("PageDown");
+    expect(screen.getByText("演示：下一步 / 下一页").nextElementSibling).toHaveTextContent(
+      "PageDown",
+    );
     // 清单里没有其实没接的按键：旧的「新建文档」不在了
     expect(screen.queryByText("新建文档")).not.toBeInTheDocument();
   });

@@ -1,5 +1,5 @@
 //! 当前页的绘制快照与包围盒树。叶子保留页面下标，树的空间顺序不改变绘制层序。
-use super::{geom::Bounds, layers, model::Page, render::RenderItem};
+use super::{geom::Bounds, groups, layers, model::Page, render::RenderItem};
 use std::collections::HashMap;
 
 #[derive(Debug)]
@@ -42,7 +42,7 @@ impl SceneGraph {
                     && b.fold.is_none()
                     && !b.branch_hidden
                     && !layers::is_locked(page, e)
-                    && !layers::is_hidden(page, e)
+                    && groups::visible(page, e)
                     && b.group_id.is_none()
                     && b.layer_id.is_none()
                     && match e {
@@ -70,7 +70,7 @@ impl SceneGraph {
                 .elements
                 .iter()
                 .enumerate()
-                .filter(|(_, e)| !layers::is_hidden(page, e))
+                .filter(|(_, e)| groups::visible(page, e))
                 .map(|(i, _)| i)
                 .zip(items.iter().cloned())
                 .collect(),

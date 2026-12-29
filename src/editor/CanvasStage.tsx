@@ -1133,6 +1133,8 @@ export interface CanvasStageProps {
   repeatTool: boolean;
   /** 嵌套选择：点组成员 / 框到组成员只选成员，不扩成整组。 */
   nestedPick: boolean;
+  /** 推挤移动：拖动选区时把被新外框压到的其他元素沿重叠较小的轴推开。 */
+  springMove?: boolean;
   /** 格式刷：已吸取样式的源元素；非空时画布换光标提示「点一下套用」。 */
   formatBrush: string | null;
   /** 色带右端的齿轮：打开「选项」对话框。 */
@@ -1170,6 +1172,7 @@ export function CanvasStage({
   avoidObstacles,
   repeatTool,
   nestedPick,
+  springMove = false,
   formatBrush,
   onOpenSettings,
   rulerUnit,
@@ -2126,6 +2129,7 @@ export function CanvasStage({
       zoom,
       copy,
       pending.recognize === true,
+      springMove && gesture.kind === "move",
     );
     if (pressSeq.current !== seq) return;
     if (!begun || !session.inGesture()) {
@@ -2461,7 +2465,7 @@ export function CanvasStage({
     ) => {
       const mapped =
         item?.link_click &&
-        item.link &&
+        (item.link || item.link_actions?.length) &&
         !item.locked &&
         !item.protection?.select &&
         gesture.kind === "move" &&
@@ -2572,9 +2576,9 @@ export function CanvasStage({
       const linked = linkedId
         ? scene.items.find((candidate) => candidate.id === linkedId)
         : undefined;
-      if (linked?.link) {
+      if (linked?.link || linked?.link_actions?.length) {
         event.preventDefault();
-        actions.openLink(linked.link);
+        actions.openLink(linked.link ?? "", linked.link_actions);
         return;
       }
     }
@@ -2974,8 +2978,9 @@ export function CanvasStage({
           item.protection?.select
         )
           return;
-        if (item.link_click === "hyperlink") actions.openLink(item.link);
-        else editObject(item);
+        if (item.link_click === "hyperlink") {
+          actions.openLink(item.link ?? "", item.link_actions);
+        } else editObject(item);
       }, REPEAT_CLICK_MS);
       return;
     }

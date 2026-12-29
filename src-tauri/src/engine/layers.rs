@@ -90,7 +90,9 @@ pub fn filter_print_items(page: &Page, items: &mut Vec<super::render::RenderItem
 
 /// 元素是不是藏着（所在的层隐藏）。藏着的元素不渲染，也不参与任何交互与几何。
 pub fn is_hidden(page: &Page, element: &Element) -> bool {
-    element.base().branch_hidden || layer_hidden(page, element)
+    element.base().branch_hidden
+        || layer_hidden(page, element)
+        || super::groups::hidden_by_drill(page, element)
 }
 
 pub(super) fn layer_hidden(page: &Page, element: &Element) -> bool {

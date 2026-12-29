@@ -122,7 +122,37 @@ pub fn validated_link(link: Option<&str>) -> AppResult<Option<ElementLink>> {
         link_click: None,
         links: None,
         url: url.to_string(),
+        actions: None,
     }))
+}
+
+/// 链接动作的校验：图层 / 组必须存在于当前页；动作清单一律去掉空的。最多 16 条。
+pub fn validated_actions(
+    actions: Option<Vec<crate::engine::model::LinkAction>>,
+    page: &crate::engine::model::Page,
+) -> AppResult<Option<Vec<crate::engine::model::LinkAction>>> {
+    use crate::engine::model::LinkAction;
+    let Some(actions) = actions.filter(|list| !list.is_empty()) else {
+        return Ok(None);
+    };
+    if actions.len() > 16 {
+        return Err(AppError::InvalidInput("链接动作不能超过 16 条".into()));
+    }
+    for action in &actions {
+        match action {
+            LinkAction::ShowLayer { layer, .. } => {
+                if !page.layers.iter().any(|item| &item.id == layer) {
+                    return Err(AppError::NotFound(format!("图层 {layer} 不存在")));
+                }
+            }
+            LinkAction::CollapseGroup { group, .. } => {
+                if !crate::engine::groups::exists(page, group) {
+                    return Err(AppError::NotFound(format!("组 {group} 不存在")));
+                }
+            }
+        }
+    }
+    Ok(Some(actions))
 }
 
 /// 注释的校验：`None`、空串、纯空白都是「没有注释」（删除）；其余原样保存（只去首尾空白）。
@@ -164,30 +194,50 @@ pub fn handle_element_link_set(
     state: &mut EngineState,
     req: ElementLinkSetRequest,
 ) -> AppResult<SceneDto> {
-    let link = validated_link(req.link.as_deref())?;
-    let mut links = req.links.filter(|entries| !entries.is_empty());
-    if let Some(entries) = &mut links {
-        if entries.len() > 64 {
-            return Err(AppError::InvalidInput("链接数量不能超过 64".into()));
-        }
-        for entry in entries.iter_mut() {
-            entry.url = validated_link(Some(&entry.url))?
-                .ok_or_else(|| AppError::InvalidInput("链接地址不能为空".into()))?
-                .url;
-            entry.description =
-                check_common(&entry.description, "链接描述", 200, false)?.to_owned();
-        }
-        if !entries
-            .iter()
-            .any(|entry| Some(&entry.url) == link.as_ref().map(|l| &l.url))
-        {
-            return Err(AppError::InvalidInput("默认目标不在链接清单中".into()));
-        }
-    }
+    let parsed_link = validated_link(req.link.as_deref())?;
     let zoom = req.zoom;
+    let link_click = req.link_click;
     {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?.clone();
+        let actions = validated_actions(req.actions.clone(), &page)?;
+        let link = match parsed_link {
+            Some(mut link) => {
+                link.actions = actions.clone();
+                Some(link)
+            }
+            // 只有动作的链接：地址留空，点了只执行动作
+            None if actions.is_some() => Some(ElementLink {
+                url: String::new(),
+                links: None,
+                link_click,
+                actions: actions.clone(),
+            }),
+            None => None,
+        };
+        let mut links = if link.as_ref().is_some_and(|link| !link.url.is_empty()) {
+            req.links.filter(|entries| !entries.is_empty())
+        } else {
+            None
+        };
+        if let Some(entries) = &mut links {
+            if entries.len() > 64 {
+                return Err(AppError::InvalidInput("链接数量不能超过 64 份".into()));
+            }
+            for entry in entries.iter_mut() {
+                entry.url = validated_link(Some(&entry.url))?
+                    .ok_or_else(|| AppError::InvalidInput("链接地址不能为空".into()))?
+                    .url;
+                entry.description =
+                    check_common(&entry.description, "链接描述", 200, false)?.to_owned();
+            }
+            if !entries
+                .iter()
+                .any(|entry| Some(&entry.url) == link.as_ref().map(|l| &l.url))
+            {
+                return Err(AppError::InvalidInput("默认目标不在链接清单中".into()));
+            }
+        }
         let ids = req.ids.unwrap_or_else(|| editor.selection.clone());
         let mut seen = Vec::new();
         let mut updated = Vec::new();
@@ -208,7 +258,7 @@ pub fn handle_element_link_set(
             base.link = link.clone();
             if let Some(active) = &mut base.link {
                 active.links = links.clone();
-                active.link_click = req.link_click;
+                active.link_click = link_click;
             }
             seen.push(id);
             updated.push(element);
@@ -447,6 +497,7 @@ mod tests {
                     })
                     .collect(),
             ),
+            actions: None,
         };
         assert!(handle_element_link_set(&mut state, request("javascript:bad")).is_err());
         let mut mapped = request("#draw?page=abc");
@@ -501,6 +552,7 @@ mod tests {
                 ids,
                 link: link.map(str::to_string),
                 zoom: 1.0,
+                actions: None,
             },
         )
         .expect("设置链接")
@@ -567,7 +619,8 @@ mod tests {
             Some(ElementLink {
                 link_click: None,
                 links: None,
-                url: "https://example.com/a?b=1".to_string()
+                url: "https://example.com/a?b=1".to_string(),
+                actions: None,
             })
         );
         // 首尾空白去掉
@@ -654,6 +707,7 @@ mod tests {
                     ids: None,
                     link: Some(bad.to_string()),
                     zoom: 1.0,
+                    actions: None,
                 },
             )
             .expect_err(bad);
@@ -670,6 +724,7 @@ mod tests {
                 ids: None,
                 link: Some(long),
                 zoom: 1.0,
+                actions: None,
             },
         )
         .expect_err("超长");
@@ -691,6 +746,7 @@ mod tests {
                 ids: Some(vec!["nope".to_string()]),
                 link: Some("https://example.com".to_string()),
                 zoom: 1.0,
+                actions: None,
             },
         )
         .expect_err("不存在");

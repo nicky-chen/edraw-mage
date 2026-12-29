@@ -526,6 +526,7 @@ mod tests {
                 zoom: ZOOM,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开拖");
@@ -729,6 +730,7 @@ mod tests {
                 zoom: ZOOM,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();
@@ -764,6 +766,7 @@ mod tests {
                 zoom: ZOOM,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();
@@ -1165,6 +1168,7 @@ mod tests {
                 zoom: ZOOM,
                 copy: Some(true),
                 recognize: None,
+                spring: None,
             },
         )
         .unwrap();
@@ -1721,6 +1725,7 @@ mod tests {
                     zoom: ZOOM,
                     copy: None,
                     recognize: None,
+                    spring: None,
                 },
             );
             assert!(matches!(result, Err(AppError::InvalidInput(_))));

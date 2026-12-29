@@ -417,7 +417,8 @@
       "shapes": "Drag to draw a shape or line. Hold Shift to constrain proportions.",
       "text": "Insert a text box. Open the menu for sizing and wrapping.",
       "connector": "Drag to connect objects. Open the menu to choose a line type or edit connection points.",
-      "paste": "Paste the clipboard contents. Open the menu to choose a format."
+      "paste": "Paste the clipboard contents. Open the menu to choose a format.",
+      "springMove": "While dragging, push other shapes aside along the smaller overlap"
     },
     "style": {
       "fillType": "Fill type",
@@ -505,7 +506,8 @@
       "alignTitle": "Align and distribute",
       "sizeTitle": "Size and position",
       "mirror": "Mirror",
-      "dial": "Angle dial"
+      "dial": "Angle dial",
+      "springMove": "Push on move"
     },
     "moreOptions": "{{label}}: more options",
     "moreOptionsNamed": "{{name}} more options",
@@ -1102,8 +1104,8 @@
       "nudgeBig": "Nudge by a larger step",
       "editText": "Edit text",
       "deselect": "Deselect / cancel a drag",
-      "slideNext": "Slideshow: next page",
-      "slidePrev": "Slideshow: previous page",
+      "slideNext": "Slideshow: next step / slide",
+      "slidePrev": "Slideshow: previous step / slide",
       "slideExit": "Slideshow: exit",
       "treeChild": "Add child or subordinate",
       "treeParent": "Insert parent or manager",
@@ -1788,7 +1790,12 @@
       "moveSection": "Move to section",
       "renameSection": "Rename section",
       "leaveSection": "Remove from section"
-    }
+    },
+    "enterGroup": "Enter group",
+    "exitGroup": "Exit group",
+    "drillInside": "Editing inside group",
+    "collapseGroup": "Collapse group",
+    "expandGroup": "Expand group"
   },
   "ruler": {
     "unitMenu": "Ruler units",
@@ -1874,7 +1881,9 @@
       "lock": "Lock",
       "unlock": "Unlock",
       "replace_shape": "Replace shape",
-      "spread": "Spread overlaps"
+      "spread": "Spread overlaps",
+      "collapse": "Collapse group",
+      "expand": "Expand group"
     },
     "connector": {
       "insert": "Insert connector",
@@ -1909,7 +1918,8 @@
       "move": "Move page",
       "setup": "Page setup",
       "fields": "Set page numbers and dates",
-      "guide": "Edit guide"
+      "guide": "Edit guide",
+      "steps": "Set slide steps"
     },
     "shape_data": "Set shape data",
     "tooltip": "Hover tip",
@@ -2245,7 +2255,17 @@
     "leftClick": "Left-click behavior",
     "action": "Shape action",
     "shapeHint": "Click once to edit as you would with a double-click.",
-    "clickHint": "Click to open the default link. Drag to move the object."
+    "clickHint": "Click to open the default link. Drag to move the object.",
+    "actions": "Actions",
+    "actionsHint": "Actions to run when the link is clicked (you can set actions only and leave the address empty)",
+    "addAction": "Add action…",
+    "removeAction": "Remove action",
+    "showLayer": "Show layer",
+    "hideLayer": "Hide layer",
+    "collapseGroup": "Collapse group",
+    "expandGroup": "Expand group",
+    "groupOption": "Group {{n}}",
+    "defaultLayer": "Default layer"
   },
   "note": {
     "title": "Note",
@@ -3989,5 +4009,19 @@
     "confirm": "OK",
     "cancel": "Cancel",
     "none": "No sections available"
+  },
+  "steps": {
+    "title": "Slide steps",
+    "hint": "When presenting this page: elements not in any step appear first, then each step appears on Space / → (← goes back). Click elements to add them to the current step.",
+    "elements": "Page elements",
+    "steps": "Steps",
+    "open": "Slide steps…",
+    "addStep": "New step",
+    "step": "Step {{n}}",
+    "empty": "No steps yet",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "removeStep": "Remove this step",
+    "removeElement": "Remove from this step"
   }
 }

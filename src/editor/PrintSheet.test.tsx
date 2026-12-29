@@ -22,6 +22,7 @@ const previews = (count = 2): PagePreview[] => {
     height,
     background: null,
     decorations: [],
+    steps: [],
     items: [
       {
         id: `e${index + 1}`,

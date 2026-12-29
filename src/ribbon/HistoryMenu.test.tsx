@@ -422,6 +422,9 @@ const ALL_KINDS = {
   "section.add": true,
   "section.rename": true,
   "section.assign": true,
+  "arrange.collapse": true,
+  "arrange.expand": true,
+  "page.steps": true,
 } as const satisfies Record<HistoryKind, true>;
 
 describe("撤销 / 重做分体按钮 · 设计契约", () => {

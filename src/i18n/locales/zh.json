@@ -418,7 +418,8 @@
       "shapes": "拖动绘制图形或线条。按住 Shift 键可等比例绘制图形。",
       "text": "在画布上插入文本框，展开可设置大小和自动换行。",
       "connector": "拖动连接两个对象，展开可选择线型或编辑连接点。",
-      "paste": "粘贴剪贴板中的内容，展开可选择粘贴格式。"
+      "paste": "粘贴剪贴板中的内容，展开可选择粘贴格式。",
+      "springMove": "拖动时把被外框压到的其他图形沿较小重叠方向推开"
     },
     "style": {
       "fillType": "填充类型",
@@ -506,7 +507,8 @@
       "alignTitle": "对齐与分布",
       "sizeTitle": "大小和位置",
       "mirror": "镜像",
-      "dial": "角度盘"
+      "dial": "角度盘",
+      "springMove": "推挤移动"
     },
     "moreOptions": "{{label}}：更多选项",
     "moreOptionsNamed": "{{name}}更多选项",
@@ -1104,8 +1106,8 @@
       "addNeighbor": "朝这个方向接一个新图形",
       "editText": "编辑文字",
       "deselect": "取消选择 / 取消拖动",
-      "slideNext": "演示：下一页",
-      "slidePrev": "演示：上一页",
+      "slideNext": "演示：下一步 / 下一页",
+      "slidePrev": "演示：上一步 / 上一页",
       "laser": "演示：激光笔",
       "slideExit": "演示：退出",
       "treeChild": "添加子主题或下属",
@@ -1795,7 +1797,12 @@
       "moveSection": "移到分节",
       "renameSection": "重命名分节",
       "leaveSection": "解除分节"
-    }
+    },
+    "enterGroup": "进入组",
+    "exitGroup": "退出组",
+    "drillInside": "正在组内编辑",
+    "collapseGroup": "折叠组",
+    "expandGroup": "展开组"
   },
   "ruler": {
     "unitMenu": "标尺单位",
@@ -1915,7 +1922,9 @@
       "reorder": "调整层级",
       "lock": "锁定",
       "unlock": "解锁",
-      "replace_shape": "替换形状"
+      "replace_shape": "替换形状",
+      "collapse": "折叠组",
+      "expand": "展开组"
     },
     "connector": {
       "insert": "插入连接线",
@@ -1950,7 +1959,8 @@
       "move": "移动页面",
       "setup": "页面设置",
       "fields": "设置页码和日期",
-      "guide": "编辑参考线"
+      "guide": "编辑参考线",
+      "steps": "设置动画分步"
     },
     "section": {
       "add": "新建分节",
@@ -2286,7 +2296,17 @@
     "leftClick": "映射鼠标左键事件",
     "action": "形状动作",
     "shapeHint": "单击执行此对象的双击编辑操作。",
-    "clickHint": "单击打开默认链接，拖动仍移动对象。"
+    "clickHint": "单击打开默认链接，拖动仍移动对象。",
+    "actions": "动作",
+    "actionsHint": "点击链接时执行的动作（可只设动作、地址留空）",
+    "addAction": "添加动作…",
+    "removeAction": "移除动作",
+    "showLayer": "显示图层",
+    "hideLayer": "隐藏图层",
+    "collapseGroup": "折叠组",
+    "expandGroup": "展开组",
+    "groupOption": "组 {{n}}",
+    "defaultLayer": "默认层"
   },
   "note": {
     "title": "注释",
@@ -3989,5 +4009,19 @@
   "readOnly": {
     "banner": "只读查看中",
     "exit": "退出"
+  },
+  "steps": {
+    "title": "动画分步",
+    "hint": "放映当前页时：先显示不在任何步里的元素，再按空格 / → 依次显示每一步（← 回退）。点选元素加入当前步。",
+    "elements": "页面元素",
+    "steps": "分步",
+    "open": "动画分步…",
+    "addStep": "新建一步",
+    "step": "第 {{n}} 步",
+    "empty": "还没有分步",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "removeStep": "删除这一步",
+    "removeElement": "从这一步移除"
   }
 }

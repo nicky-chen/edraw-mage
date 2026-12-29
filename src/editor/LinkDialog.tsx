@@ -8,6 +8,7 @@ import { useEditorActions } from "@/lib/editorActions";
 import { pagesRender } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import type { LinkClick } from "@/lib/types/bindings/LinkClick";
+import type { LinkAction } from "@/lib/types/bindings/LinkAction";
 import type { LinkEntry } from "@/lib/types/bindings/LinkEntry";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { useModifier } from "./shortcuts";
@@ -27,6 +28,7 @@ function mode(url: string): Kind {
 export function LinkDialog({
   initial,
   entries,
+  actions: initialActions,
   onApply,
   onClose,
   mapping = false,
@@ -34,7 +36,13 @@ export function LinkDialog({
 }: {
   initial: string | null;
   entries?: LinkEntry[];
-  onApply: (link: string | null, links?: LinkEntry[], click?: LinkClick) => Promise<void>;
+  actions?: LinkAction[];
+  onApply: (
+    link: string | null,
+    links?: LinkEntry[],
+    click?: LinkClick,
+    actions?: LinkAction[],
+  ) => Promise<void>;
   onClose: () => void;
   mapping?: boolean;
   activation?: LinkClick;
@@ -53,6 +61,8 @@ export function LinkDialog({
     ),
   );
   const [click, setClick] = useState(activation);
+  const [actions, setActions] = useState<LinkAction[]>(() => initialActions ?? []);
+  const [actionPick, setActionPick] = useState("");
   const [main, selectMain] = useState(index);
   const [previews, load] = useState<PagePreview[]>();
   const [busy, setBusy] = useState(false);
@@ -117,30 +127,42 @@ export function LinkDialog({
           description: entry.description.trim() || fallback(i),
           url: entry.url.trim(),
         }));
-        for (const [i, entry] of links.entries()) {
-          const kind = mode(entry.url);
-          const problem = linkProblem(entry.url);
-          if (
-            problem ||
-            ((kind === "file" || kind === "folder") &&
-              !new URLSearchParams(entry.url.slice(6)).get(kind)?.trim())
-          ) {
-            pick(i);
-            fail(t("link.error." + (problem ?? "empty"), { max: LINK_MAX_LENGTH }));
-            return;
-          }
-          const ref = pageTarget(entry.url);
-          if (ref && !pages.some((page) => page.id === ref.page)) {
-            pick(i);
-            fail(t("link.missing"));
-            return;
+        const emptyUrl = links.every((entry) => !entry.url.trim());
+        if (!emptyUrl) {
+          for (const [i, entry] of links.entries()) {
+            const kind = mode(entry.url);
+            const problem = linkProblem(entry.url);
+            if (
+              problem ||
+              ((kind === "file" || kind === "folder") &&
+                !new URLSearchParams(entry.url.slice(6)).get(kind)?.trim())
+            ) {
+              if (actions.length === 0) pick(i);
+              fail(t("link.error." + (problem ?? "empty"), { max: LINK_MAX_LENGTH }));
+              return;
+            }
+            const ref = pageTarget(entry.url);
+            if (ref && !pages.some((page) => page.id === ref.page)) {
+              pick(i);
+              fail(t("link.missing"));
+              return;
+            }
           }
         }
+        if (emptyUrl && actions.length === 0) {
+          pick(0);
+          fail(t("link.error.empty", { max: LINK_MAX_LENGTH }));
+          return;
+        }
         const entries =
-          links.length === 1 && links[0].description === fallback(0) ? undefined : links;
-        if (click) await onApply(links[main].url, entries, click);
-        else if (entries) await onApply(links[main].url, entries);
-        else await onApply(links[0].url);
+          emptyUrl || (links.length === 1 && links[0].description === fallback(0))
+            ? undefined
+            : links;
+        const picked = actions.length ? actions : undefined;
+        const url = emptyUrl ? "" : links[main].url;
+        if (click) await onApply(url, entries, click, picked);
+        else if (entries || picked) await onApply(url, entries, undefined, picked);
+        else await onApply(url);
       }
       onClose();
     } catch (e) {
@@ -410,6 +432,95 @@ export function LinkDialog({
                 >
                   <Trash2 size={17} />
                 </button>
+              </div>
+              <div className="mt-4 border-t border-border pt-3">
+                <div className="mb-1 font-medium">{t("link.actions")}</div>
+                <p className="mb-2 text-muted-foreground">{t("link.actionsHint")}</p>
+                {actions.length > 0 && (
+                  <ul className="mb-2 flex flex-col gap-1" aria-label={t("link.actions")}>
+                    {actions.map((action, i) => {
+                      const layer =
+                        action.kind === "show_layer"
+                          ? scene?.page.layers.find((entry) => entry.id === action.layer)
+                          : undefined;
+                      const groups = Array.from(
+                        new Set(
+                          (scene?.items ?? [])
+                            .map((item) => item.group_id)
+                            .filter((id): id is string => !!id),
+                        ),
+                      );
+                      const text =
+                        action.kind === "show_layer"
+                          ? `${t(action.visible ? "link.showLayer" : "link.hideLayer")} · ${layer?.name || t("link.defaultLayer")}`
+                          : `${t(action.collapsed ? "link.collapseGroup" : "link.expandGroup")} · ${t("link.groupOption", { n: groups.indexOf(action.group) + 1 })}`;
+                      return (
+                        <li
+                          key={i}
+                          className="flex items-center gap-1 rounded-sm bg-secondary px-2 py-1"
+                        >
+                          <span className="min-w-0 flex-1 truncate">{text}</span>
+                          <button
+                            type="button"
+                            aria-label={t("link.removeAction")}
+                            className="rounded-sm p-0.5 hover:bg-menu-hover"
+                            onClick={() => setActions(actions.filter((_, j) => j !== i))}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <select
+                  aria-label={t("link.addAction")}
+                  className={control}
+                  value={actionPick}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setActionPick("");
+                    if (!value) return;
+                    const [kind, id, flag] = value.split(":");
+                    if (kind === "layer") {
+                      setActions([
+                        ...actions,
+                        { kind: "show_layer", layer: id!, visible: flag === "show" },
+                      ]);
+                    } else {
+                      setActions([
+                        ...actions,
+                        { kind: "collapse_group", group: id!, collapsed: flag === "collapse" },
+                      ]);
+                    }
+                  }}
+                >
+                  <option value="">{t("link.addAction")}</option>
+                  {(scene?.page.layers ?? [])
+                    .filter((layer) => layer.id !== null)
+                    .flatMap((layer) => [
+                      <option key={`show:${layer.id}`} value={`layer:${layer.id}:show`}>
+                        {t("link.showLayer")} · {layer.name}
+                      </option>,
+                      <option key={`hide:${layer.id}`} value={`layer:${layer.id}:hide`}>
+                        {t("link.hideLayer")} · {layer.name}
+                      </option>,
+                    ])}
+                  {Array.from(
+                    new Set(
+                      (scene?.items ?? [])
+                        .map((item) => item.group_id)
+                        .filter((id): id is string => !!id),
+                    ),
+                  ).flatMap((group, i) => [
+                    <option key={`collapse:${group}`} value={`group:${group}:collapse`}>
+                      {t("link.collapseGroup")} · {t("link.groupOption", { n: i + 1 })}
+                    </option>,
+                    <option key={`expand:${group}`} value={`group:${group}:expand`}>
+                      {t("link.expandGroup")} · {t("link.groupOption", { n: i + 1 })}
+                    </option>,
+                  ])}
+                </select>
               </div>
             </div>
           </div>

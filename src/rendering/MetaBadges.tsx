@@ -25,12 +25,18 @@ export function MetaBadges({
   zoom: number;
   showNote?: boolean;
 }) {
-  if (!item.attachments?.length && !item.link && (!item.note || !showNote)) return null;
+  const { t } = useTranslation();
+  const hasLink = !!item.link || !!item.link_actions?.length;
+  if (!item.attachments?.length && !hasLink && (!item.note || !showNote)) return null;
   const size = BADGE_SIZE / zoom;
   const margin = BADGE_MARGIN / zoom;
   const icon = size * ICON_RATIO;
   const inset = (size - icon) / 2;
-  const badge = (at: { x: number; y: number }, kind: "note" | "link" | "attachment", title: string) => (
+  const badge = (
+    at: { x: number; y: number },
+    kind: "note" | "link" | "attachment",
+    title: string,
+  ) => (
     <g data-badge={kind} transform={`translate(${at.x} ${at.y})`}>
       <title>{title}</title>
       <circle
@@ -41,7 +47,10 @@ export function MetaBadges({
         strokeWidth={1 / zoom}
       />
       <g transform={`translate(${inset} ${inset})`}>
-        <Icon name={kind === "attachment" ? "attachment" : kind === "note" ? "noteBadge" : "linkBadge"} size={icon} />
+        <Icon
+          name={kind === "attachment" ? "attachment" : kind === "note" ? "noteBadge" : "linkBadge"}
+          size={icon}
+        />
       </g>
     </g>
   );
@@ -51,16 +60,21 @@ export function MetaBadges({
         item.note &&
         badge({ x: item.x + margin, y: item.y + margin }, "note", item.note)}
       {!!item.attachments?.length &&
-        badge({ x: item.x + item.width - size - margin, y: item.y + margin },
-          "attachment", item.attachments.map((file) => file.name).join("\n"))}
-      {item.link &&
+        badge(
+          { x: item.x + item.width - size - margin, y: item.y + margin },
+          "attachment",
+          item.attachments.map((file) => file.name).join("\n"),
+        )}
+      {hasLink &&
         badge(
           {
             x: item.x + item.width - size - margin,
             y: item.y + item.height - size - margin,
           },
           "link",
-          item.links?.find((entry) => entry.url === item.link)?.description ?? item.link,
+          item.links?.find((entry) => entry.url === item.link)?.description ??
+            item.link ??
+            t("link.actions"),
         )}
     </g>
   );

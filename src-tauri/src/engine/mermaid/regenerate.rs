@@ -274,6 +274,7 @@ mod tests {
             link_click: None,
             url: format!("#draw?page={}&shape={owner}", doc.pages[0].id),
             links: None,
+            actions: None,
         });
         doc.pages.push(other);
         blocked(&doc);

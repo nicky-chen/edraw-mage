@@ -1,4 +1,5 @@
 import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
+import type { ViewDrillRequest } from "@/lib/types/bindings/ViewDrillRequest";
 import type { VectorTextRun } from "@/lib/types/bindings/VectorTextRun";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
@@ -403,6 +404,11 @@ export function navForward(req: SceneRequest): Promise<SceneDto> {
 /** 只读查看模式开关（会话级）：开着时改文档的命令一律空变更。 */
 export function setReadOnly(req: ReadOnlyRequest): Promise<SceneDto> {
   return call<SceneDto>("set_read_only", { req });
+}
+
+/** 组钻取：进入某个组（`group` 为空退出）。会话级视图状态，不改文档。 */
+export function viewDrill(req: ViewDrillRequest): Promise<SceneDto> {
+  return call<SceneDto>("view_drill", { req });
 }
 
 /** 格式刷：把 `source` 的样式套到 `targets`。 */

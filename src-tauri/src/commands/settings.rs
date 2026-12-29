@@ -513,6 +513,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始拉线");
@@ -546,6 +547,7 @@ mod tests {
                 zoom: 1.0,
                 copy: None,
                 recognize: None,
+                spring: None,
             },
         )
         .expect("开始拉线");

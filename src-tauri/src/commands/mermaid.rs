@@ -99,6 +99,9 @@ pub(super) fn preview_of(
         background_image: None,
         section_id: None,
         view_hidden_layers: Vec::new(),
+        collapsed_groups: Vec::new(),
+        steps: Vec::new(),
+        view_drill: None,
     };
     PagePreview {
         index: 0,
@@ -116,6 +119,7 @@ pub(super) fn preview_of(
         frame: None,
         watermark: None,
         background_image: None,
+        steps: Vec::new(),
     }
 }
 
@@ -237,6 +241,9 @@ fn elements_center(elements: &[Element]) -> Option<Point> {
         background_image: None,
         section_id: None,
         view_hidden_layers: Vec::new(),
+        collapsed_groups: Vec::new(),
+        steps: Vec::new(),
+        view_drill: None,
     };
     ops::elements_center(&page, elements)
 }

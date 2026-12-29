@@ -36,6 +36,8 @@ mod doc_admin_tests;
 #[cfg(test)]
 mod drawing_tests;
 #[cfg(test)]
+mod group_stage_tests;
+#[cfg(test)]
 mod protection_tests;
 
 use std::collections::HashSet;
@@ -105,6 +107,7 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "nav_back",
     "nav_forward",
     "set_read_only",
+    "view_drill",
     "glue_points_get",
     "doc_restore",
     "doc_list",
@@ -410,9 +413,26 @@ fn commit_change_record(
 /// 撤销 / 重做换回来的页）可能带着更早的集合，所以每次提交与历史步骤之后都要对一遍。
 pub(crate) fn sync_view_hidden(editor: &mut Editor) {
     let hidden = editor.view_hidden_layers.clone();
-    for page in &mut editor.doc.pages {
+    let active = editor.doc.active_page;
+    let mut drill = editor.drill.clone();
+    if let Some(group) = &drill {
+        let present = editor
+            .doc
+            .pages
+            .get(active)
+            .is_some_and(|page| crate::engine::groups::exists(page, group));
+        if !present {
+            editor.drill = None;
+            drill = None;
+        }
+    }
+    for (index, page) in editor.doc.pages.iter_mut().enumerate() {
         if page.view_hidden_layers != hidden {
             page.view_hidden_layers = hidden.clone();
+        }
+        let want = (index == active).then(|| drill.clone()).flatten();
+        if page.view_drill != want {
+            page.view_drill = want;
         }
     }
 }
@@ -742,6 +762,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         nav_forward: editor.nav.can_forward(&editor.doc),
         read_only: editor.read_only,
         sections: editor.doc.sections.clone(),
+        drill: editor.drill.clone(),
     })
 }
 
@@ -794,7 +815,10 @@ fn scene_frame(
         let partial_grid = crate::engine::table::partial_grid(page, selected.iter().copied());
         // 手柄可用性与实际手势共用约束。表格倍率只影响最小尺寸，起拖时再读取。
         let limits = ResizeLimits::for_selection(&movable, bases.len() > 1, [0.; 2]);
-        let resizable = !partial_grid && limits.is_some();
+        let collapsed_selection = selected
+            .iter()
+            .any(|element| crate::engine::groups::collapsed_member(page, element));
+        let resizable = !partial_grid && !collapsed_selection && limits.is_some();
         if !resizable {
             geometry.handles.clear();
         } else if let Some(limits) = limits {
@@ -808,6 +832,7 @@ fn scene_frame(
         // 旋转手柄：选区里没有一个单元转得了时不画（整组操作的口径，与排列、旋转手势一致：
         // 组里任一成员锁了旋转，整组都算转不了）
         let rotatable = !partial_grid
+            && !collapsed_selection
             && ops::rotation_members(
                 &movable,
                 selected.iter().any(|e| !matches!(e, Element::Connector(_))),
@@ -1210,6 +1235,8 @@ fn page_summary(
         decorations: context.decorations(page, measurer),
         background_image: background_image_ref(page),
         section_id: page.section_id.clone(),
+        collapsed_groups: page.collapsed_groups.clone(),
+        steps: page.steps.clone(),
     }
 }
 
