@@ -156,6 +156,8 @@ fn open_document(
             .into_iter()
             .filter(|key| stencil::lookup(key).is_none()),
     );
+    // 与 doc_new / doc_open 同口径：开着的裁剪会话与没落库的修改先停放好
+    doc::park_editor(state)?;
     state.switch_editor(Some(doc::new_editor(state, document)));
     Ok(ProjectReply::Opened {
         scene: Box::new(scene_snapshot(state, 1.)?),
@@ -259,6 +261,8 @@ pub fn handle_project(state: &mut EngineState, req: ProjectRequest) -> AppResult
             ProjectReply::Changed { changed }
         }
         Discard { id } => {
+            // 先停放再还原：停放会把没落库的修改写进库里，放在还原之后就把刚还原的快照盖掉了
+            doc::park_editor(state)?;
             state.db.restore_linked(&id)?;
             if state.editor.as_ref().is_some_and(|e| e.doc.id == id) {
                 let doc = state.db.load_document(&id)?.ok_or_else(missing)?;

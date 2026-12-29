@@ -13,6 +13,7 @@ import type { ConnectorInsertRequest } from "@/lib/types/bindings/ConnectorInser
 import type { InteractionAction } from "@/lib/types/bindings/InteractionAction";
 import type { GestureKind } from "@/lib/types/bindings/GestureKind";
 import type { GesturePoint } from "@/lib/types/bindings/GesturePoint";
+import type { HistoryTop } from "@/lib/types/bindings/HistoryTop";
 import type { NewDocRequest } from "@/lib/types/bindings/NewDocRequest";
 import type { NewFromTemplateRequest } from "@/lib/types/bindings/NewFromTemplateRequest";
 import type { PageAction } from "@/lib/types/bindings/PageAction";
@@ -396,6 +397,14 @@ export function useEditorSession() {
   /** 一次撤销 `steps` 步（撤销下拉里点某一行）：与 `undo` 走同一条场景状态与错误提示。 */
   const undoTo = useCallback(
     (steps: number, zoom: number) => applyHistory(() => undoToScene({ steps, zoom })),
+    [applyHistory],
+  );
+  /** 撤销提示条的「撤销」：只在引擎的栈顶还是提示条说的那一步时才撤。慢命令（粘大表格、Mermaid
+   *  转图、AI、自动布局）在「引擎已提交、场景还没回包」期间栈顶可能已经是新的一步——对不上时引擎
+   *  不动文档、只回最新场景，提示条随之收起或换成新的那一步。 */
+  const undoHinted = useCallback(
+    (top: HistoryTop, zoom: number) =>
+      applyHistory(() => undoToScene({ steps: 1, zoom, expect_top: top })),
     [applyHistory],
   );
   /** 一次重做 `steps` 步（重做下拉里点某一行）。 */
@@ -918,6 +927,7 @@ export function useEditorSession() {
     adoptScene,
     undoTo,
     redoTo,
+    undoHinted,
     saveSlideshow,
     removeSlideshow,
   };

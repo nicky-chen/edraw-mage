@@ -410,11 +410,12 @@ mod tests {
         assert_eq!(result.issues.len(), 1);
         assert_eq!(result.issues[0].line, 3);
         assert!(result.preview.is_some(), "其余部分照画");
-        // 挑了没装载的符号包符号：不算问题，照内置形状画，键列出来让界面提示；没挑就不带
+        // 挑了没装载的符号包符号（整理之后的写法）：不算问题，照内置形状画，键列出来让界面提示；
+        // 没挑就不带
         let result = handle_mermaid_parse(
             &state,
             MermaidParseRequest {
-                code: "flowchart TD\n  a@{ shape: rect, label: \"一\", stencil: \"nope/box\" } --> b[\"二\"]".to_string(),
+                code: "flowchart TD\n  a[\"一\"]:::stencil-nope-box --> b[\"二\"]".to_string(),
             },
         )
         .expect("解析");
@@ -461,6 +462,98 @@ mod tests {
         .expect("解析");
         assert!(result.issues[0].message.contains("暂不支持"));
         assert!(result.preview.is_none());
+    }
+
+    #[test]
+    fn the_scene_tells_whether_a_local_edit_is_available() {
+        let mut state = EngineState::in_memory();
+        crate::commands::doc::handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let scene = handle_mermaid_insert(
+            &mut state,
+            MermaidInsertRequest {
+                replace: None,
+                code: FLOWCHART.to_string(),
+                zoom: 1.0,
+                at: None,
+            },
+        )
+        .unwrap();
+        // 刚插入的流程图：选区就是它的全部成员，能按选区局部改图
+        assert_eq!(scene.selection.unwrap().local_edit, Some(true));
+        let (owner, wire) = {
+            let editor = state.editor.as_ref().unwrap();
+            let ids: Vec<String> = editor.selection.clone();
+            let page = &editor.doc.pages[0];
+            let wire = page
+                .elements
+                .iter()
+                .find(|e| matches!(e, Element::Connector(_)))
+                .unwrap()
+                .base()
+                .id
+                .clone();
+            (ids[0].clone(), wire)
+        };
+        // 只选一条连接线：在代码图里，但改不了
+        state.editor.as_mut().unwrap().selection = vec![wire];
+        let scene = scene_snapshot(&state, 1.0).unwrap();
+        assert_eq!(scene.selection.unwrap().local_edit, Some(false));
+        // 锁定的节点：同样是在代码图里但不可用
+        state.editor.as_mut().unwrap().selection = vec![owner.clone()];
+        {
+            let editor = state.editor.as_mut().unwrap();
+            let element = editor.doc.pages[0]
+                .elements
+                .iter_mut()
+                .find(|e| e.base().id == owner)
+                .unwrap();
+            crate::engine::protection::base_mut(element).locked = true;
+        }
+        let scene = scene_snapshot(&state, 1.0).unwrap();
+        assert_eq!(scene.selection.unwrap().local_edit, Some(false));
+        // 时序图：不支持，不带（与「在代码图里但锁定」区分开）
+        let scene = handle_mermaid_insert(
+            &mut state,
+            MermaidInsertRequest {
+                replace: None,
+                code: "sequenceDiagram\n  Alice->>Bob: 你好\n".to_string(),
+                zoom: 1.0,
+                at: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(scene.selection.unwrap().local_edit, None);
+        // 手画的元素：不在代码图里，不带
+        crate::commands::edit::handle_selection_set(
+            &mut state,
+            crate::engine::dto::SelectionSetRequest {
+                ids: vec![],
+                zoom: 1.0,
+                nested: None,
+            },
+        )
+        .unwrap();
+        crate::commands::edit::handle_element_insert(
+            &mut state,
+            crate::engine::dto::InsertShapeRequest {
+                shape: crate::engine::model::ShapeKind::Rectangle,
+                x: 10.0,
+                y: 10.0,
+                width: 80.0,
+                height: 40.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: None,
+                onto: None,
+            },
+        )
+        .unwrap();
+        let scene = scene_snapshot(&state, 1.0).unwrap();
+        let selection = scene.selection.unwrap();
+        assert_eq!(selection.local_edit, None);
+        assert!(selection.mermaid_source.is_none());
     }
 
     #[test]

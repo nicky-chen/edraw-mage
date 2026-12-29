@@ -833,7 +833,7 @@ function AiTab(){
  <Glyph size={24} strokeWidth={1.6} className={disabled?"text-disabled":"text-primary"}/>{t(`ai.task.${task}`)}</button>;
  });
  return <><RibbonGroup label={t("ai.createGroup")}>{buttons.slice(0,5)}</RibbonGroup><RibbonGroup label={t("ai.tools")}>{buttons.slice(5)}
- {scene?.selection?.mermaid_source && <button type="button" className="flex h-16 min-w-16 flex-col items-center justify-center gap-2 rounded-md px-2 text-xs hover:bg-accent disabled:text-disabled" title={t("ai.scope.edit_selection")} onClick={()=>ai.open("edit_selection")}><Pencil size={24} className="text-primary"/>{t("ai.task.edit_selection")}</button>}
+ {scene?.selection?.mermaid_source && <button type="button" className="flex h-16 min-w-16 flex-col items-center justify-center gap-2 rounded-md px-2 text-xs hover:bg-accent disabled:text-disabled" disabled={scene?.selection?.local_edit !== true} title={t("ai.scope.edit_selection")} onClick={()=>ai.open("edit_selection")}><Pencil size={24} className="text-primary"/>{t("ai.task.edit_selection")}</button>}
  <button type="button" className="flex h-16 min-w-16 flex-col items-center justify-center gap-2 rounded-md px-2 text-xs hover:bg-accent disabled:text-disabled" disabled={!scene?.items.length} onClick={openLayout}><Workflow size={24} className="text-primary"/>{t("autoLayout.tidy")}</button>
  </RibbonGroup></>;
 }

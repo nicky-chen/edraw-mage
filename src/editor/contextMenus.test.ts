@@ -252,6 +252,26 @@ describe("buildElementMenu · 出项", () => {
     pick(submenu.items, "ai-analyze");
     expect(openAi).toHaveBeenCalledWith("analyze");
   });
+
+  it("「局部修改」只在选区里的代码图真能局部改时可点：只选连接线、锁定的成员、非流程图都置灰", () => {
+    const editSelectionDisabled = (selection: Record<string, unknown>) => {
+      const submenu = byId(
+        elementMenu([rect], { ids: ["a"], ...selection }, { actions: { openAi: vi.fn() } }),
+        "local-ai",
+      );
+      if (submenu.kind !== "submenu") throw Error("submenu");
+      return disabledIds(submenu.items).includes("ai-edit_selection");
+    };
+    // 引擎没说能改（不在代码图里 / 那张图不是流程图）：置灰
+    expect(editSelectionDisabled({ mermaid_source: "flowchart TD\n  a-->b" })).toBe(true);
+    // 只选连接线、选了锁定或受保护的成员：引擎明说不能改
+    expect(
+      editSelectionDisabled({ mermaid_source: "flowchart TD\n  a-->b", local_edit: false }),
+    ).toBe(true);
+    expect(
+      editSelectionDisabled({ mermaid_source: "flowchart TD\n  a-->b", local_edit: true }),
+    ).toBe(false);
+  });
   beforeAll(async () => {
     await i18n.changeLanguage("zh");
   });

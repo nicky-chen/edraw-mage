@@ -186,6 +186,214 @@ fn section_actions_are_single_undo_steps_and_keep_the_active_page() {
 }
 
 #[test]
+fn moving_a_page_across_a_section_boundary_takes_it_into_the_neighbouring_section() {
+    use crate::engine::dto::SceneDto;
+    use crate::engine::history_kind::HistoryKind;
+    // 页面顺序 + 各页归属，一起比
+    let shape = |scene: &SceneDto| {
+        (
+            scene.pages.iter().map(|p| p.id.clone()).collect::<Vec<_>>(),
+            scene
+                .pages
+                .iter()
+                .map(|p| p.section_id.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    // 同一节的页面必须连成一段（否则节头会重复出现）
+    let contiguous = |scene: &SceneDto| {
+        for (index, page) in scene.pages.iter().enumerate() {
+            let Some(section) = &page.section_id else {
+                continue;
+            };
+            let same = |i: usize| scene.pages[i].section_id.as_ref() == Some(section);
+            assert!(
+                (index == 0 || same(index - 1))
+                    || (index + 1 < scene.pages.len() && same(index + 1)),
+                "节 {section} 的页面不连续：{:?}",
+                scene
+                    .pages
+                    .iter()
+                    .map(|p| p.section_id.clone())
+                    .collect::<Vec<_>>()
+            );
+        }
+    };
+
+    let mut state = doc();
+    for _ in 0..3 {
+        page(&mut state, PageAction::Add);
+    }
+    // 后两页归入一节：[p0 ·, p1 ·, p2 S, p3 S]
+    let scene = page(
+        &mut state,
+        PageAction::NewSection {
+            index: 2,
+            name: "尾节".to_string(),
+        },
+    );
+    let section = scene.sections[0].id.clone();
+    let ids: Vec<String> = scene.pages.iter().map(|p| p.id.clone()).collect();
+    let some = || Some(section.clone());
+    assert_eq!(
+        shape(&scene),
+        (
+            vec![
+                ids[0].clone(),
+                ids[1].clone(),
+                ids[2].clone(),
+                ids[3].clone()
+            ],
+            vec![None, None, some(), some()]
+        )
+    );
+    let depth = scene.history.as_ref().expect("历史").undo.len();
+
+    // 右移越过节边界：落点的邻页在节里，页面跟着归进那一节
+    let scene = page(&mut state, PageAction::Move { index: 1, to: 2 });
+    assert_eq!(
+        shape(&scene),
+        (
+            vec![
+                ids[0].clone(),
+                ids[2].clone(),
+                ids[1].clone(),
+                ids[3].clone()
+            ],
+            vec![None, some(), some(), some()]
+        )
+    );
+    contiguous(&scene);
+    // 一步撤销、种类是移动页面（不是「移到分节」）；撤销把顺序与归属一起还原，重做再回去
+    let history = scene.history.clone().expect("历史");
+    assert_eq!(history.undo.len(), depth + 1, "一步");
+    assert_eq!(history.undo[0].kind, HistoryKind::PageMove);
+    assert_eq!(history.undo[0].count, 0);
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+    assert_eq!(
+        shape(&undone),
+        (
+            vec![
+                ids[0].clone(),
+                ids[1].clone(),
+                ids[2].clone(),
+                ids[3].clone()
+            ],
+            vec![None, None, some(), some()]
+        )
+    );
+    let redone = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+    assert_eq!(shape(&redone).1, vec![None, some(), some(), some()]);
+    // 落库的也是归属改过之后的样子
+    let stored = state
+        .db
+        .load_document(&scene.doc.id)
+        .expect("读库")
+        .expect("文档在库里");
+    assert_eq!(
+        stored
+            .pages
+            .iter()
+            .map(|p| p.section_id.clone())
+            .collect::<Vec<_>>(),
+        vec![None, some(), some(), some()]
+    );
+
+    // 左移进未分节区：节头那页归出去、归属变 None，节里还有页所以节还在
+    let scene = page(&mut state, PageAction::Move { index: 1, to: 0 });
+    assert_eq!(
+        shape(&scene),
+        (
+            vec![
+                ids[2].clone(),
+                ids[0].clone(),
+                ids[1].clone(),
+                ids[3].clone()
+            ],
+            vec![None, None, some(), some()]
+        )
+    );
+    assert_eq!(scene.sections.len(), 1, "节里还有两页，保留");
+    assert_eq!(
+        scene.history.as_ref().expect("历史").undo[0].kind,
+        HistoryKind::PageMove
+    );
+    contiguous(&scene);
+    // 同节里挪动照旧只换位置、也是「移动页面」
+    let depth = scene.history.as_ref().expect("历史").undo.len();
+    let scene = page(&mut state, PageAction::Move { index: 3, to: 2 });
+    assert_eq!(
+        shape(&scene),
+        (
+            vec![
+                ids[2].clone(),
+                ids[0].clone(),
+                ids[3].clone(),
+                ids[1].clone()
+            ],
+            vec![None, None, some(), some()]
+        )
+    );
+    assert_eq!(scene.history.as_ref().expect("历史").undo.len(), depth + 1);
+    assert_eq!(
+        scene.history.as_ref().expect("历史").undo[0].kind,
+        HistoryKind::PageMove
+    );
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+    assert_eq!(
+        shape(&undone),
+        (
+            vec![
+                ids[2].clone(),
+                ids[0].clone(),
+                ids[1].clone(),
+                ids[3].clone()
+            ],
+            vec![None, None, some(), some()]
+        )
+    );
+
+    // 只有一页的节：把它左移出去，节空了就一并去掉；撤销把节和归属一起还原
+    let mut state = doc();
+    page(&mut state, PageAction::Add);
+    let scene = page(
+        &mut state,
+        PageAction::NewSection {
+            index: 1,
+            name: "独节".to_string(),
+        },
+    );
+    let section = scene.sections[0].id.clone();
+    let ids: Vec<String> = scene.pages.iter().map(|p| p.id.clone()).collect();
+    let scene = page(&mut state, PageAction::Move { index: 1, to: 0 });
+    assert!(scene.sections.is_empty(), "空节被裁掉");
+    assert_eq!(
+        shape(&scene),
+        (vec![ids[1].clone(), ids[0].clone()], vec![None, None])
+    );
+    assert_eq!(
+        scene.history.as_ref().expect("历史").undo[0].kind,
+        HistoryKind::PageMove
+    );
+    let undone = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
+    assert_eq!(undone.sections.len(), 1);
+    assert_eq!(undone.sections[0].id, section);
+    assert_eq!(
+        shape(&undone),
+        (
+            vec![ids[0].clone(), ids[1].clone()],
+            vec![None, Some(section.clone())]
+        )
+    );
+    let redone = handle_redo(&mut state, SceneRequest { zoom: 1.0 }).expect("重做");
+    assert!(redone.sections.is_empty());
+    assert_eq!(
+        shape(&redone),
+        (vec![ids[1].clone(), ids[0].clone()], vec![None, None])
+    );
+}
+
+#[test]
 fn deleting_or_duplicating_a_section_page_updates_sections_in_the_same_step() {
     let mut state = doc();
     page(&mut state, PageAction::Add);

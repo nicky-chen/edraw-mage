@@ -530,7 +530,7 @@ mod tests {
             parent: "inner".to_string(),
         });
         assert!(nested_under(&page, "inner", "outer"));
-        assert!(nested_under(&page, "nowhere", "outer") == false);
+        assert!(!nested_under(&page, "nowhere", "outer"));
         // 清理：组没成员、父组不在的登记都去掉
         page.elements
             .retain(|element| element.base().group_id.as_deref() != Some("inner"));

@@ -1100,6 +1100,9 @@ pub fn handle_text_commit(state: &mut EngineState, req: TextCommitRequest) -> Ap
             if text.text.content.is_empty() && !text.base.protects(ProtectionAspect::Delete))
             && editor.history.cancel_text_draft(&mut editor.doc, &req.id)?
         {
+            // 取消草稿还原的是插入那一步的页面快照（扩过页时是整页），带着记下时的「仅本视图隐藏」
+            // 集合：插入之后改过的视图隐藏会在这里被旧快照盖回去，按当前会话重新同步
+            super::sync_view_hidden(editor);
             editor.selection.retain(|id| id != &req.id);
             commit_autosave(state)?;
             return scene_snapshot(state, zoom);
@@ -1890,6 +1893,165 @@ mod tests {
             },
         )
         .expect("提交文字")
+    }
+
+    #[test]
+    fn cancelling_an_empty_text_draft_keeps_the_view_hidden_layers_of_the_session() {
+        use crate::commands::layers::{handle_layer_add, handle_layer_set};
+        use crate::engine::dto::{LayerAddRequest, LayerSetRequest};
+        // 草稿取消还原的是插入那一步的整页快照（越界插入会扩页），带着记下时的「仅本视图隐藏」集合：
+        // 插入之后才隐藏的图层不能被旧快照放回来
+        let mut state = state_with_shape();
+        let layer_id = handle_layer_add(
+            &mut state,
+            LayerAddRequest {
+                name: Some("视图层".to_string()),
+                zoom: 1.0,
+            },
+        )
+        .expect("新图层")
+        .page
+        .active_layer
+        .expect("当前层");
+        let hidden = handle_element_insert(
+            &mut state,
+            InsertShapeRequest {
+                shape: ShapeKind::Rectangle,
+                x: 100.0,
+                y: 300.0,
+                width: 80.0,
+                height: 40.0,
+                zoom: 1.0,
+                stencil: None,
+                within: None,
+                exact: Some(true),
+                square: None,
+                onto: None,
+            },
+        )
+        .expect("插入")
+        .selection
+        .expect("选中")
+        .ids[0]
+            .clone();
+        // 当前层切回默认层：文本框不能落进马上要藏起来的层（藏起来的层里文字提交不生效）
+        handle_layer_set(
+            &mut state,
+            LayerSetRequest {
+                id: None,
+                visible: None,
+                locked: None,
+                active: Some(true),
+                zoom: 1.0,
+                printable: None,
+                view_only: None,
+            },
+        )
+        .expect("当前层切回默认层");
+        let before = scene_snapshot(&state, 1.0).expect("场景");
+        assert_eq!(before.items.len(), 2);
+        let history_before = before.history.clone().expect("历史");
+        let width = before.page.width;
+
+        // 越界的文本框：页面自动扩展把这一步折成整页快照（此刻还没有任何视图隐藏）
+        let draft = handle_text_insert(
+            &mut state,
+            TextInsertRequest {
+                content: None,
+                wrap: None,
+                auto_fit: None,
+                x: width + 50.0,
+                y: 100.0,
+                width: 200.0,
+                height: 40.0,
+                zoom: 1.0,
+                style: None,
+            },
+        )
+        .expect("文本框")
+        .selection
+        .expect("新文本框已选中")
+        .ids[0]
+            .clone();
+        let expanded = scene_snapshot(&state, 1.0).expect("场景");
+        assert!(expanded.page.width > width, "页面撑大了");
+        let draft_history = expanded.history.clone().expect("历史");
+        assert_eq!(
+            draft_history.undo.len(),
+            history_before.undo.len() + 1,
+            "草稿是栈顶那一步"
+        );
+
+        // 插入之后再把图层「仅本视图隐藏」：不进历史
+        let hidden_scene = handle_layer_set(
+            &mut state,
+            LayerSetRequest {
+                id: Some(layer_id.clone()),
+                visible: None,
+                locked: None,
+                active: None,
+                zoom: 1.0,
+                printable: None,
+                view_only: Some(true),
+            },
+        )
+        .expect("仅本视图隐藏");
+        assert!(hidden_scene.items.iter().all(|item| item.id != hidden));
+        assert_eq!(
+            hidden_scene.history.as_ref().expect("历史").undo,
+            draft_history.undo
+        );
+
+        // 点进去没输入就退出：草稿取消，文本框收走、页面缩回，历史与插入前一致
+        let cancelled = commit_id(&mut state, &draft, "");
+        assert!(cancelled.items.iter().all(|item| item.id != draft));
+        assert_eq!(cancelled.page.width, width, "页面缩回去");
+        assert_eq!(
+            cancelled.history.as_ref().expect("历史").undo,
+            history_before.undo
+        );
+        // 藏起来的那层还藏着：场景里没有它的图形，页面上的视图隐藏集合仍是会话里的那一层
+        assert!(
+            cancelled.items.iter().all(|item| item.id != hidden),
+            "视图隐藏被旧快照盖回去了：{:?}",
+            cancelled
+                .items
+                .iter()
+                .map(|item| item.id.clone())
+                .collect::<Vec<_>>()
+        );
+        let page = &state.editor.as_ref().expect("编辑器").doc.pages[0];
+        assert!(
+            page.view_hidden_layers
+                .iter()
+                .any(|id| id.as_deref() == Some(layer_id.as_str())),
+            "{:?}",
+            page.view_hidden_layers
+        );
+        assert!(cancelled
+            .page
+            .layers
+            .iter()
+            .any(|layer| { layer.id.as_deref() == Some(layer_id.as_str()) && layer.view_hidden }));
+        // 取消隐藏后它照常回来
+        handle_layer_set(
+            &mut state,
+            LayerSetRequest {
+                id: Some(layer_id.clone()),
+                visible: None,
+                locked: None,
+                active: None,
+                zoom: 1.0,
+                printable: None,
+                view_only: Some(false),
+            },
+        )
+        .expect("取消隐藏");
+        assert_eq!(
+            scene_snapshot(&state, 1.0).expect("场景").items.len(),
+            2,
+            "藏起来的图形回来了（草稿已收走）"
+        );
     }
 
     #[test]

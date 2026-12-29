@@ -706,16 +706,35 @@ async fn read_chat(
     })
 }
 
+/// 同一次问答里重发时沿用的东西：客户端、服务地址、凭据、请求正文与截止时间。
+#[derive(Clone, Copy)]
+struct Resend<'a, 'b> {
+    client: &'a Client,
+    root: &'a str,
+    key: &'a str,
+    body: &'b Value,
+    deadline: Instant,
+}
+
+impl Resend<'_, '_> {
+    async fn send(&self) -> Result<Response, Refused> {
+        post_chat(
+            self.client,
+            self.root,
+            self.key,
+            self.body.clone(),
+            self.deadline,
+        )
+        .await
+    }
+}
+
 /// 读完一次回答。服务在成功的状态里报限流（流里 / 整段回复里带 `error`，没有状态码可认）时，
 /// 等一会儿把同一个请求再发一次，还限流就算了。
 async fn read_chat_again(
-    client: &Client,
-    root: &str,
-    key: &str,
-    body: &Value,
+    resend: Resend<'_, '_>,
     response: Response,
     limit: usize,
-    deadline: Instant,
     preview: &std::sync::Mutex<String>,
 ) -> Result<Output, &'static str> {
     let retry_after = retry_after(&response);
@@ -725,7 +744,7 @@ async fn read_chat_again(
             let wait = retry_after
                 .unwrap_or(RATE_LIMIT_WAIT)
                 .min(RATE_LIMIT_WAIT_MAX);
-            match deadline.checked_duration_since(Instant::now()) {
+            match resend.deadline.checked_duration_since(Instant::now()) {
                 Some(left) if left > wait => tokio::time::sleep(wait).await,
                 _ => return Err("timeout"),
             }
@@ -733,9 +752,7 @@ async fn read_chat_again(
             if let Ok(mut draft) = preview.lock() {
                 draft.clear();
             }
-            let again = post_chat(client, root, key, body.clone(), deadline)
-                .await
-                .map_err(|refused| refused.reason)?;
+            let again = resend.send().await.map_err(|refused| refused.reason)?;
             let streaming = is_event_stream(&again);
             read_chat(again, streaming, limit, Some(preview)).await
         }
@@ -754,7 +771,14 @@ async fn chat_run(
     deadline: Instant,
     preview: &std::sync::Mutex<String>,
 ) -> Result<String, &'static str> {
-    let response = match post_chat(&client, &root, &key, body.clone(), deadline).await {
+    let resend = Resend {
+        client: &client,
+        root: &root,
+        key: &key,
+        body: &body,
+        deadline,
+    };
+    let response = match resend.send().await {
         Ok(response) => response,
         Err(refused) if refused.reason == "rate_limit" => {
             let wait = refused
@@ -765,23 +789,11 @@ async fn chat_run(
                 Some(left) if left > wait => tokio::time::sleep(wait).await,
                 _ => return Err("timeout"),
             }
-            post_chat(&client, &root, &key, body.clone(), deadline)
-                .await
-                .map_err(|refused| refused.reason)?
+            resend.send().await.map_err(|refused| refused.reason)?
         }
         Err(refused) => return Err(refused.reason),
     };
-    let mut output = read_chat_again(
-        &client,
-        &root,
-        &key,
-        &body,
-        response,
-        ANSWER_LIMIT,
-        deadline,
-        preview,
-    )
-    .await?;
+    let mut output = read_chat_again(resend, response, ANSWER_LIMIT, preview).await?;
     let mut continuations = 0;
     while output.truncated {
         if continuations >= MAX_CONTINUATIONS || output.text.len() >= ANSWER_LIMIT {
@@ -796,20 +808,14 @@ async fn chat_run(
             {"role": "assistant", "content": output.text},
             {"role": "user", "content": CONTINUE},
         ]);
-        let response = post_chat(&client, &root, &key, next.clone(), deadline)
-            .await
-            .map_err(|refused| refused.reason)?;
-        let more = read_chat_again(
-            &client,
-            &root,
-            &key,
-            &next,
-            response,
-            ANSWER_LIMIT - output.text.len(),
-            deadline,
-            preview,
-        )
-        .await?;
+        // 续写那一段的请求：其余沿用
+        let resend = Resend {
+            body: &next,
+            ..resend
+        };
+        let response = resend.send().await.map_err(|refused| refused.reason)?;
+        let more =
+            read_chat_again(resend, response, ANSWER_LIMIT - output.text.len(), preview).await?;
         // 模型没接着写、又从头写了一遍：拼上去就是重复的半张图，不要
         if started_fresh(task, &more.text) {
             return Err("response");

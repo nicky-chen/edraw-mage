@@ -116,6 +116,24 @@ describe("AiWorkspace", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  it("回图里有节点引用了没装载的符号包：先按内置形状画，并说清楚是哪几个", async () => {
+    replyWith([
+      {
+        kind: "ready",
+        id: "1",
+        answer: "画好了",
+        original: "flowchart TD\n  a --> b",
+        diagram: { issues: [], preview: page, missing_stencils: ["nope/box", "nope/lid"] },
+      },
+    ]);
+    renderWorkspace("diagram");
+    await screen.findByDisplayValue("画一张订单流程");
+    send();
+    const notice = await screen.findByText(/有 2 个节点引用的符号包没有装载/);
+    expect(notice).toHaveTextContent("nope/box, nope/lid");
+    expect(notice).toHaveAttribute("role", "status");
+  });
+
   it("各种失败各有文案；限流与上下文过长也和超时一样可以重试，密钥和模型的问题不给重试", async () => {
     const cases: [string, string, boolean][] = [
       ["key", "凭据无效，请检查密钥。", false],

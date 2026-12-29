@@ -2381,6 +2381,25 @@ pub struct HistoryJumpRequest {
     pub steps: u32,
     /// 视口缩放（选中框手柄间距按屏幕像素保持恒定）。
     pub zoom: f64,
+    /// 栈顶校验：给了就先核对撤销栈（深度、栈顶那一步的种类与数量，见 [`HistoryTop`]），对不上
+    /// 说明调用方看到的那一步已经不是栈顶（慢命令在「引擎已提交、场景还没回包」期间又落了一步），
+    /// 什么都不做：不动文档、不落库、不入重做栈。旧请求不带这一项，照旧不校验。
+    #[serde(default)]
+    #[ts(optional)]
+    pub expect_top: Option<HistoryTop>,
+}
+
+/// 撤销栈顶那一步的「是什么」（[`HistoryJumpRequest::expect_top`]）：撤销提示条按场景摘要算出来、
+/// 随「撤销」交回来，引擎核对栈顶还是不是这一步。三样都对得上才跳。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/HistoryTop.ts")]
+pub struct HistoryTop {
+    /// 撤销栈的深度（已入栈的步数）：1 就是只有栈顶那一步。
+    pub depth: u32,
+    /// 栈顶那一步的种类。
+    pub kind: HistoryKind,
+    /// 栈顶那一步涉及了几个元素。
+    pub count: u32,
 }
 
 // ---------------------------------------------------------------------------

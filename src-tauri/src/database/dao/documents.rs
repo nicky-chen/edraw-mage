@@ -229,6 +229,8 @@ struct PageRow {
     section_id: Option<String>,
     collapsed_groups: Option<String>,
     steps: Option<String>,
+    /// 钻取子组登记（`NestedGroup` 数组的 JSON）；空值是没有。
+    nested_groups: Option<String>,
 }
 
 /// 列里的 JSON（边框和标题 / 水印）：`None`（列是空）与坏 JSON（内容损坏）都按没有算，
@@ -379,7 +381,7 @@ impl PageRow {
                     .unwrap_or_default(),
                 steps: json_column(self.steps, "steps").unwrap_or_default(),
                 view_drill: None,
-                nested_groups: Vec::new(),
+                nested_groups: json_column(self.nested_groups, "nested_groups").unwrap_or_default(),
             },
             notes,
         ))
@@ -395,8 +397,8 @@ fn insert_page(
     let content = serde_json::to_string(&page.elements)?;
     conn.execute(
         "INSERT INTO pages (id, document_id, position, name, width, height, content, background,
-         auto_expand, layers, line_jump, frame, watermark, background_image, setup, ruler_guides, fields, style_rules, section_id, collapsed_groups, steps)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+         auto_expand, layers, line_jump, frame, watermark, background_image, setup, ruler_guides, fields, style_rules, section_id, collapsed_groups, steps, nested_groups)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
         params![
             page.id,
             document_id,
@@ -435,6 +437,9 @@ fn insert_page(
                 .flatten(),
             (!page.steps.is_empty())
                 .then(|| serde_json::to_string(&page.steps).ok())
+                .flatten(),
+            (!page.nested_groups.is_empty())
+                .then(|| serde_json::to_string(&page.nested_groups).ok())
                 .flatten(),
         ],
     )?;
@@ -682,7 +687,7 @@ impl Database {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump, frame, watermark, background_image, setup, fields, ruler_guides, style_rules, section_id, collapsed_groups, steps FROM pages
+            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump, frame, watermark, background_image, setup, fields, ruler_guides, style_rules, section_id, collapsed_groups, steps, nested_groups FROM pages
              WHERE document_id = ?1 ORDER BY position",
         )?;
         let rows = stmt
@@ -709,6 +714,7 @@ impl Database {
                     section_id: row.get(16)?,
                     collapsed_groups: row.get(17)?,
                     steps: row.get(18)?,
+                    nested_groups: row.get(19)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

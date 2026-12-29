@@ -51,15 +51,37 @@ pub struct TableInsertRequest {
     pub values: Option<Vec<Vec<String>>>,
 }
 
-/// 每个单元格最多收这么多字（粘贴进来的长文本不至于撑爆格子）。
+/// 每个单元格最多收这么多字（粘贴进来的长文本不至于撑爆格子）。超长拒收、不截断：
+/// 截断会悄悄丢字，拒收之后粘贴分发自动退回纯文本（前端也按同一上限先判一遍）。
 const MAX_CELL_TEXT: usize = 2000;
 
+/// 单元格文字的上限检查：任一格（去掉首尾空白后，也就是真正落进格子的内容）超过
+/// [`MAX_CELL_TEXT`] 就报 `invalid_input`。在动文档之前调，整张表都不插。
+fn check_cell_text(rows: &[Vec<String>]) -> AppResult<()> {
+    let Some(text) = rows
+        .iter()
+        .flatten()
+        .map(|text| text.trim())
+        .find(|text| text.chars().count() > MAX_CELL_TEXT)
+    else {
+        return Ok(());
+    };
+    Err(AppError::InvalidInput(format!(
+        "单元格的文字超过 {MAX_CELL_TEXT} 字，插不成表格：{}…",
+        text.chars().take(20).collect::<String>()
+    )))
+}
+
 /// 插入表格：单元格的风格取应用设置的默认形状 / 默认文字，表头的底色取主题。
+/// 给了 `values` 时任一格超过 [`MAX_CELL_TEXT`] 字整张拒收（`invalid_input`），文档不动、不入撤销栈。
 pub fn handle_table_insert(
     state: &mut EngineState,
     req: TableInsertRequest,
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    if let Some(rows) = req.values.as_deref() {
+        check_cell_text(rows)?;
+    }
     let spec = TableSpec::new(req.rows, req.cols, req.header)?;
     let cells = table::layout(&spec, req.x, req.y, req.width, req.height, None)?;
     let theme = req
@@ -108,9 +130,8 @@ pub fn handle_table_insert(
             .and_then(|row| row.get(cell.col as usize))
             .map(|text| text.trim())
             .filter(|text| !text.is_empty())
-            .map_or_else(String::new, |text| {
-                text.chars().take(MAX_CELL_TEXT).collect()
-            });
+            // 超长的在上面已经拒收，落进格子的就是全文（不再截断）
+            .map_or_else(String::new, str::to_string);
         shape.text = Some(TextProps::new(content, style));
         shape.base.group_id = Some(group.clone());
         shape.table_cell = Some(table::CellSpan::single(
@@ -145,6 +166,7 @@ mod tests {
     use crate::commands::doc::handle_doc_new;
     use crate::commands::edit::{handle_redo, handle_undo};
     use crate::engine::dto::{NewDocRequest, SceneRequest};
+    use crate::engine::history_kind::HistoryKind;
     use crate::engine::model::{Element, FillKind};
 
     fn state() -> EngineState {
@@ -197,6 +219,47 @@ mod tests {
         // 一步撤销撤掉整张表
         let after_undo = handle_undo(&mut state, SceneRequest { zoom: 1.0 }).expect("撤销");
         assert!(after_undo.items.is_empty());
+    }
+
+    #[test]
+    fn an_overlong_cell_rejects_the_whole_table_without_touching_the_document() {
+        // 任一格超过上限：整张拒收（不截断），文档、撤销栈、脏标记都不动；恰好到上限的收下且是全文
+        let mut state = state();
+        let before = scene_snapshot(&state, 1.0).expect("场景");
+        assert!(!before.doc.dirty);
+        let mut req = request(2, 2, false);
+        req.values = Some(vec![
+            vec!["名称".into(), "数量".into()],
+            vec!["甲".repeat(MAX_CELL_TEXT + 1), "2".into()],
+        ]);
+        let err = handle_table_insert(&mut state, req).expect_err("超长单元格应拒收");
+        assert!(
+            matches!(err, AppError::InvalidInput(_)),
+            "拒收是 invalid_input：{err:?}"
+        );
+        let after = scene_snapshot(&state, 1.0).expect("场景");
+        assert!(after.items.is_empty(), "一个格子都没插");
+        assert!(!after.doc.dirty, "不算改动");
+        assert_eq!(after.history, before.history, "不入撤销栈");
+        assert_eq!(after.selection, before.selection);
+
+        // 恰好 2000 字：收下，而且是全文（以前会被悄悄截成 2000 字，这里钉住不截断之外的上限）
+        let mut req = request(1, 1, false);
+        req.values = Some(vec![vec!["字".repeat(MAX_CELL_TEXT)]]);
+        let scene = handle_table_insert(&mut state, req).expect("恰好到上限");
+        let text = shapes(&scene)[0].raw_text.as_deref().expect("有文字");
+        assert_eq!(text.chars().count(), MAX_CELL_TEXT);
+
+        // 超出表格范围的多余行里有超长格：一样整张拒收（与前端「没有超长单元格」同口径）
+        let mut req = request(1, 1, false);
+        req.values = Some(vec![
+            vec!["甲".into()],
+            vec!["多出来的一行".repeat(MAX_CELL_TEXT / 6 + 1)],
+        ]);
+        assert!(handle_table_insert(&mut state, req).is_err());
+        let again = scene_snapshot(&state, 1.0).expect("场景");
+        assert_eq!(again.items.len(), 1, "仍是上一张表");
+        assert_eq!(again.history.as_ref().expect("摘要").undo.len(), 1);
     }
 
     fn shapes(scene: &SceneDto) -> Vec<&crate::engine::render::RenderItem> {
@@ -1060,6 +1123,17 @@ mod tests {
         assert_eq!(cut.items[3].raw_text.as_deref(), Some(""));
         assert_eq!(cut.items[4], before.items[4]);
         assert_eq!(cut.items[3].table_cell, before.items[3].table_cell);
+        // 只清了格子、一个元素都没删：这一步是「清空单元格」（数量是清空的格数），不是「剪切元素」
+        let step = &cut.history.as_ref().expect("摘要").undo[0];
+        assert_eq!(step.kind, HistoryKind::TableClear);
+        assert_eq!(step.count, 1);
+        // 撤销之后选中的是内容被清空的那一格；重做原样回来
+        let undone = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(undone.items, before.items);
+        assert_eq!(undone.selection.unwrap().ids, [grid.items[3].id.clone()]);
+        let redone = handle_redo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(redone.items, cut.items);
+        assert_eq!(redone.selection.unwrap().ids, [grid.items[3].id.clone()]);
         let empty = handle_element_delete(&mut state, DeleteRequest { zoom: 1. }).unwrap();
         assert_eq!(empty.history, cut.history);
         let pasted = clipboard(&mut state, ClipboardAction::Paste);
@@ -1083,6 +1157,45 @@ mod tests {
                 .items,
             before.items
         );
+    }
+
+    #[test]
+    fn deleting_cells_of_a_partial_table_is_recorded_as_clearing_cells() {
+        // Delete 键只清格子：种类是「清空单元格」、数量是清掉的格数，撤销后选中这几格
+        use crate::commands::edit::handle_element_delete;
+        use crate::engine::dto::DeleteRequest;
+        let mut state = state();
+        let grid = handle_table_insert(&mut state, request(2, 2, false)).unwrap();
+        let group = grid.items[0].group_id.as_deref().unwrap();
+        edit_grid(
+            &mut state,
+            group,
+            table::TableAction::Paste {
+                row: 0,
+                col: 0,
+                text: "A\tB\nC\tD".into(),
+            },
+        )
+        .unwrap();
+        let before = scene_snapshot(&state, 1.).unwrap();
+        let picked: Vec<_> = grid.items[..3].iter().map(|i| i.id.clone()).collect();
+        state.editor.as_mut().unwrap().selection = picked.clone();
+        let deleted = handle_element_delete(&mut state, DeleteRequest { zoom: 1. }).unwrap();
+        assert_eq!(deleted.items.len(), 4, "格子都还在，只清了文字");
+        assert_eq!(
+            deleted
+                .items
+                .iter()
+                .map(|i| i.raw_text.as_deref().unwrap())
+                .collect::<Vec<_>>(),
+            ["", "", "", "D"]
+        );
+        let step = &deleted.history.as_ref().unwrap().undo[0];
+        assert_eq!(step.kind, HistoryKind::TableClear);
+        assert_eq!(step.count, 3, "数量是清掉的格数");
+        let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
+        assert_eq!(restored.items, before.items);
+        assert_eq!(restored.selection.unwrap().ids, picked);
     }
 
     #[test]
@@ -1124,6 +1237,11 @@ mod tests {
         );
         assert!(deleted.items.iter().all(|i| i.id != first.items[0].id));
         assert_eq!(deleted.history.as_ref().unwrap().undo[0].count, 2);
+        // 混选（既删了元素又清了格子）：仍是「删除」，不归到「清空单元格」
+        assert_eq!(
+            deleted.history.as_ref().unwrap().undo[0].kind,
+            HistoryKind::Delete
+        );
         let restored = handle_undo(&mut state, SceneRequest { zoom: 1. }).unwrap();
         assert_eq!(restored.items, before.items);
         assert_eq!(

@@ -461,8 +461,8 @@ fn bridge_gaps(vertices: &mut Vec<Point>, edges: &mut Vec<(usize, usize)>) {
     let grid = EdgeGrid::build(vertices, &live);
     // 候选：(距离, 悬空端点, 边下标, 投影点)
     let mut candidates: Vec<(f64, usize, usize, Point)> = Vec::new();
-    for v in 0..vertices.len() {
-        if degree[v] != 1 {
+    for (v, &endpoint_degree) in degree.iter().enumerate() {
+        if endpoint_degree != 1 {
             continue;
         }
         if let Some((distance, edge, q)) = grid.nearest(vertices, &live, v) {

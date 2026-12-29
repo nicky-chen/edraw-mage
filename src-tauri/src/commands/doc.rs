@@ -37,6 +37,24 @@ fn missing(id: &str) -> AppError {
     AppError::NotFound(format!("文档 {id} 不存在"))
 }
 
+/// 换掉当前编辑器之前先把现场「停放」好：悬着的手势（拖动中没等到收尾、开着的裁剪会话——
+/// 松手不落定、等 `image_crop` 收尾）先落成一步撤销，文档有没落库的修改就落库。不这样做，
+/// 开着的裁剪会话随编辑器一起被丢掉，切回来修改就没了（与 [`handle_set_read_only`] 同构）。
+/// 没有编辑器时什么都不做。
+pub(crate) fn park_editor(state: &mut EngineState) -> AppResult<()> {
+    let dirty = {
+        let Some(editor) = state.editor.as_mut() else {
+            return Ok(());
+        };
+        crate::commands::edit::abandon_gesture(editor);
+        editor.dirty
+    };
+    if dirty {
+        crate::commands::commit_autosave(state)?;
+    }
+    Ok(())
+}
+
 pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<SceneDto> {
     let template = req.template.as_deref().unwrap_or("blank");
     let preset = template
@@ -51,9 +69,11 @@ pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<
     // 首页的尺寸取「选项」里的默认页面
     let mut doc = Document::new(title, state.settings.page.page_size());
     doc.template = preset.map(|w| w.template);
+    // 新文档占住编辑器；原来的文档还开着，留在标签条上。先把原来的编辑器停放进库（裁剪到一半的
+    // 修改不丢）：放在写库之前，写库失败时现场没动
+    park_editor(state)?;
     // 新建即落库（草稿语义）；写库失败时内存里不留半成品
     state.db.insert_document(&doc, SOURCE_BLANK)?;
-    // 新文档占住编辑器；原来的文档还开着，留在标签条上
     state.switch_editor(Some(new_editor(state, doc)));
 
     // 换了打开的文档、撤销栈是空的：此刻没人引用的图片资源可以放心收走
@@ -145,6 +165,8 @@ pub fn handle_doc_open(state: &mut EngineState, req: DocOpenRequest) -> AppResul
             .load_document(&req.id)?
             .ok_or_else(|| missing(&req.id))?;
         state.db.set_document_open(&req.id, true)?;
+        // 原来那一份先停放进库：开着的裁剪会话、没等到收尾的手势都落定，切回来修改还在
+        park_editor(state)?;
         state.switch_editor(Some(new_editor(state, doc)));
     }
     Ok(DocOpenResult {
@@ -161,16 +183,21 @@ pub fn handle_doc_close(
     state: &mut EngineState,
     req: DocCloseRequest,
 ) -> AppResult<DocCloseResult> {
+    let active = state
+        .editor
+        .as_ref()
+        .is_some_and(|editor| editor.doc.id == req.id);
+    // 关的是当前文档：先把它停放进库（开着的裁剪会话、没等到收尾的手势都落定）——放在最前面，
+    // 「没画过的空白文档」按落库之后的样子判，落定下来的修改不会被随编辑器一起丢掉
+    if active {
+        park_editor(state)?;
+    }
     let mut open: Vec<DocumentMeta> = state
         .db
         .list_documents()?
         .into_iter()
         .filter(|doc| doc.open)
         .collect();
-    let active = state
-        .editor
-        .as_ref()
-        .is_some_and(|editor| editor.doc.id == req.id);
     // 先读接棒文档，读取失败时不改变原有标签和编辑历史。不能借关闭命令重新打开其他文档。
     let next = if active {
         let neighbour = open
@@ -390,6 +417,8 @@ pub fn handle_doc_restore(state: &mut EngineState) -> AppResult<Option<SceneDto>
     let Some(doc) = state.db.latest_open_document()? else {
         return Ok(None);
     };
+    // 走到这里没有编辑器（上面已经返回），停放是空操作；留着它与别的换文档入口同一个写法
+    park_editor(state)?;
     state.switch_editor(Some(new_editor(state, doc)));
 
     // 换了打开的文档、撤销栈是空的：此刻没人引用的图片资源可以放心收走

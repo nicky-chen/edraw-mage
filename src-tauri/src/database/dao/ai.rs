@@ -221,17 +221,21 @@ mod tests {
             "{latest}"
         );
         assert!(db.latest_tagged_ai_exchange("nope").unwrap().is_none());
-        // 同一份文档再应用一次：以最新那条为准，旧的照常淘汰
+        // 同一份文档再应用一次：以最新那条为准；旧的豁免到下一次记历史时才收（淘汰只在记录时做）
         let newest = record(&mut db, 99);
         db.tag_ai_exchange(newest, "doc1", &[], None).unwrap();
         let all = all_ids(&db);
-        assert!(!all.contains(&ids[2]), "同一份文档只留最新一条");
-        assert_eq!(all.len(), 30);
+        assert!(all.contains(&ids[2]), "还没人记新东西，旧的先留着");
         assert!(db
             .latest_tagged_ai_exchange("doc1")
             .unwrap()
             .unwrap()
             .contains("\"99\""));
+        record(&mut db, 100);
+        let all = all_ids(&db);
+        assert!(!all.contains(&ids[2]), "同一份文档只留最新一条");
+        assert!(all.contains(&newest));
+        assert_eq!(all.len(), 30);
         // 清空
         db.record_ai_exchange(None).unwrap();
         assert!(all_ids(&db).is_empty());

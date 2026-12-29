@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS pages (
     section_id  TEXT,
     collapsed_groups TEXT,
     steps TEXT,
+    nested_groups TEXT,
     UNIQUE (document_id, position)
 );
 
@@ -224,6 +225,8 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     // 组折叠（折叠组列表的 JSON）与动画分步（每步元素 id 列表的 JSON）
     ensure_column(conn, "pages", "collapsed_groups", "TEXT")?;
     ensure_column(conn, "pages", "steps", "TEXT")?;
+    // 钻取子组登记（钻取时落进页面的编组：组 → 被钻取的组，数组的 JSON）
+    ensure_column(conn, "pages", "nested_groups", "TEXT")?;
     // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
     // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
     if version < 1 {

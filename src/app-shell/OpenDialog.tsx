@@ -64,12 +64,18 @@ type ThumbCache = Map<string, { stamp: bigint; preview: PagePreview }>;
 /** 一行左侧的首页缩略图：滚到看得见（外扩一屏预取）才向引擎要（只读命令 doc_thumbnail），取不到就留一块
  *  空框。没有 IntersectionObserver 的环境（jsdom）直接取。 */
 function DocThumb({ id, stamp, cache }: { id: string; stamp: bigint; cache: ThumbCache }) {
-  const cached = cache.get(id);
-  const [preview, setPreview] = useState<PagePreview | null>(
-    cached?.stamp === stamp ? cached.preview : null,
-  );
+  // 本次挂载里取到的那张（连它的修改时间）；画哪张在渲染时按修改时间挑，不在副作用里回写
+  const [fetched, setFetched] = useState<{ stamp: bigint; preview: PagePreview } | null>(() => {
+    const cached = cache.get(id);
+    return cached?.stamp === stamp ? cached : null;
+  });
   const [wanted, setWanted] = useState(() => typeof IntersectionObserver === "undefined");
   const ref = useRef<HTMLSpanElement>(null);
+  const current = fetched?.stamp === stamp ? fetched : undefined;
+  const cached = cache.get(id);
+  const hit = cached?.stamp === stamp ? cached : undefined;
+  // 缓存里有的直接画（不用等滚到看得见），没有的等看得见再取
+  const preview = current?.preview ?? hit?.preview ?? null;
   useEffect(() => {
     if (wanted || typeof IntersectionObserver === "undefined") return;
     const node = ref.current;
@@ -84,25 +90,20 @@ function DocThumb({ id, stamp, cache }: { id: string; stamp: bigint; cache: Thum
     return () => observer.disconnect();
   }, [wanted]);
   useEffect(() => {
-    if (!wanted) return;
-    const cached = cache.get(id);
-    if (cached?.stamp === stamp) {
-      setPreview(cached.preview);
-      return;
-    }
+    if (!wanted || current || hit) return;
     let alive = true;
     docThumbnail({ id }).then(
       (page) => {
         if (!alive) return;
         cache.set(id, { stamp, preview: page });
-        setPreview(page);
+        setFetched({ stamp, preview: page });
       },
       () => undefined,
     );
     return () => {
       alive = false;
     };
-  }, [id, stamp, wanted, cache]);
+  }, [id, stamp, wanted, cache, current, hit]);
   return (
     <span
       ref={ref}
@@ -130,7 +131,8 @@ function OpenDialogBody({
   const [docs, setDocs] = useState<DocumentMeta[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** 这次打开期间取到的缩略图（按文档与修改时间记）。 */
-  const thumbs = useRef<ThumbCache>(new Map());
+  // 缩略图缓存只活在这份对话框里（关闭即清）；是一份稳定的可变对象，不参与渲染
+  const [thumbs] = useState<ThumbCache>(() => new Map());
   /** 搜索框里的文字。 */
   const [query, setQuery] = useState("");
   /** 用来匹配的搜索词（输入法组字期间不跟着变，免得拼音把结果筛空）。 */
@@ -256,7 +258,7 @@ function OpenDialogBody({
                 aria-busy={busy || undefined}
                 className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-xs text-foreground hover:bg-accent hover:text-primary disabled:pointer-events-none"
               >
-                <DocThumb id={doc.id} stamp={doc.updated_at} cache={thumbs.current} />
+                <DocThumb id={doc.id} stamp={doc.updated_at} cache={thumbs} />
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate">{doc.title}</span>
                   {doc.open && (

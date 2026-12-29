@@ -345,6 +345,13 @@ fn scratchpad_tags_and_sections_survive_a_file_reopen() {
         doc.pages[0].steps.push(crate::engine::model::PageStep {
             ids: vec!["a".to_string(), "b".to_string()],
         });
+        // 钻取子组登记：随页面落库
+        doc.pages[0]
+            .nested_groups
+            .push(crate::engine::model::NestedGroup {
+                group: "table-1".to_string(),
+                parent: "g1".to_string(),
+            });
         id = doc.id.clone();
         db.insert_document(&doc, SOURCE_BLANK).expect("insert");
         db.set_document_tags(&id, &["设计".to_string(), "归档".to_string()])
@@ -365,6 +372,13 @@ fn scratchpad_tags_and_sections_survive_a_file_reopen() {
         assert_eq!(doc.pages[0].collapsed_groups[0].group_id, "g1");
         assert_eq!(doc.pages[0].steps.len(), 1);
         assert_eq!(doc.pages[0].steps[0].ids, vec!["a", "b"]);
+        assert_eq!(
+            doc.pages[0].nested_groups,
+            vec![crate::engine::model::NestedGroup {
+                group: "table-1".to_string(),
+                parent: "g1".to_string(),
+            }]
+        );
         let scratch = db.list_scratch().expect("scratch list");
         assert_eq!(scratch.len(), 1);
         assert_eq!(scratch[0].data, "[{\"type\":\"shape\"}]");
@@ -1116,6 +1130,99 @@ fn an_older_database_without_style_rules_opens_and_saves_rules() {
     let back = db.load_document("old").expect("load").expect("document");
     assert_eq!(back, doc);
 
+    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+}
+
+#[test]
+fn drill_subgroups_are_stored_per_page_and_an_older_database_gets_the_column() {
+    use crate::engine::history::Revision;
+    use crate::engine::model::NestedGroup;
+    use rusqlite::OptionalExtension as _;
+    // 内存库：登记写进去、读回来一致；没有登记的页面列里是空值（不留空数组）
+    let mut db = Database::open_in_memory().expect("memory db");
+    let mut doc = Document::new("钻取", PageSize::A4_LANDSCAPE);
+    doc.pages[0].nested_groups.push(NestedGroup {
+        group: "table-1".to_string(),
+        parent: "group-9".to_string(),
+    });
+    doc.pages.push(Page::new("页面-2", PageSize::A4_LANDSCAPE));
+    db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+    let back = db.load_document(&doc.id).expect("load").expect("存在");
+    assert_eq!(back.pages[0].nested_groups, doc.pages[0].nested_groups);
+    assert!(back.pages[1].nested_groups.is_empty());
+    let stored: Option<Option<String>> = db
+        .conn
+        .query_row(
+            "SELECT nested_groups FROM pages WHERE id = ?1",
+            [&doc.pages[1].id],
+            |r| r.get(0),
+        )
+        .optional()
+        .expect("column");
+    assert_eq!(stored.flatten(), None, "没有登记的页面列里是空值");
+    // 整页那一步的差量落库（`Revision::Page`：删行重插）也带上它
+    db.save_revision(&doc, Some(&Revision::Page(doc.pages[0].id.clone())))
+        .expect("save revision");
+    let back = db.load_document(&doc.id).expect("load").expect("存在");
+    assert_eq!(back.pages[0].nested_groups.len(), 1);
+
+    // 钻取子组落库之前建的开发库：pages 表没有 nested_groups 列，打开时补上；旧页面读出来是没有登记
+    let path = temp_db_path();
+    std::fs::create_dir_all(path.parent().expect("data dir")).expect("mkdir");
+    {
+        let conn = rusqlite::Connection::open(&path).expect("old db");
+        conn.execute_batch(
+            "CREATE TABLE documents (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, active_page INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                open INTEGER NOT NULL DEFAULT 1, opened_at INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'blank');
+             CREATE TABLE pages (
+                id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL, name TEXT NOT NULL, width REAL NOT NULL, height REAL NOT NULL,
+                content TEXT NOT NULL, collapsed_groups TEXT, steps TEXT);
+             INSERT INTO documents VALUES ('old', '旧文档', 0, 1, 1, 1, 1, 'blank');
+             INSERT INTO pages VALUES ('p1', 'old', 0, '页面-1', 842.0, 595.0, '[]', NULL, NULL);
+             PRAGMA user_version = 1;",
+        )
+        .expect("old schema");
+    }
+    let mut db = Database::open(&path).expect("upgrade");
+    let mut doc = db.load_document("old").expect("load").expect("旧文档");
+    assert!(doc.pages[0].nested_groups.is_empty(), "旧库的页面没有登记");
+    let columns: Vec<String> = db
+        .conn
+        .prepare("PRAGMA table_info(pages)")
+        .expect("columns")
+        .query_map([], |row| row.get::<_, String>(1))
+        .expect("列")
+        .collect::<Result<_, _>>()
+        .expect("列名");
+    assert!(columns.iter().any(|name| name == "nested_groups"));
+    assert_eq!(
+        schema::user_version(&db.conn).expect("版本"),
+        1,
+        "补列不升版本号"
+    );
+    // 登记一条、存回去、读出来一致；清掉之后列里不留空数组
+    doc.pages[0].nested_groups.push(NestedGroup {
+        group: "table-1".to_string(),
+        parent: "group-9".to_string(),
+    });
+    db.save_document(&doc).expect("save");
+    let back = db.load_document("old").expect("load").expect("document");
+    assert_eq!(back, doc);
+    doc.pages[0].nested_groups.clear();
+    db.save_document(&doc).expect("save");
+    let back = db.load_document("old").expect("load").expect("document");
+    assert_eq!(back, doc);
+    let stored: Option<String> = db
+        .conn
+        .query_row("SELECT nested_groups FROM pages WHERE id = 'p1'", [], |r| {
+            r.get(0)
+        })
+        .expect("column");
+    assert_eq!(stored, None);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 

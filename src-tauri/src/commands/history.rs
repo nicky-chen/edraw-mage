@@ -11,8 +11,9 @@ use tauri::State;
 use crate::commands::edit::{abandon_gesture, after_history_step};
 use crate::commands::{commit_autosave, editor_of_mut, scene_snapshot};
 use crate::engine::dto::{
-    ArrangeAction, GestureBeginRequest, GestureKind, HistoryJumpRequest, SceneDto,
+    ArrangeAction, GestureBeginRequest, GestureKind, HistoryJumpRequest, HistoryTop, SceneDto,
 };
+use crate::engine::history::History;
 use crate::engine::history_kind::HistoryKind;
 use crate::error::AppResult;
 use crate::store::{EngineState, SharedState};
@@ -111,13 +112,34 @@ pub fn handle_redo_to(state: &mut EngineState, req: HistoryJumpRequest) -> AppRe
     jump(state, req, true)
 }
 
+/// 撤销栈的深度与栈顶那一步的种类、数量是否都对得上 [`HistoryTop`]（三样缺一不可）。
+fn top_matches(history: &History, top: &HistoryTop) -> bool {
+    history.undo_depth() == top.depth
+        && history
+            .top()
+            .is_some_and(|entry| entry.kind == top.kind && entry.count == top.count)
+}
+
 /// 一次撤销 / 重做至多 `req.steps` 步。比栈里有的步数多就到头为止；没有可跳的步骤时文档不动、
 /// 也不报错（与栈空时按一次撤销一致）。收尾与一步的撤销 / 重做相同：回到发生修改的那一页、
 /// 选择集换成最早那一步改动之后还在页上的元素、落库一次。
+///
+/// 带了 `expect_top` 时先核对撤销栈的栈顶（撤销提示条按场景摘要算出那一步、随「撤销」交回来）：
+/// 对不上说明栈顶已经不是调用方看到的那一步——慢命令在「引擎已提交、场景还没回包」期间又落了
+/// 一步，无条件撤会撤错——直接返回场景，不动文档、不落库、不进重做栈。
 fn jump(state: &mut EngineState, req: HistoryJumpRequest, redo: bool) -> AppResult<SceneDto> {
     // 只读查看模式：多步撤销 / 重做同样不动文档
     if state.editor.as_ref().is_some_and(|editor| editor.read_only) {
         return scene_snapshot(state, req.zoom);
+    }
+    if let Some(top) = req.expect_top.as_ref() {
+        if !state
+            .editor
+            .as_ref()
+            .is_some_and(|editor| top_matches(&editor.history, top))
+        {
+            return scene_snapshot(state, req.zoom);
+        }
     }
     let modified = {
         let editor = editor_of_mut(state)?;
@@ -933,7 +955,111 @@ mod tests {
     }
 
     fn jump(steps: u32) -> HistoryJumpRequest {
-        HistoryJumpRequest { steps, zoom: 1.0 }
+        HistoryJumpRequest {
+            steps,
+            zoom: 1.0,
+            expect_top: None,
+        }
+    }
+
+    /// 带栈顶校验的跳步请求：`top` 是调用方看到的那一步（撤销栈的深度 + 栈顶的种类与数量）。
+    fn jump_expecting(steps: u32, top: HistoryTop) -> HistoryJumpRequest {
+        HistoryJumpRequest {
+            steps,
+            zoom: 1.0,
+            expect_top: Some(top),
+        }
+    }
+
+    #[test]
+    fn a_checked_jump_only_moves_when_the_top_of_the_undo_stack_is_the_step_the_caller_saw() {
+        use HistoryKind::*;
+        let mut state = new_doc();
+        insert_rect(&mut state, 10.0, 10.0);
+        insert_rect(&mut state, 300.0, 10.0);
+        let id = insert_rect(&mut state, 10.0, 200.0);
+        select(&mut state, &[&id]);
+        handle_element_delete(&mut state, DeleteRequest { zoom: 1.0 }).expect("删除");
+        // 撤销栈（最近的在前）：删除（栈顶）、插入、插入、插入——深度 4；页面上剩 2 个图形
+        let full = vec![(Delete, 1), (Insert, 1), (Insert, 1), (Insert, 1)];
+        assert_eq!(rows(&mut state).0, full);
+        let seen = HistoryTop {
+            depth: 4,
+            kind: Delete,
+            count: 1,
+        };
+        let inserts = vec![(Insert, 1), (Insert, 1), (Insert, 1)];
+
+        // 栈顶对得上：照常撤掉那一步删除
+        let back = handle_undo_to(&mut state, jump_expecting(1, seen)).expect("带校验的撤销");
+        assert_eq!(back.items.len(), 3, "删掉的图形回来了");
+        assert_eq!(rows(&mut state), (inserts.clone(), vec![(Delete, 1)]));
+        handle_redo_to(&mut state, jump(1)).expect("重做");
+        assert_eq!(rows(&mut state).0, full);
+
+        // 深度 / 种类 / 数量任一对不上：不动文档、不入重做栈、不落库、不报错
+        let before = scene(&mut state);
+        for wrong in [
+            HistoryTop {
+                depth: 3,
+                kind: Delete,
+                count: 1,
+            },
+            HistoryTop {
+                depth: 4,
+                kind: Cut,
+                count: 1,
+            },
+            HistoryTop {
+                depth: 4,
+                kind: Delete,
+                count: 2,
+            },
+        ] {
+            let scene = handle_undo_to(&mut state, jump_expecting(1, wrong)).expect("对不上不报错");
+            assert_eq!(scene.items, before.items, "{wrong:?}");
+            assert_eq!(scene.history, before.history, "{wrong:?}");
+            assert_eq!(scene.doc.dirty, before.doc.dirty, "{wrong:?}");
+        }
+        assert_eq!(rows(&mut state).0, full, "撤销栈原样");
+
+        // 重做同样认：先退一步让重做栈有东西，带过期的栈顶来重做不动、带当前的栈顶才重做
+        handle_undo_to(&mut state, jump(1)).expect("撤销");
+        let undone = scene(&mut state);
+        let kept = handle_redo_to(&mut state, jump_expecting(1, seen)).expect("带校验的重做");
+        assert_eq!(kept.items, undone.items, "栈顶对不上：不重做");
+        assert_eq!(kept.history, undone.history);
+        let current = HistoryTop {
+            depth: 3,
+            kind: Insert,
+            count: 1,
+        };
+        let forward = handle_redo_to(&mut state, jump_expecting(1, current)).expect("重做");
+        assert_eq!(
+            forward.items.len(),
+            2,
+            "对得上：重做回去，删掉的那一步又没了"
+        );
+        assert_eq!(rows(&mut state).0, full);
+
+        // 真实的场景：慢命令在「引擎已提交、场景还没回包」期间又落了一步，提示条拿旧摘要来撤——
+        // 栈顶已经不是那一步，新的那一步不能被撤掉
+        insert_rect(&mut state, 600.0, 10.0);
+        let mut deep = vec![(Insert, 1)];
+        deep.extend(full.iter().copied());
+        assert_eq!(rows(&mut state).0, deep);
+        let scene = handle_undo_to(&mut state, jump_expecting(1, seen)).expect("过期的提示");
+        assert_eq!(scene.items.len(), 3, "新落的那一步还在");
+        assert_eq!(rows(&mut state), (deep, vec![]), "不入重做栈");
+        // 按现在的栈顶来就能撤
+        let fresh = HistoryTop {
+            depth: 5,
+            kind: Insert,
+            count: 1,
+        };
+        let back = handle_undo_to(&mut state, jump_expecting(1, fresh)).expect("撤销");
+        assert_eq!(back.items.len(), 2, "新落的那一步撤掉了");
+        assert_eq!(rows(&mut state).0.len(), 4);
     }
 
     #[test]
@@ -1266,6 +1392,56 @@ mod tests {
         // 入参缺失：与别的命令一样是 invalid_input
         let err = crate::ipc_bridge::call(state_ref, "undo_to", serde_json::json!({}))
             .expect_err("缺入参");
+        assert_eq!(err.code(), "invalid_input");
+    }
+
+    #[test]
+    fn expect_top_travels_over_the_bridge_and_old_requests_without_it_still_jump() {
+        // 栈顶是「插入 1 个元素」、深度 1；`expect_top` 按种类的稳定键走 JSON
+        let state = std::sync::Arc::new(std::sync::Mutex::new(new_doc()));
+        let state_ref = &state;
+        crate::ipc_bridge::call(
+            state_ref,
+            "element_insert",
+            serde_json::json!({ "req": { "shape": "rectangle", "x": 10.0, "y": 10.0, "width": 50.0, "height": 30.0, "zoom": 1.0 } }),
+        )
+        .expect("插入");
+        let mismatched = crate::ipc_bridge::call(
+            state_ref,
+            "undo_to",
+            serde_json::json!({ "req": { "steps": 1, "zoom": 1.0, "expect_top": { "depth": 1, "kind": "delete", "count": 1 } } }),
+        )
+        .expect("对不上不报错");
+        assert_eq!(mismatched["history"]["undo"][0]["kind"], "insert", "没撤");
+        assert_eq!(mismatched["history"]["redo"], serde_json::json!([]));
+        let matched = crate::ipc_bridge::call(
+            state_ref,
+            "undo_to",
+            serde_json::json!({ "req": { "steps": 1, "zoom": 1.0, "expect_top": { "depth": 1, "kind": "insert", "count": 1 } } }),
+        )
+        .expect("对得上");
+        assert_eq!(matched["history"]["undo"], serde_json::json!([]));
+        // 旧请求不带 `expect_top`：照旧不校验
+        crate::ipc_bridge::call(
+            state_ref,
+            "redo_to",
+            serde_json::json!({ "req": { "steps": 1, "zoom": 1.0 } }),
+        )
+        .expect("重做");
+        let legacy = crate::ipc_bridge::call(
+            state_ref,
+            "undo_to",
+            serde_json::json!({ "req": { "steps": 1, "zoom": 1.0 } }),
+        )
+        .expect("旧请求");
+        assert_eq!(legacy["history"]["undo"], serde_json::json!([]));
+        // 种类键不认识：与别的坏入参一样是 invalid_input
+        let err = crate::ipc_bridge::call(
+            state_ref,
+            "undo_to",
+            serde_json::json!({ "req": { "steps": 1, "zoom": 1.0, "expect_top": { "depth": 0, "kind": "nope", "count": 1 } } }),
+        )
+        .expect_err("坏种类键");
         assert_eq!(err.code(), "invalid_input");
     }
 }

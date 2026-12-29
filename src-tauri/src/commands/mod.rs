@@ -383,11 +383,11 @@ fn commit_change_record(
     crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
     // 种类与数量在自动扩展把变更折成整页快照之前算：折过之后就只剩「整页都变了」
     let kind = kind.unwrap_or_else(|| HistoryKind::of(&change));
-    // 删除、剪切时，容器成员、连接线和公式目标只修复引用。撤销后选中实际
+    // 删除、剪切、清空单元格时，容器成员、连接线和公式目标只修复引用。撤销后选中实际
     // 删除的对象和内容被清空的单元格，重做时再由当前页过滤已不存在的对象。
     let targets = match kind {
         HistoryKind::LayerMove => Some(crate::engine::layers::moved_ids(&change)),
-        HistoryKind::Delete | HistoryKind::Cut
+        HistoryKind::Delete | HistoryKind::Cut | HistoryKind::TableClear
             if change.elements.iter().any(|c| c.after.is_some()) =>
         {
             Some(
@@ -543,7 +543,7 @@ fn pruned_page(
     let same = after.collapsed_groups == page.collapsed_groups
         && after.steps == page.steps
         && after.nested_groups == page.nested_groups;
-    Ok((!same).then(|| ops::update_page(doc, after)).transpose()?)
+    (!same).then(|| ops::update_page(doc, after)).transpose()
 }
 
 /// 钻取时把这次修改带进来的编组登记成钻取组的子组。已经折成整页快照的补进当前页快照的后像；
@@ -1106,7 +1106,7 @@ fn scene_frame(
         } else {
             ops::reorder_limits(page, &selected)
         };
-        let (horizontal_gap, vertical_gap, arrange_count) = ops::selection_gaps(page, &bases);
+        let (horizontal_gap, vertical_gap, arrange_count) = ops::selection_gaps(page, bases);
         let (bound_ends, bend_handle) = match selected.as_slice() {
             [Element::Connector(line)] => {
                 use crate::engine::model::{ConnectorKind, Endpoint};

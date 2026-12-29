@@ -160,10 +160,13 @@ fn selection_owner<'a>(page: &'a Page, selection: &[String]) -> Option<(Vec<&'a 
         .filter(|e| wanted.contains(e.base().id.as_str()))
         .collect();
     let owner = selected.first()?.base().mermaid.as_ref()?.owner.clone();
-    selected
+    if !selected
         .iter()
         .all(|e| e.base().mermaid.as_ref().is_some_and(|m| m.owner == owner))
-        .then(|| (selected, owner))
+    {
+        return None;
+    }
+    Some((selected, owner))
 }
 
 /// 所有者（原文所在的那个元素）要在页面上、没被藏起来；返回它存的原文。
@@ -1597,7 +1600,7 @@ mod tests {
         let a = id_of(page, "node:a");
         let b = id_of(page, "node:b");
         let wire = id_of(page, "edge:0");
-        assert_eq!(local_edit(page, &[a.clone()]), LocalEdit::Yes);
+        assert_eq!(local_edit(page, std::slice::from_ref(&a)), LocalEdit::Yes);
         assert_eq!(local_edit(page, &[a.clone(), b.clone()]), LocalEdit::Yes);
         // 选了节点和它们之间的连线：连线两端都在选中的节点里才带上，照样能改
         assert_eq!(local_edit(page, &[a.clone(), wire.clone()]), LocalEdit::Yes);

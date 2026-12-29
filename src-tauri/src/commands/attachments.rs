@@ -39,6 +39,10 @@ pub fn handle_element_attachments_set(
     state: &mut EngineState,
     req: AttachmentsRequest,
 ) -> AppResult<SceneDto> {
+    // 只读查看：附件字节在提交之前就写进资源表，这里得先挡——静默返回场景，文档与资源表都不动
+    if state.editor.as_ref().is_some_and(|editor| editor.read_only) {
+        return scene_snapshot(state, req.zoom);
+    }
     let page = active_page(editor_of_mut(state)?)?.clone();
     let mut element = page
         .elements

@@ -6,6 +6,7 @@ import { ZoomDialog } from "./ZoomDialog";
 import { rememberTemplate } from "@/lib/templateLists";
 import { cycleShape } from "@/lib/shapeCycle";
 import type { LinkClick } from "@/lib/types/bindings/LinkClick";
+import type { HistoryTop } from "@/lib/types/bindings/HistoryTop";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
 import { isTauri } from "@tauri-apps/api/core";
@@ -1135,8 +1136,9 @@ export function EditorView({
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       const mac = isMacPlatform();
-      // ⌘⌥← / ⌘⌥→（其他平台 Ctrl+Alt+← / →）：跨页跳转的后退 / 前进——⌘[ / ⌘] 已经是
-      // 「下移 / 上移一层」，Alt + 方向键是接图形，这一对用 ⌘ / Ctrl + Alt + 方向键
+      // ⌘⌥[ / ⌘⌥]（其他平台 Ctrl+Alt+[ / ]）：跨页跳转的后退 / 前进——⌘[ / ⌘] 已经是
+      // 「下移 / 上移一层」，Alt + 方向键是接图形；方括号在 macOS 上按着 ⌥ 时 key 会变成
+      // ⌥ 变出来的字符，比对按物理键位（`event.code`）认回去
       if (
         !event.defaultPrevented &&
         !event.isComposing &&
@@ -2832,14 +2834,15 @@ export function EditorView({
   // 删除 / 剪切之后的「已删除 N 个元素 · 撤销」提示条：随撤销栈顶算，历史一变就收
   const undoHint = useMemo(() => undoHintOf(scene?.history?.undo), [scene?.history]);
   /**
-   * 提示条上的「撤销」：撤的是提示条对应的那一步（撤销栈顶的删除 / 剪切），提示条把它整个交过来。
-   * TODO: 等 `undo_to` 支持 `expect_top` 后，在这里按 `hint`（`depth` / `kind` / `count`）核对引擎的栈顶，
-   * 对不上就不动——慢命令（粘大表格、Mermaid 转图、AI、自动布局、查找替换）在「引擎已提交、场景还没回包」
-   * 期间栈顶可能已经是新的一步，无条件撤会撤错。现在只能拿场景里的摘要核对（提示条就是按它算的）。
+   * 提示条上的「撤销」：撤的是提示条对应的那一步——把它记下的栈顶（深度 / 种类 / 数量）交给引擎核对，
+   * 对不上（慢命令在途、栈顶已经是新的一步）引擎不动文档、只回最新场景，提示条随之收起或换成新的那一步。
    */
   const undoHinted = (hint: UndoHint) => {
     if (hint.key !== undoHint?.key) return;
-    void session.undo(zoom);
+    void session.undoHinted(
+      { depth: hint.depth, kind: hint.kind as HistoryTop["kind"], count: hint.count },
+      zoom,
+    );
   };
   // 油漆桶的填充色：上次用过的填充，没用过取当前主题的第一个填充色。
   // 上次要是「无填充」就不能拿它当颜色（引擎不收空色，这一下会静默失效、重启也照旧）：退回主题的填充色

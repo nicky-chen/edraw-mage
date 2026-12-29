@@ -721,6 +721,15 @@ pub(crate) fn delete_selection(editor: &mut Editor, page: &Page, cut: bool) -> A
     }
     let change = ops::delete_and_clear_cells(page, &refs, &clear)?;
     let modified = !change.is_empty();
+    // 一个元素都没删、只清了格子：按「清空单元格」记，撤销提示条才不会说「已剪切 / 删除 N 个元素」；
+    // 混选（既有删除又有清空）仍是删除 / 剪切
+    let kind = if ids.is_empty() {
+        HistoryKind::TableClear
+    } else if cut {
+        HistoryKind::Cut
+    } else {
+        HistoryKind::Delete
+    };
     if cut {
         let removed: std::collections::HashSet<_> = ids.iter().collect();
         let mut copied: Vec<_> = page
@@ -730,13 +739,11 @@ pub(crate) fn delete_selection(editor: &mut Editor, page: &Page, cut: bool) -> A
             .cloned()
             .collect();
         prepare_clipboard(page, &mut copied);
-        super::commit_change_as(editor, change, None, HistoryKind::Cut)?;
+        super::commit_change_as(editor, change, None, kind)?;
         editor.clipboard = copied;
         editor.paste_count = 0;
-    } else if ids.is_empty() {
-        commit_change(editor, change, None)?;
     } else {
-        super::commit_change_as(editor, change, None, HistoryKind::Delete)?;
+        super::commit_change_as(editor, change, None, kind)?;
     }
     editor.selection.retain(|id| clear.contains(id));
     Ok(modified)
@@ -1764,7 +1771,12 @@ pub(crate) fn apply_crop_session(editor: &mut Editor) -> bool {
     if editor.crop_session.take().is_none() {
         return false;
     }
+    // 与手势收尾（[`complete_gesture`]）一样把手势期的临时状态清干净：没等到 `gesture_end` 的那一下
+    // 拖动（松手早到、窗口失焦）会把渲染计划、参考线与吸附胶点留在这里，不清就一直画着
     editor.gesture = None;
+    editor.render_plan = None;
+    editor.guides.clear();
+    editor.snap_glue.clear();
     finish_gesture(editor)
 }
 

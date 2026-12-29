@@ -221,6 +221,15 @@ export function MermaidDialog({ open, onClose, parse, insert, source }: MermaidD
               ))}
             </ul>
           )}
+          {parsed === code && !!result?.missing_stencils?.length && (
+            // 源码里有节点引用了没装载的符号包：预览先按内置替身画，说清楚是哪几个
+            <p role="status" className="shrink-0 text-xs text-muted-foreground">
+              {t("ai.stencilMissing", {
+                count: result.missing_stencils.length,
+                list: result.missing_stencils.join(", "),
+              })}
+            </p>
+          )}
           {error && <div className="text-xs text-destructive">{error}</div>}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">

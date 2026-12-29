@@ -257,8 +257,10 @@ enum CropAnchor {
 
 /// 拖图片的裁剪手柄之后的裁剪区：`from` 是起拖时的裁剪区，`handle` 是拖的手柄，`delta` 是指针
 /// 在图片里的位移（比例坐标：横向 1 是整张图的宽、纵向 1 是整张图的高）。`keep_aspect`（Shift）
-/// 保持起拖时裁剪区的长宽比——角手柄按位移大的那个轴定、另一边推出来，边手柄的另一轴跟着居中；
-/// `from_center`（Alt）以裁剪区中心为锚、对边一起动。结果夹回 0–1、边长不小于 `CropRect::MIN`。
+/// 让整块裁剪区按同一个比例缩放、长宽比保持起拖时的样子——比例取主轴的相对变化（角手柄是位移
+/// 大的那个轴、边手柄是被拖的轴），再按两根轴的锚各自能容纳的最大边长夹住；边手柄的另一轴
+/// 围绕中线伸缩。`from_center`（Alt）以裁剪区中心为锚、对边一起动。结果夹回 0–1、边长不小于
+/// `CropRect::MIN`。
 pub fn drag_crop(
     from: CropRect,
     handle: Handle,
@@ -281,7 +283,6 @@ pub fn drag_crop(
     let min = CropRect::MIN;
     let cx = from.x + from.width / 2.0;
     let cy = from.y + from.height / 2.0;
-    let aspect = (from.width / from.height.max(min)).max(min);
     let (mut l, mut t, mut r, mut b) = (from.x, from.y, from.x + from.width, from.y + from.height);
     // 锚：拖一边时对边是锚；按住 Alt（或两根边都动）时中心是锚；没拖的轴先不动
     let mut anchor_x = match (left, right, from_center) {
@@ -326,50 +327,63 @@ pub fn drag_crop(
             b += delta.y;
         }
     }
-    // Shift：保持起拖时的长宽比
+    // Shift：整块裁剪区按同一个比例缩放。比例取主轴的相对变化（角手柄是位移大的那个轴、边手柄是被拖
+    // 的轴），再按两根轴的锚各自能容纳的最大边长夹住——两轴用同一个比例，贴边时被夹回来的那一轴
+    // 会带着另一轴一起回缩，长宽比不会走样
     if keep_aspect {
-        match (left || right, top || bottom) {
+        let (drag_x, drag_y) = (left || right, top || bottom);
+        // 边手柄：另一轴围绕中线伸缩
+        if drag_x && !drag_y {
+            anchor_y = Center;
+        } else if drag_y && !drag_x {
+            anchor_x = Center;
+        }
+        let from_w = from.width.max(min);
+        let from_h = from.height.max(min);
+        let scale_x = (r - l).max(0.0) / from_w;
+        let scale_y = (b - t).max(0.0) / from_h;
+        let scale = match (drag_x, drag_y) {
+            // 角手柄：位移（相对起拖尺寸）大的那个轴说了算，一样大取横向
             (true, true) => {
-                // 角手柄：位移（相对起拖尺寸）大的那个轴说了算，另一边按长宽比推出来
-                let change_x = (r - l - from.width).abs() / from.width.max(min);
-                let change_y = (b - t - from.height).abs() / from.height.max(min);
+                let change_x = (r - l - from.width).abs() / from_w;
+                let change_y = (b - t - from.height).abs() / from_h;
                 if change_x >= change_y {
-                    let h = (r - l).max(0.0) / aspect;
-                    match anchor_y {
-                        High => t = b - h,
-                        Low => b = t + h,
-                        _ => {
-                            t = cy - h / 2.0;
-                            b = cy + h / 2.0;
-                        }
-                    }
+                    scale_x
                 } else {
-                    let w = (b - t).max(0.0) * aspect;
-                    match anchor_x {
-                        High => l = r - w,
-                        Low => r = l + w,
-                        _ => {
-                            l = cx - w / 2.0;
-                            r = cx + w / 2.0;
-                        }
-                    }
+                    scale_y
                 }
             }
-            (true, false) => {
-                // 边手柄：另一轴跟着居中起来
-                let h = (r - l).max(0.0) / aspect;
-                anchor_y = Center;
-                t = cy - h / 2.0;
-                b = cy + h / 2.0;
-            }
-            (false, true) => {
-                let w = (b - t).max(0.0) * aspect;
-                anchor_x = Center;
-                l = cx - w / 2.0;
-                r = cx + w / 2.0;
-            }
-            _ => {}
-        }
+            (true, false) => scale_x,
+            (false, true) => scale_y,
+            _ => 1.0,
+        };
+        // 这根轴按锚能容纳的最大边长：低边不动是 1 − 低边，高边不动是高边，居中是两侧取短再翻倍
+        let room = |anchor: CropAnchor, low: f64, high: f64, center: f64, span: f64| match anchor {
+            Low => 1.0 - low,
+            High => high,
+            Center => 2.0 * center.min(1.0 - center),
+            Fixed => span,
+        };
+        let max_w = room(anchor_x, l, r, cx, from_w);
+        let max_h = room(anchor_y, t, b, cy, from_h);
+        let scale = scale.clamp(
+            (min / from_w).max(min / from_h),
+            (max_w / from_w).min(max_h / from_h),
+        );
+        let (w, h) = (from_w * scale, from_h * scale);
+        // 边按锚摆放：锚着的那条边不动，居中的两边一起动
+        (l, r) = match anchor_x {
+            Low => (l, l + w),
+            High => (r - w, r),
+            Center => (cx - w / 2.0, cx + w / 2.0),
+            Fixed => (l, r),
+        };
+        (t, b) = match anchor_y {
+            Low => (t, t + h),
+            High => (b - h, b),
+            Center => (cy - h / 2.0, cy + h / 2.0),
+            Fixed => (t, b),
+        };
     }
     let (l, r) = settle_crop_axis(l, r, anchor_x, cx);
     let (t, b) = settle_crop_axis(t, b, anchor_y, cy);
@@ -735,5 +749,65 @@ mod tests {
             (out.height - 0.6).abs() < 1e-9 && (out.y - 0.2).abs() < 1e-9,
             "{out:?}"
         );
+    }
+
+    /// 断言裁剪区的四个数各自对上（浮点允许 1e-9 的误差）。
+    fn assert_crop(out: CropRect, x: f64, y: f64, width: f64, height: f64) {
+        assert!(
+            (out.x - x).abs() < 1e-9
+                && (out.y - y).abs() < 1e-9
+                && (out.width - width).abs() < 1e-9
+                && (out.height - height).abs() < 1e-9,
+            "{out:?} ≠ ({x}, {y}, {width}, {height})"
+        );
+    }
+
+    #[test]
+    fn shift_keeps_one_scale_for_both_axes_when_an_edge_hits_the_border() {
+        // 以前两根轴各自收口：被拖的轴贴边夹回来之后，推出来的那一轴不跟着回缩，比例就走样了
+        let full = CropRect::FULL;
+        // 东边手柄往右拖出图：宽度被 1 − 0.2 夹到 0.8，高度也按同一个比例（1 : 1）是 0.8
+        let out = drag_crop(
+            crop(0.2, 0.2, 0.6, 0.6),
+            Handle::E,
+            Point::new(0.5, 0.0),
+            true,
+            false,
+        );
+        assert_crop(out, 0.2, 0.1, 0.8, 0.8);
+        // 南边手柄往下拖：高度方向还有余地，但宽度（2 : 1）已经占满整张图、又是居中的——整块不动
+        let out = drag_crop(
+            crop(0.0, 0.0, 1.0, 0.5),
+            Handle::S,
+            Point::new(0.0, 0.3),
+            true,
+            false,
+        );
+        assert_crop(out, 0.0, 0.0, 1.0, 0.5);
+        // 整张图拖角：纵向的位移更大、按它算出 1.5 倍，但两轴都只能到 1——夹回原样，不是 0.6 × 1
+        let out = drag_crop(full, Handle::Se, Point::new(-0.4, 0.5), true, false);
+        assert_crop(out, 0.0, 0.0, 1.0, 1.0);
+        // 角手柄拖到头：从 (0.4, 0, 0.2, 0.5) 算是横向 3.5 倍、纵向 2.2 倍，宽最多到 3 倍、高最多到 2 倍，
+        // 取小的——两轴都是 2 倍
+        let out = drag_crop(
+            crop(0.4, 0.0, 0.2, 0.5),
+            Handle::Se,
+            Point::new(0.5, 0.6),
+            true,
+            false,
+        );
+        assert_crop(out, 0.4, 0.0, 0.4, 1.0);
+        // Alt + Shift 拖边手柄：对边一起动、中心不动，比例照旧保持
+        let out = drag_crop(full, Handle::E, Point::new(-0.2, 0.0), true, true);
+        assert_crop(out, 0.2, 0.2, 0.6, 0.6);
+        // 缩到比最小边长还小：两轴一起停在最小边长（锚着的低边不动），不会一轴是 MIN、另一轴被推成别的
+        let out = drag_crop(
+            crop(0.2, 0.2, 0.6, 0.6),
+            Handle::Se,
+            Point::new(-0.6, -0.6),
+            true,
+            false,
+        );
+        assert_crop(out, 0.2, 0.2, CropRect::MIN, CropRect::MIN);
     }
 }

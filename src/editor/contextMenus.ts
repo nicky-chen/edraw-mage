@@ -470,7 +470,9 @@ export function buildElementMenu({
         label: t(`ai.task.${task}`),
         disabled:
           task === "edit_selection"
-            ? !selection.mermaid_source
+            ? // 只有所选的代码图成员能局部改（流程图、至少一个节点、全部可编辑）时才可点，
+              // 别让用户点了才被拒
+              frozen || selection.local_edit !== true
             : task === "rewrite"
               ? frozen || !only?.raw_text || only.protection?.text
               : ["cutout", "erase", "enhance", "ocr"].includes(task) &&

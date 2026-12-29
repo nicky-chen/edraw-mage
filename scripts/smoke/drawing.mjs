@@ -199,6 +199,38 @@ try {
       (s) => s.items.length === 2 && s.items.some((item) => item.id === rectA),
       "撤销橡皮擦把 A 要回来",
     );
+    // 点一下与划过是同一条规则：有填充的矩形点中间就删；空心的矩形中间是空的，要碰到边才删
+    const centerB = await xy(530, 145);
+    await p.mouse.click(centerB[0], centerB[1]);
+    await waitScene(
+      (s) => s.items.length === 1 && s.items[0].id === rectA,
+      "点一下有填充的 B 中间就删掉",
+    );
+    await p.getByRole("button", { name: "撤销", exact: true }).first().click();
+    await waitScene((s) => s.items.length === 2, "撤销单击擦除");
+    await call("selection_set", { ids: [rectA], zoom: 1 });
+    await call("element_style_set", {
+      zoom: 1,
+      fill: { kind: "none" },
+      stroke: null,
+      begin_arrow: null,
+      end_arrow: null,
+      connector_kind: null,
+      shadow: null,
+    });
+    await call("selection_set", { ids: [], zoom: 1 });
+    const centerA = await xy(290, 145);
+    await p.mouse.click(centerA[0], centerA[1]);
+    await sleep(400);
+    assert.equal((await scene()).items.length, 2, "空心矩形点中间不删");
+    const edgeA = await xy(222, 145);
+    await p.mouse.click(edgeA[0], edgeA[1]);
+    await waitScene(
+      (s) => s.items.length === 1 && s.items[0].id === rectB,
+      "空心矩形碰到边才删",
+    );
+    await p.getByRole("button", { name: "撤销", exact: true }).first().click();
+    await waitScene((s) => s.items.length === 2, "撤销擦除空心矩形");
 
     // ---- 油漆桶：点在矩形 A 里落一块同形多边形（当前填充色、无描边），面外静默 ----
     await tab("开始");
@@ -224,6 +256,46 @@ try {
     assert.equal(afterMiss.history.undo.length, depth, "面外点击不入历史");
     await p.getByRole("button", { name: "撤销", exact: true }).first().click();
     await waitScene((s) => s.items.length === 2, "撤销倒油漆");
+    // 套叠：大矩形里套一个小矩形，点两者之间倒出来的是那圈环形（外环 + 孔），不是整个外框
+    const outer = (
+      await call("element_insert", {
+        shape: "rectangle",
+        x: 200,
+        y: 300,
+        width: 300,
+        height: 200,
+        exact: true,
+        zoom: 1,
+      })
+    ).selection.ids[0];
+    const inner = (
+      await call("element_insert", {
+        shape: "rectangle",
+        x: 320,
+        y: 360,
+        width: 80,
+        height: 80,
+        exact: true,
+        zoom: 1,
+      })
+    ).selection.ids[0];
+    await call("selection_set", { ids: [], zoom: 1 });
+    const ringAt = await xy(230, 330);
+    await p.mouse.click(ringAt[0], ringAt[1]);
+    // 点之前：A、B、外框、内框四个；倒出来多一个多边形
+    const ring = await waitScene((s) => s.items.length === 5, "环形里倒出多边形");
+    const ringShape = ring.items.find(
+      (item) => ![rectA, rectB, outer, inner].includes(item.id),
+    );
+    assert.ok(
+      ringShape.path && (ringShape.path.match(/M/g) || []).length === 2,
+      "环形是外环 + 孔两个子路径：" + ringShape.path,
+    );
+    assert.ok(Math.abs(ringShape.width - 300) < 0.1 && Math.abs(ringShape.height - 200) < 0.1);
+    // 孔就是内框：外框局部坐标里 (120, 60) 起、80 × 80
+    assert.match(ringShape.path, /M200(\.\d+)? 60 L120 60 L120 140 L200(\.\d+)? 140 Z/);
+    await p.getByRole("button", { name: "撤销", exact: true }).first().click();
+    await waitScene((s) => s.items.length === 4, "撤销倒环形");
 
     // ---- 演示激光笔：L 键 / 工具条按钮开关，拖动出红色轨迹，1.2 秒后淡完，不动文档 ----
     const beforeShow = await scene();

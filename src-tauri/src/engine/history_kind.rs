@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::model::{Element, Page, TextProps};
@@ -24,7 +24,7 @@ use super::ops::{ChangeSet, ElementChange, PageChange};
 macro_rules! history_kinds {
     ($( $(#[$doc:meta])* $variant:ident => $key:literal ),* $(,)?) => {
         /// 历史步骤的种类。序列化成稳定的字符串键（`move`、`style.fill`……）。
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, TS)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
         #[ts(export, export_to = "../../src/lib/types/bindings/HistoryKind.ts")]
         pub enum HistoryKind {
             $(
@@ -142,6 +142,9 @@ history_kinds! {
     Tooltip => "tooltip",
     /// 裁剪图片（非破坏裁剪区，只改 `crop`）。
     Crop => "crop",
+    /// 清空表格单元格的文字（删除 / 剪切选中的是局部表格里的格子：格子留下、只清内容，
+    /// 一个元素都没删）。由删除 / 剪切命令给，提示条据此说「已清空 N 个单元格」。
+    TableClear => "table.clear",
 }
 
 impl HistoryKind {

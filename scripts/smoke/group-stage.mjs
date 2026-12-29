@@ -146,6 +146,29 @@ try {
       async () => (await p.getByText("组（2 个元素）", { exact: true }).count()) >= 1,
       "占位框文字",
     );
+    // 折叠后直接拖占位框：整组一起动（选区是整组，不只是占位代表）；撤销一步一起回去。
+    // 场景里只有占位项（成员不渲染），它的框按成员当下的外接框算——它动了就是成员动了。
+    // 页面在视口里按自己的缩放画着：拖 24pt 要按 CTM 的比例换算成屏幕像素
+    const scale = await canvas.evaluate((node) => node.getScreenCTM().a);
+    const placeholder = (now) => now.items.find((i) => i.placeholder?.group === groupId);
+    const beforeDrag = placeholder(await scene());
+    assert.ok(beforeDrag, "占位项在场景里");
+    const grip = await xy(beforeDrag.x + beforeDrag.width / 2, beforeDrag.y + beforeDrag.height / 2);
+    await p.mouse.move(...grip);
+    await p.mouse.down();
+    await p.mouse.move(grip[0] + 24 * scale, grip[1], { steps: 6 });
+    await p.mouse.up();
+    const dragged = await waitScene(
+      (now) => Math.abs(placeholder(now).x - beforeDrag.x - 24) < 0.6,
+      "拖占位框整组一起动",
+    );
+    assert.equal(dragged.history.undo[0]?.kind, "move", "拖占位框是普通的一步移动");
+    assert.equal(dragged.history.undo[0]?.count, 2, "两个成员一起动");
+    await p.keyboard.press(`${mod}+z`);
+    await waitScene(
+      (now) => Math.abs(placeholder(now).x - beforeDrag.x) < 0.2,
+      "撤销拖占位框",
+    );
 
     // ---- 钻取：右键占位框进入组 → 组外元素看不到 → 面包屑退出 ----
     await clickDoc(280, 240, { button: "right" });
@@ -165,6 +188,21 @@ try {
       (now) => now.page.collapsed_groups.length === 0 && now.items.length === 3,
       "展开组",
     );
+    assert.equal(await p.getByText("组（2 个元素）", { exact: true }).count(), 0);
+
+    // ---- 双击占位框 = 展开这个组（不进文字编辑：占位框的 id 是占位代表的元素，编辑会把标签写进它）----
+    await clickDoc(...aCenter, { button: "right" });
+    await menuItem("折叠组").click();
+    await waitScene(
+      (now) => now.page.collapsed_groups.length === 1 && now.items.length === 2,
+      "再次折叠",
+    );
+    await clickDoc(280, 240, { clickCount: 2 });
+    await waitScene(
+      (now) => now.page.collapsed_groups.length === 0 && now.items.length === 3,
+      "双击占位框展开",
+    );
+    assert.equal(await p.locator("[contenteditable]").count(), 0, "双击占位框不进文字编辑");
     assert.equal(await p.getByText("组（2 个元素）", { exact: true }).count(), 0);
 
     // ---- 链接动作：经「超链接」对话框给 A 加「隐藏图层」动作；按住 ⌘/Ctrl 点 A 执行 ----

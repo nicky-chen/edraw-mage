@@ -886,14 +886,13 @@ describe("编辑会话接线", () => {
     expect(mocks.undoScene).not.toHaveBeenCalled();
   });
 
-  it("删除之后的提示条：点「撤销」走撤销命令，交出去的是提示条对应的那一步", async () => {
+  it("删除之后的提示条：点「撤销」带着提示条记下的栈顶核对后再撤，交出去的是提示条对应的那一步", async () => {
     // 删除之后回的场景：元素没了，撤销栈顶是这一步删除
     const deleted = sceneWithRect({
       items: [],
       selection: null,
       history: { undo: [{ kind: "delete", count: 1 }], redo: [], limit: 60 },
     });
-    mocks.undoScene.mockResolvedValue(sceneWithRect());
     const { container } = await openEditorWith({ selection: selectionOfRect });
     mocks.deleteSelection.mockResolvedValue(deleted);
 
@@ -901,8 +900,14 @@ describe("编辑会话接线", () => {
     await waitFor(() => expect(container.querySelector("[data-undo-hint]")).not.toBeNull());
     expect(container.querySelector("[data-undo-hint]")).toHaveTextContent("已删除 1 个元素");
     fireEvent.click(within(container.querySelector("[data-undo-hint]")!).getByRole("button"));
-    expect(mocks.undoScene).toHaveBeenCalledTimes(1);
-    expect(mocks.undoScene).toHaveBeenCalledWith(1);
+    // 走 undo_to 并把栈顶（深度 1、种类 delete、数量 1）交给引擎核对：慢命令在途、栈顶换了就不撤
+    expect(mocks.undoScene).not.toHaveBeenCalled();
+    expect(mocks.undoToScene).toHaveBeenCalledTimes(1);
+    expect(mocks.undoToScene).toHaveBeenCalledWith({
+      steps: 1,
+      zoom: 1,
+      expect_top: { depth: 1, kind: "delete", count: 1 },
+    });
   });
 
   it("Delete 键删除当前选择", async () => {

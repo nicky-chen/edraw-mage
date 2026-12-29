@@ -171,6 +171,12 @@ fn no_document() -> AppError {
     AppError::NotFound("尚未打开文档".to_string())
 }
 
+/// 只读查看模式：写资源表的入口（插入 / 替换 / 上传）在存字节之前先看它——只读下文档不动，
+/// 存进去的资源谁也不引用，白占库空间。
+fn is_read_only(state: &EngineState) -> bool {
+    state.editor.as_ref().is_some_and(|editor| editor.read_only)
+}
+
 /// 图片显示尺寸的上限（宽, 高）：给了可视区就是它去掉边距，没给就是每边 [`MAX_IMAGE_SIDE`]。
 fn size_limit(within: Option<&Bounds>) -> (f64, f64) {
     match within {
@@ -206,10 +212,14 @@ fn avoid_existing(page: &Page, base: ElementBase, within: Option<&Bounds>) -> El
 }
 
 /// 只把图片存进资源表：返回新资源的信息（背景图这类引用走它，不落元素、不进撤销栈）。
+/// 只读查看下拒收（`invalid_input`）：返回类型不是场景，没法静默返回，而且存进去也没人用。
 pub fn handle_asset_upload(
     state: &mut EngineState,
     req: AssetUploadRequest,
 ) -> AppResult<UploadedAsset> {
+    if is_read_only(state) {
+        return Err(AppError::InvalidInput("只读查看中不能上传图片".to_string()));
+    }
     let (format, pixels, bytes) = image::parse_data_url(&req.data_url)?;
     let id = new_id();
     state.db.insert_asset(&AssetRecord {
@@ -231,13 +241,16 @@ pub fn handle_asset_upload(
 
 /// 插入图片：图片中心落在 (x, y)，插入后选中它，撤销一步撤得掉。图片字节先存进资源表、
 /// 再把元素放进页面——资源写不进去时文档不动；文档那一步失败留下的资源没人引用，
-/// 下次清理（[`prune_orphan_assets`]）会收走。
+/// 下次清理（[`prune_orphan_assets`]）会收走。只读查看下静默返回场景：资源不存、文档不动。
 pub fn handle_image_insert(
     state: &mut EngineState,
     req: InsertImageRequest,
 ) -> AppResult<SceneDto> {
-    super::check_target(state, req.target.as_ref())?;
     let zoom = req.zoom;
+    if is_read_only(state) {
+        return scene_snapshot(state, zoom);
+    }
+    super::check_target(state, req.target.as_ref())?;
     let (format, pixels, bytes) = image::parse_data_url(&req.data_url)?;
     if !req.x.is_finite() || !req.y.is_finite() {
         return Err(AppError::InvalidInput("图片的落点得是有限坐标".to_string()));
@@ -278,11 +291,15 @@ pub fn handle_image_insert(
 /// 替换图片：元素的内容换成另一张图，位置、尺寸、旋转、镜像、边框、阴影都不动。旧资源不在这里删——
 /// 撤销一步它就回来；等它既不在页面上、也没有撤销栈再要它的时候由清理收走。
 /// 锁定的图片也能换（锁的是「拖得动」的几何，与样式、文字同理）。选区不变。
+/// 只读查看下静默返回场景：新图不存进资源表、文档不动。
 pub fn handle_image_replace(
     state: &mut EngineState,
     req: ImageReplaceRequest,
 ) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    if is_read_only(state) {
+        return scene_snapshot(state, zoom);
+    }
     let (format, pixels, bytes) = image::parse_data_url(&req.data_url)?;
     let asset_id = new_id();
     {
@@ -328,10 +345,14 @@ pub fn handle_image_replace(
 }
 
 /// 先核对全部目标并解码全部新图。资源在同一事务内写入，图形共享一条历史。
+/// 只读查看下静默返回场景：资源不存、文档不动。
 pub fn handle_image_replace_batch(
     state: &mut EngineState,
     req: ImageBatchRequest,
 ) -> AppResult<SceneDto> {
+    if is_read_only(state) {
+        return scene_snapshot(state, req.zoom);
+    }
     super::check_target(state, Some(&req.target))?;
     let EngineState { editor, db, .. } = state;
     let editor = editor.as_mut().ok_or_else(no_document)?;
@@ -686,7 +707,9 @@ pub fn asset_get(state: State<'_, SharedState>, req: AssetRequest) -> AppResult<
 mod tests {
     use super::*;
     use crate::commands::arrange::{handle_arrange, handle_clipboard, handle_page};
-    use crate::commands::doc::{handle_doc_new, handle_doc_restore};
+    use crate::commands::doc::{
+        handle_doc_close, handle_doc_new, handle_doc_open, handle_doc_restore,
+    };
     use crate::commands::edit::{
         handle_element_delete, handle_gesture_begin, handle_gesture_end, handle_gesture_update,
         handle_glue_points, handle_redo, handle_selection_pick, handle_selection_set, handle_undo,
@@ -2338,5 +2361,413 @@ mod tests {
         let crop = crop_of(&state).expect("有裁剪");
         assert_close(crop.x, 0.25);
         assert_close(crop.width, 0.25);
+    }
+
+    /// 库里那份文档第一页上那张图片的裁剪区。
+    fn stored_crop(state: &EngineState, doc: &str) -> Option<crate::engine::model::CropRect> {
+        state
+            .db
+            .load_document(doc)
+            .expect("读库")
+            .expect("文档在库里")
+            .pages[0]
+            .elements
+            .iter()
+            .find_map(|element| match element {
+                Element::Image(image) => Some(image.crop),
+                _ => None,
+            })
+            .flatten()
+    }
+
+    #[test]
+    fn switching_away_parks_an_open_crop_session_so_the_crop_survives_the_round_trip() {
+        use crate::engine::dto::{DocCloseRequest, DocOpenRequest};
+        // 裁剪会话松手不落定（等 `image_crop` 收尾）：换文档的入口得先把它落库，否则修改随编辑器丢掉
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        let first_doc = editor(&state).doc.id.clone();
+        let item = scene
+            .items
+            .iter()
+            .find(|i| i.kind == RenderItemKind::Image)
+            .expect("图片");
+        let (x, y, w, h) = (item.x, item.y, item.width, item.height);
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::Se,
+            (x + w, y + h),
+            (x + w * 0.5, y + h * 0.5),
+        );
+        let crop = crop_of(&state).expect("有裁剪");
+        assert!(editor(&state).crop_session.is_some(), "会话开着");
+        assert!(editor(&state).dirty, "拖过之后还没落库");
+        assert_eq!(stored_crop(&state, &first_doc), None, "库里还是整张图");
+
+        // 新建另一份：原来那份连裁剪一起落库，新编辑器没有会话
+        handle_doc_new(&mut state, NewDocRequest::default()).expect("新建另一份");
+        let second_doc = editor(&state).doc.id.clone();
+        assert!(editor(&state).crop_session.is_none());
+        assert!(!editor(&state).dirty);
+        assert_eq!(stored_crop(&state, &first_doc), Some(crop), "裁剪落库了");
+
+        // 切回去：裁剪区是拖过之后的值；撤销栈是新会话的，裁剪已是落定的一步（不在栈里）
+        handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: first_doc.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("切回");
+        assert!(editor(&state).crop_session.is_none());
+        assert_eq!(crop_of(&state), Some(crop));
+        assert!(editor(&state).history.summary().undo.is_empty());
+
+        // 再拖一下不收尾，关掉它（关的是当前文档）：切到相邻标签之前先落库
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::N,
+            (x + w / 3.0, y),
+            (x + w / 3.0, y + h * 0.2),
+        );
+        let crop = crop_of(&state).expect("有裁剪");
+        assert_close(crop.y, 0.2);
+        assert!(editor(&state).dirty);
+        let closed = handle_doc_close(
+            &mut state,
+            DocCloseRequest {
+                id: first_doc.clone(),
+                zoom: 1.0,
+                successor_id: None,
+            },
+        )
+        .expect("关闭");
+        assert!(closed.scene.is_some(), "还有别的标签开着，切了过去");
+        assert_eq!(editor(&state).doc.id, second_doc);
+        assert!(editor(&state).crop_session.is_none());
+        assert_eq!(
+            stored_crop(&state, &first_doc),
+            Some(crop),
+            "关标签前落库了"
+        );
+
+        // 已经开着文档时 doc_restore 原样返回，现场不动
+        handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: first_doc.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("切回");
+        drag_crop_handle(
+            &mut state,
+            &id,
+            Handle::E,
+            (x + w, y + h / 2.0),
+            (x + w * 0.75, y + h / 2.0),
+        );
+        let crop = crop_of(&state).expect("有裁剪");
+        assert_close(crop.width, 0.25);
+        handle_doc_restore(&mut state)
+            .expect("恢复")
+            .expect("开着文档就有场景");
+        assert_eq!(crop_of(&state), Some(crop), "重复恢复不动现场");
+        assert_eq!(editor(&state).doc.id, first_doc);
+        // 切到另一份才停放并落库
+        handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: second_doc.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("切到另一份");
+        assert_eq!(stored_crop(&state, &first_doc), Some(crop));
+    }
+
+    #[test]
+    fn opening_a_project_or_a_template_parks_an_open_crop_session_too() {
+        use crate::commands::project::{handle_project, ProjectRequest};
+        use crate::engine::dto::{DocOpenRequest, NewFromTemplateRequest};
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        // 从模板新建、打开工程、丢弃改动：这三处也换编辑器，同样要先停放
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        let first_doc = editor(&state).doc.id.clone();
+        let item = scene
+            .items
+            .iter()
+            .find(|i| i.kind == RenderItemKind::Image)
+            .expect("图片");
+        let (x, y, w, h) = (item.x, item.y, item.width, item.height);
+        let drag = |state: &mut EngineState, handle, press, release| {
+            drag_crop_handle(state, &id, handle, press, release);
+            assert!(editor(state).dirty, "拖过之后还没落库");
+        };
+
+        // 从模板新建：原来那份连开着的裁剪会话一起落库，新编辑器没有会话
+        drag(
+            &mut state,
+            Handle::Se,
+            (x + w, y + h),
+            (x + w * 0.5, y + h * 0.5),
+        );
+        let first_crop = crop_of(&state).expect("有裁剪");
+        crate::commands::templates::handle_doc_new_from_template(
+            &mut state,
+            NewFromTemplateRequest {
+                chart_svg: None,
+                template: "order".to_string(),
+                zoom: 1.0,
+                title: None,
+            },
+        )
+        .expect("从模板新建");
+        assert!(editor(&state).crop_session.is_none());
+        assert!(!editor(&state).dirty);
+        assert_eq!(stored_crop(&state, &first_doc), Some(first_crop), "落库了");
+
+        // 打开一份工程副本（导入走的是同一条换编辑器的路）
+        handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: first_doc.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("切回");
+        drag(
+            &mut state,
+            Handle::N,
+            (x + w / 3.0, y),
+            (x + w / 3.0, y + h * 0.2),
+        );
+        let second_crop = crop_of(&state).expect("有裁剪");
+        let data = STANDARD.encode(
+            crate::commands::project::capture(&state, &first_doc)
+                .expect("打包当前库里的文档")
+                .encode()
+                .expect("编码"),
+        );
+        handle_project(&mut state, ProjectRequest::Import { data }).expect("打开工程副本");
+        assert_ne!(editor(&state).doc.id, first_doc, "副本占住了编辑器");
+        assert!(editor(&state).crop_session.is_none());
+        assert_eq!(
+            stored_crop(&state, &first_doc),
+            Some(second_crop),
+            "换走之前把没落库的裁剪落库了"
+        );
+
+        // 丢弃改动：先停放再还原。停放若放在还原之后，刚还原的快照就会被没落库的裁剪盖掉
+        handle_doc_open(
+            &mut state,
+            DocOpenRequest {
+                id: first_doc.clone(),
+                zoom: 1.0,
+            },
+        )
+        .expect("切回");
+        let snapshot = crate::commands::project::capture(&state, &first_doc)
+            .expect("库里的文档就是快照")
+            .encode()
+            .expect("编码");
+        state
+            .db
+            .link_project(&first_doc, "/tmp/park.emage", &snapshot)
+            .expect("关联工程");
+        drag(
+            &mut state,
+            Handle::E,
+            (x + w, y + h / 2.0),
+            (x + w * 0.75, y + h / 2.0),
+        );
+        let third_crop = crop_of(&state).expect("有裁剪");
+        assert_ne!(third_crop, second_crop);
+        handle_project(
+            &mut state,
+            ProjectRequest::Discard {
+                id: first_doc.clone(),
+            },
+        )
+        .expect("丢弃改动");
+        assert!(editor(&state).crop_session.is_none());
+        assert!(!editor(&state).dirty);
+        assert_eq!(crop_of(&state), Some(second_crop), "编辑器是还原后的文档");
+        assert_eq!(
+            stored_crop(&state, &first_doc),
+            Some(second_crop),
+            "库里也是还原后的文档"
+        );
+    }
+
+    #[test]
+    fn applying_a_crop_session_clears_the_leftover_gesture_state() {
+        // 松手没等到（松手早到、窗口失焦）的那一下拖动把渲染计划与手势留在编辑器里：收尾要清干净
+        let mut state = EngineState::in_memory();
+        let scene = doc_with_image(&mut state, 300.0, 300.0);
+        let (id, _) = one_image(&state);
+        let item = scene
+            .items
+            .iter()
+            .find(|i| i.kind == RenderItemKind::Image)
+            .expect("图片");
+        let (x, y, w, h) = (item.x, item.y, item.width, item.height);
+        begin(
+            &mut state,
+            GestureKind::Crop {
+                element: id.clone(),
+                handle: Handle::E,
+            },
+            x + w,
+            y + h / 2.0,
+        );
+        handle_gesture_update(&mut state, at(x + w * 0.5, y + h / 2.0)).expect("手势帧");
+        assert!(editor(&state).gesture.is_some(), "手势还开着");
+        assert!(editor(&state).render_plan.is_some(), "渲染计划挂着");
+        assert!(editor(&state).crop_session.is_some());
+        // 没等到松手就直接应用整段会话
+        handle_image_crop(
+            &mut state,
+            ImageCropRequest {
+                apply: true,
+                zoom: 1.0,
+            },
+        )
+        .expect("应用");
+        let editor = editor(&state);
+        assert!(editor.gesture.is_none(), "手势清掉");
+        assert!(editor.render_plan.is_none(), "渲染计划清掉");
+        assert!(editor.guides.is_empty(), "参考线清掉");
+        assert!(editor.snap_glue.is_empty(), "吸附胶点清掉");
+        assert!(editor.crop_session.is_none());
+        // 拖到一半的位置落成了一步裁剪
+        let crop = crop_of(&state).expect("有裁剪");
+        assert_close(crop.width, 0.5);
+        let undo = &editor.history.summary().undo;
+        assert_eq!(undo[0].kind, crate::engine::history_kind::HistoryKind::Crop);
+        assert_eq!(undo.len(), 2, "插入 + 裁剪");
+    }
+
+    #[test]
+    fn read_only_mode_stores_no_assets_for_insert_replace_batch_upload_or_attachments() {
+        use crate::commands::attachments::handle_element_attachments_set;
+        // 这几条路径都在 `commit_change` 的只读守卫之前就把字节写进资源表：只读下得先挡住
+        let mut state = EngineState::in_memory();
+        doc_with_image(&mut state, 300.0, 300.0);
+        let (id, asset) = one_image(&state);
+        let assets_before = state.db.asset_count().expect("数资源");
+        assert_eq!(assets_before, 1);
+        let (doc_id, page_id) = (editor(&state).doc.id.clone(), page(&state).id.clone());
+        let steps_before = editor(&state).history.summary().undo.len();
+        state.editor.as_mut().unwrap().read_only = true;
+
+        // 插入：资源不存、文档不动、选区不动
+        let kept = handle_image_insert(&mut state, insert_req(png_url(200, 100), 600.0, 100.0))
+            .expect("只读下插入");
+        assert_eq!(kept.items.len(), 1, "只读下插不进来");
+        let selection = kept.selection.expect("选区原样").ids;
+        assert_eq!(selection.len(), 1, "选区不动");
+        assert_eq!(selection[0], id, "选区不动");
+        assert_eq!(
+            state.db.asset_count().unwrap(),
+            assets_before,
+            "插入不存资源"
+        );
+
+        // 替换：新图不存、元素还指着旧资源
+        let kept = handle_image_replace(
+            &mut state,
+            ImageReplaceRequest {
+                id: id.clone(),
+                data_url: png_url(64, 64),
+                zoom: 1.0,
+                name: Some("新图.png".into()),
+            },
+        )
+        .expect("只读下替换");
+        assert_eq!(images(&state)[0].1, asset, "资源没换");
+        assert_eq!(kept.items.len(), 1);
+        assert_eq!(
+            state.db.asset_count().unwrap(),
+            assets_before,
+            "替换不存资源"
+        );
+
+        // 批量替换：同上
+        handle_image_replace_batch(
+            &mut state,
+            ImageBatchRequest {
+                target: (doc_id, page_id),
+                changes: vec![ImageReplacement {
+                    id: id.clone(),
+                    expected_asset: asset.clone(),
+                    data_url: png_url(64, 64),
+                    name: "新图.png".into(),
+                }],
+                zoom: 1.0,
+            },
+        )
+        .expect("只读下批量替换");
+        assert_eq!(images(&state)[0].1, asset, "资源没换");
+        assert_eq!(
+            state.db.asset_count().unwrap(),
+            assets_before,
+            "批量替换不存资源"
+        );
+
+        // 上传：返回类型不是场景，拒收
+        let err = handle_asset_upload(
+            &mut state,
+            AssetUploadRequest {
+                data_url: png_url(8, 8),
+                name: None,
+            },
+        )
+        .expect_err("只读下上传拒收");
+        assert!(
+            matches!(err, AppError::InvalidInput(_)),
+            "拒收是 invalid_input：{err:?}"
+        );
+        assert_eq!(
+            state.db.asset_count().unwrap(),
+            assets_before,
+            "上传不存资源"
+        );
+
+        // 附件：字节同样不存，元素上的附件不变
+        let kept = handle_element_attachments_set(
+            &mut state,
+            serde_json::from_value(serde_json::json!({
+                "id": id,
+                "zoom": 1,
+                "files": [{ "name": "说明", "file_name": "a.txt", "data": "aGVsbG8=" }]
+            }))
+            .unwrap(),
+        )
+        .expect("只读下加附件");
+        assert!(kept.items[0]
+            .attachments
+            .as_ref()
+            .is_none_or(|files| files.is_empty()));
+        assert_eq!(
+            state.db.asset_count().unwrap(),
+            assets_before,
+            "附件不存资源"
+        );
+
+        // 整段下来没入撤销栈、文档不算改动
+        assert_eq!(editor(&state).history.summary().undo.len(), steps_before);
+        assert!(!editor(&state).dirty);
+
+        // 关掉只读：照常存
+        state.editor.as_mut().unwrap().read_only = false;
+        handle_image_insert(&mut state, insert_req(png_url(200, 100), 600.0, 100.0)).expect("插入");
+        assert_eq!(state.db.asset_count().unwrap(), assets_before + 1);
     }
 }

@@ -1626,13 +1626,17 @@ pub fn handle_clipboard_export(state: &mut EngineState) -> AppResult<String> {
 /// - `rich`：富文本块（文字 + 图片），按先后从同一落点往下排，见 [`rich_as_elements`]。
 ///
 /// 交进来的内容与剪贴板里已有的一模一样时（同一个应用里刚复制就粘贴）不重置错位计数，
-/// 结果与普通粘贴完全一致。
+/// 结果与普通粘贴完全一致。只读查看下静默返回场景：应用内剪贴板不动，富文本里的图片
+/// 也就不会先存进资源表（它在 `commit_change` 的只读守卫之前就写库）。
 pub fn handle_clipboard_import(
     state: &mut EngineState,
     req: ClipboardImportRequest,
 ) -> AppResult<SceneDto> {
-    super::check_target(state, req.target.as_ref())?;
     let zoom = req.zoom;
+    if state.editor.as_ref().is_some_and(|editor| editor.read_only) {
+        return scene_snapshot(state, zoom);
+    }
+    super::check_target(state, req.target.as_ref())?;
     let page_size = active_page(editor_of_mut(state)?)?.size;
     let area = req
         .within
@@ -2326,7 +2330,29 @@ fn handle_page_inner(state: &mut EngineState, req: PageRequest) -> AppResult<Sce
                     .get(editor.doc.active_page)
                     .map(|page| page.id.clone());
                 let page_id = editor.doc.pages[index].id.clone();
-                commit_change(editor, ops::move_page(&editor.doc, &page_id, to)?, None)?;
+                // 落点在别的节里（越过了节边界）：页面跟着归进落点邻页所在的节——位置与归属一次改，
+                // 「同一节的页面连续」的不变量才不会破（否则节头会重复出现）；同节里挪动照旧只换位置
+                let landing_section = editor
+                    .doc
+                    .pages
+                    .get(to)
+                    .and_then(|page| page.section_id.clone());
+                if landing_section != editor.doc.pages[index].section_id {
+                    let edit = crate::engine::sections::move_to_section(
+                        &editor.doc,
+                        index,
+                        landing_section.as_deref(),
+                        Some(to),
+                    )?;
+                    commit_change_with_sections(
+                        editor,
+                        edit.change,
+                        Some(edit.sections),
+                        Some(HistoryKind::PageMove),
+                    )?;
+                } else {
+                    commit_change(editor, ops::move_page(&editor.doc, &page_id, to)?, None)?;
+                }
                 if let Some(active_id) = active_id {
                     if let Some(at) = editor
                         .doc
@@ -8396,6 +8422,64 @@ mod tests {
         .expect_err("应拒绝");
         assert_eq!(err.code(), "invalid_input", "{err}");
         assert_eq!(page_len(&state), 0);
+    }
+
+    #[test]
+    fn clipboard_import_in_read_only_mode_stores_no_assets_and_leaves_the_clipboard_alone() {
+        // 富文本里的图片在提交之前就写进资源表、导入还会覆盖应用内剪贴板：只读下这两样都不能发生
+        let mut state = state_with_rects(0);
+        let depth_before = history_depth(&state);
+        let assets_before = state.db.asset_count().expect("数资源");
+        state.editor.as_mut().unwrap().read_only = true;
+        let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+        let rich = |blocks| ClipboardImportRequest {
+            rich: Some(blocks),
+            target: None,
+            json: None,
+            text: None,
+            within: Some(Bounds::from_rect(100.0, 50.0, 300.0, 400.0)),
+            zoom: 1.0,
+        };
+        let scene = handle_clipboard_import(
+            &mut state,
+            rich(vec![
+                PasteBlock::Text {
+                    text: "标题".into(),
+                },
+                PasteBlock::Image {
+                    data_url: png.into(),
+                },
+            ]),
+        )
+        .expect("只读下导入富文本");
+        assert!(scene.items.is_empty(), "只读下贴不进来");
+        assert!(scene.selection.is_none());
+        assert_eq!(
+            state.db.asset_count().expect("数资源"),
+            assets_before,
+            "图片字节不进资源表"
+        );
+        assert_eq!(history_depth(&state), depth_before, "不入撤销栈");
+        // 纯文本与图形数据同理：应用内剪贴板与错位计数都不动
+        let plain = ClipboardImportRequest {
+            rich: None,
+            target: None,
+            json: None,
+            text: Some("第一行\n第二行".into()),
+            within: Some(Bounds::from_rect(100.0, 50.0, 300.0, 400.0)),
+            zoom: 1.0,
+        };
+        let scene = handle_clipboard_import(&mut state, plain.clone()).expect("只读下导入文字");
+        assert!(scene.items.is_empty());
+        let editor = state.editor.as_ref().unwrap();
+        assert!(editor.clipboard.is_empty(), "应用内剪贴板不动");
+        assert_eq!(editor.paste_count, 0);
+        assert!(!scene.doc.can_paste);
+        // 关掉只读：照常贴进来、图片进资源表
+        state.editor.as_mut().unwrap().read_only = false;
+        let scene = handle_clipboard_import(&mut state, plain).expect("导入文字");
+        assert_eq!(scene.items.len(), 2);
+        assert_eq!(state.editor.as_ref().unwrap().clipboard.len(), 2);
     }
 
     // ---- 跳线样式 ----

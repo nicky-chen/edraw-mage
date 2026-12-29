@@ -96,6 +96,8 @@ pub fn handle_doc_new_from_template(
         })?;
     }
     // 新文档占住编辑器；原来的文档还开着，留在标签条上
+    // （与 doc_new 同口径：开着的裁剪会话与没落库的修改先停放好）
+    crate::commands::doc::park_editor(state)?;
     let mut editor = crate::commands::doc::new_editor(state, doc);
     state.db.insert_document(&editor.doc, &req.template)?;
     editor.history.revision = None;

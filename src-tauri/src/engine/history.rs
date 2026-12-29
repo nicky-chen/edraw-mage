@@ -825,6 +825,20 @@ impl History {
             limit: self.limit as u32,
         }
     }
+
+    /// 撤销栈顶那一步的种类与数量（摘要 `undo` 的第一行，也就是下一次撤销会退掉的那一步）；
+    /// 栈空为 `None`。只读，命令层拿它核对调用方看到的是不是同一个栈顶（`expect_top`）。
+    pub fn top(&self) -> Option<HistoryEntry> {
+        self.undo.last().map(|entry| HistoryEntry {
+            kind: entry.kind,
+            count: entry.count,
+        })
+    }
+
+    /// 撤销栈的深度（已入栈的步数，进行中的手势不算）：1 就是只有栈顶那一步。
+    pub fn undo_depth(&self) -> u32 {
+        self.undo.len() as u32
+    }
 }
 
 #[cfg(test)]
@@ -1398,6 +1412,50 @@ mod summary_tests {
             summary.undo.iter().map(|row| row.kind).collect(),
             summary.redo.iter().map(|row| row.kind).collect(),
         )
+    }
+
+    #[test]
+    fn top_and_undo_depth_track_the_newest_step() {
+        let mut doc = doc_with_two();
+        let mut history = History::new();
+        assert_eq!(history.top(), None, "空栈没有栈顶");
+        assert_eq!(history.undo_depth(), 0);
+
+        insert(&mut history, &mut doc, "n1");
+        r#move(&mut history, &mut doc, 10.0, None);
+        assert_eq!(history.undo_depth(), 2);
+        let top = HistoryEntry {
+            kind: HistoryKind::Move,
+            count: 1,
+        };
+        assert_eq!(history.top(), Some(top), "栈顶是最近的一步");
+        assert_eq!(
+            history.top(),
+            history.summary().undo.first().cloned(),
+            "与摘要的第一行是同一步"
+        );
+
+        // 撤销一步：栈顶换成更早的那一步、深度减一；重做回来原样
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        assert_eq!(history.undo_depth(), 1);
+        assert_eq!(history.top().map(|top| top.kind), Some(HistoryKind::Insert));
+        history.redo(&mut doc).expect("重做").expect("一步");
+        assert_eq!(history.undo_depth(), 2);
+        assert_eq!(history.top().map(|top| top.kind), Some(HistoryKind::Move));
+
+        // 带合并键的微调并进栈顶：深度不变、栈顶还是那一步
+        history.undo(&mut doc).expect("撤销").expect("一步");
+        r#move(&mut history, &mut doc, 5.0, Some("nudge"));
+        assert_eq!(history.undo_depth(), 2, "第一次带键的微调另立一步");
+        r#move(&mut history, &mut doc, 2.0, Some("nudge"));
+        assert_eq!(history.undo_depth(), 2, "同键的第二次并进栈顶");
+        assert_eq!(
+            history.top(),
+            Some(HistoryEntry {
+                kind: HistoryKind::Move,
+                count: 1,
+            })
+        );
     }
 
     #[test]

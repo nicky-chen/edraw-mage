@@ -954,6 +954,15 @@ export function AiWorkspace({
                     {t("ai.fixed", { count: result.fixes.length })}
                   </p>
                 )}
+                {!!result.diagram?.missing_stencils?.length && (
+                  // 回图里有节点引用了没装载的符号包：先按内置替身画了，说清楚是哪几个
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t("ai.stencilMissing", {
+                      count: result.diagram.missing_stencils.length,
+                      list: result.diagram.missing_stencils.join(", "),
+                    })}
+                  </p>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   {!picture && <AiCopyText text={task === "ocr" ? correction : result.answer} />}
                   <Button

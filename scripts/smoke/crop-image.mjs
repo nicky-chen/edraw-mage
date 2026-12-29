@@ -81,6 +81,16 @@ try {
       await p.mouse.click(center.x, center.y, { button });
     };
     const enterCrop = async () => {
+      // 换图 / 翻转是经联调桥直接下的，页面手里的场景还是旧的；点已选中的元素不走拾取往返，
+      // 场景不会更新（覆盖层就按旧的 flip 画手柄）。先点一下页面右上角的空白处（图片在左半边，
+      // 左下角被浮层盖着），经界面把场景重取回来
+      const blank = at(700, 100);
+      await p.mouse.click(blank.x, blank.y);
+      await p
+        .locator("[data-selection]")
+        .waitFor({ state: "detached", timeout: 2000 })
+        .catch(() => undefined);
+      await sleep(400);
       await onImage();
       await onImage("right");
       await p.locator('[data-menu-id="crop-image"]').click();
@@ -272,6 +282,28 @@ try {
       restored && near(restored.x, 0) && near(restored.width, 0.5) && near(restored.height, 0.5),
       "翻转图片上 Esc 也整段还原：" + JSON.stringify(restored),
     );
+
+    // 裁剪模式中右键不弹元素菜单（菜单开着时 Esc 被它吃掉，要按两次才退得出裁剪）；Esc 一次就还原
+    await call("selection_set", { ids: [id], zoom });
+    await call("arrange", { action: { kind: "flip", horizontal: true }, zoom });
+    await waitImage((item) => !item.flip_h, "翻回去");
+    await enterCrop();
+    await onImage("right");
+    await p.waitForTimeout(250);
+    assert.equal(await p.getByRole("menu").count(), 0, "裁剪模式中右键不弹菜单");
+    await p.locator("[data-crop-overlay]").waitFor();
+    // 双击裁剪手柄不进文字编辑、也不放文本框
+    const eastAgain = await p.locator('[data-crop-handle="e"]').boundingBox();
+    await p.mouse.click(eastAgain.x + eastAgain.width / 2, eastAgain.y + eastAgain.height / 2, {
+      clickCount: 2,
+    });
+    await p.waitForTimeout(250);
+    assert.equal(await p.locator("[contenteditable]").count(), 0, "双击裁剪手柄不进文字编辑");
+    assert.equal((await scene()).items.length, 1, "双击裁剪手柄不放文本框");
+    await p.keyboard.press("Escape");
+    await p.waitForFunction(() => !document.querySelector("[data-crop-overlay]"));
+    const afterEsc = await cropOf();
+    assert.ok(afterEsc && near(afterEsc.width, 0.5), "一次 Esc 就还原：" + JSON.stringify(afterEsc));
 
     assert.deepEqual(errors, [], "没有页面错误");
     console.log(
