@@ -212,6 +212,7 @@ pub fn document_of(id: &str) -> Option<Document> {
         active_page: 0,
         // 模板不声明用的是哪套主题：文档先不记，用户在画廊里套用后才记
         theme: None,
+        sections: Vec::new(),
         template: Some(id.to_string()),
         repair_notes: Vec::new(),
     })

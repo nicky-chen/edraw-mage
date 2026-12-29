@@ -87,7 +87,8 @@
     "scrollLeft": "向左捲動文件標籤",
     "scrollRight": "向右捲動文件標籤",
     "copyTitle": "副本 - {{title}}",
-    "clipboardError": "無法寫入剪貼簿，請檢查剪貼簿權限。"
+    "clipboardError": "無法寫入剪貼簿，請檢查剪貼簿權限。",
+    "tags": "標籤…"
   },
   "doc": {
     "untitled": "未命名檔案",
@@ -1782,7 +1783,11 @@
       "duplicate": "複製",
       "rename": "重新命名",
       "moveLeft": "左移",
-      "moveRight": "右移"
+      "moveRight": "右移",
+      "newSection": "新增分節",
+      "moveSection": "移至分節",
+      "renameSection": "重新命名分節",
+      "leaveSection": "解除分節"
     }
   },
   "ruler": {
@@ -1829,7 +1834,9 @@
     "retry": "重試",
     "openFailed": "這份檔案打不開，請重試或改選別份。",
     "noMatch": "沒有標題包含「{{query}}」的檔案",
-    "empty": "檔案庫裡還沒有檔案。"
+    "empty": "檔案庫裡還沒有檔案。",
+    "tagsFilter": "依標籤篩選",
+    "noMatchTag": "沒有帶「{{tag}}」標籤的文件"
   },
   "history": {
     "undoOptions": "復原歷程",
@@ -1906,7 +1913,12 @@
     },
     "shape_data": "設定圖形資料",
     "tooltip": "懸停提示",
-    "crop": "裁剪圖片"
+    "crop": "裁剪圖片",
+    "section": {
+      "add": "新增分節",
+      "rename": "重新命名分節",
+      "assign": "調整分節歸屬"
+    }
   },
   "image": {
     "downloadOriginal": "下載原圖",
@@ -1970,7 +1982,9 @@
     "nameHint": "單擊設為目前圖層，雙擊重新命名",
     "notUsable": "隱藏或鎖定的圖層不能設為目前圖層：先讓它顯示並解除鎖定",
     "renameLabel": "圖層名稱",
-    "current": "目前圖層：{{name}}。新插入的元素會進到這一層"
+    "current": "目前圖層：{{name}}。新插入的元素會進到這一層",
+    "viewOnly": "僅本檢視",
+    "viewOnlyHint": "僅在本編輯檢視隱藏：不放映、不匯出"
   },
   "ports": {
     "section": "連接點",
@@ -2078,7 +2092,10 @@
     "navigation": "顯示頁面導覽",
     "copySvg": "複製 SVG",
     "tileOversize": "超出上限時分帶匯出",
-    "tileHint": "大頁面不降清晰度，切成幾塊各出一張，連同拼法說明打成一個 zip。"
+    "tileHint": "大頁面不降清晰度，切成幾塊各出一張，連同拼法說明打成一個 zip。",
+    "viewer": "翻閱方式",
+    "viewerScroll": "上下捲動",
+    "viewerPaged": "單頁翻頁"
   },
   "mermaid": {
     "mindmap": "心智圖",
@@ -3938,5 +3955,39 @@
   "readOnly": {
     "banner": "唯讀檢視中",
     "exit": "結束"
+  },
+  "tags": {
+    "title": "文件標籤",
+    "label": "標籤",
+    "hint": "以逗號分隔多個標籤；標籤只用於「開啟」對話框的篩選。",
+    "placeholder": "標籤 1，標籤 2",
+    "save": "儲存",
+    "cancel": "取消",
+    "failed": "儲存標籤失敗：{{reason}}"
+  },
+  "scratch": {
+    "title": "便籤簿",
+    "symbols": "符號庫",
+    "add": "存入便籤簿",
+    "addHint": "將目前選取的圖形存入便籤簿",
+    "empty": "還沒有便籤：選取圖形後按上面的按鈕存一筆",
+    "count": "{{count}} 個圖形",
+    "remove": "刪除此便籤",
+    "dragHint": "拖到畫布放開",
+    "failed": "便籤簿操作失敗：{{reason}}",
+    "loading": "正在讀取便籤簿…"
+  },
+  "section": {
+    "newTitle": "新增分節",
+    "renameTitle": "重新命名分節",
+    "moveTitle": "移至分節",
+    "name": "分節名稱",
+    "namePlaceholder": "輸入分節名稱",
+    "defaultName": "分節 {{n}}",
+    "collapse": "摺疊「{{name}}」",
+    "expand": "展開「{{name}}」",
+    "confirm": "確定",
+    "cancel": "取消",
+    "none": "沒有可選的分節"
   }
 }

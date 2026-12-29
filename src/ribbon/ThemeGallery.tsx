@@ -1,12 +1,13 @@
 import { Workflow, WandSparkles } from "lucide-react";
 import { recommendedLayout } from "@/lib/recommendedLayout";
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ThemePreview } from "@/components/ThemePreview";
 import { useEditorActions } from "@/lib/editorActions";
 import { cn } from "@/lib/utils";
 import { BigSplitTrigger } from "./designGroup";
 import { nextThemeId } from "./commandSearch";
+import { THEME_PREVIEW_DELAY_MS } from "@/lib/themePreview";
 import {
   RibbonMenu,
   RibbonMenuIconItem,
@@ -18,8 +19,23 @@ import {
 function Themes({ expanded = false }: { expanded?: boolean }) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
-  const { themes, theme, themeScheme, applyTheme } = useEditorActions();
+  const { themes, theme, themeScheme, applyTheme, setThemePreview } = useEditorActions();
   const track = useRef<HTMLDivElement>(null);
+  const previewTimer = useRef<number | null>(null);
+  const clearPreviewTimer = useCallback(() => {
+    if (previewTimer.current !== null) {
+      window.clearTimeout(previewTimer.current);
+      previewTimer.current = null;
+    }
+  }, []);
+  // 卸载（菜单收起、切走选项卡）时把还没出的预览计时与正在盖的预览一起收掉
+  useEffect(
+    () => () => {
+      clearPreviewTimer();
+      setThemePreview(null);
+    },
+    [clearPreviewTimer, setThemePreview],
+  );
   useLayoutEffect(() => {
     const el = track.current;
     if (expanded || !el) return;
@@ -76,7 +92,21 @@ function Themes({ expanded = false }: { expanded?: boolean }) {
             role={expanded ? "menuitemradio" : undefined}
             aria-checked={expanded ? active : undefined}
             aria-pressed={expanded ? undefined : active}
+            onPointerEnter={() => {
+              clearPreviewTimer();
+              const scheme = active ? themeScheme : 0;
+              previewTimer.current = window.setTimeout(() => {
+                previewTimer.current = null;
+                setThemePreview({ theme: item.id, scheme });
+              }, THEME_PREVIEW_DELAY_MS);
+            }}
+            onPointerLeave={() => {
+              clearPreviewTimer();
+              setThemePreview(null);
+            }}
             onClick={() => {
+              clearPreviewTimer();
+              setThemePreview(null);
               if (expanded) close();
               applyTheme(item.id);
             }}
@@ -120,8 +150,16 @@ function ExpandThemes({ label, open, toggle, disabled }: RibbonMenuTriggerProps)
 
 export function ThemeGallery({ quick = false }: { quick?: boolean }) {
   const { t } = useTranslation();
-  const { themes, theme, applyTheme, openThemeStudio, scene, arrange, openLayout, openColorReplacement } =
-    useEditorActions();
+  const {
+    themes,
+    theme,
+    applyTheme,
+    openThemeStudio,
+    scene,
+    arrange,
+    openLayout,
+    openColorReplacement,
+  } = useEditorActions();
   const label = t("ribbon.oneClickBeautify");
   if (quick) {
     const next = nextThemeId(themes, theme);
@@ -166,10 +204,19 @@ export function ThemeGallery({ quick = false }: { quick?: boolean }) {
     );
   }
   return (
-    <RibbonMenu searchCommand="design.theme" label={t("ribbon.theme")} disabled={!themes.length} trigger={ExpandThemes}>
+    <RibbonMenu
+      searchCommand="design.theme"
+      label={t("ribbon.theme")}
+      disabled={!themes.length}
+      trigger={ExpandThemes}
+    >
       <RibbonMenuHeading>{t("personalTheme.recommended")}</RibbonMenuHeading>
       <Themes expanded />
-      <RibbonMenuIconItem label={t("personalTheme.mine")} icon="theme" onPick={() => openThemeStudio(true)} />
+      <RibbonMenuIconItem
+        label={t("personalTheme.mine")}
+        icon="theme"
+        onPick={() => openThemeStudio(true)}
+      />
     </RibbonMenu>
   );
 }

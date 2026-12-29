@@ -1,11 +1,27 @@
-import { ChevronLeft, ChevronRight, Eye, ScanSearch, Undo2, CirclePlay, Map, Minus, Plus, GalleryHorizontal, Scan, Layers2, Maximize } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  ScanSearch,
+  Undo2,
+  CirclePlay,
+  Map,
+  Minus,
+  Plus,
+  GalleryHorizontal,
+  Scan,
+  Layers2,
+  Maximize,
+} from "lucide-react";
 import {
   Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type MutableRefObject,
 } from "react";
@@ -23,6 +39,7 @@ import {
 } from "@/components/ui/ContextMenu";
 import type { SurfaceStatus } from "@/rendering/SceneSurface";
 import { useEditorActions } from "@/lib/editorActions";
+import type { DocumentSection } from "@/lib/types/bindings/DocumentSection";
 import type { PageSummary } from "@/lib/types/bindings/PageSummary";
 import { ZOOM_PRESETS, zoomOfPreset } from "@/lib/zoomPresets";
 
@@ -94,10 +111,16 @@ function PageTab({
   active,
   canDelete,
   dragged,
+  hidden = false,
+  section = null,
+  hasSections = false,
   swallowClickRef,
   onSelect,
   onRename,
   onDelete,
+  onSectionNew,
+  onSectionMove,
+  onSectionRename,
 }: {
   page: PageSummary;
   index: number;
@@ -106,11 +129,19 @@ function PageTab({
   canDelete: boolean;
   /** 正在被拖去排序：淡下去。 */
   dragged: boolean;
+  /** 所在分节折叠起来时藏起这个标签（留在 DOM 里，拖动排序仍数得到页序）。 */
+  hidden?: boolean;
+  /** 所在分节；未分节（或指向已不存在的节）为 null。 */
+  section?: { id: string; name: string } | null;
+  hasSections?: boolean;
   /** 拖动排序松开后紧跟的那一下点击不切换页面（标记由标签栏写、这里读掉即清）。 */
   swallowClickRef: MutableRefObject<boolean>;
   onSelect: () => void;
   onRename: (name: string) => void;
   onDelete: () => void;
+  onSectionNew?: (index: number) => void;
+  onSectionMove?: (index: number) => void;
+  onSectionRename?: (section: string) => void;
 }) {
   const { t } = useTranslation();
   const { page: pageAction, transferPage, savePage, openExport } = useEditorActions();
@@ -141,12 +172,17 @@ function PageTab({
   const menuItems = buildPageMenu({
     index,
     pageCount,
+    section,
+    hasSections,
     actions: {
       page: pageAction,
       rename: enterRename,
       save: () => savePage(page.id),
       transfer: () => transferPage(page.id),
       exportCurrent: active ? () => openExport("image") : undefined,
+      newSection: onSectionNew ? () => onSectionNew(index) : undefined,
+      moveSection: onSectionMove ? () => onSectionMove(index) : undefined,
+      renameSection: section && onSectionRename ? () => onSectionRename(section.id) : undefined,
     },
     t,
   });
@@ -158,8 +194,11 @@ function PageTab({
       aria-selected={active}
       aria-label={page.name}
       title={active ? undefined : t("status.switchPage")}
+      hidden={hidden}
+      style={hidden ? { display: "none" } : undefined}
       data-page-tab={index}
       data-page-order={index}
+      data-page-section={section?.id ?? ""}
       onDoubleClick={enterRename}
       onClick={() => {
         // 拖动排序松开后紧跟的那一下点击不算切换
@@ -185,8 +224,12 @@ function PageTab({
           aria-label={t("status.pageName")}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
           onBlur={() => {
             finish(!composing.current);
             composing.current = false;
@@ -241,24 +284,83 @@ function DropMark() {
 /** 页面标签栏：标签多了横向可滚（溢出时两端出滚动箭头）；在标签上水平拖动排序。 */
 function PageTabs({
   pages,
+  sections = [],
   activePage,
   onPageSwitch,
   onPageRename,
   onPageDelete,
   onPageMove,
+  onPageMoveToSection,
+  onSectionNew,
+  onSectionMove,
+  onSectionRename,
 }: {
   pages: PageSummary[];
+  sections?: DocumentSection[];
   activePage: number;
   onPageSwitch: (index: number) => void;
   onPageRename: (index: number, name: string) => void;
   onPageDelete: (index: number) => void;
   onPageMove: (index: number, to: number) => void;
+  /** 拖过分节边界：把第 `index` 页挪到 `to` 并归到 `section`（null 是未分节）。 */
+  onPageMoveToSection?: (index: number, to: number, section: string | null) => void;
+  onSectionNew?: (index: number) => void;
+  onSectionMove?: (index: number) => void;
+  onSectionRename?: (section: string) => void;
 }) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement>(null);
   /** 装标签的那一层：它的宽度就是标签的总宽。 */
   const contentRef = useRef<HTMLDivElement>(null);
-  const { drop, markBefore, swallowClickRef, handlers } = usePageReorder(pages, onPageMove);
+  /** 折叠起来的分节 id：页签还留在 DOM 里，只是藏起来不占位。 */
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const sectionMap = useMemo(
+    () => new globalThis.Map(sections.map((section) => [section.id, section])),
+    [sections],
+  );
+  const toggleSection = (id: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const move = (index: number, to: number, section?: string | null) => {
+    const current = pages[index]?.section_id ?? null;
+    if (section === undefined || section === current) {
+      if (to !== index) onPageMove(index, to);
+    } else if (onPageMoveToSection) {
+      onPageMoveToSection(index, to, section);
+    } else if (to !== index) {
+      onPageMove(index, to);
+    }
+  };
+  /** 指针停在哪一节：页签 / 节标题里离指针最近的那个算；落点是 null 表示未分节。 */
+  const targetSection = (e: ReactPointerEvent<HTMLDivElement>): string | null => {
+    const nodes = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>("[data-section-header],[data-page-order]"),
+    );
+    let best: { distance: number; section: string | null } | null = null;
+    for (const node of nodes) {
+      const box = node.getBoundingClientRect();
+      if (box.width <= 0) continue;
+      const header = node.dataset.sectionHeader;
+      const section = header !== undefined ? header : node.dataset.pageSection || null;
+      const distance =
+        e.clientX < box.left
+          ? box.left - e.clientX
+          : e.clientX > box.right
+            ? e.clientX - box.right
+            : 0;
+      if (best === null || distance < best.distance) best = { distance, section };
+    }
+    return best?.section ?? null;
+  };
+  const { drop, markBefore, swallowClickRef, handlers } = usePageReorder(
+    pages,
+    move,
+    targetSection,
+  );
   /** 滚动状态：已滚过的距离与一共能滚的距离（两端箭头据此置灰）。 */
   const [scroll, setScroll] = useState({ left: 0, max: 0 });
   const [overflowing, setOverflowing] = useState(false);
@@ -316,23 +418,61 @@ function PageTabs({
         {...handlers}
       >
         <div ref={contentRef} className="flex h-full w-max shrink-0 items-stretch">
-          {pages.map((page, index) => (
-            <Fragment key={page.id}>
-              {markBefore === index && <DropMark />}
-              <PageTab
-                page={page}
-                index={index}
-                pageCount={pages.length}
-                active={index === activePage}
-                canDelete={pages.length > 1}
-                dragged={drop?.index === index}
-                swallowClickRef={swallowClickRef}
-                onSelect={() => onPageSwitch(index)}
-                onRename={(name) => onPageRename(index, name)}
-                onDelete={() => onPageDelete(index)}
-              />
-            </Fragment>
-          ))}
+          {pages.map((page, index) => {
+            const section = page.section_id ? (sectionMap.get(page.section_id) ?? null) : null;
+            const starts =
+              section !== null && (index === 0 || pages[index - 1]?.section_id !== section.id);
+            const isCollapsed = section !== null && collapsed.has(section.id);
+            return (
+              <Fragment key={page.id}>
+                {starts && section && (
+                  <div
+                    data-section-header={section.id}
+                    className="flex h-full shrink-0 items-center border-r border-border bg-secondary"
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={!isCollapsed}
+                      aria-label={
+                        isCollapsed
+                          ? t("section.expand", { name: section.name })
+                          : t("section.collapse", { name: section.name })
+                      }
+                      title={section.name}
+                      onClick={() => toggleSection(section.id)}
+                      className="flex h-full items-center gap-1 px-2 text-menu text-secondary-foreground hover:text-primary"
+                    >
+                      <Icon
+                        name="chevronRight"
+                        size={12}
+                        className={isCollapsed ? undefined : "rotate-90"}
+                      />
+                      <span className="max-w-32 truncate">{section.name}</span>
+                    </button>
+                  </div>
+                )}
+                {markBefore === index && <DropMark />}
+                <PageTab
+                  page={page}
+                  index={index}
+                  pageCount={pages.length}
+                  active={index === activePage}
+                  canDelete={pages.length > 1}
+                  dragged={drop?.index === index}
+                  hidden={isCollapsed}
+                  section={section}
+                  hasSections={sections.length > 0}
+                  swallowClickRef={swallowClickRef}
+                  onSelect={() => onPageSwitch(index)}
+                  onRename={(name) => onPageRename(index, name)}
+                  onDelete={() => onPageDelete(index)}
+                  onSectionNew={onSectionNew}
+                  onSectionMove={onSectionMove}
+                  onSectionRename={onSectionRename}
+                />
+              </Fragment>
+            );
+          })}
           {markBefore === pages.length && <DropMark />}
         </div>
       </div>
@@ -375,12 +515,17 @@ export function StatusBar({
   shapeCount = 0,
   shapeNumber,
   pages,
+  sections = [],
   activePage,
   onPageAdd,
   onPageSwitch,
   onPageRename,
   onPageDelete,
   onPageMove,
+  onPageMoveToSection,
+  onSectionNew,
+  onSectionMove,
+  onSectionRename,
   onFitPage,
   onFitWidth,
   onPresent,
@@ -403,6 +548,8 @@ export function StatusBar({
   shapeNumber?: number;
   /** 全部页面（按顺序）。 */
   pages: PageSummary[];
+  /** 文档的页面分节（页面标签按节分段显示、节标题可折叠）。 */
+  sections?: DocumentSection[];
   activePage: number;
   onPageAdd: () => void;
   onPageSwitch: (index: number) => void;
@@ -410,6 +557,11 @@ export function StatusBar({
   onPageDelete: (index: number) => void;
   /** 拖动页面标签排序：把第 `index` 页挪到 `to`。 */
   onPageMove: (index: number, to: number) => void;
+  /** 拖过分节边界：把第 `index` 页挪到 `to` 并归到 `section`（null 是未分节）。 */
+  onPageMoveToSection?: (index: number, to: number, section: string | null) => void;
+  onSectionNew?: (index: number) => void;
+  onSectionMove?: (index: number) => void;
+  onSectionRename?: (section: string) => void;
   /** 从当前页开始放映。 */
   onPresent?: () => void;
   /** 专注模式：开着为真；点按钮切换。 */
@@ -423,7 +575,18 @@ export function StatusBar({
   const mod = useModifier();
   const pagesMenu = useContextMenuAnchor();
   const pagesButton = useRef<HTMLButtonElement>(null);
-  const { view, setView, scene, frameView, canRestoreView, pagePreview, togglePagePreview, navBack, navForward, setReadOnly } = useEditorActions();
+  const {
+    view,
+    setView,
+    scene,
+    frameView,
+    canRestoreView,
+    pagePreview,
+    togglePagePreview,
+    navBack,
+    navForward,
+    setReadOnly,
+  } = useEditorActions();
   const rendererLabel = {
     gpu: t("status.gpu"),
     idle: t("status.gpuIdle"),
@@ -507,11 +670,16 @@ export function StatusBar({
         </button>
         <PageTabs
           pages={pages}
+          sections={sections}
           activePage={activePage}
           onPageSwitch={onPageSwitch}
           onPageRename={onPageRename}
           onPageDelete={onPageDelete}
           onPageMove={onPageMove}
+          onPageMoveToSection={onPageMoveToSection}
+          onSectionNew={onSectionNew}
+          onSectionMove={onSectionMove}
+          onSectionRename={onSectionRename}
         />
       </div>
 
@@ -536,8 +704,12 @@ export function StatusBar({
             label={t("status.renderer")}
             anchor={rendererMenu.anchor}
             items={[
-              checkbox("canvas-gpu", t("status.gpuMode"), !!view.nativeCanvas, () => setView({nativeCanvas:true})),
-              checkbox("canvas-svg", t("status.svgMode"), !view.nativeCanvas, () => setView({nativeCanvas:false})),
+              checkbox("canvas-gpu", t("status.gpuMode"), !!view.nativeCanvas, () =>
+                setView({ nativeCanvas: true }),
+              ),
+              checkbox("canvas-svg", t("status.svgMode"), !view.nativeCanvas, () =>
+                setView({ nativeCanvas: false }),
+              ),
             ]}
             onClose={rendererMenu.close}
             returnFocusTo={rendererButton}
@@ -545,10 +717,32 @@ export function StatusBar({
         )}
         {/* 形状数：图形与文本框，不含连接线 */}
         <div
-          title={scene?.selection?[t("interaction.total",{selected:scene.selection.ids.length,total:scene.items.length}),t("interaction.breakdown",{objects:shapeCount,lines:scene.items.length-shapeCount})].join(" · "):t("status.shapeCount")}
+          title={
+            scene?.selection
+              ? [
+                  t("interaction.total", {
+                    selected: scene.selection.ids.length,
+                    total: scene.items.length,
+                  }),
+                  t("interaction.breakdown", {
+                    objects: shapeCount,
+                    lines: scene.items.length - shapeCount,
+                  }),
+                ].join(" · ")
+              : t("status.shapeCount")
+          }
           className="hidden h-6 items-center whitespace-nowrap px-1 text-menu md:flex"
         >
-          {scene?.selection&&scene.selection.ids.length>1?t("interaction.selected",{selected:scene.selection.ids.length,total:scene.items.length}):<>{t("status.shapeCount")}: {shapeCount}</>}
+          {scene?.selection && scene.selection.ids.length > 1 ? (
+            t("interaction.selected", {
+              selected: scene.selection.ids.length,
+              total: scene.items.length,
+            })
+          ) : (
+            <>
+              {t("status.shapeCount")}: {shapeCount}
+            </>
+          )}
         </div>
         {shapeNumber !== undefined && (
           <div
@@ -573,8 +767,11 @@ export function StatusBar({
           </button>
           {layersOpen && (
             <div data-layers-dialog="">
-              <LayersDialog popup onClose={onCloseLayers}
-                className="bottom-full left-1/2 mb-2 w-72 -translate-x-1/2" />
+              <LayersDialog
+                popup
+                onClose={onCloseLayers}
+                className="bottom-full left-1/2 mb-2 w-72 -translate-x-1/2"
+              />
             </div>
           )}
         </div>
@@ -618,7 +815,12 @@ export function StatusBar({
           icon="slideshow"
           onClick={onPresent}
         />
-        <ZoomControls zoom={zoom} onZoomChange={onZoomChange} onFitPage={onFitPage} onFitWidth={onFitWidth} />
+        <ZoomControls
+          zoom={zoom}
+          onZoomChange={onZoomChange}
+          onFitPage={onFitPage}
+          onFitWidth={onFitWidth}
+        />
         <StatusButton
           label={t("status.pageNav")}
           title={t("status.pageNavHint")}
@@ -627,9 +829,19 @@ export function StatusBar({
           onClick={() => onPageNavChange?.(!pageNav)}
         />
         {canRestoreView ? (
-          <StatusButton label={t("studio.previousView")} title={t("studio.previousView")} icon="restore" onClick={()=>frameView("previous")} />
+          <StatusButton
+            label={t("studio.previousView")}
+            title={t("studio.previousView")}
+            icon="restore"
+            onClick={() => frameView("previous")}
+          />
         ) : scene?.selection ? (
-          <StatusButton label={t("studio.fitSelection")} title={t("studio.fitSelection")+" · "+shortcutLabel("fitSelection",mod)} icon="selection" onClick={()=>frameView("selection")} />
+          <StatusButton
+            label={t("studio.fitSelection")}
+            title={t("studio.fitSelection") + " · " + shortcutLabel("fitSelection", mod)}
+            icon="selection"
+            onClick={() => frameView("selection")}
+          />
         ) : null}
         <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
       </div>
@@ -637,48 +849,70 @@ export function StatusBar({
   );
 }
 
-  const checkbox = (
-    id: string,
-    label: string,
-    checked: boolean,
-    onPick: () => void,
-  ): MenuCheckbox => ({
-    kind: "checkbox",
-    id,
-    label,
-    checked,
-    onPick,
-  });
-  const item = (
-    id: string,
-    label: string,
-    onPick: () => void,
-    icon?: MenuItem["icon"],
-  ): MenuItem => ({
-    kind: "item",
-    id,
-    label,
-    icon,
-    onPick,
-  });
+const checkbox = (
+  id: string,
+  label: string,
+  checked: boolean,
+  onPick: () => void,
+): MenuCheckbox => ({
+  kind: "checkbox",
+  id,
+  label,
+  checked,
+  onPick,
+});
+const item = (
+  id: string,
+  label: string,
+  onPick: () => void,
+  icon?: MenuItem["icon"],
+): MenuItem => ({
+  kind: "item",
+  id,
+  label,
+  icon,
+  onPick,
+});
 
-export function ZoomControls({zoom, onZoomChange, onFitPage, onFitWidth, floating}: {
- zoom:number;
- onZoomChange:(zoom:number)=>void;
- onFitPage:()=>void;
- onFitWidth?:()=>void;
- floating?:boolean;
+export function ZoomControls({
+  zoom,
+  onZoomChange,
+  onFitPage,
+  onFitWidth,
+  floating,
+}: {
+  zoom: number;
+  onZoomChange: (zoom: number) => void;
+  onFitPage: () => void;
+  onFitWidth?: () => void;
+  floating?: boolean;
 }) {
- const { t } = useTranslation();
- const mod = useModifier();
- const { scene, frameView, canRestoreView, openZoomDialog } = useEditorActions();
+  const { t } = useTranslation();
+  const mod = useModifier();
+  const { scene, frameView, canRestoreView, openZoomDialog } = useEditorActions();
   const percent = Math.round(zoom * 100);
   const zoomMenu = useContextMenuAnchor();
   const zoomButton = useRef<HTMLButtonElement>(null);
   const zoomItems: ContextMenuEntry[] = [
-    ...(scene?.selection ? [{...item("zoom-selection", t("studio.fitSelection"), () => frameView("selection")), shortcut: shortcutLabel("fitSelection", mod)}] : []),
-    ...(scene?.content_bounds ? [{...item("zoom-content", t("studio.fitContent"), () => frameView("content")), shortcut: shortcutLabel("fitContent", mod)}] : []),
-    ...(canRestoreView ? [item("zoom-previous", t("studio.previousView"), () => frameView("previous"))] : []),
+    ...(scene?.selection
+      ? [
+          {
+            ...item("zoom-selection", t("studio.fitSelection"), () => frameView("selection")),
+            shortcut: shortcutLabel("fitSelection", mod),
+          },
+        ]
+      : []),
+    ...(scene?.content_bounds
+      ? [
+          {
+            ...item("zoom-content", t("studio.fitContent"), () => frameView("content")),
+            shortcut: shortcutLabel("fitContent", mod),
+          },
+        ]
+      : []),
+    ...(canRestoreView
+      ? [item("zoom-previous", t("studio.previousView"), () => frameView("previous"))]
+      : []),
     // 档位与功能区「缩放」下拉共用一张表（`lib/zoomPresets`）
     ...ZOOM_PRESETS.map((preset) =>
       checkbox(`zoom-${preset}`, `${preset}%`, preset === percent, () =>
@@ -692,62 +926,69 @@ export function ZoomControls({zoom, onZoomChange, onFitPage, onFitWidth, floatin
     item("zoom-actual-size", t("status.actualSize"), () => onZoomChange(1)),
   ];
 
- return <>
-        <div className="flex items-center gap-1">
-          <StatusButton
-            label={t("status.zoomOut")}
-            icon="zoomOut"
-            onClick={() => onZoomChange(zoomOut(zoom))}
-          />
-          <input
-            type="range"
-            min={ZOOM_LIMITS.min * 100}
-            max={ZOOM_LIMITS.max * 100}
-            value={percent}
-            aria-label={t("status.zoom")}
-            onChange={(event) => onZoomChange(Number(event.target.value) / 100)}
-            className={"status-zoom h-palette-chip cursor-pointer appearance-none bg-transparent " + (floating ? "w-16" : "hidden sm:block w-24")}
-            style={
-              {
-                "--progress":
-                  ((zoom - ZOOM_LIMITS.min) / (ZOOM_LIMITS.max - ZOOM_LIMITS.min)) * 100 + "%",
-              } as React.CSSProperties
-            }
-          />
-          <StatusButton
-            label={t("status.zoomIn")}
-            icon="zoomIn"
-            onClick={() => onZoomChange(zoomIn(zoom))}
-          />
-        </div>
-        {/* 缩放比例下拉：档位 + 整页 / 页宽 / 实际大小 */}
-        <button
-          ref={zoomButton}
-          type="button"
-          title={t("status.zoom")}
+  return (
+    <>
+      <div className="flex items-center gap-1">
+        <StatusButton
+          label={t("status.zoomOut")}
+          icon="zoomOut"
+          onClick={() => onZoomChange(zoomOut(zoom))}
+        />
+        <input
+          type="range"
+          min={ZOOM_LIMITS.min * 100}
+          max={ZOOM_LIMITS.max * 100}
+          value={percent}
           aria-label={t("status.zoom")}
-          aria-haspopup="menu"
-          aria-expanded={zoomMenu.open}
-          onPointerDown={zoomMenu.onPress}
-          onClick={(event) => zoomMenu.toggle(event.currentTarget)}
-          className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-menu font-medium tabular-nums text-foreground hover:bg-background"
-        >
-          {percent}%
-          <Icon name="menuTriangle" size={10} className="text-tertiary" />
-        </button>
-        {zoomMenu.anchor && (
-          <ContextMenu
-            label={t("status.zoomMenu")}
-            anchor={zoomMenu.anchor}
-            items={zoomItems}
-            onClose={zoomMenu.close}
-            returnFocusTo={zoomButton}
-          />
-        )}
+          onChange={(event) => onZoomChange(Number(event.target.value) / 100)}
+          className={
+            "status-zoom h-palette-chip cursor-pointer appearance-none bg-transparent " +
+            (floating ? "w-16" : "hidden sm:block w-24")
+          }
+          style={
+            {
+              "--progress":
+                ((zoom - ZOOM_LIMITS.min) / (ZOOM_LIMITS.max - ZOOM_LIMITS.min)) * 100 + "%",
+            } as React.CSSProperties
+          }
+        />
+        <StatusButton
+          label={t("status.zoomIn")}
+          icon="zoomIn"
+          onClick={() => onZoomChange(zoomIn(zoom))}
+        />
+      </div>
+      {/* 缩放比例下拉：档位 + 整页 / 页宽 / 实际大小 */}
+      <button
+        ref={zoomButton}
+        type="button"
+        title={t("status.zoom")}
+        aria-label={t("status.zoom")}
+        aria-haspopup="menu"
+        aria-expanded={zoomMenu.open}
+        onPointerDown={zoomMenu.onPress}
+        onClick={(event) => zoomMenu.toggle(event.currentTarget)}
+        className="flex h-6 items-center gap-1 rounded-sm px-1.5 text-menu font-medium tabular-nums text-foreground hover:bg-background"
+      >
+        {percent}%
+        <Icon name="menuTriangle" size={10} className="text-tertiary" />
+      </button>
+      {zoomMenu.anchor && (
+        <ContextMenu
+          label={t("status.zoomMenu")}
+          anchor={zoomMenu.anchor}
+          items={zoomItems}
+          onClose={zoomMenu.close}
+          returnFocusTo={zoomButton}
+        />
+      )}
 
- {floating && <>
- <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
- <StatusButton label={t("ribbon.fitWidth")} icon="fitWidth" onClick={onFitWidth} />
- </>}
- </>;
+      {floating && (
+        <>
+          <StatusButton label={t("status.fitWhole")} icon="fitWhole" onClick={onFitPage} />
+          <StatusButton label={t("ribbon.fitWidth")} icon="fitWidth" onClick={onFitWidth} />
+        </>
+      )}
+    </>
+  );
 }

@@ -20,6 +20,14 @@ function dot(cx: number, cy: number, r: number, cls = "fill-icon-blue") {
 }
 
 export const customIcons = {
+  /** 仅本视图隐藏：一块带斜杠的屏幕（文档级的眼睛开关另管显隐）。 */
+  viewOnly: () => (
+    <>
+      <rect x="3" y="4" width="18" height="13" rx="2" className={`fill-none ${INK}`} />
+      <path d="M9 21h6M12 17v4" className={INK} strokeLinecap="round" />
+      <path d="m8 8 8 6M16 8l-8 6" className={BOX} strokeLinecap="round" />
+    </>
+  ),
   /** 演示的激光笔：红点 + 四周散开的光晕。 */
   laser: () => (
     <>

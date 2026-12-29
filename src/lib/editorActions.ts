@@ -93,7 +93,8 @@ export type LayerAction =
   | { kind: "rename"; id: string; name: string }
   /** 上移 / 下移 / 挪到某个位置：「上」是盖住别的层的那一头。 */
   | { kind: "reorder"; id: string; order: LayerOrder }
-  /** 改某一层的可见 / 锁定，或把它设为当前层（没给的项不改）。 */
+  /** 改某一层的可见 / 锁定，或把它设为当前层（没给的项不改）；`view_only` 只在编辑画布隐藏 / 恢复
+   *  这一层（会话级，不改文档、不入撤销、不落库）。 */
   | {
       kind: "set";
       id: string | null;
@@ -101,6 +102,7 @@ export type LayerAction =
       locked?: boolean;
       active?: boolean;
       printable?: boolean;
+      view_only?: boolean;
     }
   /** 把元素移到某一层（落在新层的最上面）；不给 `ids` 就是当前选择集。 */
   | { kind: "move_elements"; layer: string | null; ids?: string[] };
@@ -509,6 +511,8 @@ export interface EditorActions {
   /** 「手绘识别」：铅笔（自由曲线）收尾先试识别成直线 / 箭头 / 矩形 / 椭圆 / 菱形 / 三角形；会话内状态（不落库）。 */
   sketchRecognize: boolean;
   setSketchRecognize: (on: boolean) => void;
+  /** 主题画廊 / 配色方案的悬停预览：给定时画布暂时盖上按该主题（与方案）渲染的当前页，`null` 收起。 */
+  setThemePreview: (preview: { theme: string; scheme: number } | null) => void;
 }
 
 const noop = () => undefined;
@@ -679,6 +683,7 @@ const EMPTY_ACTIONS: EditorActions = {
   setReadOnly: noop,
   sketchRecognize: false,
   setSketchRecognize: noop,
+  setThemePreview: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);

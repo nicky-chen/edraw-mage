@@ -408,9 +408,19 @@ impl Project {
 /// 复制文档时重编对象、图层、页面和放映标识。库内副本可直接沿用资源引用。
 pub fn reidentify(doc: &mut Document, shows: &mut [Slideshow]) {
     doc.id = new_id();
+    // 分节列表换新标识；页面上的 section_id 跟着改，引用了已经不存在的分节就清掉
+    let mut section_ids = HashMap::new();
+    for section in &mut doc.sections {
+        let id = new_id();
+        section_ids.insert(std::mem::replace(&mut section.id, id.clone()), id);
+    }
     let mut pages = HashMap::new();
     let mut shapes = HashMap::new();
     for page in &mut doc.pages {
+        page.section_id = page
+            .section_id
+            .as_ref()
+            .and_then(|old| section_ids.get(old).cloned());
         let id = new_id();
         let old_id = std::mem::replace(&mut page.id, id.clone());
         pages.insert(old_id.clone(), id);

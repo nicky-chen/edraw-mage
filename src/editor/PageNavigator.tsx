@@ -7,8 +7,8 @@ import type { Point } from "@/lib/types/bindings/Point";
 import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 
 import { itemTransform } from "@/rendering/SvgScene";
-import { PageDecorations } from "./Decorations";
-import { PageBackground } from "./PageBackground";
+import { PageDecorations } from "@/rendering/Decorations";
+import { PageBackground } from "@/rendering/PageBackground";
 import {
   fitBounds,
   navigatorWorld,

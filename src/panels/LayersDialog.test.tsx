@@ -15,12 +15,16 @@ const layer = (overrides: Partial<LayerSummary> = {}): LayerSummary => ({
   visible: true,
   locked: false,
   active: false,
+  view_hidden: false,
   ...overrides,
 });
 
 /** 画布上有选中的场景替身（对话框只看 `selection.ids`）；null 是没选中。 */
 const sceneOf = (ids: string[] | null) =>
-  ({ page: { id: "page-1" }, selection: ids ? { ids } : null }) as unknown as EditorActions["scene"];
+  ({
+    page: { id: "page-1" },
+    selection: ids ? { ids } : null,
+  }) as unknown as EditorActions["scene"];
 
 /** 给对话框一份动作：没给的用空实现。 */
 function Harness({ actions, children }: { actions?: Partial<EditorActions>; children: ReactNode }) {
@@ -67,6 +71,16 @@ const rowOf = (name: string) => screen.getByRole("listitem", { name });
 describe("图层对话框", () => {
   beforeEach(async () => {
     await changeLanguage("zh");
+  });
+
+  it("眼睛旁的「仅本视图」只发 view_only，不改文档级可见性", () => {
+    const { layerAction } = renderDialog({
+      layers: [layer({ active: true }), layer({ id: "a", name: "标注" })],
+    });
+    const button = within(rowOf("标注")).getByRole("button", { name: "仅本视图" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(button);
+    expect(layerAction).toHaveBeenLastCalledWith({ kind: "set", id: "a", view_only: true });
   });
 
   it("顶部按钮：新建发 add；删除发的是当前层，默认层是当前层时删不了（提示挂在外层）", () => {

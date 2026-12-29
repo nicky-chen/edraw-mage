@@ -15,8 +15,11 @@ import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
-import { docList } from "@/lib/ipc";
+import { docList, docThumbnail } from "@/lib/ipc";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
+import type { PagePreview } from "@/lib/types/bindings/PagePreview";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
+import { cn } from "@/lib/utils";
 
 export interface OpenDialogProps {
   open: boolean;
@@ -54,6 +57,35 @@ export function OpenDialog({ open, onClose, onOpen, onNew, recovery }: OpenDialo
   return <OpenDialogBody onClose={onClose} onOpen={onOpen} onNew={onNew} />;
 }
 
+/** 一行左侧的首页缩略图：按需向引擎要（只读命令 doc_thumbnail），取不到就留一块空框。 */
+function DocThumb({ id }: { id: string }) {
+  const [preview, setPreview] = useState<PagePreview | null>(null);
+  useEffect(() => {
+    let alive = true;
+    docThumbnail({ id }).then(
+      (page) => {
+        if (alive) setPreview(page);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  return (
+    <span
+      data-doc-thumb={id}
+      className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-border bg-canvas-paper"
+    >
+      {preview && (
+        <span className="flex h-full w-full items-center justify-center">
+          <PreviewPaper page={preview} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 function OpenDialogBody({
   onClose,
   onOpen,
@@ -73,6 +105,8 @@ function OpenDialogBody({
   const [busy, setBusy] = useState(false);
   /** 点了之后没打开：对话框留着，提示一句。 */
   const [openFailed, setOpenFailed] = useState(false);
+  /** 按标签筛选：点中某一枚标签只看带它的文档，再点一下取消。 */
+  const [activeTag, setActiveTag] = useState<string | null>(null);
 
   // 取文档列表：卸载（或重试）之后才回来的上一次请求不再改状态
   const load = useCallback(() => {
@@ -97,12 +131,18 @@ function OpenDialogBody({
 
   // 收起的在前、开着的在后；两组各自保持引擎给的顺序（收起的按最近修改、开着的按打开先后）
   const rows = useMemo(
-    () =>
-      [...(docs ?? []).filter((doc) => !doc.open), ...(docs ?? []).filter((doc) => doc.open)],
+    () => [...(docs ?? []).filter((doc) => !doc.open), ...(docs ?? []).filter((doc) => doc.open)],
     [docs],
   );
-  const visible =
-    needle === "" ? rows : rows.filter((doc) => doc.title.toLowerCase().includes(needle));
+  const allTags = useMemo(
+    () => Array.from(new Set((docs ?? []).flatMap((doc) => doc.tags))),
+    [docs],
+  );
+  const visible = rows.filter(
+    (doc) =>
+      (needle === "" || doc.title.toLowerCase().includes(needle)) &&
+      (activeTag === null || doc.tags.includes(activeTag)),
+  );
 
   const onInput = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
@@ -157,14 +197,16 @@ function OpenDialogBody({
   } else if (visible.length === 0) {
     content = (
       <p role="status" className="mt-3 text-xs text-tertiary">
-        {t("openDialog.noMatch", { query: query.trim() })}
+        {activeTag !== null
+          ? t("openDialog.noMatchTag", { tag: activeTag })
+          : t("openDialog.noMatch", { query: query.trim() })}
       </p>
     );
   } else {
     content = (
       <>
         <div className="flex items-center gap-3 px-2 py-1 text-xs text-tertiary">
-          <span className="w-3.5 shrink-0" />
+          <span className="w-14 shrink-0" />
           <span className="min-w-0 flex-1">{t("openDialog.name")}</span>
           <span className="w-14 shrink-0 text-right">{t("openDialog.pages")}</span>
           <span className="w-40 shrink-0">{t("openDialog.modified")}</span>
@@ -180,7 +222,7 @@ function OpenDialogBody({
                 aria-busy={busy || undefined}
                 className="flex w-full items-center gap-3 rounded-sm px-2 py-1.5 text-left text-xs text-foreground hover:bg-accent hover:text-primary disabled:pointer-events-none"
               >
-                <Icon name="doc" size={14} className="shrink-0 text-muted-foreground" />
+                <DocThumb id={doc.id} />
                 <span className="flex min-w-0 flex-1 items-center gap-2">
                   <span className="truncate">{doc.title}</span>
                   {doc.open && (
@@ -188,6 +230,14 @@ function OpenDialogBody({
                       {t("openDialog.openBadge")}
                     </span>
                   )}
+                  {doc.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="shrink-0 rounded-sm bg-secondary px-1.5 leading-4 text-tertiary"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                 </span>
                 <span className="w-14 shrink-0 text-right text-muted-foreground">
                   {doc.page_count}
@@ -234,6 +284,30 @@ function OpenDialogBody({
           </Button>
         )}
       </div>
+      {allTags.length > 0 && docs !== null && docs.length > 0 && (
+        <div
+          role="group"
+          aria-label={t("openDialog.tagsFilter")}
+          className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-4 py-2"
+        >
+          {allTags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              aria-pressed={activeTag === tag}
+              onClick={() => setActiveTag((current) => (current === tag ? null : tag))}
+              className={cn(
+                "rounded-sm border px-1.5 py-0.5 text-xs",
+                activeTag === tag
+                  ? "border-primary bg-accent text-primary"
+                  : "border-border text-foreground hover:bg-secondary",
+              )}
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         {openFailed && (
           <p role="alert" className="px-2 py-1 text-xs text-destructive">

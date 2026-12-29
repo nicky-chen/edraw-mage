@@ -8,7 +8,7 @@ import type { PrecisionTool } from "@/lib/types/bindings/PrecisionTool";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 
-import { PreviewPaper } from "./PagePreviewStrip";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
 
 type Action = Extract<ArrangeAction, { kind: "precision" }>;
 export function PrecisionDialog({

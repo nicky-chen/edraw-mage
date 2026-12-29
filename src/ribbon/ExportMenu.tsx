@@ -757,6 +757,7 @@ export function BookDialog({
   const [split, setSplit] = useState(false);
   const [title, setTitle] = useState(true);
   const [navigation, setNavigation] = useState(true);
+  const [viewer, setViewer] = useState<"scroll" | "paged">("scroll");
   const [percent, setPercent] = useState(100);
   const [ratio, setRatio] = useState<"16∶9" | "4∶3">("16∶9");
   const office = kind === "docx" || kind === "xlsx" || kind === "pptx";
@@ -848,6 +849,7 @@ export function BookDialog({
         title,
         navigation,
         percent,
+        viewer,
         standard: ratio === "4∶3",
         omitBackground: paper.omit,
         paper: (p) => paper.forPage(p.index),
@@ -934,20 +936,33 @@ export function BookDialog({
           <Check label={t("export.split")} checked={split} change={setSplit} disabled={busy} />
         )}
         {kind === "html" && (
-          <div className="flex flex-wrap gap-x-3">
-            <Check
-              label={t("export.showTitle")}
-              checked={title}
-              change={setTitle}
-              disabled={busy}
-            />
-            <Check
-              label={t("export.navigation")}
-              checked={navigation}
-              change={setNavigation}
-              disabled={busy}
-            />
-          </div>
+          <>
+            <OptionRow label={t("export.viewer")}>
+              <ChoiceChips<"scroll" | "paged">
+                value={viewer}
+                onPick={setViewer}
+                disabled={busy}
+                options={[
+                  { value: "scroll", label: t("export.viewerScroll") },
+                  { value: "paged", label: t("export.viewerPaged") },
+                ]}
+              />
+            </OptionRow>
+            <div className="flex flex-wrap gap-x-3">
+              <Check
+                label={t("export.showTitle")}
+                checked={title}
+                change={setTitle}
+                disabled={busy}
+              />
+              <Check
+                label={t("export.navigation")}
+                checked={navigation}
+                change={setNavigation}
+                disabled={busy}
+              />
+            </div>
+          </>
         )}
         {kind === "pptx" && (
           <OptionRow label={t("export.ratio")}>

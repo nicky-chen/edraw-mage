@@ -6,7 +6,7 @@
 use tauri::State;
 
 use crate::commands::{
-    active_page, commit_autosave, commit_change_as, editor_of_mut, scene_snapshot,
+    active_page, commit_autosave, commit_change_as, editor_of_mut, scene_snapshot, sync_view_hidden,
 };
 use crate::engine::dto::{
     LayerAddRequest, LayerIdRequest, LayerMoveElementsRequest, LayerRenameRequest,
@@ -14,7 +14,7 @@ use crate::engine::dto::{
 };
 use crate::engine::history_kind::HistoryKind;
 use crate::engine::layers;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::store::{Editor, EngineState, SharedState};
 
 /// 藏起来的元素不再留在选择集里：选中框不该围着一个看不见的东西。
@@ -121,35 +121,69 @@ pub fn handle_layer_reorder(
     scene_snapshot(state, zoom)
 }
 
-/// 改某一层的可见 / 锁定，或把它设为当前层。
+/// 改某一层的可见 / 锁定，或把它设为当前层；`view_only` 只在本视图隐藏 / 恢复这一层
+/// （会话级，不改文档、不入撤销、不落库）。
 pub fn handle_layer_set(state: &mut EngineState, req: LayerSetRequest) -> AppResult<SceneDto> {
     let zoom = req.zoom;
+    if req.visible.is_none()
+        && req.locked.is_none()
+        && req.active.is_none()
+        && req.printable.is_none()
+        && req.view_only.is_none()
+    {
+        return Err(AppError::InvalidInput(
+            "没有指定要修改的图层属性".to_string(),
+        ));
+    }
     {
         let editor = layer_editor(state)?;
-        let page_id = active_page(editor)?.id.clone();
-        let change = layers::set(
-            &editor.doc,
-            &page_id,
-            req.id.as_deref(),
-            req.visible,
-            req.locked,
-            req.active,
-            req.printable,
-        )?;
-        let kind = match (
-            req.visible,
-            req.locked,
-            req.active == Some(true),
-            req.printable,
-        ) {
-            (Some(_), None, false, None) => HistoryKind::LayerVisibility,
-            (None, Some(_), false, None) => HistoryKind::LayerLock,
-            (None, None, true, None) => HistoryKind::LayerActivate,
-            (None, None, false, Some(_)) => HistoryKind::LayerPrint,
-            _ => HistoryKind::LayerSettings,
-        };
-        commit_change_as(editor, change, None, kind)?;
-        drop_hidden_from_selection(editor);
+        if let Some(view_only) = req.view_only {
+            if let Some(id) = &req.id {
+                let page = active_page(editor)?;
+                if !page.layers.iter().any(|layer| &layer.id == id) {
+                    return Err(AppError::NotFound(format!("图层 {id} 不存在")));
+                }
+            }
+            if view_only {
+                if !editor.view_hidden_layers.contains(&req.id) {
+                    editor.view_hidden_layers.push(req.id.clone());
+                }
+            } else {
+                editor.view_hidden_layers.retain(|hidden| hidden != &req.id);
+            }
+            sync_view_hidden(editor);
+            drop_hidden_from_selection(editor);
+        }
+        let touches_document = req.visible.is_some()
+            || req.locked.is_some()
+            || req.active.is_some()
+            || req.printable.is_some();
+        if touches_document {
+            let page_id = active_page(editor)?.id.clone();
+            let change = layers::set(
+                &editor.doc,
+                &page_id,
+                req.id.as_deref(),
+                req.visible,
+                req.locked,
+                req.active,
+                req.printable,
+            )?;
+            let kind = match (
+                req.visible,
+                req.locked,
+                req.active == Some(true),
+                req.printable,
+            ) {
+                (Some(_), None, false, None) => HistoryKind::LayerVisibility,
+                (None, Some(_), false, None) => HistoryKind::LayerLock,
+                (None, None, true, None) => HistoryKind::LayerActivate,
+                (None, None, false, Some(_)) => HistoryKind::LayerPrint,
+                _ => HistoryKind::LayerSettings,
+            };
+            commit_change_as(editor, change, None, kind)?;
+            drop_hidden_from_selection(editor);
+        }
     }
     commit_autosave(state)?;
     scene_snapshot(state, zoom)
@@ -365,6 +399,7 @@ mod tests {
                 active,
                 zoom: ZOOM,
                 printable: None,
+                view_only: None,
             },
         )
         .expect("设置图层");
@@ -386,6 +421,7 @@ mod tests {
                 active,
                 zoom: ZOOM,
                 printable: None,
+                view_only: None,
             },
         )
         .expect_err("应当报错")
@@ -1423,6 +1459,7 @@ mod tests {
                     active: None,
                     zoom: ZOOM,
                     printable: Some(printable),
+                    view_only: None,
                 },
             )
             .unwrap()
@@ -1479,6 +1516,7 @@ mod tests {
                 active: true,
                 printable: None,
                 count: Some(0),
+                view_hidden: false,
             }
         );
         assert_eq!(scene.page.active_layer, None);

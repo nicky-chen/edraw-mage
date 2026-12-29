@@ -3,6 +3,7 @@ import type { Bounds } from "./Bounds";
 import type { CustomPortDot } from "./CustomPortDot";
 import type { DefaultConnectorSettings } from "./DefaultConnectorSettings";
 import type { DocSummary } from "./DocSummary";
+import type { DocumentSection } from "./DocumentSection";
 import type { GuideLine } from "./GuideLine";
 import type { HistorySummary } from "./HistorySummary";
 import type { OutlineRow } from "./OutlineRow";
@@ -87,4 +88,8 @@ nav_back: boolean, nav_forward: boolean,
 /**
  * 只读查看模式（会话级）：编辑都拦下，只能选择、缩放平移、切页与放映。旧场景按可写算。
  */
-read_only: boolean, };
+read_only: boolean, 
+/**
+ * 文档的页面分节（有序）：状态栏页面标签按它分段显示。旧场景没有这一项时按没有分节算。
+ */
+sections: Array<DocumentSection>, };

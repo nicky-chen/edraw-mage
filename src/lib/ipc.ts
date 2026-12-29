@@ -38,6 +38,12 @@ import type { DocCloseResult } from "@/lib/types/bindings/DocCloseResult";
 import type { DocOpenRequest } from "@/lib/types/bindings/DocOpenRequest";
 import type { DocOpenResult } from "@/lib/types/bindings/DocOpenResult";
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
+import type { DocSetTagsRequest } from "@/lib/types/bindings/DocSetTagsRequest";
+import type { DocThumbnailRequest } from "@/lib/types/bindings/DocThumbnailRequest";
+import type { ScratchAddRequest } from "@/lib/types/bindings/ScratchAddRequest";
+import type { ScratchItem } from "@/lib/types/bindings/ScratchItem";
+import type { ScratchPutRequest } from "@/lib/types/bindings/ScratchPutRequest";
+import type { ScratchRemoveRequest } from "@/lib/types/bindings/ScratchRemoveRequest";
 import type { ElementIdRequest } from "@/lib/types/bindings/ElementIdRequest";
 import type { ElementLinkSetRequest } from "@/lib/types/bindings/ElementLinkSetRequest";
 import type { ElementNoteSetRequest } from "@/lib/types/bindings/ElementNoteSetRequest";
@@ -568,6 +574,36 @@ export async function docOpen(req: DocOpenRequest): Promise<DocOpenResult> {
  */
 export function docClose(req: DocCloseRequest): Promise<DocCloseResult> {
   return call<DocCloseResult>("doc_close", { req });
+}
+
+/** 给一份文档设置标签（文档级元数据，不进撤销栈）；返回最新的文档列表。 */
+export function docSetTags(req: DocSetTagsRequest): Promise<DocumentMeta[]> {
+  return call<DocumentMeta[]>("doc_set_tags", { req });
+}
+
+/** 一份文档首页的只读缩略图（直接读库，不切文档、不动现场）。 */
+export function docThumbnail(req: DocThumbnailRequest): Promise<PagePreview> {
+  return call<PagePreview>("doc_thumbnail", { req });
+}
+
+/** 便签簿列表：存下来的图形片段（元素数与存入时间），新的在前。 */
+export function scratchList(): Promise<ScratchItem[]> {
+  return call<ScratchItem[]>("scratch_list");
+}
+
+/** 把当前选中的图形存进便签簿，返回最新的列表。 */
+export function scratchAdd(req: ScratchAddRequest): Promise<ScratchItem[]> {
+  return call<ScratchItem[]>("scratch_add", { req });
+}
+
+/** 删掉一条便签，返回最新的列表。 */
+export function scratchRemove(req: ScratchRemoveRequest): Promise<ScratchItem[]> {
+  return call<ScratchItem[]>("scratch_remove", { req });
+}
+
+/** 把一条便签贴进当前页（给了 x / y 就落到那个点），一步粘贴撤销。 */
+export function scratchPut(req: ScratchPutRequest): Promise<SceneDto> {
+  return call<SceneDto>("scratch_put", { req });
 }
 
 /** 查找文字：全部页面里带文字的元素（原文在引擎里，排版后的行不能拿它搜）；按页序、元素顺序排。 */

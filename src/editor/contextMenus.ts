@@ -1,6 +1,17 @@
 import { commandKeys } from "@/lib/shortcuts";
-import {pasteCaps, allowsStyle, canEditText, clipboardCaps, arrangeCaps, canMoveToLayer, canReorder, canSaveSymbol, hasSelectableKind, selectionCaps} from "@/lib/selectionCaps";
-import type {AiTask} from "@/lib/types/bindings/AiTask";
+import {
+  pasteCaps,
+  allowsStyle,
+  canEditText,
+  clipboardCaps,
+  arrangeCaps,
+  canMoveToLayer,
+  canReorder,
+  canSaveSymbol,
+  hasSelectableKind,
+  selectionCaps,
+} from "@/lib/selectionCaps";
+import type { AiTask } from "@/lib/types/bindings/AiTask";
 import type { TFunction } from "i18next";
 import { alignmentTarget, ALIGNMENTS, REORDERS, canArrange } from "@/lib/arrangeCommands";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
@@ -29,8 +40,8 @@ import { type Modifier, shortcutLabel } from "./shortcuts";
 export type Translate = TFunction;
 /** 菜单动作的最小集合：建模型时只管「点了做什么」，不碰编辑器。 */
 export interface ElementMenuActions {
-  openLayout?:()=>void;
-  openAi?: (task:Exclude<AiTask,"probe">)=>void;
+  openLayout?: () => void;
+  openAi?: (task: Exclude<AiTask, "probe">) => void;
   clipboard: (action: ClipboardAction) => void;
   /** 「粘贴到此处」：把剪贴板内容的包围盒中心放到这个点。 */
   pasteAt: (at: Point) => void;
@@ -105,6 +116,10 @@ export interface PageMenuContext {
   /** 右键落在第几页的标签上。 */
   index: number;
   pageCount: number;
+  /** 这一页所在的分节；没有（或指向已不存在的节）为 null。 */
+  section?: { id: string; name: string } | null;
+  /** 文档里有没有分节可选「移到分节」。 */
+  hasSections?: boolean;
   actions: {
     page: (action: PageAction) => void;
     transfer?: () => void;
@@ -112,13 +127,26 @@ export interface PageMenuContext {
     exportCurrent?: () => void;
     /** 进入这个标签的内联重命名。 */
     rename: () => void;
+    /** 打开「新建分节」对话框（给这一页）。 */
+    newSection?: () => void;
+    /** 打开「移到分节」对话框（给这一页）。 */
+    moveSection?: () => void;
+    /** 打开「重命名分节」对话框（这一页所在的节）。 */
+    renameSection?: () => void;
   };
   t: Translate;
 }
 
-function pasteMenu({ scene, actions, t, mod, canPaste, at }: Pick<CanvasMenuContext,
-  "scene" | "t" | "mod" | "canPaste" | "at"
-> & { actions: Pick<CanvasMenuActions, "clipboard" | "openPasteSpecial" | "pasteAt"> }): MenuSubmenu {
+function pasteMenu({
+  scene,
+  actions,
+  t,
+  mod,
+  canPaste,
+  at,
+}: Pick<CanvasMenuContext, "scene" | "t" | "mod" | "canPaste" | "at"> & {
+  actions: Pick<CanvasMenuActions, "clipboard" | "openPasteSpecial" | "pasteAt">;
+}): MenuSubmenu {
   return {
     kind: "submenu",
     id: "paste",
@@ -127,14 +155,25 @@ function pasteMenu({ scene, actions, t, mod, canPaste, at }: Pick<CanvasMenuCont
     shortcut: shortcutLabel("paste", mod),
     disabled: !canPaste,
     items: [
-      { kind: "item", id: "paste-plain", label: t("ribbon.paste"), onPick: () => actions.clipboard("paste") },
       {
-        kind: "item", id: "paste-special", label: t("ribbon.clipboard.pasteSpecial"),
-        shortcut: commandKeys("pasteSpecial", mod === "⌘"), onPick: actions.openPasteSpecial,
+        kind: "item",
+        id: "paste-plain",
+        label: t("ribbon.paste"),
+        onPick: () => actions.clipboard("paste"),
       },
       {
-        kind: "item", id: "paste-here", label: t("menu.pasteHere"),
-        disabled: !pasteCaps(scene, false).here, onPick: () => actions.pasteAt(at),
+        kind: "item",
+        id: "paste-special",
+        label: t("ribbon.clipboard.pasteSpecial"),
+        shortcut: commandKeys("pasteSpecial", mod === "⌘"),
+        onPick: actions.openPasteSpecial,
+      },
+      {
+        kind: "item",
+        id: "paste-here",
+        label: t("menu.pasteHere"),
+        disabled: !pasteCaps(scene, false).here,
+        onPick: () => actions.pasteAt(at),
       },
     ],
   };
@@ -173,12 +212,22 @@ export function buildElementMenu({
     id,
     label,
     disabled: locked || disabled,
-    shortcut: key ? arrangeKeys(key, mod === "⌘") : action.kind === "group" || action.kind === "ungroup" ? commandKeys(action.kind, mod === "⌘") : undefined,
+    shortcut: key
+      ? arrangeKeys(key, mod === "⌘")
+      : action.kind === "group" || action.kind === "ungroup"
+        ? commandKeys(action.kind, mod === "⌘")
+        : undefined,
     onPick: () => actions.arrange(action),
   });
   const reorderItems = (): MenuItem[] =>
     REORDERS.map(([order, key, shortcut]) =>
-      arrangeItem(`reorder-${order}`, t(`ribbon.menu.${key}`), { kind: "reorder", order }, !canReorder(scene, order), shortcut),
+      arrangeItem(
+        `reorder-${order}`,
+        t(`ribbon.menu.${key}`),
+        { kind: "reorder", order },
+        !canReorder(scene, order),
+        shortcut,
+      ),
     );
   const choice = <T extends string>(
     id: string,
@@ -289,14 +338,15 @@ export function buildElementMenu({
     },
     menuSeparator,
     // 编辑文字：唯一选中的元素（图形 / 文本框 / 连接线都能带文字）
-    only && only.kind !== "image" && {
-      kind: "item",
-      id: "edit-text",
-      label: t("menu.editText"),
-      icon: "vectorText",
-      disabled: locked || !canEditText(only),
-      onPick: actions.editText,
-    },
+    only &&
+      only.kind !== "image" && {
+        kind: "item",
+        id: "edit-text",
+        label: t("menu.editText"),
+        icon: "vectorText",
+        disabled: locked || !canEditText(only),
+        onPick: actions.editText,
+      },
     // 超链接与注释：作用于整个选择集——链接可以批量设置，注释对话框作用于最后选中的元素
     actions.openLinkDialog && {
       kind: "item",
@@ -324,54 +374,95 @@ export function buildElementMenu({
         ["row", t("interaction.childLayoutRow")],
         ["column", t("interaction.childLayoutColumn")],
         ["grid", t("interaction.childLayoutGrid")],
-      ].map(([kind, label]) => ({
-        kind: "checkbox" as const,
-        id: `child-layout-${kind}`,
-        label,
-        checked: selection.child_layout?.kind === kind,
-        onPick: () => actions.arrange({
-          kind: "set_child_layout",
-          layout: kind === "row" ? { kind: "row", gap: 16 } : kind === "column" ? { kind: "column", gap: 16 } : { kind: "grid", columns: 3, gap: 16 },
-        }),
-      })).concat([{
-        kind: "checkbox" as const,
-        id: "child-layout-none",
-        label: t("interaction.childLayoutNone"),
-        checked: selection.child_layout == null,
-        onPick: () => actions.arrange({ kind: "set_child_layout", layout: null }),
-      }]),
+      ]
+        .map(([kind, label]) => ({
+          kind: "checkbox" as const,
+          id: `child-layout-${kind}`,
+          label,
+          checked: selection.child_layout?.kind === kind,
+          onPick: () =>
+            actions.arrange({
+              kind: "set_child_layout",
+              layout:
+                kind === "row"
+                  ? { kind: "row", gap: 16 }
+                  : kind === "column"
+                    ? { kind: "column", gap: 16 }
+                    : { kind: "grid", columns: 3, gap: 16 },
+            }),
+        }))
+        .concat([
+          {
+            kind: "checkbox" as const,
+            id: "child-layout-none",
+            label: t("interaction.childLayoutNone"),
+            checked: selection.child_layout == null,
+            onPick: () => actions.arrange({ kind: "set_child_layout", layout: null }),
+          },
+        ]),
     },
     selection.can_detach &&
       arrangeItem("detach-member", t("interaction.detachMember"), { kind: "detach_member" }),
     !!selection.bound_members &&
-      arrangeItem("release-contents", t("interaction.releaseContents", { count: selection.bound_members }), { kind: "release_contents" }),
+      arrangeItem(
+        "release-contents",
+        t("interaction.releaseContents", { count: selection.bound_members }),
+        { kind: "release_contents" },
+      ),
     !!selection.members?.length && {
       kind: "submenu",
       id: "pack-container",
-      label: t("interaction.pack", {n:selection.members.length}),
+      label: t("interaction.pack", { n: selection.members.length }),
       items: [
         ...(selection.bound_members != null
           ? [arrangeItem("bind-contents", t("interaction.bindContents"), { kind: "bind_contents" })]
           : []),
-        arrangeItem("fit-container",t("interaction.fitMembers"),{kind:"pack_container",mode:null}),
-        ...(["grid","layered","tree_down","tree_right","circle"] as const).map(mode=>
-          arrangeItem("pack-"+mode,t(`autoLayout.mode.${mode}`),{kind:"pack_container",mode},selection.members!.length<2)),
+        arrangeItem("fit-container", t("interaction.fitMembers"), {
+          kind: "pack_container",
+          mode: null,
+        }),
+        ...(["grid", "layered", "tree_down", "tree_right", "circle"] as const).map((mode) =>
+          arrangeItem(
+            "pack-" + mode,
+            t(`autoLayout.mode.${mode}`),
+            { kind: "pack_container", mode },
+            selection.members!.length < 2,
+          ),
+        ),
       ],
     },
-    actions.openLayout&&{kind:"item",id:"layout",label:t("autoLayout.title"),onPick:actions.openLayout,disabled: !scene.items.length},
+    actions.openLayout && {
+      kind: "item",
+      id: "layout",
+      label: t("autoLayout.title"),
+      onPick: actions.openLayout,
+      disabled: !scene.items.length,
+    },
     // 分散重叠：只推开压着的图形，不重排；选区为空时按整页算
-    arrangeItem("spread",t("autoLayout.spread"),{kind:"spread"},!scene.items.length),
+    arrangeItem("spread", t("autoLayout.spread"), { kind: "spread" }, !scene.items.length),
     actions.openAi && {
-      kind:"submenu",id:"local-ai",label:t("tabs.ai"),
-      items: (["agent","diagram","analyze","rewrite","cutout","erase","enhance","ocr"] as const).map(task=>({
-        kind:"item" as const,id:"ai-"+task,label:t(`ai.task.${task}`),
-        disabled:task==="rewrite"?locked||!only?.raw_text||only.protection?.text:
-          ["cutout","erase","enhance","ocr"].includes(task)&&(locked||only?.kind!=="image"),
-        onPick:()=>actions.openAi?.(task)
+      kind: "submenu",
+      id: "local-ai",
+      label: t("tabs.ai"),
+      items: (
+        ["agent", "diagram", "analyze", "rewrite", "cutout", "erase", "enhance", "ocr"] as const
+      ).map((task) => ({
+        kind: "item" as const,
+        id: "ai-" + task,
+        label: t(`ai.task.${task}`),
+        disabled:
+          task === "rewrite"
+            ? locked || !only?.raw_text || only.protection?.text
+            : ["cutout", "erase", "enhance", "ocr"].includes(task) &&
+              (locked || only?.kind !== "image"),
+        onPick: () => actions.openAi?.(task),
       })),
     },
     actions.openAttachments && {
-      kind: "item", id: "attachments", label: t("ribbon.attachment"), icon: "attachment",
+      kind: "item",
+      id: "attachments",
+      label: t("ribbon.attachment"),
+      icon: "attachment",
       disabled: !grouping.lock,
       onPick: () => actions.openAttachments?.(),
     },
@@ -391,32 +482,35 @@ export function buildElementMenu({
       disabled: !grouping.lock,
       onPick: actions.openTooltipDialog,
     },
-    actions.cropImage && only?.kind === "image" && {
-      kind: "item",
-      id: "crop-image",
-      label: t("image.cropMenu"),
-      icon: "crop",
-      disabled: locked || !!only.layer_locked,
-      onPick: () => actions.cropImage?.(only.id),
-    },
-    (grouping.grouped || (!selection.group_actions && selection.grouped === true))
+    actions.cropImage &&
+      only?.kind === "image" && {
+        kind: "item",
+        id: "crop-image",
+        label: t("image.cropMenu"),
+        icon: "crop",
+        disabled: locked || !!only.layer_locked,
+        onPick: () => actions.cropImage?.(only.id),
+      },
+    grouping.grouped || (!selection.group_actions && selection.grouped === true)
       ? arrangeItem("ungroup", t("ribbon.menu.ungroup"), { kind: "ungroup" })
       : arrangeItem("group", t("ribbon.menu.group"), { kind: "group" }, !grouping.group),
     // 只选了连接线：线型 / 箭头
     allOf("connector") && connectorStyle,
-    allOf("connector") && !!selection.parallel_count && {
-      kind: "submenu",
-      id: "separate-lines",
-      label: t("menu.separateLines", { count: selection.parallel_count }),
-      disabled: locked,
-      items: [8, 16, 24].map((spacing) =>
-        arrangeItem(`separate-lines-${spacing}`, t("menu.lineSpacing", { spacing }), {
-          kind: "separate_lines",
-          spacing,
-        }),
-      ),
-    },
-    allOf("connector") && !!selection.can_reset_route &&
+    allOf("connector") &&
+      !!selection.parallel_count && {
+        kind: "submenu",
+        id: "separate-lines",
+        label: t("menu.separateLines", { count: selection.parallel_count }),
+        disabled: locked,
+        items: [8, 16, 24].map((spacing) =>
+          arrangeItem(`separate-lines-${spacing}`, t("menu.lineSpacing", { spacing }), {
+            kind: "separate_lines",
+            spacing,
+          }),
+        ),
+      },
+    allOf("connector") &&
+      !!selection.can_reset_route &&
       arrangeItem("reset-route", t("menu.resetRoute"), { kind: "reset_route" }),
     {
       kind: "submenu",
@@ -425,11 +519,17 @@ export function buildElementMenu({
       icon: "align",
       disabled: locked || !grouping.align,
       items: ALIGNMENTS.map(([alignment, key]) =>
-        arrangeItem(`align-${alignment}`, t(`ribbon.menu.${key}`), {
-          kind: "align",
-          alignment,
-          target: alignmentTarget(grouping),
-        }, !canArrange(scene, { kind: "align", alignment, target: alignmentTarget(grouping) }), key),
+        arrangeItem(
+          `align-${alignment}`,
+          t(`ribbon.menu.${key}`),
+          {
+            kind: "align",
+            alignment,
+            target: alignmentTarget(grouping),
+          },
+          !canArrange(scene, { kind: "align", alignment, target: alignmentTarget(grouping) }),
+          key,
+        ),
       ),
     },
     {
@@ -439,14 +539,26 @@ export function buildElementMenu({
       icon: "flip",
       disabled: locked || !grouping.flip,
       items: [
-        arrangeItem("flip-horizontal", t("ribbon.menu.flipHorizontal"), {
-          kind: "flip",
-          horizontal: true,
-        }, !grouping.flip, "flipHorizontal"),
-        arrangeItem("flip-vertical", t("ribbon.menu.flipVertical"), {
-          kind: "flip",
-          horizontal: false,
-        }, !grouping.flip, "flipVertical"),
+        arrangeItem(
+          "flip-horizontal",
+          t("ribbon.menu.flipHorizontal"),
+          {
+            kind: "flip",
+            horizontal: true,
+          },
+          !grouping.flip,
+          "flipHorizontal",
+        ),
+        arrangeItem(
+          "flip-vertical",
+          t("ribbon.menu.flipVertical"),
+          {
+            kind: "flip",
+            horizontal: false,
+          },
+          !grouping.flip,
+          "flipVertical",
+        ),
       ],
     },
     {
@@ -456,8 +568,20 @@ export function buildElementMenu({
       icon: "rotate",
       disabled: locked || !grouping.rotate,
       items: [
-        arrangeItem("rotate-right", t("ribbon.menu.rotateClockwise"), { kind: "rotate", degrees: 90 }, !grouping.rotate, "rotateClockwise"),
-        arrangeItem("rotate-left", t("ribbon.menu.rotateCounterClockwise"), { kind: "rotate", degrees: -90 }, !grouping.rotate, "rotateCounterClockwise"),
+        arrangeItem(
+          "rotate-right",
+          t("ribbon.menu.rotateClockwise"),
+          { kind: "rotate", degrees: 90 },
+          !grouping.rotate,
+          "rotateClockwise",
+        ),
+        arrangeItem(
+          "rotate-left",
+          t("ribbon.menu.rotateCounterClockwise"),
+          { kind: "rotate", degrees: -90 },
+          !grouping.rotate,
+          "rotateCounterClockwise",
+        ),
       ],
     },
     menuSeparator,
@@ -482,19 +606,21 @@ export function buildElementMenu({
       : null,
     menuSeparator,
     ...reorderItems(),
-    actions.moveToLayer && (scene.page.layers?.length ?? 0) > 1 && {
-      kind: "submenu",
-      id: "send-to-layer",
-      label: t("menu.sendToLayer"),
-      disabled: !caps.movableCount || !scene.page.layers?.some(layer => canMoveToLayer(scene, layer)),
-      items: [...(scene.page.layers ?? [])].reverse().map((layer): MenuItem => ({
-        kind: "item",
-        id: layer.id === null ? "layer-default" : "layer-id-" + layer.id,
-        label: layer.id === null ? t("layer.defaultName") : layer.name,
-        disabled: !canMoveToLayer(scene, layer),
-        onPick: () => actions.moveToLayer?.(layer.id, ids),
-      })),
-    },
+    actions.moveToLayer &&
+      (scene.page.layers?.length ?? 0) > 1 && {
+        kind: "submenu",
+        id: "send-to-layer",
+        label: t("menu.sendToLayer"),
+        disabled:
+          !caps.movableCount || !scene.page.layers?.some((layer) => canMoveToLayer(scene, layer)),
+        items: [...(scene.page.layers ?? [])].reverse().map((layer): MenuItem => ({
+          kind: "item",
+          id: layer.id === null ? "layer-default" : "layer-id-" + layer.id,
+          label: layer.id === null ? t("layer.defaultName") : layer.name,
+          disabled: !canMoveToLayer(scene, layer),
+          onPick: () => actions.moveToLayer?.(layer.id, ids),
+        })),
+      },
     menuSeparator,
     // 唯一选中且是图形：换成别的形状（位置与尺寸不变）
     only?.kind === "shape" && replaceShape,
@@ -574,7 +700,10 @@ export function buildCanvasMenu({
     kind: ElementKindTag,
     icon: MenuItem["icon"],
   ): MenuItem => ({
-    kind: "item", id, label, icon,
+    kind: "item",
+    id,
+    label,
+    icon,
     disabled: !hasSelectableKind(scene, kind),
     onPick: () => actions.selectByKind([kind]),
   });
@@ -591,15 +720,20 @@ export function buildCanvasMenu({
     pasteMenu({ scene, actions, t, mod, canPaste, at }),
     menuSeparator,
     {
-      kind: "item", id: "select-all", label: t("ribbon.tools.selectAll"),
-      shortcut: shortcutLabel("selectAll", mod), disabled: !hasSelectableKind(scene),
+      kind: "item",
+      id: "select-all",
+      label: t("ribbon.tools.selectAll"),
+      shortcut: shortcutLabel("selectAll", mod),
+      disabled: !hasSelectableKind(scene),
       onPick: actions.selectAll,
     },
     selectKind("select-connectors", t("menu.selectAllConnectors"), "connector", "connector"),
     selectKind("select-shapes", t("menu.selectAllShapes"), "shape", "shapes"),
     selectKind("select-texts", t("menu.selectAllTexts"), "text", "vectorText"),
     {
-      kind: "item", id: "select-by-kind", label: t("ribbon.tools.byKind"),
+      kind: "item",
+      id: "select-by-kind",
+      label: t("ribbon.tools.byKind"),
       onPick: actions.openSelectByKind,
     },
     menuSeparator,
@@ -622,7 +756,9 @@ export function buildCanvasMenu({
     },
     {
       // 分散重叠：没选东西时按整页算，只推开压着的图形
-      kind: "item", id: "spread", label: t("autoLayout.spread"),
+      kind: "item",
+      id: "spread",
+      label: t("autoLayout.spread"),
       disabled: !hasContent,
       onPick: () => actions.arrange({ kind: "spread" }),
     },
@@ -641,6 +777,8 @@ export function buildCanvasMenu({
 export function buildPageMenu({
   index,
   pageCount,
+  section = null,
+  hasSections = false,
   actions,
   t,
 }: PageMenuContext): ContextMenuEntry[] {
@@ -662,26 +800,79 @@ export function buildPageMenu({
       disabled: false,
       onPick: actions.rename,
     },
-    ...(actions.save ? [{
-      kind: "item" as const,
-      id: "page-save",
-      label: t("transfer.savePage"),
-      disabled: false,
-      onPick: actions.save,
-    }] : []),
-    ...(actions.exportCurrent ? [{
-      kind: "item" as const,
-      id: "page-export",
-      label: t("menu.exportCurrent"),
-      onPick: actions.exportCurrent,
-    }] : []),
-    ...(actions.transfer ? [{
-      kind: "item" as const,
-      id: "page-transfer",
-      label: t("transfer.title"),
-      disabled: false,
-      onPick: actions.transfer,
-    }] : []),
+    ...(actions.newSection
+      ? [
+          {
+            kind: "item" as const,
+            id: "page-section-new",
+            label: t("menu.page.newSection"),
+            disabled: false,
+            onPick: actions.newSection,
+          },
+        ]
+      : []),
+    ...(actions.moveSection && hasSections
+      ? [
+          {
+            kind: "item" as const,
+            id: "page-section-move",
+            label: t("menu.page.moveSection"),
+            disabled: false,
+            onPick: actions.moveSection,
+          },
+        ]
+      : []),
+    ...(section && actions.renameSection
+      ? [
+          {
+            kind: "item" as const,
+            id: "page-section-rename",
+            label: t("menu.page.renameSection"),
+            disabled: false,
+            onPick: actions.renameSection,
+          },
+        ]
+      : []),
+    ...(section
+      ? [
+          entry("page-section-leave", t("menu.page.leaveSection"), {
+            kind: "move_to_section",
+            index,
+          }),
+        ]
+      : []),
+    ...(actions.save
+      ? [
+          {
+            kind: "item" as const,
+            id: "page-save",
+            label: t("transfer.savePage"),
+            disabled: false,
+            onPick: actions.save,
+          },
+        ]
+      : []),
+    ...(actions.exportCurrent
+      ? [
+          {
+            kind: "item" as const,
+            id: "page-export",
+            label: t("menu.exportCurrent"),
+            onPick: actions.exportCurrent,
+          },
+        ]
+      : []),
+    ...(actions.transfer
+      ? [
+          {
+            kind: "item" as const,
+            id: "page-transfer",
+            label: t("transfer.title"),
+            disabled: false,
+            onPick: actions.transfer,
+          },
+        ]
+      : []),
     entry(
       "page-move-left",
       t("menu.page.moveLeft"),

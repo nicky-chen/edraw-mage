@@ -94,7 +94,12 @@ pub fn is_hidden(page: &Page, element: &Element) -> bool {
 }
 
 pub(super) fn layer_hidden(page: &Page, element: &Element) -> bool {
-    !state_of(page, element.base().layer_id.as_deref()).0
+    let id = element.base().layer_id.as_deref();
+    !state_of(page, id).0
+        || page
+            .view_hidden_layers
+            .iter()
+            .any(|hidden| hidden.as_deref() == id)
 }
 
 /// 图层允许写入且元素可见。对象自身的锁与各项保护由操作分别判断。

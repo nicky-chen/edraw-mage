@@ -11,7 +11,7 @@
 
 use super::dto::{HistoryEntry, HistorySummary};
 use super::history_kind::{history_count, HistoryKind};
-use super::model::{AppliedTheme, Document, Element, Page};
+use super::model::{AppliedTheme, Document, DocumentSection, Element, Page};
 use super::ops::{self, ChangeSet};
 use crate::error::AppResult;
 
@@ -29,6 +29,67 @@ pub struct ThemeChange {
     pub after: Option<AppliedTheme>,
 }
 
+/// 页面分节（[`Document::sections`]）的前后快照：分节列表的新增、改名、删除，与页面归属
+/// （`Page.section_id`，在 [`ChangeSet`] 的页面快照里）合成一步撤销。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionsChange {
+    pub before: Vec<DocumentSection>,
+    pub after: Vec<DocumentSection>,
+}
+
+/// 一步连带的文档级修改（文档记住的主题、页面分节列表）。它们不在 [`ChangeSet`] 里
+/// （那是页面与元素的修改），而是随同一步修改一起入栈：`after` 在入栈前写进文档，
+/// 撤销 / 重做时按这份快照换回去——文档级改动的落点只有历史这一处，调用方不会忘了写。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DocChange {
+    pub theme: Option<ThemeChange>,
+    pub sections: Option<SectionsChange>,
+}
+
+impl DocChange {
+    pub fn theme(change: ThemeChange) -> Self {
+        Self {
+            theme: Some(change),
+            sections: None,
+        }
+    }
+
+    pub fn sections(change: SectionsChange) -> Self {
+        Self {
+            theme: None,
+            sections: Some(change),
+        }
+    }
+
+    fn is_changed(&self) -> bool {
+        self.theme
+            .as_ref()
+            .is_some_and(|theme| theme.before != theme.after)
+            || self
+                .sections
+                .as_ref()
+                .is_some_and(|sections| sections.before != sections.after)
+    }
+
+    fn apply_after(&self, doc: &mut Document) {
+        if let Some(theme) = &self.theme {
+            doc.theme = theme.after.clone();
+        }
+        if let Some(sections) = &self.sections {
+            doc.sections = sections.after.clone();
+        }
+    }
+
+    fn apply_before(&self, doc: &mut Document) {
+        if let Some(theme) = &self.theme {
+            doc.theme = theme.before.clone();
+        }
+        if let Some(sections) = &self.sections {
+            doc.sections = sections.before.clone();
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Entry {
     change: ChangeSet,
@@ -38,8 +99,8 @@ struct Entry {
     merge_key: Option<String>,
     /// 最近一次并入的时间戳（毫秒）：时间窗从这时算起。
     merged_at: u128,
-    /// 这一步连带的文档级修改（文档记住的主题）；一般的修改没有。
-    theme: Option<ThemeChange>,
+    /// 这一步连带的文档级修改（文档记住的主题、页面分节列表）；一般的修改没有。
+    doc: Option<DocChange>,
     /// 这一步做了什么、涉及几个元素：入栈时算好记下，历史下拉只读这两个字段（不碰快照）。
     kind: HistoryKind,
     count: u32,
@@ -340,23 +401,37 @@ impl History {
         merge_key: Option<String>,
         theme: Option<ThemeChange>,
     ) {
-        let theme_changed = theme
-            .as_ref()
-            .is_some_and(|theme| theme.before != theme.after);
-        if (change.is_empty() || change.is_noop()) && !theme_changed {
-            return;
-        }
-        if let Some(theme) = &theme {
-            doc.theme = theme.after.clone();
-        }
-        let count = history_count(&change);
-        self.commit_with(
+        self.commit_with_doc(
+            doc,
             change,
             merge_key,
-            Some((HistoryKind::ThemeApply, count)),
-            theme,
+            Some(HistoryKind::ThemeApply),
+            theme.map(DocChange::theme),
             None,
         );
+    }
+
+    /// 同 [`History::commit_with_theme`]，文档级修改还可带页面分节列表；`kind` 给定时那一步按它
+    /// 归类（分节操作各是一种，内容判定看不出来）。页面上什么都没变（只改分节列表）也入栈。
+    pub fn commit_with_doc(
+        &mut self,
+        doc: &mut Document,
+        change: ChangeSet,
+        merge_key: Option<String>,
+        kind: Option<HistoryKind>,
+        doc_change: Option<DocChange>,
+        arrangement: Option<&[String]>,
+    ) {
+        let changed = doc_change.as_ref().is_some_and(DocChange::is_changed);
+        if (change.is_empty() || change.is_noop()) && !changed {
+            return;
+        }
+        if let Some(doc_change) = &doc_change {
+            doc_change.apply_after(doc);
+        }
+        let count = history_count(&change);
+        let label = kind.map(|kind| (kind, count));
+        self.commit_with(change, merge_key, label, doc_change, arrangement);
     }
 
     fn commit_with(
@@ -364,13 +439,11 @@ impl History {
         mut change: ChangeSet,
         merge_key: Option<String>,
         label: Option<(HistoryKind, u32)>,
-        theme: Option<ThemeChange>,
+        doc_change: Option<DocChange>,
         arrangement: Option<&[String]>,
     ) {
-        let theme_changed = theme
-            .as_ref()
-            .is_some_and(|theme| theme.before != theme.after);
-        if (change.is_empty() || change.is_noop()) && !theme_changed {
+        let doc_changed = doc_change.as_ref().is_some_and(DocChange::is_changed);
+        if (change.is_empty() || change.is_noop()) && !doc_changed {
             return;
         }
         self.record_revision(&change);
@@ -379,7 +452,7 @@ impl History {
         self.redo.clear();
         self.gesture = None;
         let now = self.now();
-        if theme.is_none() {
+        if doc_change.is_none() {
             if let (Some(key), Some(top)) = (&merge_key, self.undo.last_mut()) {
                 let within_window = now.saturating_sub(top.merged_at) <= MERGE_WINDOW_MS;
                 if within_window
@@ -390,7 +463,7 @@ impl History {
                         Ok(()) => {
                             top.merged_at = now;
                             // 连按相反方向回到原位时，不留一条没有效果的撤销。
-                            if top.theme.is_none() && top.change.is_noop() {
+                            if top.doc.is_none() && top.change.is_noop() {
                                 self.undo.pop();
                                 return;
                             }
@@ -410,7 +483,7 @@ impl History {
             merged_at: now,
             kind,
             count,
-            theme,
+            doc: doc_change,
             arrangement: arrangement.map(Into::into),
         });
     }
@@ -451,7 +524,7 @@ impl History {
                 merged_at: now,
                 kind,
                 count,
-                theme: None,
+                doc: None,
                 arrangement: None,
             });
         }
@@ -600,7 +673,7 @@ impl History {
             change,
             merge_key: None,
             merged_at: self.now(),
-            theme: None,
+            doc: None,
             arrangement: (preserve_selection && !selection.is_empty()).then(|| selection.into()),
         });
         true
@@ -642,7 +715,7 @@ impl History {
         } else {
             self.undo.last()?
         };
-        if entry.theme.is_some()
+        if entry.doc.is_some()
             || !entry.change.pages.is_empty()
             || entry.change.page_id.as_ref() != Some(&page.id)
         {
@@ -681,9 +754,9 @@ impl History {
             self.undo.push(entry);
             return Err(err);
         }
-        // 这一步连带改过文档记住的主题：跟着回去（重做时再换回来）
-        if let Some(theme) = &entry.theme {
-            doc.theme = theme.before.clone();
+        // 这一步连带改过文档级设置（主题 / 分节）：跟着回去（重做时再换回来）
+        if let Some(change) = &entry.doc {
+            change.apply_before(doc);
         }
         // 重做回去时不再参与合并：合并键只对「连续的同类新修改」有意义
         self.record_revision(&inverted);
@@ -700,8 +773,8 @@ impl History {
             self.redo.push(entry);
             return Err(err);
         }
-        if let Some(theme) = &entry.theme {
-            doc.theme = theme.after.clone();
+        if let Some(change) = &entry.doc {
+            change.apply_after(doc);
         }
         self.record_revision(&entry.change);
         let applied = entry.change.clone();

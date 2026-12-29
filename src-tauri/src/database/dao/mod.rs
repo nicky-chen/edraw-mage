@@ -9,6 +9,7 @@ pub(super) mod documents;
 mod projects;
 mod saved_styles;
 mod saved_themes;
+mod scratchpad;
 mod settings;
 mod user_libraries;
 

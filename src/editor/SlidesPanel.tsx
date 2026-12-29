@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import {
-  ChevronDown,
-  ChevronUp,
-  CirclePlus,
-  Presentation,
-  Trash2,
-
-} from "lucide-react";
+import { ChevronDown, ChevronUp, CirclePlus, Presentation, Trash2 } from "lucide-react";
 import { Icon } from "@/components/icons/Icon";
 import { Button } from "@/components/ui/button";
 import { exportSlides } from "@/lib/exportSlides";
@@ -18,7 +11,8 @@ import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
 import type { SlideshowSaveRequest } from "@/lib/types/bindings/SlideshowSaveRequest";
 import type { SlideshowRemoveRequest } from "@/lib/types/bindings/SlideshowRemoveRequest";
 import type { SlideshowState } from "./Slideshow";
-import { PreviewPaper, usePagePreviews } from "./PagePreviewStrip";
+import { usePagePreviews } from "./PagePreviewStrip";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
 
 /** 只发起止点与纵横比。图上虚线框是指针预览，实际截取范围由引擎裁切。 */
 function Capture({ wide, finish }: { wide: boolean; finish: (region?: SlideRegion) => void }) {
@@ -135,7 +129,13 @@ export function SlidesPanel({
   const { previews, failed } = usePagePreviews(scene);
   const plan = scene.slideshows?.find((p) => p.regions);
   const rows = plan?.pages.map((page, i) => ({ page, region: plan.regions?.[i] ?? null })) ?? [];
-  const [wide, setWide] = useState(() => rows.slice().reverse().find((r) => r.region)?.region?.wide ?? true);
+  const [wide, setWide] = useState(
+    () =>
+      rows
+        .slice()
+        .reverse()
+        .find((r) => r.region)?.region?.wide ?? true,
+  );
   const [capture, setCapture] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -279,7 +279,12 @@ export function SlidesPanel({
         </p>
       )}
       <div className="grid shrink-0 grid-cols-2 gap-3.5 border-t border-border px-5 py-3">
-        <Button size="sm" className="px-1 disabled:bg-menu-hover disabled:text-tertiary disabled:opacity-100" disabled={locked || !rows.length} onClick={() => start()}>
+        <Button
+          size="sm"
+          className="px-1 disabled:bg-menu-hover disabled:text-tertiary disabled:opacity-100"
+          disabled={locked || !rows.length}
+          onClick={() => start()}
+        >
           {t("slides.play")}
         </Button>
         <Button

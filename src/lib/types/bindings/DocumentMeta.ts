@@ -11,4 +11,8 @@ updated_at: bigint,
 /**
  * 是不是开着（在标签条上）。
  */
-open: boolean, };
+open: boolean, 
+/**
+ * 文档标签（「打开」对话框按它筛选；文档级元数据，不进撤销栈）。旧后端没有这一项时按空数组算。
+ */
+tags: Array<string>, };

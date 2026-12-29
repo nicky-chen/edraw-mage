@@ -29,6 +29,24 @@ fn open_document(state: &EngineState) -> AppResult<&crate::engine::model::Docume
         .ok_or_else(|| AppError::NotFound("尚未打开文档".to_string()))
 }
 
+/// 导出照文档自己的图层显隐：会话级「仅本视图隐藏」不参与导出，先把每页的临时隐藏集合清掉。
+/// 没开过「仅本视图」时直接借用，不做额外复制。
+fn export_document(state: &EngineState) -> AppResult<std::borrow::Cow<'_, Document>> {
+    let doc = open_document(state)?;
+    if doc
+        .pages
+        .iter()
+        .all(|page| page.view_hidden_layers.is_empty())
+    {
+        return Ok(std::borrow::Cow::Borrowed(doc));
+    }
+    let mut clean = doc.clone();
+    for page in &mut clean.pages {
+        page.view_hidden_layers.clear();
+    }
+    Ok(std::borrow::Cow::Owned(clean))
+}
+
 fn sheets(
     page: &crate::engine::model::Page,
     state: &EngineState,
@@ -50,7 +68,8 @@ fn check_grid(req: &ExportSvgRequest) -> AppResult<()> {
 
 /// 一页写成 SVG 文件（UTF-8 字节）：`req.page` 指定哪一页，不给是当前页。只读：不动文档、不进撤销栈。
 pub fn handle_export_svg(state: &EngineState, req: ExportSvgRequest) -> AppResult<Vec<u8>> {
-    let doc = open_document(state)?;
+    let clean = export_document(state)?;
+    let doc = clean.as_ref();
     check_grid(&req)?;
     let index = req.page.map_or(doc.active_page, |page| page as usize);
     let page = doc.pages.get(index).ok_or_else(|| {
@@ -138,7 +157,8 @@ pub fn handle_export_flow_svg(
     state: &EngineState,
     req: Option<ExportSvgRequest>,
 ) -> AppResult<Vec<u8>> {
-    let doc = open_document(state)?;
+    let clean = export_document(state)?;
+    let doc = clean.as_ref();
     let req = req.unwrap_or_default();
     check_grid(&req)?;
     if req.selection.is_some() || req.thumbnail.is_some() || req.transparent {
@@ -158,7 +178,8 @@ pub fn handle_export_flow_svg(
 
 /// CAD 选区先渲染完整页面，保留指向选区外的端点与绕障结果。
 pub fn handle_export_dxf(state: &EngineState, req: Option<ExportDxfRequest>) -> AppResult<Vec<u8>> {
-    let doc = open_document(state)?;
+    let clean = export_document(state)?;
+    let doc = clean.as_ref();
     let page = doc
         .pages
         .get(doc.active_page)
@@ -190,7 +211,8 @@ pub fn handle_export_dxf(state: &EngineState, req: Option<ExportDxfRequest>) -> 
 
 /// 按原页号导出。默认整份直接借用文档，仅指定范围或去背景时复制需要输出的页。
 pub fn handle_export_pdf(state: &EngineState, req: Option<ExportPdfRequest>) -> AppResult<Vec<u8>> {
-    let doc = open_document(state)?;
+    let clean = export_document(state)?;
+    let doc = clean.as_ref();
     let req = req.unwrap_or_default();
     let context = super::field_context(state, doc)?;
     let mut indices: Vec<usize> = match &req.pages {
@@ -223,6 +245,7 @@ pub fn handle_export_pdf(state: &EngineState, req: Option<ExportPdfRequest>) -> 
             title: doc.title.clone(),
             active_page: 0,
             theme: doc.theme.clone(),
+            sections: doc.sections.clone(),
             template: doc.template.clone(),
             repair_notes: Vec::new(),
             pages: indices

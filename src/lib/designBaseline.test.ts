@@ -310,10 +310,10 @@ describe("设计基线 · 尺寸与间距", () => {
     expect(menu).toMatch(
       /backgroundImage\.pick[\s\S]+BACKGROUND_FITS\.map[\s\S]+disabled=\{!current\}[\s\S]+backgroundImage\.remove[\s\S]+disabled=\{!current\}/,
     );
-    const background = read("src/editor/PageBackground.tsx");
+    const background = read("src/rendering/PageBackground.tsx");
     expect(background).toContain("<pattern");
     expect(background).toContain("<image");
-    for (const name of ["rendering/SvgScene", "editor/MermaidDialog", "editor/Decorations"])
+    for (const name of ["rendering/SvgScene", "editor/MermaidDialog", "rendering/Decorations"])
       expect(read("src/" + name + ".tsx")).toContain('textAnchor="start"');
   });
 
@@ -689,7 +689,7 @@ it("字体、颜色和画廊的下拉标记为实心三角", () => {
   expect(font).toContain('name="menuTriangle"');
   expect(gallery).toContain('name="galleryMore"');
   expect(gallery).not.toContain("ChevronsDown");
-  expect(skin).toContain('.style-tools [data-split] { @apply h-5; }');
+  expect(skin).toContain(".style-tools [data-split] { @apply h-5; }");
   expect(designDoc).toContain("361（属性和图表编辑）");
   expect(designDoc).toContain("空选、禁用、混色和无颜色时不占位");
 });

@@ -41,6 +41,10 @@ pub struct Editor {
     /// 只读查看模式（会话级）：改文档的命令一律空变更；选项、缩放平移、切页与放映照常。
     /// 换文档会重建编辑器，即恢复可写。
     pub read_only: bool,
+    /// 仅在本视图隐藏的图层（会话级，`None` 是默认层）：不进文档与撤销、不落库。改它时同步到
+    /// 每页的临时字段（`Page.view_hidden_layers`），只在编辑画布（渲染、拾取、吸附、全选、
+    /// 内容范围）生效；放映与导出照文档的显隐。换文档会重建编辑器，隐藏集合清空。
+    pub view_hidden_layers: Vec<Option<String>>,
     /// 吸附命中的参考线（手势帧里更新，手势结束清空）。
     pub guides: Vec<GuideLine>,
     /// 连接线手势当前的吸附目标元素的胶点（手势帧里更新，手势结束清空）。
@@ -82,6 +86,7 @@ impl Editor {
             crop_session: None,
             nav: NavHistory::default(),
             read_only: false,
+            view_hidden_layers: Vec::new(),
             guides: Vec::new(),
             snap_glue: Vec::new(),
             slideshows: Vec::new(),

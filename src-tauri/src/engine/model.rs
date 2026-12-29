@@ -49,6 +49,14 @@ pub struct AppliedTheme {
     pub scheme: u32,
 }
 
+/// 文档的一个分节：页面标签按节分段显示。`id` 由文档自己分配（页面用 `section_id` 指过来）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/DocumentSection.ts")]
+pub struct DocumentSection {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/Document.ts")]
 pub struct Document {
@@ -60,6 +68,10 @@ pub struct Document {
     #[serde(default)]
     #[ts(optional)]
     pub theme: Option<AppliedTheme>,
+    /// 页面分节（文档级）：页面用 `Page.section_id` 归到某一节，不在任何节里的算未分节。
+    /// 旧文档没有这个字段时没有分节。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<DocumentSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub template: Option<String>,
@@ -79,6 +91,7 @@ impl Document {
             active_page: 0,
             repair_notes: Vec::new(),
             theme: None,
+            sections: Vec::new(),
             template: None,
         }
     }
@@ -199,6 +212,17 @@ pub struct Page {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub style_rules: Option<Vec<super::style_rules::StyleRule>>,
+    /// 所属分节（`Document.sections` 里的 id）：`None` 是未分节，指向不存在的节也按未分节算。
+    /// 旧文档没有这个字段时是未分节。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub section_id: Option<String>,
+    /// 仅在本编辑视图里隐藏的图层（`None` 是默认层）：把 `Editor` 的会话级隐藏集合同步到这里，
+    /// 渲染、拾取、吸附、全选、内容范围都照 `layers::is_hidden` 过滤。不进文档（序列化跳过）、
+    /// 不进撤销、不落库；放映与导出按文档自己的图层可见性（先清掉这份集合）。
+    #[serde(skip)]
+    #[ts(skip)]
+    pub view_hidden_layers: Vec<Option<String>>,
 }
 
 impl Page {
@@ -222,6 +246,8 @@ impl Page {
             expansion_offset: None,
             ruler_guides: None,
             style_rules: None,
+            section_id: None,
+            view_hidden_layers: Vec::new(),
         }
     }
 }
@@ -2547,6 +2573,36 @@ mod tests {
         let json = serde_json::to_string(&page).expect("serialize");
         let back: Page = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(back.background_image, page.background_image);
+    }
+
+    #[test]
+    fn old_json_without_sections_and_section_id_loads_with_none() {
+        let page: Page = serde_json::from_str(
+            r#"{"id":"p1","name":"页面-1","size":{"width":842,"height":595},"elements":[]}"#,
+        )
+        .expect("缺 section_id 的旧页面");
+        assert_eq!(page.section_id, None);
+        let json = serde_json::to_string(&page).expect("serialize");
+        assert!(!json.contains("section_id"), "未分节时不写这个键：{json}");
+        let doc: Document =
+            serde_json::from_str(r#"{"id":"d1","title":"文档","pages":[],"active_page":0}"#)
+                .expect("缺 sections 的旧文档");
+        assert!(doc.sections.is_empty());
+        let json = serde_json::to_string(&doc).expect("serialize");
+        assert!(!json.contains("sections"), "没有分节时不写这个键：{json}");
+        // 有分节时整份往返
+        let mut page = Page::new("页面-1", PageSize::A4_LANDSCAPE);
+        page.section_id = Some("s1".to_string());
+        let mut doc = Document::new("文档", PageSize::A4_LANDSCAPE);
+        doc.pages = vec![page];
+        doc.sections.push(DocumentSection {
+            id: "s1".to_string(),
+            name: "第一节".to_string(),
+        });
+        let back: Document = serde_json::from_str(&serde_json::to_string(&doc).expect("serialize"))
+            .expect("deserialize");
+        assert_eq!(back.sections, doc.sections);
+        assert_eq!(back.pages[0].section_id.as_deref(), Some("s1"));
     }
 
     #[test]

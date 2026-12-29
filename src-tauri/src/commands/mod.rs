@@ -32,6 +32,8 @@ pub mod text_find;
 pub mod theme;
 
 #[cfg(test)]
+mod doc_admin_tests;
+#[cfg(test)]
 mod drawing_tests;
 #[cfg(test)]
 mod protection_tests;
@@ -108,6 +110,8 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "doc_list",
     "doc_open",
     "doc_close",
+    "doc_set_tags",
+    "doc_thumbnail",
     "style_copy",
     "theme_preview",
     "theme_apply",
@@ -131,6 +135,10 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "doc_stats",
     "template_catalog",
     "template_insert",
+    "scratch_list",
+    "scratch_add",
+    "scratch_put",
+    "scratch_remove",
     "doc_new_from_template",
     "undo_to",
     "redo_to",
@@ -394,7 +402,19 @@ fn commit_change_record(
     } else {
         editor.history.commit_as(change, merge_key, kind, count);
     }
+    sync_view_hidden(editor);
     Ok(())
+}
+
+/// 把会话级的「仅本视图隐藏」同步到每页的临时字段。页面上的快照（历史条目的前后页、
+/// 撤销 / 重做换回来的页）可能带着更早的集合，所以每次提交与历史步骤之后都要对一遍。
+pub(crate) fn sync_view_hidden(editor: &mut Editor) {
+    let hidden = editor.view_hidden_layers.clone();
+    for page in &mut editor.doc.pages {
+        if page.view_hidden_layers != hidden {
+            page.view_hidden_layers = hidden.clone();
+        }
+    }
 }
 
 /// 与 [`commit_change`] 相同，另外连带一步文档级修改——文档记住的主题（套用主题时用）：
@@ -417,6 +437,44 @@ pub(crate) fn commit_change_with_theme(
     editor
         .history
         .commit_with_theme(&mut editor.doc, change, None, Some(theme));
+    sync_view_hidden(editor);
+    Ok(())
+}
+
+/// 同 [`commit_change`]（`kind` 给了就按它归类），另外连带一步文档级修改——页面分节列表
+/// （[`crate::engine::history::SectionsChange`]）：页面的归属与分节列表合成一步撤销；页面上
+/// 什么都没变、只改了分节列表（重命名分节）也入栈。
+pub(crate) fn commit_change_with_sections(
+    editor: &mut Editor,
+    mut change: ChangeSet,
+    sections: Option<crate::engine::history::SectionsChange>,
+    kind: Option<HistoryKind>,
+) -> AppResult<()> {
+    // 只读查看模式：分节操作也拦下
+    if editor.read_only {
+        return Ok(());
+    }
+    edit::abandon_gesture(editor);
+    let changed_sections = sections
+        .as_ref()
+        .is_some_and(|sections| sections.before != sections.after);
+    if change.is_empty() && !changed_sections {
+        return Ok(());
+    }
+    if !(change.is_empty() || change.is_noop()) {
+        crate::engine::symbol_sheet::sync_changes(&editor.doc, &mut change);
+        auto_expand(&editor.doc, &mut change);
+        change.apply(&mut editor.doc)?;
+    }
+    editor.history.commit_with_doc(
+        &mut editor.doc,
+        change,
+        None,
+        kind,
+        sections.map(crate::engine::history::DocChange::sections),
+        None,
+    );
+    sync_view_hidden(editor);
     Ok(())
 }
 
@@ -683,6 +741,7 @@ pub(crate) fn scene_snapshot(state: &EngineState, zoom: f64) -> AppResult<SceneD
         nav_back: editor.nav.can_back(&editor.doc),
         nav_forward: editor.nav.can_forward(&editor.doc),
         read_only: editor.read_only,
+        sections: editor.doc.sections.clone(),
     })
 }
 
@@ -1150,6 +1209,7 @@ fn page_summary(
         fields: page.fields.clone(),
         decorations: context.decorations(page, measurer),
         background_image: background_image_ref(page),
+        section_id: page.section_id.clone(),
     }
 }
 

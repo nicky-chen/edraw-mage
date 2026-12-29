@@ -5,7 +5,7 @@ const { assetGetMock } = vi.hoisted(() => ({ assetGetMock: vi.fn() }));
 
 vi.mock("@/lib/ipc", () => ({ assetGet: assetGetMock }));
 
-import { PageBackground } from "./PageBackground";
+import { PageBackground } from "@/rendering/PageBackground";
 
 /** 一个带页面大小的 svg 容器：背景图画在里面（与画布 / 放映里的结构一致）。 */
 function renderBackground(
@@ -56,9 +56,7 @@ describe("页面背景图", () => {
     const pattern = container.querySelector("pattern") as SVGPatternElement;
     expect(pattern.getAttribute("width")).toBe("100");
     expect(pattern.getAttribute("height")).toBe("80");
-    expect(container.querySelector("rect")?.getAttribute("fill")).toBe(
-      `url(#${pattern.id})`,
-    );
+    expect(container.querySelector("rect")?.getAttribute("fill")).toBe(`url(#${pattern.id})`);
   });
 
   it("居中：按原始尺寸放在页面正中", async () => {

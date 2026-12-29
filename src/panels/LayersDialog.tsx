@@ -29,6 +29,7 @@ const DEFAULT_LAYER: LayerSummary = {
   visible: true,
   locked: false,
   active: true,
+  view_hidden: false,
 };
 
 /** 行里的小图标按钮（显示 / 锁定 / 移到这一层 / 上移 / 下移）。 */
@@ -336,7 +337,9 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                       ? t("layer.noSelection")
                       : !usable
                         ? t("layer.moveBlocked")
-                        : !canMove ? t("layer.noMove") : undefined
+                        : !canMove
+                          ? t("layer.noMove")
+                          : undefined
                   }
                 >
                   <button
@@ -397,7 +400,21 @@ export function LayersDialog({ onClose, className, popup = false }: LayersDialog
                 </button>
                 <button
                   type="button"
-                  ref={blocksSelection && lockedLayers?.at(-1) === layer.id ? lockButton : undefined}
+                  title={t("layer.viewOnlyHint")}
+                  aria-label={t("layer.viewOnly")}
+                  aria-pressed={layer.view_hidden}
+                  onClick={() =>
+                    void act({ kind: "set", id: layer.id, view_only: !layer.view_hidden })
+                  }
+                  className={cn(ICON_BUTTON, layer.view_hidden && "text-primary")}
+                >
+                  <Icon name="viewOnly" size={16} />
+                </button>
+                <button
+                  type="button"
+                  ref={
+                    blocksSelection && lockedLayers?.at(-1) === layer.id ? lockButton : undefined
+                  }
                   title={layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })}
                   aria-label={
                     layer.locked ? t("layer.unlock", { name }) : t("layer.lock", { name })

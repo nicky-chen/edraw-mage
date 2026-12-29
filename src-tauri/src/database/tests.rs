@@ -323,6 +323,44 @@ fn deleting_through_the_dao_takes_the_pages_and_reports_missing_ids() {
 }
 
 #[test]
+fn scratchpad_tags_and_sections_survive_a_file_reopen() {
+    use crate::engine::model::DocumentSection;
+    let path = temp_db_path();
+    std::fs::create_dir_all(path.parent().expect("data dir")).expect("mkdir");
+    let id;
+    {
+        let mut db = Database::open(&path).expect("open");
+        let mut doc = Document::new("持久化", PageSize::A4_LANDSCAPE);
+        doc.sections.push(DocumentSection {
+            id: "s1".to_string(),
+            name: "第一节".to_string(),
+        });
+        doc.pages[0].section_id = Some("s1".to_string());
+        id = doc.id.clone();
+        db.insert_document(&doc, SOURCE_BLANK).expect("insert");
+        db.set_document_tags(&id, &["设计".to_string(), "归档".to_string()])
+            .expect("tags");
+        let scratch = db.add_scratch("[{\"type\":\"shape\"}]").expect("scratch");
+        assert!(!scratch.is_empty());
+    }
+    {
+        let db = Database::open(&path).expect("reopen");
+        let docs = db.list_documents().expect("list");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].tags, vec!["设计".to_string(), "归档".to_string()]);
+        let doc = db.load_document(&id).expect("load").expect("存在");
+        assert_eq!(doc.sections.len(), 1);
+        assert_eq!(doc.sections[0].name, "第一节");
+        assert_eq!(doc.pages[0].section_id.as_deref(), Some("s1"));
+        let scratch = db.list_scratch().expect("scratch list");
+        assert_eq!(scratch.len(), 1);
+        assert_eq!(scratch[0].data, "[{\"type\":\"shape\"}]");
+    }
+    let root = temp_root(&path);
+    drop(std::fs::remove_dir_all(root));
+}
+
+#[test]
 fn an_older_database_without_tab_columns_opens_with_everything_open() {
     // 多文档之前建的库：documents 表没有 open / opened_at / source 三列
     let path = temp_db_path();

@@ -3,15 +3,19 @@ import { useState, type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
+import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 
 import { changeLanguage } from "@/i18n";
 import { OpenDialog } from "./OpenDialog";
 
 const { mocks } = vi.hoisted(() => ({
-  mocks: { docList: vi.fn<typeof DocListFn>() },
+  mocks: { docList: vi.fn<typeof DocListFn>(), docThumbnail: vi.fn() },
 }));
 
-vi.mock("@/lib/ipc", () => ({ docList: mocks.docList }));
+vi.mock("@/lib/ipc", () => ({
+  docList: mocks.docList,
+  docThumbnail: mocks.docThumbnail,
+}));
 
 import type { docList as DocListFn } from "@/lib/ipc";
 
@@ -27,6 +31,7 @@ const meta = (
   page_count: 1,
   updated_at: BigInt(NOW),
   open,
+  tags: [],
   ...extra,
 });
 
@@ -102,6 +107,8 @@ beforeEach(async () => {
   window.localStorage.setItem("language", "zh");
   mocks.docList.mockReset();
   mocks.docList.mockResolvedValue(LIBRARY);
+  mocks.docThumbnail.mockReset();
+  mocks.docThumbnail.mockRejectedValue(new Error("未接缩略图"));
 });
 
 describe("「打开」对话框", () => {
@@ -206,6 +213,41 @@ describe("「打开」对话框", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(callbacks.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("行里列标签并按标签筛选；左侧按需取首页缩略图", async () => {
+    mocks.docList.mockResolvedValue([
+      meta("a", "带标签的", false, { tags: ["设计", "归档"] }),
+      meta("b", "别的", false, { tags: ["设计"] }),
+    ]);
+    mocks.docThumbnail.mockResolvedValue({
+      index: 0,
+      id: "p",
+      name: "页面-1",
+      width: 100,
+      height: 80,
+      background: null,
+      frame: null,
+      watermark: null,
+      decorations: [],
+      items: [],
+      background_image: null,
+    } as unknown as PagePreview);
+    renderDialog();
+    const root = await dialog();
+    const filter = await within(root).findByRole("group", { name: "按标签筛选" });
+    await waitFor(() => expect(mocks.docThumbnail).toHaveBeenCalledWith({ id: "a" }));
+    expect(mocks.docThumbnail).toHaveBeenCalledWith({ id: "b" });
+    expect(root.querySelectorAll("[data-doc-thumb]")).toHaveLength(2);
+    expect(rows(root)).toHaveLength(2);
+    fireEvent.click(within(filter).getByRole("button", { name: "归档" }));
+    expect(rows(root)).toHaveLength(1);
+    expect(rows(root)[0]?.textContent).toContain("带标签的");
+    // 再点一下取消筛选，全部回来
+    fireEvent.click(within(filter).getByRole("button", { name: "归档" }));
+    expect(rows(root)).toHaveLength(2);
+    // 没有命中的标签筛选给出提示
+    mocks.docList.mockResolvedValue([meta("c", "只有设计", false, { tags: ["设计"] })]);
   });
 
   it("切到英文后标题、搜索框、列头与标记都换语言", async () => {

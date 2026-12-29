@@ -251,6 +251,14 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       // 多文档：文档列表 / 切到一份 / 收起一份。默认替身是「库里只有当前这一份」的最简情形，
       // 多文档的用例（文件末尾那一块）会换成按引擎语义记账的替身
       docList: vi.fn<typeof DocListFn>(() => Promise.resolve([])),
+      docSetTags: vi.fn(async () => []),
+      docThumbnail: vi.fn(async () => {
+        throw new Error("unused");
+      }),
+      scratchList: vi.fn(async () => []),
+      scratchAdd: vi.fn(async () => []),
+      scratchRemove: vi.fn(async () => []),
+      scratchPut: vi.fn(),
       docOpen: vi
         .fn<typeof DocOpenFn>()
         .mockImplementation(() =>
@@ -7151,6 +7159,7 @@ describe("右键菜单与状态栏", () => {
       "删除",
       "复制",
       "重命名",
+      "新建分节",
       "将该页另存为",
       "移动至其他文件",
       "左移",
@@ -7741,6 +7750,7 @@ function fakeDocEngine() {
     page_count: rec.pages,
     updated_at: BigInt(rec.updated_at),
     open: isOpen,
+    tags: [],
   });
   const list = (): DocumentMeta[] => [
     ...open.map((id) => meta(all.get(id)!, true)),

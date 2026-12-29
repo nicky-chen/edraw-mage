@@ -117,6 +117,12 @@ history_kinds! {
     /// 移动页面（拖动标签排序、左移 / 右移）。
     PageMove => "page.move",
     PageRename => "page.rename",
+    /// 新建分节（把页面移进新分节）。
+    SectionAdd => "section.add",
+    /// 重命名分节。
+    SectionRename => "section.rename",
+    /// 把页面移进分节 / 移出分节。
+    SectionAssign => "section.assign",
     PageResize => "page.resize",
  PageSetup => "page.setup",
     ShapeData => "shape_data",
@@ -637,6 +643,7 @@ mod tests {
             pages,
             active_page: 0,
             theme: None,
+            sections: Vec::new(),
             template: None,
             repair_notes: Vec::new(),
         }

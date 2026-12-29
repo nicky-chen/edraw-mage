@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS documents (
     edited        INTEGER NOT NULL DEFAULT 1,
     recovery_hidden INTEGER NOT NULL DEFAULT 0,
     theme         TEXT,
-    theme_scheme  INTEGER NOT NULL DEFAULT 0
+    theme_scheme  INTEGER NOT NULL DEFAULT 0,
+    tags          TEXT,
+    sections      TEXT
 );
 
 -- 页面：按 position 排序；content 是页面内元素数组的 JSON（结构由引擎的 serde 契约定义）；
@@ -56,7 +58,15 @@ CREATE TABLE IF NOT EXISTS pages (
     watermark   TEXT,
     background_image TEXT,
     style_rules TEXT,
+    section_id  TEXT,
     UNIQUE (document_id, position)
+);
+
+-- 便签簿：存下来的图形片段（`clipboard_export` 的 JSON 原样保存），按存入先后列出。
+CREATE TABLE IF NOT EXISTS scratchpad (
+    id         TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    data       TEXT NOT NULL
 );
 
 -- 自定义放映方案（视图 → 幻灯片）：每套一行，按 position 排序（保存的先后）。
@@ -205,6 +215,10 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
         "theme_scheme",
         "INTEGER NOT NULL DEFAULT 0",
     )?;
+    // 文档标签（字符串数组的 JSON）与页面分节（分节数组的 JSON、页面归属的节 id）
+    ensure_column(conn, "documents", "tags", "TEXT")?;
+    ensure_column(conn, "documents", "sections", "TEXT")?;
+    ensure_column(conn, "pages", "section_id", "TEXT")?;
     // 逐版升级：每段只负责「从上一版到这一版」，已到版本的库会跳过。
     // 0 → 1：初始表结构已由上面的建表语句建好，这里只落版本号。
     if version < 1 {

@@ -326,7 +326,9 @@ describe("历史行的文案", () => {
   it("「更早的 N 步」带步数；引擎新添、界面还没跟进的种类按「修改」显示", () => {
     expect(text({ count: 0, older: 12, steps: 40 })).toBe("更早的 12 步");
     expect(text({ kind: "edit", count: 2, steps: 1 })).toBe("修改 2 个元素");
-    expect(text({ kind: "unknown.action" as unknown as HistoryKind, count: 1, steps: 1 })).toBe("修改");
+    expect(text({ kind: "unknown.action" as unknown as HistoryKind, count: 1, steps: 1 })).toBe(
+      "修改",
+    );
   });
 
   it("英文界面下是英文", async () => {
@@ -417,6 +419,9 @@ const ALL_KINDS = {
   shape_data: true,
   tooltip: true,
   crop: true,
+  "section.add": true,
+  "section.rename": true,
+  "section.assign": true,
 } as const satisfies Record<HistoryKind, true>;
 
 describe("撤销 / 重做分体按钮 · 设计契约", () => {

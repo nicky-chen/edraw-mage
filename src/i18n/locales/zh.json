@@ -76,6 +76,7 @@
     "pin": "单击图片放置文字"
   },
   "tabMenu": {
+    "tags": "标签…",
     "duplicate": "创建副本",
     "name": "拷贝文件名到剪贴板",
     "path": "拷贝文件路径到剪贴板",
@@ -1789,7 +1790,11 @@
       "duplicate": "复制",
       "rename": "重命名",
       "moveLeft": "左移",
-      "moveRight": "右移"
+      "moveRight": "右移",
+      "newSection": "新建分节",
+      "moveSection": "移到分节",
+      "renameSection": "重命名分节",
+      "leaveSection": "解除分节"
     }
   },
   "ruler": {
@@ -1824,8 +1829,44 @@
     "hintReadOnly": "当前选区不能设置此颜色",
     "hintEmpty": "先选中图形、文本框或连接线"
   },
+  "tags": {
+    "title": "文档标签",
+    "label": "标签",
+    "hint": "用逗号分隔多个标签；标签只用于「打开」对话框里的筛选。",
+    "placeholder": "标签 1，标签 2",
+    "save": "保存",
+    "cancel": "取消",
+    "failed": "保存标签失败：{{reason}}"
+  },
+  "scratch": {
+    "title": "便签簿",
+    "symbols": "符号库",
+    "add": "存入便签簿",
+    "addHint": "把当前选中的图形存进便签簿",
+    "empty": "还没有便签：选中图形后点上面的按钮存一条",
+    "count": "{{count}} 个图形",
+    "remove": "删除这条便签",
+    "dragHint": "拖到画布放下来",
+    "failed": "便签簿操作失败：{{reason}}",
+    "loading": "正在读取便签簿…"
+  },
+  "section": {
+    "newTitle": "新建分节",
+    "renameTitle": "重命名分节",
+    "moveTitle": "移到分节",
+    "name": "分节名称",
+    "namePlaceholder": "输入分节名称",
+    "defaultName": "分节 {{n}}",
+    "confirm": "确定",
+    "cancel": "取消",
+    "collapse": "折叠「{{name}}」",
+    "expand": "展开「{{name}}」",
+    "none": "没有可选的分节"
+  },
   "openDialog": {
     "title": "打开",
+    "tagsFilter": "按标签筛选",
+    "noMatchTag": "没有带「{{tag}}」标签的文档",
     "search": "按标题过滤",
     "name": "标题",
     "pages": "页数",
@@ -1911,6 +1952,11 @@
       "fields": "设置页码和日期",
       "guide": "编辑参考线"
     },
+    "section": {
+      "add": "新建分节",
+      "rename": "重命名分节",
+      "assign": "调整分节归属"
+    },
     "shape_data": "设置形状数据",
     "tooltip": "悬停提示",
     "crop": "裁剪图片"
@@ -1944,6 +1990,8 @@
   },
   "layer": {
     "title": "图层",
+    "viewOnly": "仅本视图",
+    "viewOnlyHint": "仅在本编辑视图隐藏：不放映、不导出",
     "listLabel": "图层列表",
     "defaultName": "默认图层",
     "add": "新建图层",
@@ -2085,7 +2133,10 @@
     "fitScale": "图形缩放",
     "ratio": "幻灯片比例",
     "showTitle": "显示文档标题",
-    "navigation": "显示页面导航"
+    "navigation": "显示页面导航",
+    "viewer": "翻阅方式",
+    "viewerScroll": "上下滚动",
+    "viewerPaged": "单页翻页"
   },
   "mermaid": {
     "mindmap": "思维导图",

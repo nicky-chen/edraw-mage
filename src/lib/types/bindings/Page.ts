@@ -61,4 +61,9 @@ background_image?: BackgroundImage, setup?: PageSetup, fields?: PageFields, rule
  * 页面级的样式规则（见 `engine::style_rules`）：按图形属性的值在渲染时叠加样式，不回写元素。
  * `None` 是没有；旧文档没有这个字段时按没有算。
  */
-style_rules?: Array<StyleRule>, };
+style_rules?: Array<StyleRule>, 
+/**
+ * 所属分节（`Document.sections` 里的 id）：`None` 是未分节，指向不存在的节也按未分节算。
+ * 旧文档没有这个字段时是未分节。
+ */
+section_id?: string, };

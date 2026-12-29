@@ -20,8 +20,8 @@ import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { cn } from "@/lib/utils";
 
 import { ItemDefs, ItemNode } from "@/rendering/SvgScene";
-import { PageDecorations } from "./Decorations";
-import { PageBackground } from "./PageBackground";
+import { PageDecorations } from "@/rendering/Decorations";
+import { PageBackground } from "@/rendering/PageBackground";
 
 /** 演示时页面四周留出的屏幕像素。 */
 const SLIDE_PADDING = 48;

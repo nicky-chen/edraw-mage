@@ -32,4 +32,8 @@ printable?: boolean,
 /**
  * 本层图元总数，隐藏或锁定不影响计数。
  */
-count?: number, };
+count?: number, 
+/**
+ * 仅在本编辑视图里被隐藏（会话级，不写进文档）；文档层面的 `visible` 另算。
+ */
+view_hidden: boolean, };

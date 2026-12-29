@@ -51,4 +51,8 @@ background_image?: BackgroundImageRef, setup?: PageSetup, fields?: PageFields, e
 /**
  * 页面级的样式规则；`None` 是没有。旧场景没有这个字段时按没有算。
  */
-style_rules?: Array<StyleRule>, };
+style_rules?: Array<StyleRule>, 
+/**
+ * 所属分节（`Document.sections` 里的 id）；`None` 是未分节。旧场景没有这个字段时按未分节算。
+ */
+section_id?: string, };

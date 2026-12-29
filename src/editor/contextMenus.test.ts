@@ -183,43 +183,75 @@ const elementMenu = (
   });
 
 describe("buildElementMenu · 出项", () => {
-  it("多选可以打开自动布局",()=>{
-    const openLayout=vi.fn();
-    const rows=elementMenu([rect,item("b","text")],{ids:["a","b"]},{actions:{openLayout}});
-    pick(rows,"layout");expect(openLayout).toHaveBeenCalled();
+  it("多选可以打开自动布局", () => {
+    const openLayout = vi.fn();
+    const rows = elementMenu(
+      [rect, item("b", "text")],
+      { ids: ["a", "b"] },
+      { actions: { openLayout } },
+    );
+    pick(rows, "layout");
+    expect(openLayout).toHaveBeenCalled();
   });
-  it("分散重叠只发 spread、不重排",()=>{
-    const arrange=vi.fn();
-    const rows=elementMenu([rect,item("b","text")],{ids:["a","b"]},{actions:{arrange}});
-    pick(rows,"spread");expect(arrange).toHaveBeenCalledWith({kind:"spread"});
+  it("分散重叠只发 spread、不重排", () => {
+    const arrange = vi.fn();
+    const rows = elementMenu(
+      [rect, item("b", "text")],
+      { ids: ["a", "b"] },
+      { actions: { arrange } },
+    );
+    pick(rows, "spread");
+    expect(arrange).toHaveBeenCalledWith({ kind: "spread" });
     // 画布空白处的右键菜单也有它：没选东西时按整页算
-    const canvas=canvasMenu();
-    pick(canvas.entries,"spread");expect(canvas.actions.arrange).toHaveBeenCalledWith({kind:"spread"});
+    const canvas = canvasMenu();
+    pick(canvas.entries, "spread");
+    expect(canvas.actions.arrange).toHaveBeenCalledWith({ kind: "spread" });
   });
-  it("布局容器的右键菜单有子项排布子菜单，照现状打勾",()=>{
-    const arrange=vi.fn();
-    const scene=sceneWith([rect],{ids:["a"],auto_members:true,child_layout:{kind:"row",gap:16}});
-    const rows=buildElementMenu({scene,canPaste:false,at,mod:"⌘",t,actions:elementActions({arrange})});
-    const menu=byId(rows,"child-layout");
-    if(menu.kind!=="submenu")throw Error("submenu");
-    const items=rowsOf(menu.items);
-    expect(items.map(i=>i.id)).toEqual(["child-layout-row","child-layout-column","child-layout-grid","child-layout-none"]);
-    expect(items.filter(i=>i.kind==="checkbox"&&i.checked).map(i=>i.id)).toEqual(["child-layout-row"]);
-    pick(menu.items,"child-layout-grid");
-    expect(arrange).toHaveBeenCalledWith({kind:"set_child_layout",layout:{kind:"grid",columns:3,gap:16}});
-    pick(menu.items,"child-layout-none");
-    expect(arrange).toHaveBeenCalledWith({kind:"set_child_layout",layout:null});
+  it("布局容器的右键菜单有子项排布子菜单，照现状打勾", () => {
+    const arrange = vi.fn();
+    const scene = sceneWith([rect], {
+      ids: ["a"],
+      auto_members: true,
+      child_layout: { kind: "row", gap: 16 },
+    });
+    const rows = buildElementMenu({
+      scene,
+      canPaste: false,
+      at,
+      mod: "⌘",
+      t,
+      actions: elementActions({ arrange }),
+    });
+    const menu = byId(rows, "child-layout");
+    if (menu.kind !== "submenu") throw Error("submenu");
+    const items = rowsOf(menu.items);
+    expect(items.map((i) => i.id)).toEqual([
+      "child-layout-row",
+      "child-layout-column",
+      "child-layout-grid",
+      "child-layout-none",
+    ]);
+    expect(items.filter((i) => i.kind === "checkbox" && i.checked).map((i) => i.id)).toEqual([
+      "child-layout-row",
+    ]);
+    pick(menu.items, "child-layout-grid");
+    expect(arrange).toHaveBeenCalledWith({
+      kind: "set_child_layout",
+      layout: { kind: "grid", columns: 3, gap: 16 },
+    });
+    pick(menu.items, "child-layout-none");
+    expect(arrange).toHaveBeenCalledWith({ kind: "set_child_layout", layout: null });
     // 不是布局容器就没有这个子菜单
-    expect(idsOf(elementMenu([rect],{ids:["a"]}))).not.toContain("child-layout");
+    expect(idsOf(elementMenu([rect], { ids: ["a"] }))).not.toContain("child-layout");
   });
-  it("本地任务只在对象匹配时可用",()=>{
-   const openAi=vi.fn();
-   const submenu=byId(elementMenu([rect],{ids:["a"]},{actions:{openAi}}),"local-ai");
-   if(submenu.kind!=="submenu")throw Error("submenu");
-   expect(disabledIds(submenu.items)).toContain("ai-ocr");
-   pick(submenu.items,"ai-analyze");
-   expect(openAi).toHaveBeenCalledWith("analyze");
- });
+  it("本地任务只在对象匹配时可用", () => {
+    const openAi = vi.fn();
+    const submenu = byId(elementMenu([rect], { ids: ["a"] }, { actions: { openAi } }), "local-ai");
+    if (submenu.kind !== "submenu") throw Error("submenu");
+    expect(disabledIds(submenu.items)).toContain("ai-ocr");
+    pick(submenu.items, "ai-analyze");
+    expect(openAi).toHaveBeenCalledWith("analyze");
+  });
   beforeAll(async () => {
     await i18n.changeLanguage("zh");
   });
@@ -227,10 +259,10 @@ describe("buildElementMenu · 出项", () => {
   it("右键按原来选中的对象发送至图层、打开数据属性或导出", () => {
     const scene = sceneWith([rect], { ids: ["a"] });
     scene.page.layers = [
-      { id: null, name: "", visible: true, locked: false, active: true },
-      { id: "b", name: "标注", visible: true, locked: false, active: false },
-      { id: "c", name: "参考", visible: false, locked: false, active: false },
-      { id: "d", name: "背景", visible: true, locked: true, active: false },
+      { id: null, name: "", visible: true, locked: false, active: true, view_hidden: false },
+      { id: "b", name: "标注", visible: true, locked: false, active: false, view_hidden: false },
+      { id: "c", name: "参考", visible: false, locked: false, active: false, view_hidden: false },
+      { id: "d", name: "背景", visible: true, locked: true, active: false, view_hidden: false },
     ];
     const actions = elementActions({ moveToLayer: vi.fn(), openExport: vi.fn() });
     const menu = buildElementMenu({ scene, canPaste: false, at, mod: "⌘", t, actions });
@@ -319,11 +351,15 @@ describe("buildElementMenu · 出项", () => {
   });
 
   it("样式保护与文字保护分开判断，多选可改一条线就能调整线型", () => {
-    const line = item("c", "connector", { protection: { style: true } as RenderItem["protection"] });
+    const line = item("c", "connector", {
+      protection: { style: true } as RenderItem["protection"],
+    });
     const menu = elementMenu([line], { ids: ["c"] });
     expect(byId(menu, "connector-style").disabled).toBe(true);
     expect(byId(menu, "edit-text").disabled).toBe(false);
-    const second = item("b", "connector", { protection: { text: true } as RenderItem["protection"] });
+    const second = item("b", "connector", {
+      protection: { text: true } as RenderItem["protection"],
+    });
     expect(byId(elementMenu([second], { ids: ["b"] }), "edit-text").disabled).toBe(true);
     const both = elementMenu([line, second], { ids: ["c", "b"] });
     expect(byId(both, "connector-style").disabled).toBe(false);
@@ -365,7 +401,11 @@ describe("buildElementMenu · 出项", () => {
     const layer = item("c", "shape", { locked: true, layer_locked: true });
     const mixed = elementMenu([rect, locked, layer], { ids: ["a", "b", "c"] });
     expect(byId(mixed, "lock")).toMatchObject({ disabled: false, shortcut: "⌘L" });
-    expect(byId(mixed, "unlock")).toMatchObject({ disabled: false, shortcut: undefined, icon: "unlock" });
+    expect(byId(mixed, "unlock")).toMatchObject({
+      disabled: false,
+      shortcut: undefined,
+      icon: "unlock",
+    });
     expect(idsOf(elementMenu([rect, layer], { ids: ["a", "c"] }))).not.toContain("unlock");
     const single = elementMenu([layer], { ids: ["c"], all_locked: true });
     expect(byId(single, "unlock").disabled).toBe(true);
@@ -415,7 +455,11 @@ describe("buildElementMenu · 出项", () => {
   it("表格的结构组不能拆，混选时只开放引擎允许的组合操作", () => {
     const items = [rect, item("b", "shape")];
     for (const group of [false, true]) {
-      const menu = elementMenu(items, { ids: ["a", "b"], grouped: true, group_actions: [group, false] });
+      const menu = elementMenu(items, {
+        ids: ["a", "b"],
+        grouped: true,
+        group_actions: [group, false],
+      });
       expect(idsOf(menu)).not.toContain("ungroup");
       expect(byId(menu, "group").disabled).toBe(!group);
     }
@@ -438,7 +482,11 @@ describe("buildElementMenu · 出项", () => {
     const builtin = elementMenu([rect], { ids: ["a"] }, { actions: { saveSelectionAsSymbol } });
     expect(byId(builtin, "add-to-library")).toMatchObject({ disabled: false });
     for (const items of [[item("t", "text")], [rect, item("b", "shape")]]) {
-      const entries = elementMenu(items, { ids: items.map(entry => entry.id) }, { actions: { saveSelectionAsSymbol } });
+      const entries = elementMenu(
+        items,
+        { ids: items.map((entry) => entry.id) },
+        { actions: { saveSelectionAsSymbol } },
+      );
       expect(byId(entries, "add-to-library")).toMatchObject({ disabled: true });
     }
     expect(idsOf(builtin)).not.toContain("open-library");
@@ -813,11 +861,16 @@ describe("buildPageMenu", () => {
     };
     const transfer = vi.fn();
     const save = vi.fn();
-    const menu = buildPageMenu({ index: 1, pageCount: 3, actions: { ...actions, transfer, save }, t });
+    const menu = buildPageMenu({
+      index: 1,
+      pageCount: 3,
+      actions: { ...actions, transfer, save },
+      t,
+    });
     pick(menu, "page-save");
     expect(save).toHaveBeenCalledTimes(1);
     expect(transfer).not.toHaveBeenCalled();
-    pick(menu,"page-transfer");
+    pick(menu, "page-transfer");
     expect(transfer).toHaveBeenCalledTimes(1);
     expect(disabledIds(menu)).toEqual([]);
     pick(menu, "page-add");
@@ -837,6 +890,41 @@ describe("buildPageMenu", () => {
     const first = buildPageMenu({ index: 0, pageCount: 3, actions, t });
     expect(disabledIds(first)).toEqual(["page-move-left"]);
   });
+
+  it("分节相关的项：新建 / 移到分节 / 重命名 / 解除分节", () => {
+    const page = vi.fn();
+    const newSection = vi.fn();
+    const moveSection = vi.fn();
+    const renameSection = vi.fn();
+    const actions = { page, rename: vi.fn(), newSection, moveSection, renameSection };
+    // 未分节、文档还没有分节：只有「新建分节」
+    const plain = buildPageMenu({ index: 1, pageCount: 3, actions, t });
+    expect(idsOf(plain)).toContain("page-section-new");
+    for (const id of ["page-section-move", "page-section-rename", "page-section-leave"]) {
+      expect(idsOf(plain)).not.toContain(id);
+    }
+    pick(plain, "page-section-new");
+    expect(newSection).toHaveBeenCalledTimes(1);
+    // 这一页在分节里：移到分节 / 重命名 / 解除分节都在
+    const section = { id: "s1", name: "第一节" };
+    const grouped = buildPageMenu({
+      index: 1,
+      pageCount: 3,
+      section,
+      hasSections: true,
+      actions,
+      t,
+    });
+    for (const id of ["page-section-move", "page-section-rename", "page-section-leave"]) {
+      expect(idsOf(grouped)).toContain(id);
+    }
+    pick(grouped, "page-section-move");
+    expect(moveSection).toHaveBeenCalledTimes(1);
+    pick(grouped, "page-section-rename");
+    expect(renameSection).toHaveBeenCalledTimes(1);
+    pick(grouped, "page-section-leave");
+    expect(page).toHaveBeenCalledWith({ kind: "move_to_section", index: 1 });
+  });
 });
 
 describe("buildElementMenu · 超链接与注释", () => {
@@ -844,9 +932,13 @@ describe("buildElementMenu · 超链接与注释", () => {
     const openLinkDialog = vi.fn();
     const openNoteDialog = vi.fn();
     const openTooltipDialog = vi.fn();
-    const menu = elementMenu([rect], { ids: ["a"] }, {
-      actions: { openLinkDialog, openNoteDialog, openTooltipDialog },
-    });
+    const menu = elementMenu(
+      [rect],
+      { ids: ["a"] },
+      {
+        actions: { openLinkDialog, openNoteDialog, openTooltipDialog },
+      },
+    );
     expect(byId(menu, "link")).toMatchObject({
       label: "超链接…",
       disabled: false,
@@ -863,9 +955,13 @@ describe("buildElementMenu · 超链接与注释", () => {
       icon: "comment",
     });
     // 链接可以批量设置：多选时也出这两项
-    const many = elementMenu([rect, item("b", "shape")], { ids: ["a", "b"] }, {
-      actions: { openLinkDialog, openNoteDialog },
-    });
+    const many = elementMenu(
+      [rect, item("b", "shape")],
+      { ids: ["a", "b"] },
+      {
+        actions: { openLinkDialog, openNoteDialog },
+      },
+    );
     expect(idsOf(many)).toContain("link");
     expect(idsOf(many)).toContain("note");
     pick(menu, "link");
@@ -885,25 +981,33 @@ describe("buildElementMenu · 超链接与注释", () => {
 
 it("offers container layouts only for an enclosing selection", () => {
   const arrange = vi.fn();
-  expect(idsOf(elementMenu([rect], {ids:["a"]}))).not.toContain("pack-container");
-  const menu = elementMenu([rect],{ids:["a"],members:["b","c"]},{actions:{arrange}});
-  const pack = byId(menu,"pack-container");
-  if(pack.kind!=="submenu") throw new Error("expected submenu");
-  pick(pack.items,"pack-grid");
-  expect(arrange).toHaveBeenCalledWith({kind:"pack_container",mode:"grid"});
+  expect(idsOf(elementMenu([rect], { ids: ["a"] }))).not.toContain("pack-container");
+  const menu = elementMenu([rect], { ids: ["a"], members: ["b", "c"] }, { actions: { arrange } });
+  const pack = byId(menu, "pack-container");
+  if (pack.kind !== "submenu") throw new Error("expected submenu");
+  pick(pack.items, "pack-grid");
+  expect(arrange).toHaveBeenCalledWith({ kind: "pack_container", mode: "grid" });
 });
 
 it("容器绑定和解除只采用引擎给出的资格和直接成员数", () => {
   const arrange = vi.fn();
-  const menu = elementMenu([rect], {ids:["a"], members:["b","c"], bound_members: 1, can_detach:true}, {actions:{arrange}});
+  const menu = elementMenu(
+    [rect],
+    { ids: ["a"], members: ["b", "c"], bound_members: 1, can_detach: true },
+    { actions: { arrange } },
+  );
   const pack = byId(menu, "pack-container");
   if (pack.kind !== "submenu") throw new Error("应是子菜单");
   pick(pack.items, "bind-contents");
   expect(byId(menu, "release-contents").label).toBe("解除成员绑定 (1)");
   pick(menu, "release-contents");
   pick(menu, "detach-member");
-  expect(arrange.mock.calls).toEqual([[{kind:"bind_contents"}],[{kind:"release_contents"}],[{kind:"detach_member"}]]);
-  const outside = elementMenu([rect], {ids:["a"], bound_members: 1}, {actions:{arrange}});
+  expect(arrange.mock.calls).toEqual([
+    [{ kind: "bind_contents" }],
+    [{ kind: "release_contents" }],
+    [{ kind: "detach_member" }],
+  ]);
+  const outside = elementMenu([rect], { ids: ["a"], bound_members: 1 }, { actions: { arrange } });
   expect(idsOf(outside)).toContain("release-contents");
   expect(idsOf(outside)).not.toContain("pack-container");
 });
@@ -934,12 +1038,18 @@ describe("buildElementMenu · 裁剪图片", () => {
     pick(menu, "crop-image");
     expect(cropImage).toHaveBeenCalledWith("img");
     // 锁定的图片出项但置灰
-    const locked = elementMenu([{ ...image, locked: true }], { ids: ["img"], all_locked: true }, {
-      actions: { cropImage },
-    });
+    const locked = elementMenu(
+      [{ ...image, locked: true }],
+      { ids: ["img"], all_locked: true },
+      {
+        actions: { cropImage },
+      },
+    );
     expect(byId(locked, "crop-image").disabled).toBe(true);
     // 不是图片、多选时不出
-    expect(idsOf(elementMenu([rect], { ids: ["a"] }, { actions: { cropImage } }))).not.toContain("crop-image");
+    expect(idsOf(elementMenu([rect], { ids: ["a"] }, { actions: { cropImage } }))).not.toContain(
+      "crop-image",
+    );
     const many = elementMenu([image, rect], { ids: ["img", "a"] }, { actions: { cropImage } });
     expect(idsOf(many)).not.toContain("crop-image");
     // 编辑器没给这个动作也不出

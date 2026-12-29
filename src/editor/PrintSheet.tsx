@@ -3,13 +3,13 @@ import { isTauri } from "@tauri-apps/api/core";
 import { isMacPlatform } from "./shortcuts";
 import { useTranslation } from "react-i18next";
 import { loadImageAsset } from "@/lib/imageSources";
-import { PageDecorations } from "./Decorations";
+import { PageDecorations } from "@/rendering/Decorations";
 import { createPortal } from "react-dom";
 
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 
 import { ItemNode, ItemDefs } from "@/rendering/SvgScene";
-import { PageBackground } from "./PageBackground";
+import { PageBackground } from "@/rendering/PageBackground";
 
 export type PrintPage = PagePreview & { crop?: string };
 

@@ -115,6 +115,10 @@ pub struct PageSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub style_rules: Option<Vec<super::style_rules::StyleRule>>,
+    /// 所属分节（`Document.sections` 里的 id）；`None` 是未分节。旧场景没有这个字段时按未分节算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub section_id: Option<String>,
 }
 
 /// 页面背景图（下发用）：资源引用与摆放方式；宽高是原始显示尺寸（pt）。
@@ -212,6 +216,9 @@ pub struct SceneDto {
     /// 只读查看模式（会话级）：编辑都拦下，只能选择、缩放平移、切页与放映。旧场景按可写算。
     #[serde(default)]
     pub read_only: bool,
+    /// 文档的页面分节（有序）：状态栏页面标签按它分段显示。旧场景没有这一项时按没有分节算。
+    #[serde(default)]
+    pub sections: Vec<super::model::DocumentSection>,
 }
 
 /// `set_read_only` 入参：只读查看模式开关（会话级，换文档即恢复可写）与视口缩放。
@@ -1406,6 +1413,27 @@ pub enum PageAction {
         index: u32,
         to: u32,
     },
+    /// 新建分节：从第 `index` 页起（它所在连续段到段尾）新建名为 `name` 的分节。
+    NewSection {
+        index: u32,
+        name: String,
+    },
+    /// 重命名分节。
+    RenameSection {
+        section: String,
+        name: String,
+    },
+    /// 把第 `index` 页移进某一节（`section` 为空是解除分节 / 移出分节）；`to` 是移动后的页面下标
+    ///（不给就放到目标节末尾，移出分节时留在原位）。
+    MoveToSection {
+        index: u32,
+        #[serde(default)]
+        #[ts(optional)]
+        section: Option<String>,
+        #[serde(default)]
+        #[ts(optional)]
+        to: Option<u32>,
+    },
     /// 设当前页的跳线样式：自动布线的直角连接线与别的连接线交叉处画跨线记号；`None` 不画。
     SetLineJump {
         style: Option<LineJumpStyle>,
@@ -1625,6 +1653,27 @@ pub struct NewFromTemplateRequest {
     pub chart_svg: Option<String>,
 }
 
+/// `doc_set_tags` 入参：给一份文档设置标签（文档级元数据，不进撤销栈）。返回最新的文档列表。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/DocSetTagsRequest.ts"
+)]
+pub struct DocSetTagsRequest {
+    pub id: String,
+    pub tags: Vec<String>,
+}
+
+/// `doc_thumbnail` 入参：要哪份文档的首页缩略图。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/DocThumbnailRequest.ts"
+)]
+pub struct DocThumbnailRequest {
+    pub id: String,
+}
+
 /// 文档在库里的元信息（标签条 / 「打开」对话框用）：不含内容，列表一次取回。
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/types/bindings/DocumentMeta.ts")]
@@ -1636,6 +1685,9 @@ pub struct DocumentMeta {
     pub updated_at: i64,
     /// 是不是开着（在标签条上）。
     pub open: bool,
+    /// 文档标签（「打开」对话框按它筛选；文档级元数据，不进撤销栈）。旧后端没有这一项时按空数组算。
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 /// `doc_open` 入参：切到（或重新打开）一个文档。
@@ -2301,11 +2353,19 @@ pub struct LayerSummary {
     #[serde(default)]
     #[ts(optional)]
     pub count: Option<u32>,
+    /// 仅在本编辑视图里被隐藏（会话级，不写进文档）；文档层面的 `visible` 另算。
+    #[serde(default)]
+    pub view_hidden: bool,
 }
 
 impl LayerSummary {
     /// 页面的图层列表（自下而上，默认层在前）。
     pub fn of_page(page: &Page) -> Vec<Self> {
+        let view_hidden = |id: Option<&str>| {
+            page.view_hidden_layers
+                .iter()
+                .any(|hidden| hidden.as_deref() == id)
+        };
         let mut out = vec![Self {
             id: None,
             name: String::new(),
@@ -2314,6 +2374,7 @@ impl LayerSummary {
             active: page.active_layer.is_none(),
             printable: page.default_layer.printable,
             count: Some(0),
+            view_hidden: view_hidden(None),
         }];
         out.extend(page.layers.iter().map(|layer| Self {
             id: Some(layer.id.clone()),
@@ -2323,6 +2384,7 @@ impl LayerSummary {
             active: page.active_layer.as_deref() == Some(layer.id.as_str()),
             printable: layer.printable,
             count: Some(0),
+            view_hidden: view_hidden(Some(layer.id.as_str())),
         }));
         if page.layers.is_empty() {
             out[0].count = Some(page.elements.len() as u32);
@@ -2425,6 +2487,10 @@ pub struct LayerSetRequest {
     #[serde(default)]
     #[ts(optional)]
     pub printable: Option<bool>,
+    /// 仅在本视图隐藏 / 恢复这一层（会话级，不改文档、不入撤销、不落库）；与其它字段分开使用。
+    #[serde(default)]
+    #[ts(optional)]
+    pub view_only: Option<bool>,
 }
 
 /// `layer_move_elements` 入参：把元素移到某一层（落在新层的最上面）。
@@ -2936,6 +3002,56 @@ pub struct SelectionKindRequest {
     #[serde(default)]
     #[ts(optional)]
     pub nested: Option<bool>,
+}
+
+/// 便签簿里的一条片段（`scratch_list` / `scratch_add` / `scratch_remove` 返回的列表项）。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/types/bindings/ScratchItem.ts")]
+pub struct ScratchItem {
+    pub id: String,
+    /// 存入时间（Unix 毫秒）。
+    pub created_at: i64,
+    /// 片段里有几个元素。
+    pub count: u32,
+}
+
+/// `scratch_add` 入参：把当前选中的图形存进便签簿。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ScratchAddRequest.ts"
+)]
+pub struct ScratchAddRequest {
+    #[serde(default)]
+    #[ts(optional)]
+    pub zoom: Option<f64>,
+}
+
+/// `scratch_remove` 入参：删掉一条便签。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ScratchRemoveRequest.ts"
+)]
+pub struct ScratchRemoveRequest {
+    pub id: String,
+}
+
+/// `scratch_put` 入参：把一条便签贴进当前页（`x` / `y` 给了就落到这个点，不给按默认粘贴位置）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/ScratchPutRequest.ts"
+)]
+pub struct ScratchPutRequest {
+    pub id: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub x: Option<f64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub y: Option<f64>,
+    pub zoom: f64,
 }
 
 /// 富文本（网页等处复制的 HTML）按顺序抽出来的一块：一段文字，或一张图（data URL）。

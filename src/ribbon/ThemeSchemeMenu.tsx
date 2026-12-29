@@ -1,7 +1,9 @@
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ThemeScheme } from "@/lib/types/bindings/ThemeScheme";
 import { useEditorActions } from "@/lib/editorActions";
+import { THEME_PREVIEW_DELAY_MS } from "@/lib/themePreview";
 import { cn } from "@/lib/utils";
 
 import { SmallButton } from "./RibbonControls";
@@ -34,6 +36,8 @@ export function ThemeSchemeMenu() {
         {schemes.map((scheme, index) => (
           <SchemeRow
             key={scheme.id}
+            themeId={current.id}
+            index={index}
             scheme={scheme}
             active={index === (theme ? themeScheme : 0)}
             onPick={() => applyTheme(current.id, index)}
@@ -47,16 +51,35 @@ export function ThemeSchemeMenu() {
 /** 一行方案：名字 + 示意色带，点了套用（当前主题 + 该方案）并收起菜单。
  *  收起回调要在浮层里取（`useCloseRibbonMenu` 读的是浮层内的上下文），所以单独成组件。 */
 function SchemeRow({
+  themeId,
+  index,
   scheme,
   active,
   onPick,
 }: {
+  themeId: string;
+  index: number;
   scheme: ThemeScheme;
   active: boolean;
   onPick: () => void;
 }) {
   const { t } = useTranslation();
   const close = useCloseRibbonMenu();
+  const { setThemePreview } = useEditorActions();
+  const previewTimer = useRef<number | null>(null);
+  const clearPreviewTimer = useCallback(() => {
+    if (previewTimer.current !== null) {
+      window.clearTimeout(previewTimer.current);
+      previewTimer.current = null;
+    }
+  }, []);
+  useEffect(
+    () => () => {
+      clearPreviewTimer();
+      setThemePreview(null);
+    },
+    [clearPreviewTimer, setThemePreview],
+  );
   const name = t(`theme.scheme.${scheme.id}`);
   return (
     <button
@@ -65,7 +88,20 @@ function SchemeRow({
       title={name}
       aria-label={name}
       aria-current={active ? "true" : undefined}
+      onPointerEnter={() => {
+        clearPreviewTimer();
+        previewTimer.current = window.setTimeout(() => {
+          previewTimer.current = null;
+          setThemePreview({ theme: themeId, scheme: index });
+        }, THEME_PREVIEW_DELAY_MS);
+      }}
+      onPointerLeave={() => {
+        clearPreviewTimer();
+        setThemePreview(null);
+      }}
       onClick={() => {
+        clearPreviewTimer();
+        setThemePreview(null);
         close();
         onPick();
       }}

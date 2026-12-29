@@ -238,6 +238,7 @@ export function makeActions(overrides: Record<string, unknown> = {}): TestAction
     formatBrush: null,
     freehandConnector: false,
     sketchRecognize: false,
+    setThemePreview: vi.fn(),
     pageStats: vi.fn(() => Promise.resolve([])),
     // 自定义放映方案：默认一份都没有（视图选项卡的下拉不出现）
     slideshows: [],

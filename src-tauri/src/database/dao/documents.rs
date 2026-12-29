@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::database::{now_ms, Database};
 use crate::engine::dto::DocumentMeta;
 use crate::engine::model::{
-    AppliedTheme, DefaultLayer, Document, Element, Layer, LineJumpStyle, Page, PageSize,
+    AppliedTheme, DefaultLayer, Document, DocumentSection, Element, Layer, LineJumpStyle, Page,
+    PageSize,
 };
 use crate::error::{AppError, AppResult};
 
@@ -35,6 +36,28 @@ fn theme_from_columns(id: Option<String>, scheme: i64) -> Option<AppliedTheme> {
     })
 }
 
+/// 文档标签落成一列：空数组存 NULL。
+fn tags_column(tags: &[String]) -> Option<String> {
+    (!tags.is_empty()).then(|| serde_json::to_string(tags).unwrap_or_else(|_| "[]".into()))
+}
+
+/// 从 `documents.tags` 列读回标签：空值、坏 JSON、不是字符串数组的都按空数组算。
+fn tags_from_column(raw: Option<String>) -> Vec<String> {
+    raw.and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default()
+}
+
+/// 页面分节落成一列（`documents.sections`）：空数组存 NULL。
+fn sections_column(sections: &[DocumentSection]) -> Option<String> {
+    (!sections.is_empty()).then(|| serde_json::to_string(sections).unwrap_or_else(|_| "[]".into()))
+}
+
+/// 从 `documents.sections` 列读回分节：坏 JSON 按没有分节算。
+fn sections_from_column(raw: Option<String>) -> Vec<DocumentSection> {
+    raw.and_then(|text| serde_json::from_str::<Vec<DocumentSection>>(&text).ok())
+        .unwrap_or_default()
+}
+
 fn missing(id: &str) -> AppError {
     AppError::NotFound(format!("文档 {id} 不存在"))
 }
@@ -45,7 +68,7 @@ fn is_new_blank(doc: &Document) -> bool {
     };
     let mut expected = Page::new("页面-1", page.size);
     expected.id.clone_from(&page.id);
-    doc.theme.is_none() && *page == expected
+    doc.theme.is_none() && doc.sections.is_empty() && *page == expected
 }
 
 pub(super) fn insert_rows(
@@ -70,10 +93,12 @@ pub(super) fn insert_rows(
 
     let (theme, theme_scheme) = theme_columns(doc);
 
+    let sections = sections_column(&doc.sections);
+
     tx.execute(
             "INSERT INTO documents (id, title, active_page, created_at, updated_at, open, opened_at, source,
-                                    theme, theme_scheme, edited)
-             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5, ?7, ?8, ?9)",
+                                    theme, theme_scheme, edited, sections)
+             VALUES (?1, ?2, ?3, ?4, ?4, 1, ?6, ?5, ?7, ?8, ?9, ?10)",
             params![
                 doc.id,
                 doc.title,
@@ -83,7 +108,8 @@ pub(super) fn insert_rows(
                 opened_at,
                 theme,
                 theme_scheme,
-                !is_new_blank(doc)
+                !is_new_blank(doc),
+                sections
             ],
         )?;
     for (position, page) in doc.pages.iter().enumerate() {
@@ -93,10 +119,11 @@ pub(super) fn insert_rows(
 }
 fn update_header(tx: &Connection, doc: &Document) -> AppResult<()> {
     let (theme, theme_scheme) = theme_columns(doc);
+    let sections = sections_column(&doc.sections);
 
     let touched = tx.execute(
             "UPDATE documents
-             SET edited = 1, recovery_hidden = 0, title = ?2, active_page = ?3, updated_at = MAX(updated_at + 1, ?4), theme = ?5, theme_scheme = ?6
+             SET edited = 1, recovery_hidden = 0, title = ?2, active_page = ?3, updated_at = MAX(updated_at + 1, ?4), theme = ?5, theme_scheme = ?6, sections = ?7
              WHERE id = ?1",
             params![
                 doc.id,
@@ -104,7 +131,8 @@ fn update_header(tx: &Connection, doc: &Document) -> AppResult<()> {
                 doc.active_page as i64,
                 now_ms(),
                 theme,
-                theme_scheme
+                theme_scheme,
+                sections
             ],
         )?;
     if touched == 0 {
@@ -198,6 +226,7 @@ struct PageRow {
     fields: Option<String>,
     ruler_guides: Option<String>,
     style_rules: Option<String>,
+    section_id: Option<String>,
 }
 
 /// 列里的 JSON（边框和标题 / 水印）：`None`（列是空）与坏 JSON（内容损坏）都按没有算，
@@ -342,6 +371,8 @@ impl PageRow {
                 watermark: json_column(self.watermark, "watermark"),
                 background_image: json_column(self.background_image, "background_image"),
                 expansion_offset: None,
+                section_id: self.section_id,
+                view_hidden_layers: Vec::new(),
             },
             notes,
         ))
@@ -357,8 +388,8 @@ fn insert_page(
     let content = serde_json::to_string(&page.elements)?;
     conn.execute(
         "INSERT INTO pages (id, document_id, position, name, width, height, content, background,
-         auto_expand, layers, line_jump, frame, watermark, background_image, setup, ruler_guides, fields, style_rules)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+         auto_expand, layers, line_jump, frame, watermark, background_image, setup, ruler_guides, fields, style_rules, section_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         params![
             page.id,
             document_id,
@@ -391,6 +422,7 @@ fn insert_page(
                 .filter(|rules| !rules.is_empty())
                 .map(serde_json::to_string)
                 .transpose()?,
+            page.section_id,
         ],
     )?;
     Ok(())
@@ -521,7 +553,7 @@ impl Database {
         let mut stmt = self.conn.prepare(
             "SELECT d.id, d.title,
                     (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id),
-                    d.updated_at, d.open
+                    d.updated_at, d.open, d.tags
              FROM documents d
              WHERE ?1 = 0 OR d.recovery_hidden = 0
              ORDER BY d.open DESC,
@@ -537,6 +569,7 @@ impl Database {
                     page_count: row.get::<_, i64>(2)? as u32,
                     updated_at: row.get(3)?,
                     open: row.get::<_, i64>(4)? != 0,
+                    tags: tags_from_column(row.get(5)?),
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -553,6 +586,22 @@ impl Database {
                  opened_at = CASE WHEN ?2 != 0 AND open = 0 THEN ?3 ELSE opened_at END
              WHERE id = ?1",
             params![id, open, opened_at],
+        )?;
+        if touched == 0 {
+            return Err(missing(id));
+        }
+        Ok(())
+    }
+
+    /// 改文档标签（元数据，不进撤销栈）：空数组把标签列清成 NULL；顺带把这份空白草稿记成
+    /// 「改过」，免得关标签时被当作从未编辑的草稿删掉。
+    pub fn set_document_tags(&self, id: &str, tags: &[String]) -> AppResult<()> {
+        let tags = tags_column(tags);
+        let touched = self.conn.execute(
+            "UPDATE documents
+             SET tags = ?2, edited = 1, recovery_hidden = 0, updated_at = MAX(updated_at + 1, ?3)
+             WHERE id = ?1",
+            params![id, tags, now_ms()],
         )?;
         if touched == 0 {
             return Err(missing(id));
@@ -599,10 +648,10 @@ impl Database {
 
     /// 按 id 读回完整文档；不存在返回 `None`。
     pub fn load_document(&self, id: &str) -> AppResult<Option<Document>> {
-        let Some((title, active_page, theme, theme_scheme, source)) = self
+        let Some((title, active_page, theme, theme_scheme, source, sections)) = self
             .conn
             .query_row(
-                "SELECT title, active_page, theme, theme_scheme,source FROM documents WHERE id = ?1",
+                "SELECT title, active_page, theme, theme_scheme, source, sections FROM documents WHERE id = ?1",
                 params![id],
                 |row| {
                     Ok((
@@ -611,6 +660,7 @@ impl Database {
                         row.get::<_, Option<String>>(2)?,
                         row.get::<_, i64>(3)?,
                         row.get::<_, String>(4)?,
+                        row.get::<_, Option<String>>(5)?,
                     ))
                 },
             )
@@ -619,7 +669,7 @@ impl Database {
             return Ok(None);
         };
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump, frame, watermark, background_image, setup, fields, ruler_guides, style_rules FROM pages
+            "SELECT id, name, width, height, content, background, auto_expand, layers, line_jump, frame, watermark, background_image, setup, fields, ruler_guides, style_rules, section_id FROM pages
              WHERE document_id = ?1 ORDER BY position",
         )?;
         let rows = stmt
@@ -643,6 +693,7 @@ impl Database {
                     fields: row.get(13)?,
                     ruler_guides: row.get(14)?,
                     style_rules: row.get(15)?,
+                    section_id: row.get(16)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -696,12 +747,87 @@ impl Database {
             pages,
             active_page: active_page as usize,
             theme: theme_from_columns(theme, theme_scheme),
+            sections: sections_from_column(sections),
             template: crate::engine::templates::workspace(
                 source.strip_prefix("blank/").unwrap_or(&source),
             )
             .map(|w| w.template),
             repair_notes,
         }))
+    }
+}
+
+#[cfg(test)]
+mod section_tag_tests {
+    use super::*;
+    use crate::engine::model::{DocumentSection, PageSize};
+
+    #[test]
+    fn tags_round_trip_and_bad_json_reads_as_empty() {
+        let mut db = Database::open_in_memory().unwrap();
+        let doc = Document::new("带标签", PageSize::A4_LANDSCAPE);
+        db.insert_document(&doc, SOURCE_BLANK).unwrap();
+        assert!(db.list_documents().unwrap()[0].tags.is_empty());
+        db.set_document_tags(&doc.id, &["设计".to_string(), "v2".to_string()])
+            .unwrap();
+        let listed = db.list_documents().unwrap();
+        assert_eq!(listed[0].tags, vec!["设计".to_string(), "v2".to_string()]);
+        db.set_document_tags(&doc.id, &[]).unwrap();
+        assert!(db.list_documents().unwrap()[0].tags.is_empty());
+        // 库里的标签列坏了：按空数组算，不影响列出文档
+        db.conn
+            .execute(
+                "UPDATE documents SET tags = 'not json' WHERE id = ?1",
+                params![doc.id],
+            )
+            .unwrap();
+        assert!(db.list_documents().unwrap()[0].tags.is_empty());
+        let err = db
+            .set_document_tags("missing", &["x".to_string()])
+            .expect_err("不存在的文档");
+        assert_eq!(err.code(), "not_found");
+    }
+
+    #[test]
+    fn sections_and_section_ids_round_trip_and_mark_a_blank_doc_edited() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut doc = Document::new("分节", PageSize::A4_LANDSCAPE);
+        doc.pages.push(Page::new("页面-2", PageSize::A4_LANDSCAPE));
+        doc.sections.push(DocumentSection {
+            id: "s1".to_string(),
+            name: "第一节".to_string(),
+        });
+        doc.pages[0].section_id = Some("s1".to_string());
+        db.insert_document(&doc, SOURCE_BLANK).unwrap();
+        // 只建了分节的空白文档不算「从未编辑」（关标签时不会直接删掉）
+        assert!(!db.blank_document_is_untouched(&doc.id).unwrap());
+        let loaded = db.load_document(&doc.id).unwrap().unwrap();
+        assert_eq!(loaded.sections, doc.sections);
+        assert_eq!(loaded.pages[0].section_id.as_deref(), Some("s1"));
+        assert_eq!(loaded.pages[1].section_id, None);
+        // 整份保存：改名与换页归属都落库
+        let mut edited = loaded;
+        edited.sections[0].name = "改名了".to_string();
+        edited.pages[0].section_id = None;
+        edited.pages[1].section_id = Some("s1".to_string());
+        db.save_document(&edited).unwrap();
+        let loaded = db.load_document(&doc.id).unwrap().unwrap();
+        assert_eq!(loaded.sections[0].name, "改名了");
+        assert_eq!(loaded.pages[0].section_id, None);
+        assert_eq!(loaded.pages[1].section_id.as_deref(), Some("s1"));
+        // 列里的坏 JSON：按没有分节算
+        db.conn
+            .execute(
+                "UPDATE documents SET sections = 'oops' WHERE id = ?1",
+                params![doc.id],
+            )
+            .unwrap();
+        assert!(db
+            .load_document(&doc.id)
+            .unwrap()
+            .unwrap()
+            .sections
+            .is_empty());
     }
 }
 

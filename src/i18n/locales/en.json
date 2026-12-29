@@ -87,7 +87,8 @@
     "scrollLeft": "Scroll document tabs left",
     "scrollRight": "Scroll document tabs right",
     "copyTitle": "Copy of {{title}}",
-    "clipboardError": "Could not write to the clipboard. Check clipboard permissions."
+    "clipboardError": "Could not write to the clipboard. Check clipboard permissions.",
+    "tags": "Tags…"
   },
   "doc": {
     "untitled": "Untitled document",
@@ -1782,7 +1783,11 @@
       "duplicate": "Duplicate",
       "rename": "Rename",
       "moveLeft": "Move left",
-      "moveRight": "Move right"
+      "moveRight": "Move right",
+      "newSection": "New section",
+      "moveSection": "Move to section",
+      "renameSection": "Rename section",
+      "leaveSection": "Remove from section"
     }
   },
   "ruler": {
@@ -1829,7 +1834,9 @@
     "retry": "Retry",
     "openFailed": "This document couldn’t be opened. Try again or pick another one.",
     "noMatch": "No documents with a title containing “{{query}}”",
-    "empty": "There are no documents yet."
+    "empty": "There are no documents yet.",
+    "tagsFilter": "Filter by tag",
+    "noMatchTag": "No documents tagged “{{tag}}”"
   },
   "history": {
     "undoOptions": "Undo history",
@@ -1906,7 +1913,12 @@
     },
     "shape_data": "Set shape data",
     "tooltip": "Hover tip",
-    "crop": "Crop image"
+    "crop": "Crop image",
+    "section": {
+      "add": "New section",
+      "rename": "Rename section",
+      "assign": "Change section"
+    }
   },
   "image": {
     "downloadOriginal": "Download original",
@@ -1970,7 +1982,9 @@
     "nameHint": "Click to make it the current layer; double-click to rename",
     "notUsable": "A hidden or locked layer can’t be the current layer. Show and unlock it first",
     "renameLabel": "Layer name",
-    "current": "Current layer: {{name}}. New elements go into it"
+    "current": "Current layer: {{name}}. New elements go into it",
+    "viewOnly": "This view only",
+    "viewOnlyHint": "Hidden only in this editing view: not shown in slideshows or exports"
   },
   "ports": {
     "section": "Connection points",
@@ -2078,7 +2092,10 @@
     "navigation": "Show page navigation",
     "copySvg": "Copy SVG",
     "tileOversize": "Export in strips past the canvas limit",
-    "tileHint": "Large pages keep full quality: cut into strips, one image each, zipped with a layout manifest."
+    "tileHint": "Large pages keep full quality: cut into strips, one image each, zipped with a layout manifest.",
+    "viewer": "Viewer",
+    "viewerScroll": "Scroll",
+    "viewerPaged": "Single page"
   },
   "mermaid": {
     "mindmap": "Mind map",
@@ -3938,5 +3955,39 @@
   "readOnly": {
     "banner": "Read-only view",
     "exit": "Exit"
+  },
+  "tags": {
+    "title": "Document tags",
+    "label": "Tags",
+    "hint": "Separate tags with commas. Tags are only used for filtering in the Open dialog.",
+    "placeholder": "Tag 1, Tag 2",
+    "save": "Save",
+    "cancel": "Cancel",
+    "failed": "Could not save tags: {{reason}}"
+  },
+  "scratch": {
+    "title": "Scratchpad",
+    "symbols": "Symbol library",
+    "add": "Save to scratchpad",
+    "addHint": "Save the selected shapes to the scratchpad",
+    "empty": "No snippets yet: select shapes and use the button above",
+    "count": "{{count}} shapes",
+    "remove": "Delete this snippet",
+    "dragHint": "Drag onto the canvas to place",
+    "failed": "Scratchpad error: {{reason}}",
+    "loading": "Loading scratchpad…"
+  },
+  "section": {
+    "newTitle": "New section",
+    "renameTitle": "Rename section",
+    "moveTitle": "Move to section",
+    "name": "Section name",
+    "namePlaceholder": "Enter a section name",
+    "defaultName": "Section {{n}}",
+    "collapse": "Collapse “{{name}}”",
+    "expand": "Expand “{{name}}”",
+    "confirm": "OK",
+    "cancel": "Cancel",
+    "none": "No sections available"
   }
 }

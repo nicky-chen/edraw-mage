@@ -1,5 +1,4 @@
-import type { SlideRegion } from "@/lib/types/bindings/SlideRegion";
-import { type ReactNode, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu, useContextMenuAnchor } from "@/components/ui/ContextMenu";
 import { useEditorActions } from "@/lib/editorActions";
@@ -10,9 +9,7 @@ import { pagesRender } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
 import { cn } from "@/lib/utils";
-import { ItemDefs, ItemNode } from "@/rendering/SvgScene";
-import { PageBackground } from "./PageBackground";
-import { PageDecorations } from "./Decorations";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
 
 /** 引擎按页只读取图，当前页沿用实时场景，不在每一帧手势里重取整本文档。 */
 export function usePagePreviews(scene: SceneDto) {
@@ -46,44 +43,6 @@ export function usePagePreviews(scene: SceneDto) {
       items: page.id === scene.page.id ? scene.items : (pages?.get(page.id)?.items ?? []),
     })),
   };
-}
-
-/** 每个预览独占 SVG 定义的标识，避免与画布或演示窗口的渐变和阴影冲突。 */
-export function PreviewPaper({
-  page,
-  region,
-  children,
-}: {
-  page: PagePreview;
-  region?: SlideRegion | null;
-  children?: ReactNode;
-}) {
-  const box = region ?? { x: 0, y: 0, width: page.width, height: page.height };
-  const prefix = useId();
-  const items = page.items.map((item) => ({ ...item, id: prefix + item.id }));
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox={[box.x, box.y, box.width, box.height].join(" ")}
-      className="pointer-events-none max-h-full max-w-full bg-canvas-paper"
-      style={{
-        backgroundColor: page.background ?? undefined,
-        aspectRatio: box.width / box.height,
-      }}
-    >
-      <defs>
-        {items.map((item) => (
-          <ItemDefs key={item.id} item={item} />
-        ))}
-      </defs>
-      <PageBackground image={page.background_image} width={page.width} height={page.height} />
-      <PageDecorations decorations={page.decorations ?? []} />
-      {items.map((item) => (
-        <ItemNode key={item.id} item={item} zoom={1} hideText={false} />
-      ))}
-      {children}
-    </svg>
-  );
 }
 
 export function PagePreviewStrip({
@@ -142,7 +101,10 @@ export function PagePreviewStrip({
       className="flex h-preview-strip shrink-0 bg-secondary text-menu"
       onKeyDown={move}
     >
-      <div {...handlers} className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-contain px-2.5">
+      <div
+        {...handlers}
+        className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-contain px-2.5"
+      >
         {previews.map((page) => {
           const selected = page.id === scene.page.id;
           if (renaming === page.id)
@@ -204,11 +166,16 @@ export function PagePreviewStrip({
                 if (!selected) choose(page.index);
               }}
             >
-              {(markBefore === page.index || (markBefore === previews.length && page.index === previews.length - 1)) && (
-                <span aria-hidden data-preview-drop="" className={cn(
-                  "absolute inset-y-0 w-0.5 bg-primary",
-                  markBefore === page.index ? "-left-1" : "-right-1",
-                )} />
+              {(markBefore === page.index ||
+                (markBefore === previews.length && page.index === previews.length - 1)) && (
+                <span
+                  aria-hidden
+                  data-preview-drop=""
+                  className={cn(
+                    "absolute inset-y-0 w-0.5 bg-primary",
+                    markBefore === page.index ? "-left-1" : "-right-1",
+                  )}
+                />
               )}
               <span className="flex h-preview-paper w-preview-cell items-center justify-center">
                 <PreviewPaper page={page} />

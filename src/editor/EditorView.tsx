@@ -32,6 +32,9 @@ import type { LinkEntry } from "@/lib/types/bindings/LinkEntry";
 import { ShapeDataPanel } from "./ShapeDataPanel";
 import { SlidesPanel } from "./SlidesPanel";
 import { PagePreviewStrip } from "./PagePreviewStrip";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
+import { SectionDialog, type SectionDialogState } from "./SectionDialog";
+import { type ThemePreviewSelection } from "@/lib/themePreview";
 import { readGridNumbers } from "@/lib/gridSettings";
 import { GridSetupDialog } from "@/ribbon/GridSetup";
 import { AiContext, AiWorkspace } from "@/components/LocalAi";
@@ -57,6 +60,8 @@ import {
   docStats,
   mermaidInsert,
   mermaidParse,
+  previewTheme,
+  scratchPut,
   textFind,
   textReplace,
 } from "@/lib/ipc";
@@ -634,6 +639,8 @@ export function EditorView({
   const [csvOpen, setCsvOpen] = useState(false);
   /** 正在裁剪的图片（裁剪模式）：拖手柄改裁剪区，Enter 应用（一步撤销）、Esc 整段还原。 */
   const [cropId, setCropId] = useState<string | null>(null);
+  /** 页面分节对话框：新建 / 改名 / 移到另一节。 */
+  const [sectionDialog, setSectionDialog] = useState<SectionDialogState | null>(null);
   /** 画布视口（工作区）的尺寸：整页适配按它算。 */
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   /** 格式刷：已吸取样式的源元素；null 表示没在格式刷状态。 */
@@ -820,6 +827,30 @@ export function EditorView({
     () => activeScheme(themeSummary, themeScheme)?.colors ?? [],
     [themeSummary, themeScheme],
   );
+  /** 主题画廊 / 配色方案悬停预览：给定时在画布上盖一层按该主题渲染的当前页（不接指针）。 */
+  const [themePreview, setThemePreview] = useState<ThemePreviewSelection | null>(null);
+  const themePreviewKey = themePreview
+    ? `${themePreview.theme}:${themePreview.scheme}:${scene?.doc.id}:${scene?.page.id}`
+    : null;
+  const [themePreviewPage, setThemePreviewPage] = useState<{
+    key: string;
+    page: import("@/lib/types/bindings/PagePreview").PagePreview;
+  } | null>(null);
+  useEffect(() => {
+    if (!themePreview || themePreviewKey === null) return;
+    let alive = true;
+    previewTheme({ theme: themePreview.theme, scheme: themePreview.scheme, zoom: 1 }).then(
+      (page) => {
+        if (alive) setThemePreviewPage({ key: themePreviewKey, page });
+      },
+      () => {
+        if (alive) setThemePreviewPage(null);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [themePreview, themePreviewKey]);
   const [quickStyles, setQuickStyles] = useState<QuickStyleCatalog | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -2251,7 +2282,11 @@ export function EditorView({
     themes: session.themes,
     theme,
     themeScheme,
-    applyTheme: (id, scheme, extras) => void session.applyTheme(id, zoom, scheme, extras),
+    applyTheme: (id, scheme, extras) => {
+      setThemePreview(null);
+      void session.applyTheme(id, zoom, scheme, extras);
+    },
+    setThemePreview,
     fonts: session.fonts,
     loadFonts: session.loadFonts,
     fontsLoading: session.fontsLoading,
@@ -2790,6 +2825,15 @@ export function EditorView({
         formatBrush={formatBrush}
         bucketFillColor={bucketFillColor}
       />
+      {themePreview && themePreviewPage?.key === themePreviewKey && (
+        <div
+          data-theme-preview=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-canvas-workspace p-6"
+        >
+          <PreviewPaper page={themePreviewPage.page} />
+        </div>
+      )}
       <CanvasQuickTools
         inactive={
           !!(
@@ -2966,6 +3010,16 @@ export function EditorView({
                     naming={naming}
                     onNaming={setNaming}
                     refresh={refreshCatalog}
+                    onScratchPut={(id, at) => {
+                      void (async () => {
+                        try {
+                          await scratchPut({ id, x: at.x, y: at.y, zoom });
+                        } catch (error) {
+                          setActionError(error instanceof Error ? error.message : String(error));
+                        }
+                        await session.loadScene(zoom);
+                      })();
+                    }}
                   />
                 ) : (
                   <MaterialPane
@@ -3380,12 +3434,33 @@ export function EditorView({
             scene?.selection?.ids.length === 1 ? selectionFocus?.shape_number : undefined
           }
           pages={pages}
+          sections={scene?.sections ?? []}
           activePage={activePage}
           onPageAdd={() => void session.page({ kind: "add" }, zoom)}
           onPageSwitch={(index) => void session.page({ kind: "switch", index }, zoom)}
           onPageRename={(index, name) => void session.page({ kind: "rename", index, name }, zoom)}
           onPageDelete={(index) => actions.page({ kind: "delete", index })}
           onPageMove={(index, to) => void session.page({ kind: "move", index, to }, zoom)}
+          onPageMoveToSection={(index, to, section) =>
+            void session.page(
+              {
+                kind: "move_to_section",
+                index,
+                to,
+                ...(section === null ? {} : { section }),
+              },
+              zoom,
+            )
+          }
+          onSectionNew={(index) => setSectionDialog({ kind: "new", index })}
+          onSectionMove={(index) => {
+            const current = scene?.pages[index]?.section_id ?? null;
+            setSectionDialog({ kind: "move", index, current });
+          }}
+          onSectionRename={(section) => {
+            const target = scene?.sections.find((entry) => entry.id === section);
+            if (target) setSectionDialog({ kind: "rename", section, name: target.name });
+          }}
           onFitPage={fitPage}
           onFitWidth={fitWidth}
           onPresent={() => present("current")}
@@ -3394,6 +3469,17 @@ export function EditorView({
           pageNav={pageNav}
           onPageNavChange={setPageNav}
         />
+        {sectionDialog && (
+          <SectionDialog
+            state={sectionDialog}
+            sections={scene?.sections ?? []}
+            onClose={() => setSectionDialog(null)}
+            onSubmit={(action) => {
+              setSectionDialog(null);
+              void session.page(action, zoom);
+            }}
+          />
+        )}
         <LibraryDialog open={libraryOpen} onClose={closeLibrary} />
         {metaDialogs}
         {saveTarget && (

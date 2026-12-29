@@ -91,6 +91,16 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("doc_close", |state, body| {
             bridge(state, body, "req", commands::doc::handle_doc_close)
         }),
+        ("doc_set_tags", |state, body| {
+            bridge(state, body, "req", commands::doc::handle_doc_set_tags)
+        }),
+        ("doc_thumbnail", |state, body| {
+            let req = serde_json::from_value(body["req"].clone())
+                .map_err(|err| AppError::InvalidInput(err.to_string()))?;
+            let guard = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::doc::handle_doc_thumbnail(&guard, req)?;
+            serde_json::to_vec(&res).map_err(AppError::from)
+        }),
         ("scene_get", |state, body| {
             bridge(state, body, "req", |state, req| {
                 commands::doc::handle_scene_get(state, req)
@@ -310,6 +320,20 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 "req",
                 commands::arrange::handle_clipboard_import,
             )
+        }),
+        ("scratch_list", |state, _body| {
+            let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+            let res = commands::arrange::handle_scratch_list(&mut guard)?;
+            serde_json::to_vec(&res).map_err(AppError::from)
+        }),
+        ("scratch_add", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_scratch_add)
+        }),
+        ("scratch_remove", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_scratch_remove)
+        }),
+        ("scratch_put", |state, body| {
+            bridge(state, body, "req", commands::arrange::handle_scratch_put)
         }),
         ("element_delete", |state, body| {
             bridge(state, body, "req", commands::edit::handle_element_delete)

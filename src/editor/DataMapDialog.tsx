@@ -11,7 +11,7 @@ import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import defaults from "@/lib/mapDisplay.json";
 import type { MapDisplay } from "@/lib/types/bindings/MapDisplay";
 import type { MapDraft } from "@/lib/types/bindings/MapDraft";
-import { PreviewPaper } from "./PagePreviewStrip";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
 import { mapValues, parseMapRows, regions, type MapRows } from "./mapRows";
 
 export function DataMapDialog({

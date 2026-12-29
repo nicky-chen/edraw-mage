@@ -9,8 +9,9 @@ use tauri::State;
 use crate::commands::scene_snapshot;
 use crate::database::SOURCE_BLANK;
 use crate::engine::dto::{
-    DocCloseRequest, DocCloseResult, DocOpenRequest, DocOpenResult, DocumentMeta, NewDocRequest,
-    PagePreview, ReadOnlyRequest, SceneDto, SceneInstance, SceneRequest,
+    DocCloseRequest, DocCloseResult, DocOpenRequest, DocOpenResult, DocSetTagsRequest,
+    DocThumbnailRequest, DocumentMeta, NewDocRequest, PagePreview, ReadOnlyRequest, SceneDto,
+    SceneInstance, SceneRequest,
 };
 use crate::engine::model::Document;
 use crate::engine::render::render_page;
@@ -63,6 +64,71 @@ pub fn handle_doc_new(state: &mut EngineState, req: NewDocRequest) -> AppResult<
 /// 全部文档的元信息：开着的那几个按打开先后排在前面（标签条），其余跟在后面（「打开」对话框）。
 pub fn handle_doc_list(state: &EngineState) -> AppResult<Vec<DocumentMeta>> {
     state.db.list_documents()
+}
+
+/// 整理标签：去掉首尾空白、丢空串、去重；每个最多 40 字、不能带控制字符，最多 32 个。
+pub(crate) fn normalize_tags(input: &[String]) -> AppResult<Vec<String>> {
+    let mut tags: Vec<String> = Vec::new();
+    for raw in input {
+        let tag = raw.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        if tag.chars().count() > 40 || tag.chars().any(char::is_control) {
+            return Err(AppError::InvalidInput(
+                "标签需为 1–40 个字符，不能含控制字符".into(),
+            ));
+        }
+        if !tags.iter().any(|existing| existing == tag) {
+            tags.push(tag.to_string());
+        }
+    }
+    if tags.len() > 32 {
+        return Err(AppError::InvalidInput("标签最多 32 个".into()));
+    }
+    Ok(tags)
+}
+
+/// 给一份文档设置标签（文档级元数据，不进撤销栈），返回最新的文档列表。
+pub fn handle_doc_set_tags(
+    state: &mut EngineState,
+    req: DocSetTagsRequest,
+) -> AppResult<Vec<DocumentMeta>> {
+    let tags = normalize_tags(&req.tags)?;
+    state.db.set_document_tags(&req.id, &tags)?;
+    state.db.list_documents()
+}
+
+/// 一份文档第一页的只读预览（「打开」对话框的缩略图）：直接读库，不切文档、不动现场。
+pub fn handle_doc_thumbnail(
+    state: &EngineState,
+    req: DocThumbnailRequest,
+) -> AppResult<PagePreview> {
+    let doc = state
+        .db
+        .load_document(&req.id)?
+        .ok_or_else(|| missing(&req.id))?;
+    let page = doc.pages.first().ok_or_else(|| missing(&req.id))?;
+    let context = super::field_context(state, &doc)?;
+    Ok(page_preview(state, 0, page, context))
+}
+
+#[tauri::command]
+pub fn doc_set_tags(
+    state: State<'_, SharedState>,
+    req: DocSetTagsRequest,
+) -> AppResult<Vec<DocumentMeta>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_doc_set_tags(&mut guard, req)
+}
+
+#[tauri::command]
+pub fn doc_thumbnail(
+    state: State<'_, SharedState>,
+    req: DocThumbnailRequest,
+) -> AppResult<PagePreview> {
+    let guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_doc_thumbnail(&guard, req)
 }
 
 /// 切到（或重新打开）一个文档。它已经是当前文档时只回一份场景，什么都不动；否则装进编辑器、
@@ -179,9 +245,18 @@ pub fn handle_pages_render(state: &EngineState, printing: bool) -> AppResult<Vec
         .iter()
         .enumerate()
         .map(|(index, page)| {
-            let mut preview = page_preview(state, index, page, context.clone());
+            // 演示 / 打印 / 预览照文档自己的图层显隐：去掉「仅本视图隐藏」的会话集合
+            let mut visible_page;
+            let shown = if page.view_hidden_layers.is_empty() {
+                page
+            } else {
+                visible_page = page.clone();
+                visible_page.view_hidden_layers.clear();
+                &visible_page
+            };
+            let mut preview = page_preview(state, index, shown, context.clone());
             if printing {
-                crate::engine::layers::filter_print_items(page, &mut preview.items);
+                crate::engine::layers::filter_print_items(shown, &mut preview.items);
             }
             preview
         })

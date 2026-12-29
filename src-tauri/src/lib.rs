@@ -34,6 +34,8 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::doc::doc_list,
         commands::doc::doc_open,
         commands::doc::doc_close,
+        commands::doc::doc_set_tags,
+        commands::doc::doc_thumbnail,
         commands::doc::scene_get,
         commands::arrange::arrange,
         commands::theme::quick_style_catalog,
@@ -59,6 +61,10 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::arrange::selection_by_kind,
         commands::arrange::clipboard_export,
         commands::arrange::clipboard_import,
+        commands::arrange::scratch_list,
+        commands::arrange::scratch_add,
+        commands::arrange::scratch_put,
+        commands::arrange::scratch_remove,
         commands::edit::element_delete,
         commands::edit::text_insert,
         commands::style::element_style_set,
@@ -612,6 +618,11 @@ mod tests {
             ("doc_open", json!({ "req": { "id": "", "zoom": 1.0 } })),
             ("doc_close", json!({ "req": { "id": "", "zoom": 1.0 } })),
             (
+                "doc_set_tags",
+                json!({ "req": { "id": "", "tags": ["冒烟"] } }),
+            ),
+            ("doc_thumbnail", json!({ "req": { "id": "" } })),
+            (
                 "template_insert",
                 json!({"req":{"template":"chart_line","at":{"x":410.0,"y":300.0},"values":[4,9,1],"zoom":1.0}}),
             ),
@@ -770,10 +781,18 @@ mod tests {
                 "link_open",
                 json!({ "req": { "url": "https://example.com/smoke" } }),
             ),
+            ("scratch_list", json!({})),
+            ("scratch_add", json!({ "req": { "zoom": 1.0 } })),
+            (
+                "scratch_put",
+                json!({ "req": { "id": "", "x": 100.0, "y": 100.0, "zoom": 1.0 } }),
+            ),
+            ("scratch_remove", json!({ "req": { "id": "" } })),
         ];
         // 第一份文档（「桌面文档」）与多文档那一步新建的第二份，`doc_open` / `doc_close` 要按 id 点名
         let mut first_doc_id = String::new();
         let mut second_doc_id = String::new();
+        let mut scratch_id = String::new();
         // 「按路径读图片」要一个真文件：把上面那张 1×1 的测试图落成临时文件，测完删掉（几十字节）
         let image_path =
             std::env::temp_dir().join(format!("edraw-mage-ipc-{}.png", std::process::id()));
@@ -808,6 +827,31 @@ mod tests {
                 let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
                 body["req"]["doc_id"] = scene["doc"]["id"].clone();
                 body["req"]["page_id"] = scene["page"]["id"].clone();
+            }
+            if matches!(*name, "doc_set_tags" | "doc_thumbnail") {
+                body["req"]["id"] = json!(first_doc_id);
+            }
+            if *name == "scratch_add" {
+                // 先保证页面上有东西可选（空页就放一个小矩形），全选后再存进便签簿
+                let scene = invoke(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } }));
+                if scene["items"]
+                    .as_array()
+                    .is_some_and(|items| items.is_empty())
+                {
+                    invoke(
+                        &webview,
+                        "element_insert",
+                        json!({ "req": { "shape": "rectangle", "x": 20.0, "y": 20.0, "width": 40.0, "height": 30.0, "zoom": 1.0, "exact": true } }),
+                    );
+                }
+                let selected = invoke(&webview, "selection_all", json!({ "req": { "zoom": 1.0 } }));
+                assert!(!selected["selection"]["ids"]
+                    .as_array()
+                    .expect("全选")
+                    .is_empty());
+            }
+            if matches!(*name, "scratch_put" | "scratch_remove") {
+                body["req"]["id"] = json!(scratch_id);
             }
             if *name == "doc_open" {
                 // 先新建第二份（它占住编辑器，第一份留在标签条上），再切回第一份
@@ -966,6 +1010,15 @@ mod tests {
             }
             let res = test::get_ipc_response(&webview, request(name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
+            if *name == "scratch_add" {
+                let InvokeResponseBody::Json(json) = res.as_ref().expect("上面已断言成功")
+                else {
+                    panic!("scratch_add 返回 JSON");
+                };
+                let list: Value = serde_json::from_str(json).expect("解析便签列表");
+                assert_eq!(list.as_array().expect("列表").len(), 1);
+                scratch_id = list[0]["id"].as_str().expect("便签 id").to_string();
+            }
             // 导出命令回的是原始字节（不走 JSON）：SVG 文件、PDF 文件
             match *name {
                 "native_canvas" => {
@@ -1069,6 +1122,12 @@ mod tests {
             !scene["items"].as_array().expect("渲染项").is_empty(),
             "从模板新建的文档应有内容"
         );
+        // 便签簿那几条最后跑过：存进去的片段删掉了，系统里不再有便签
+        let scratch = invoke(&webview, "scratch_list", json!({}));
+        assert_eq!(scratch, json!([]));
+        // 文档标签：给第一份文档设的标签留在了库里
+        let docs = invoke(&webview, "doc_list", json!({}));
+        assert_eq!(docs[0]["tags"], json!(["冒烟"]));
     }
 
     #[test]

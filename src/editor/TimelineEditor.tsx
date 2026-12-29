@@ -9,7 +9,7 @@ import { smartPreview } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { TimelineRole } from "@/lib/types/bindings/TimelineRole";
 import { itemTransform } from "@/rendering/SvgScene";
-import { PreviewPaper } from "./PagePreviewStrip";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
 import type { TimelineData } from "@/lib/types/bindings/TimelineData";
 import {
   dateSeries,

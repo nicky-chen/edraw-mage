@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { menuSeparator, type ContextMenuEntry } from "@/components/ui/ContextMenu";
 
 type TabDoc = { id: string; title: string };
-type TabAction = "rename" | "saveAs" | "duplicate" | "name" | "path" | "folder";
+type TabAction = "rename" | "tags" | "saveAs" | "duplicate" | "name" | "path" | "folder";
 export interface TabCommands {
   close: (ids: string[]) => void;
   run: (action: TabAction, doc: TabDoc, path?: string) => void;
@@ -34,6 +34,7 @@ export function buildDocMenu(
   });
   return [
     action("rename", t("project.rename")),
+    action("tags", t("tabMenu.tags")),
     action("saveAs", t("qat.fileMenu.saveAs")),
     action("duplicate", t("tabMenu.duplicate")),
     menuSeparator,

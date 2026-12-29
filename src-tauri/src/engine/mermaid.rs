@@ -237,6 +237,8 @@ fn finish(elements: Vec<Element>, issues: Vec<MermaidIssue>) -> MermaidDiagram {
         fields: None,
         watermark: None,
         background_image: None,
+        section_id: None,
+        view_hidden_layers: Vec::new(),
     };
     let Some(bounds) = ops::content_bounds(&page) else {
         return MermaidDiagram {

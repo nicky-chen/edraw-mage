@@ -141,8 +141,8 @@ import {
   type ViewportPoint,
 } from "./layout";
 import { buildCanvasMenu, buildElementMenu, type Translate } from "./contextMenus";
-import { PageDecorations } from "./Decorations";
-import { PageBackground } from "./PageBackground";
+import { PageDecorations } from "@/rendering/Decorations";
+import { PageBackground } from "@/rendering/PageBackground";
 import { useModifier } from "./shortcuts";
 import { useNativeImageDrop } from "./useNativeImageDrop";
 import { PathTool, isPathTool } from "./PathTool";

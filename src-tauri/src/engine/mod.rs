@@ -63,6 +63,7 @@ pub mod repair;
 #[cfg_attr(not(test), allow(dead_code))]
 pub mod routing;
 pub(crate) mod scene;
+pub mod sections;
 pub(crate) mod shadow;
 pub mod shape_data;
 pub(crate) mod shape_numbers;

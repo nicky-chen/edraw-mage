@@ -19,6 +19,8 @@ import { EditorLoader } from "@/editor/EditorLoader";
 import { StartPage } from "@/start/StartPage";
 import { useEditorSession } from "@/editor/useEditorSession";
 import { OpenDialog } from "@/app-shell/OpenDialog";
+import { TagsDialog } from "@/app-shell/TagsDialog";
+import type { DocumentMeta } from "@/lib/types/bindings/DocumentMeta";
 import type { DocView } from "@/editor/layout";
 
 type View = "start" | "editor";
@@ -56,6 +58,8 @@ export default function App() {
    */
   const [editorKey, setEditorKey] = useState("editor");
   const [openDialogOpen, setOpenDialogOpen] = useState<boolean | "recover">(false);
+  /** 正在编辑标签的文档（标题栏文档标签右键「标签…」）。 */
+  const [tagTarget, setTagTarget] = useState<DocumentMeta | null>(null);
   /**
    * 每份文档自己的视口（缩放、平移）：切走再切回来照旧。只在事件回调里读写，变了不用重渲染。
    * 编辑器要带哪一份进来由 `mountedView` 给（切换的那一刻从这里取出来放进状态，不在渲染里读 ref）。
@@ -201,17 +205,21 @@ export default function App() {
    * 收起一个标签。关的是当前文档时引擎切到相邻的那一份：有接棒的，编辑器里就地换过去；
    * 一个都不剩就回首页。关的不是当前文档时现场不动。
    */
-  const { files, beforeClose, dialogs, saveTab, report } = useProjectFiles(scene, (next) => {
-    navSeq.current++;
-    session.adoptScene(next);
-    void session.refreshDocs();
-    setOpenDialogOpen(false);
-    setAiTask(null);
-    setCurrentId(next.doc.id);
-    setMountedView(undefined);
-    setEditorKey(next.doc.id);
-    setView("editor");
-  }, () => setOpenDialogOpen("recover"));
+  const { files, beforeClose, dialogs, saveTab, report } = useProjectFiles(
+    scene,
+    (next) => {
+      navSeq.current++;
+      session.adoptScene(next);
+      void session.refreshDocs();
+      setOpenDialogOpen(false);
+      setAiTask(null);
+      setCurrentId(next.doc.id);
+      setMountedView(undefined);
+      setEditorKey(next.doc.id);
+      setView("editor");
+    },
+    () => setOpenDialogOpen("recover"),
+  );
   const finishClose = useCallback(
     async (id: string, closed?: ReadonlySet<string>) => {
       navSeq.current += 1;
@@ -281,6 +289,11 @@ export default function App() {
             if (id === scene?.doc.id) await session.loadScene(docViews.current[id]?.zoom ?? 1);
             await session.refreshDocs();
             break;
+          case "tags": {
+            const target = session.docs.find((entry) => entry.id === id);
+            if (target) setTagTarget(target);
+            break;
+          }
           case "saveAs":
             await saveTab(id);
             break;
@@ -318,14 +331,17 @@ export default function App() {
   );
 
   const openingId = session.openingId;
-  const stepDocument = useCallback((delta: -1 | 1) => {
-    const from = openingId() ?? currentId;
-    const at = orderedTabs.findIndex((doc) => doc.id === from);
-    const count = orderedTabs.length;
-    if (!count) return;
-    const index = at < 0 ? (delta === 1 ? 0 : count - 1) : (at + delta + count) % count;
-    void showDoc(orderedTabs[index].id);
-  }, [currentId, openingId, orderedTabs, showDoc]);
+  const stepDocument = useCallback(
+    (delta: -1 | 1) => {
+      const from = openingId() ?? currentId;
+      const at = orderedTabs.findIndex((doc) => doc.id === from);
+      const count = orderedTabs.length;
+      if (!count) return;
+      const index = at < 0 ? (delta === 1 ? 0 : count - 1) : (at + delta + count) % count;
+      void showDoc(orderedTabs[index].id);
+    },
+    [currentId, openingId, orderedTabs, showDoc],
+  );
 
   /**
    * 标签快捷键：Ctrl / Cmd + W 关当前标签，Ctrl + Tab / Ctrl + Shift + Tab 在标签之间切换。
@@ -333,7 +349,13 @@ export default function App() {
    */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented || event.isComposing) return;
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.defaultPrevented ||
+        event.isComposing
+      )
+        return;
       if (document.querySelector('[aria-modal="true"]')) return;
       const target = event.target;
       if (
@@ -369,8 +391,9 @@ export default function App() {
     async (template: string) => {
       // 文档标题按当前界面语言取模板名（引擎只存建文档时给它的那一份）
       const spec = templateChart(template, t);
-      const chart = spec && (await chartRenderer())
-        .renderChart(spec, (index) => t("chartEdit.name", { index }));
+      const chart =
+        spec &&
+        (await chartRenderer()).renderChart(spec, (index) => t("chartEdit.name", { index }));
       const next = await createFromTemplate({
         ...(chart ? { chart_svg: chart.data_url } : {}),
         template,
@@ -461,13 +484,15 @@ export default function App() {
               onNew={(preset) => {
                 if (!preset) return newDoc();
                 const seq = ++navSeq.current;
-                void createDoc({template:"blank/"+preset,title:t("doc.untitled")}).then(next=>{
-                  if (!next || seq!==navSeq.current) return;
-                  setCurrentId(next.doc.id);
-                  setEditorKey(next.doc.id);
-                  setMountedView(undefined);
-                  setView("editor");
-                });
+                void createDoc({ template: "blank/" + preset, title: t("doc.untitled") }).then(
+                  (next) => {
+                    if (!next || seq !== navSeq.current) return;
+                    setCurrentId(next.doc.id);
+                    setEditorKey(next.doc.id);
+                    setMountedView(undefined);
+                    setView("editor");
+                  },
+                );
               }}
               onOpenSettings={openSettings}
               onOpenTemplate={openFromTemplate}
@@ -475,9 +500,20 @@ export default function App() {
               onOpen={openOpenDialog}
             />
           )}
-          <SettingsDialog open={settingsOpen} onClose={closeSettings} onSaved={() => {
-            if (scene) void session.loadScene(docViews.current[scene.doc.id]?.zoom ?? 1);
-          }} />
+          <SettingsDialog
+            open={settingsOpen}
+            onClose={closeSettings}
+            onSaved={() => {
+              if (scene) void session.loadScene(docViews.current[scene.doc.id]?.zoom ?? 1);
+            }}
+          />
+          {tagTarget && (
+            <TagsDialog
+              doc={tagTarget}
+              onClose={() => setTagTarget(null)}
+              onSaved={() => void session.refreshDocs()}
+            />
+          )}
           <OpenDialog
             open={!!openDialogOpen}
             recovery={openDialogOpen === "recover"}

@@ -15,4 +15,8 @@ active: boolean | null, zoom: number,
 /**
  * 不给时保留原有打印设置。
  */
-printable?: boolean, };
+printable?: boolean, 
+/**
+ * 仅在本视图隐藏 / 恢复这一层（会话级，不改文档、不入撤销、不落库）；与其它字段分开使用。
+ */
+view_only?: boolean, };

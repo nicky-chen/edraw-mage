@@ -1793,6 +1793,8 @@ pub fn handle_redo(state: &mut EngineState, req: SceneRequest) -> AppResult<Scen
 /// 这次改动之后还在页上的那些元素——用户看得出这一步撤销了什么。无可撤销时只收敛现场。
 /// 一次跳过多步（`commands::history`）收尾时同样走这里。
 pub(crate) fn after_history_step(editor: &mut Editor, applied: Option<ops::ChangeSet>, redo: bool) {
+    // 撤销 / 重做换回来的页面快照带着记下时的视图隐藏集合：先按当前会话重新同步
+    crate::commands::sync_view_hidden(editor);
     after_structural_change(editor);
     let Some(change) = applied else {
         return;

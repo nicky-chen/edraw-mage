@@ -8,7 +8,7 @@ import type { RenderItem } from "@/lib/types/bindings/RenderItem";
 import type { Point } from "@/lib/types/bindings/Point";
 import type { ArrangeAction } from "@/lib/types/bindings/ArrangeAction";
 
-import { PreviewPaper } from "./PagePreviewStrip";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
 
 type Action = Extract<ArrangeAction, { kind: "floor" }>;
 export function FloorDialog({

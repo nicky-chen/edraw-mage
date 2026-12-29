@@ -97,6 +97,8 @@ pub(super) fn preview_of(
         fields: None,
         watermark: None,
         background_image: None,
+        section_id: None,
+        view_hidden_layers: Vec::new(),
     };
     PagePreview {
         index: 0,
@@ -233,6 +235,8 @@ fn elements_center(elements: &[Element]) -> Option<Point> {
         fields: None,
         watermark: None,
         background_image: None,
+        section_id: None,
+        view_hidden_layers: Vec::new(),
     };
     ops::elements_center(&page, elements)
 }

@@ -22,12 +22,13 @@ use crate::commands::edit::{
 };
 use crate::commands::{
     active_page, commit_autosave, commit_change, commit_change_as, commit_change_record,
-    editor_of_mut, expand_bulk_selection, scene_snapshot,
+    commit_change_with_sections, editor_of_mut, expand_bulk_selection, scene_snapshot,
 };
 use crate::engine::dto::{
     ArrangeAction, ArrangeRequest, ArrangeTarget, ClipboardAction, ClipboardImportRequest,
     ClipboardRequest, ConnectedInsertRequest, ConnectorInsertRequest, ElementKindTag, PageAction,
-    PageRequest, PasteBlock, SceneDto, SceneRequest, SelectionKindRequest,
+    PageRequest, PasteBlock, SceneDto, SceneRequest, ScratchAddRequest, ScratchItem,
+    ScratchPutRequest, ScratchRemoveRequest, SelectionKindRequest,
 };
 use crate::engine::geom::{element_center, rotate_vector, union_bounds, Bounds, Point};
 use crate::engine::history_kind::HistoryKind;
@@ -1590,7 +1591,33 @@ pub fn handle_clipboard_import(
             }
         }
     };
-    for item in &imported {
+    validate_imported(state, &imported)?;
+    let modified = {
+        let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?;
+        super::ensure_insert_layer(page)?;
+        // 纯文本没有原图层，和新建文本框一样进当前层。
+        if req.json.is_none() {
+            for item in &mut imported {
+                layers::assign_target(page, item);
+            }
+        }
+        crate::engine::table::normalize_clipboard(&mut imported);
+        if editor.clipboard != imported {
+            editor.clipboard = imported;
+            editor.paste_count = 0;
+        }
+        paste_clipboard(editor, None)?
+    };
+    if modified {
+        commit_autosave(state)?;
+    }
+    scene_snapshot(state, zoom)
+}
+
+/// 校验导入的图形引用的图片 / 填充图 / 附件都还在库里。
+fn validate_imported(state: &EngineState, imported: &[Element]) -> AppResult<()> {
+    for item in imported {
         if let Some(pic) = item.fill_image() {
             let (width, height) = pic.pixel_size();
             if !pic.valid_dimensions() || !state.db.matches_image(&pic.asset_id, width, height)? {
@@ -1627,22 +1654,83 @@ pub fn handle_clipboard_import(
             }
         }
     }
+    Ok(())
+}
+
+fn scratch_items(state: &EngineState) -> AppResult<Vec<ScratchItem>> {
+    Ok(state
+        .db
+        .list_scratch()?
+        .into_iter()
+        .map(|record| ScratchItem {
+            count: serde_json::from_str::<Vec<Element>>(&record.data)
+                .map(|elements| elements.len() as u32)
+                .unwrap_or(0),
+            id: record.id,
+            created_at: record.created_at,
+        })
+        .collect())
+}
+
+/// 便签簿列表：存下来的图形片段（元素数 + 存入时间），新的在前。
+pub fn handle_scratch_list(state: &mut EngineState) -> AppResult<Vec<ScratchItem>> {
+    scratch_items(state)
+}
+
+/// 把当前选中的图形按 `clipboard_export` 的格式存进便签簿，返回最新的列表。
+pub fn handle_scratch_add(
+    state: &mut EngineState,
+    _req: ScratchAddRequest,
+) -> AppResult<Vec<ScratchItem>> {
+    let json = {
+        let editor = editor_of_mut(state)?;
+        let page = active_page(editor)?;
+        let mut copied =
+            crate::engine::containers::with_contents(page, movable_selected(page, editor));
+        if copied.is_empty() {
+            return Err(AppError::InvalidInput(
+                "先选中要存入便签簿的图形".to_string(),
+            ));
+        }
+        super::edit::prepare_clipboard(page, &mut copied);
+        serde_json::to_string(&copied)?
+    };
+    state.db.add_scratch(&json)?;
+    scratch_items(state)
+}
+
+/// 删掉一条便签，返回最新的列表。
+pub fn handle_scratch_remove(
+    state: &mut EngineState,
+    req: ScratchRemoveRequest,
+) -> AppResult<Vec<ScratchItem>> {
+    if !state.db.remove_scratch(&req.id)? {
+        return Err(AppError::NotFound(format!("便签 {} 不存在", req.id)));
+    }
+    scratch_items(state)
+}
+
+/// 把便签里存的图形片段贴进当前页（`x` / `y` 给了就落到那个点），一步粘贴撤销。
+pub fn handle_scratch_put(state: &mut EngineState, req: ScratchPutRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    let data = state
+        .db
+        .get_scratch(&req.id)?
+        .ok_or_else(|| AppError::NotFound(format!("便签 {} 不存在", req.id)))?;
+    let mut imported = import_elements(&data)?;
+    validate_imported(state, &imported)?;
+    let at = match (req.x, req.y) {
+        (Some(x), Some(y)) => Some(Point::new(x, y)),
+        _ => None,
+    };
     let modified = {
         let editor = editor_of_mut(state)?;
         let page = active_page(editor)?;
         super::ensure_insert_layer(page)?;
-        // 纯文本没有原图层，和新建文本框一样进当前层。
-        if req.json.is_none() {
-            for item in &mut imported {
-                layers::assign_target(page, item);
-            }
-        }
         crate::engine::table::normalize_clipboard(&mut imported);
-        if editor.clipboard != imported {
-            editor.clipboard = imported;
-            editor.paste_count = 0;
-        }
-        paste_clipboard(editor, None)?
+        editor.clipboard = imported;
+        editor.paste_count = 0;
+        paste_clipboard(editor, at)?
     };
     if modified {
         commit_autosave(state)?;
@@ -1755,7 +1843,7 @@ fn transfer_pages(
     let editor = editor_of_mut(state)?;
     let doc = &editor.doc;
     let ids: std::collections::HashSet<_> = pages.iter().collect();
-    let selected: Vec<_> = doc
+    let mut selected: Vec<_> = doc
         .pages
         .iter()
         .filter(|p| ids.contains(&p.id))
@@ -1772,12 +1860,15 @@ fn transfer_pages(
             "请重新选择要移动的页面，原文件至少保留一页".into(),
         ));
     }
+    // 带上这些页面引用的分节（换新标识），目标文档里分节也跟着过去
+    let carried_sections = crate::engine::sections::carry_sections(&mut selected, &doc.sections);
     let mut copy = Document {
         id: String::new(),
         pages: selected,
         active_page: 0,
         title: String::new(),
         theme: doc.theme.clone(),
+        sections: carried_sections,
         template: doc.template.clone(),
         repair_notes: Vec::new(),
     };
@@ -1820,6 +1911,7 @@ fn transfer_pages(
             .load_document(id)?
             .ok_or_else(|| AppError::NotFound("目标文件不存在".into()))?;
         let start = dest.pages.len();
+        dest.sections.extend(std::mem::take(&mut copy.sections));
         for mut page in copy.pages {
             let base = page.name.clone();
             let mut suffix = 2;
@@ -1844,7 +1936,15 @@ fn transfer_pages(
         .transfer_pages(remaining.as_ref(), &target, start)?;
     if let Some(after) = remaining {
         let editor = editor_of_mut(state)?;
-        commit_change_as(editor, change, None, HistoryKind::PageDelete)?;
+        // 移走的页面让源文档里的某些分节空掉了：随同一步去掉
+        let removed: Vec<String> = ids.iter().map(|id| (*id).clone()).collect();
+        let sections = crate::engine::sections::after_removing(&editor.doc, &removed);
+        commit_change_with_sections(
+            editor,
+            change,
+            Some(sections),
+            Some(HistoryKind::PageDelete),
+        )?;
         editor.doc.active_page = after.active_page;
         after_structural_change(editor);
         editor.scene_base.get_mut().take();
@@ -2103,7 +2203,13 @@ fn handle_page_inner(state: &mut EngineState, req: PageRequest) -> AppResult<Sce
                     ));
                 }
                 let page_id = editor.doc.pages[index].id.clone();
-                commit_change(editor, ops::delete_page(&editor.doc, &page_id)?, None)?;
+                let change = ops::delete_page(&editor.doc, &page_id)?;
+                // 删掉某一节的最后一页时，这个空节随同一步去掉
+                let sections = crate::engine::sections::after_removing(
+                    &editor.doc,
+                    std::slice::from_ref(&page_id),
+                );
+                commit_change_with_sections(editor, change, Some(sections), None)?;
                 if editor.doc.active_page >= index {
                     editor.doc.active_page = editor.doc.active_page.saturating_sub(1);
                 }
@@ -2135,6 +2241,60 @@ fn handle_page_inner(state: &mut EngineState, req: PageRequest) -> AppResult<Sce
                     .map(|page| page.id.clone());
                 let page_id = editor.doc.pages[index].id.clone();
                 commit_change(editor, ops::move_page(&editor.doc, &page_id, to)?, None)?;
+                if let Some(active_id) = active_id {
+                    if let Some(at) = editor
+                        .doc
+                        .pages
+                        .iter()
+                        .position(|page| page.id == active_id)
+                    {
+                        editor.doc.active_page = at;
+                    }
+                }
+                after_structural_change(editor);
+            }
+            PageAction::NewSection { index, name } => {
+                let index = page_index(editor.doc.pages.len(), index)?;
+                let edit = crate::engine::sections::new_section(&editor.doc, index, &name)?;
+                commit_change_with_sections(
+                    editor,
+                    edit.change,
+                    Some(edit.sections),
+                    Some(HistoryKind::SectionAdd),
+                )?;
+            }
+            PageAction::RenameSection { section, name } => {
+                let edit = crate::engine::sections::rename_section(&editor.doc, &section, &name)?;
+                commit_change_with_sections(
+                    editor,
+                    edit.change,
+                    Some(edit.sections),
+                    Some(HistoryKind::SectionRename),
+                )?;
+            }
+            PageAction::MoveToSection { index, section, to } => {
+                let index = page_index(editor.doc.pages.len(), index)?;
+                let to = to
+                    .map(|to| page_index(editor.doc.pages.len(), to))
+                    .transpose()?;
+                let active_id = editor
+                    .doc
+                    .pages
+                    .get(editor.doc.active_page)
+                    .map(|page| page.id.clone());
+                let edit = crate::engine::sections::move_to_section(
+                    &editor.doc,
+                    index,
+                    section.as_deref(),
+                    to,
+                )?;
+                commit_change_with_sections(
+                    editor,
+                    edit.change,
+                    Some(edit.sections),
+                    Some(HistoryKind::SectionAssign),
+                )?;
+                // 挪完还停在原来那一页：按页面 id 认，不按下标
                 if let Some(active_id) = active_id {
                     if let Some(at) = editor
                         .doc
@@ -2601,6 +2761,32 @@ scene_command!(
     handle_clipboard_import,
     ClipboardImportRequest
 );
+
+#[tauri::command]
+pub fn scratch_list(state: State<'_, SharedState>) -> AppResult<Vec<ScratchItem>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_scratch_list(&mut guard)
+}
+
+#[tauri::command]
+pub fn scratch_add(
+    state: State<'_, SharedState>,
+    req: ScratchAddRequest,
+) -> AppResult<Vec<ScratchItem>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_scratch_add(&mut guard, req)
+}
+
+#[tauri::command]
+pub fn scratch_remove(
+    state: State<'_, SharedState>,
+    req: ScratchRemoveRequest,
+) -> AppResult<Vec<ScratchItem>> {
+    let mut guard = state.lock().map_err(|_| AppError::StateLock)?;
+    handle_scratch_remove(&mut guard, req)
+}
+
+scene_command!(scratch_put, handle_scratch_put, ScratchPutRequest);
 scene_command!(arrange, handle_arrange, ArrangeRequest);
 scene_command!(clipboard, handle_clipboard, ClipboardRequest);
 scene_command!(page, handle_page, PageRequest);

@@ -10,7 +10,7 @@ import { PersonalThemes } from "./PersonalThemes";
 import { previewTheme } from "@/lib/ipc";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { SceneDto } from "@/lib/types/bindings/SceneDto";
-import { PreviewPaper } from "./PagePreviewStrip";
+import { PreviewPaper } from "@/rendering/PreviewPaper";
 
 interface Sample {
   scene: SceneDto;
