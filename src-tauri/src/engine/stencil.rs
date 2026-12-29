@@ -505,6 +505,26 @@ pub fn catalog() -> Vec<SymbolGroup> {
     groups
 }
 
+/// 给本地模型的图形手册：每个已装载的包的 `标识 → 符号标识`（内置工程包在前、运行时装的在后），
+/// 只列名字、不展开几何——目录（[`catalog`]）要给每个符号算路径，手册用不着。
+pub fn handbook() -> Vec<(String, Vec<String>)> {
+    fn packs(library: &StencilLibrary) -> Vec<(String, Vec<String>)> {
+        library
+            .packs
+            .iter()
+            .map(|pack| {
+                (
+                    pack.source.id.clone(),
+                    pack.stencils.iter().map(|s| s.id.clone()).collect(),
+                )
+            })
+            .collect()
+    }
+    let mut out = packs(industry::library());
+    out.extend(read(packs));
+    out
+}
+
 /// 装载一个目录的结果。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LoadReport {

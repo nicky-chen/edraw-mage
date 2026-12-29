@@ -74,6 +74,15 @@ pub struct AiExchange {
     task: AiTask,
     prompt: String,
     answer: String,
+    /// 图示应用到哪一份文档（文档 id）；只在真的落到文档上之后才有。旧记录没有这个字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    doc: Option<String>,
+    /// 应用时图里的节点文字（去重）。下次在同一份文档里让 Agent 改图时，用它算出「用户后来删掉的
+    /// 节点」——上次有、现在页面上没有了的文字——提醒模型别补回来。旧记录没有这个字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    labels: Option<Vec<String>>,
 }
 #[derive(Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -124,6 +133,10 @@ pub enum AiReply {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         partial: Option<String>,
+        /// 流式文字画出来的实时预览（试解析出来的那部分；还画不出东西就不带）。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        preview: Option<Box<crate::engine::dto::PagePreview>>,
     },
     Failed {
         reason: String,
@@ -172,6 +185,12 @@ struct Job {
     result: Arc<OnceLock<Result<String, &'static str>>>,
     worker: tauri::async_runtime::JoinHandle<()>,
     recorded: bool,
+    /// 记进 `ai_history` 的那一行（应用之后把文档与节点文字补写进去）。
+    recorded_id: Option<i64>,
+    /// 增量预览：上次试解析时的字数与之后的轮询次数（节流用），以及上次画出来的预览。
+    preview_chars: usize,
+    preview_polls: u32,
+    preview_page: Option<Box<crate::engine::dto::PagePreview>>,
 }
 impl Drop for Job {
     fn drop(&mut self) {
@@ -233,7 +252,7 @@ const CONTEXT_NODES: usize = 150;
 const CONTEXT_EDGES: usize = 200;
 const CONTEXT_CHARS: usize = 12_000;
 
-/// 画布上下文：当前页上的节点（编成 N1、N2 …，带种类与文字）与它们之间的连线，给 Agent 当参考。
+/// 画布上下文：当前页上的节点（编成 N1、N2 …，带形状名与文字）与它们之间的连线，给 Agent 当参考。
 /// 空页面不给；藏着的层里的不算；多了截断。
 fn page_context(page: &Page) -> Option<String> {
     let visible = |e: &&Element| !layers::is_hidden(page, e);
@@ -243,16 +262,11 @@ fn page_context(page: &Page) -> Option<String> {
         if matches!(e, Element::Connector(_)) || nodes.len() >= CONTEXT_NODES {
             continue;
         }
-        let kind = match e {
-            Element::Shape(_) => "shape",
-            Element::Text(_) => "text",
-            Element::Image(_) => "image",
-            Element::Connector(_) => unreachable!(),
-        };
         alias.insert(e.base().id.as_str(), nodes.len() + 1);
         nodes.push(format!(
-            "N{} {kind} \"{}\"",
+            "N{} {} \"{}\"",
             nodes.len() + 1,
+            kind_of(e),
             brief(text_of(e), 40)
         ));
     }
@@ -280,7 +294,7 @@ fn page_context(page: &Page) -> Option<String> {
         ));
     }
     let mut out = format!(
-        "Nodes [id kind \"label\"]: {}\nEdges: {}",
+        "Nodes [id shape \"label\"]: {}\nEdges: {}",
         nodes.join("; "),
         if edges.is_empty() {
             "none".to_string()
@@ -307,6 +321,96 @@ fn brief(text: &str, chars: usize) -> String {
         .replace(['\n', '\r', '"'], " ")
         .trim()
         .to_string()
+}
+
+/// 元素的「名字」给模型看：形状给形状标识（挂了符号包符号的给 `包/符号`），文字框是 text，图片是 image。
+fn kind_of(element: &Element) -> String {
+    match element {
+        Element::Shape(shape) => shape
+            .stencil
+            .clone()
+            .unwrap_or_else(|| shape.shape.id().to_string()),
+        Element::Text(_) => "text".into(),
+        Element::Image(_) => "image".into(),
+        Element::Connector(_) => "connector".into(),
+    }
+}
+
+/// 墓碑清单最多列这么多条、整段最多这么多字。
+const TOMBSTONES: usize = 60;
+const TOMBSTONE_CHARS: usize = 2000;
+
+/// 上一次把图示应用到这份文档之后，用户从页面上删掉的节点文字：历史里最近一条应用到这份文档的
+/// 记录（以最近一次应用为准）的 `labels`，减去当前页上还在的文字。
+fn deleted_labels(state: &EngineState, doc: &str, page: &Page) -> AppResult<Vec<String>> {
+    let Some(labels) = state
+        .db
+        .ai_history()?
+        .into_iter()
+        .filter_map(|row| serde_json::from_str::<AiExchange>(&row).ok())
+        .find(|entry| entry.doc.as_deref() == Some(doc))
+        .and_then(|entry| entry.labels)
+    else {
+        return Ok(Vec::new());
+    };
+    let present: std::collections::HashSet<&str> = page
+        .elements
+        .iter()
+        .filter(|e| !layers::is_hidden(page, e))
+        .map(|e| text_of(e).trim())
+        .filter(|text| !text.is_empty())
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    for label in labels {
+        let label = label.trim();
+        if label.is_empty() || present.contains(label) || out.iter().any(|known| known == label) {
+            continue;
+        }
+        let cost = label.chars().count() + 2;
+        if out.len() >= TOMBSTONES || used + cost > TOMBSTONE_CHARS {
+            break;
+        }
+        used += cost;
+        out.push(label.to_string());
+    }
+    Ok(out)
+}
+
+/// 墓碑提示：删掉的节点别补回来（没有删掉的就不提）。
+fn tombstone_note(state: &EngineState, doc: &str, page: &Page) -> AppResult<String> {
+    let deleted = deleted_labels(state, doc, page)?;
+    Ok(if deleted.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\nThe user deleted these nodes from the canvas after the previous result. Do not bring any of them back unless the request asks for it: {}",
+            deleted.join(", ")
+        )
+    })
+}
+
+/// 刚落进当前页的那张图（选中的元素）里的节点文字，去重、保序。
+fn diagram_labels(state: &EngineState) -> AppResult<Vec<String>> {
+    let Some(editor) = state.editor.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let page = active_page(editor)?;
+    let mut out: Vec<String> = Vec::new();
+    for element in page
+        .elements
+        .iter()
+        .filter(|e| editor.selection.contains(&e.base().id))
+    {
+        if matches!(element, Element::Connector(_)) {
+            continue;
+        }
+        let text = text_of(element).trim();
+        if !text.is_empty() && !out.iter().any(|known| known == text) {
+            out.push(text.to_string());
+        }
+    }
+    Ok(out)
 }
 
 fn valid(state: &EngineState, source: &Snapshot) -> bool {
@@ -426,7 +530,10 @@ fn start(
         ));
     }
     // Agent 带上画布上下文：选区落在一张 Mermaid 画出来的图里就把原文交给模型（结果原位重生成），
-    // 否则把页面上现有的节点与连线列给它当参考
+    // 否则把页面上现有的节点与连线列给它当参考。两条路都带上「上次应用之后被删掉的节点」——原位
+    // 重生成用的是存着的原文，删掉的节点还在原文里，不说一声就补回来了
+    // 这一段是画布上下文，跟在用户原话后面；服务说上下文太长时客户端会去掉它只留原话重发一次
+    let mut canvas = String::new();
     let mut replace = None;
     if task == Agent {
         if let Some(s) = &source {
@@ -441,20 +548,20 @@ fn start(
             {
                 Some((owner, code)) => {
                     replace = Some(owner);
-                    message
-                        .push_str("\n\nCurrent diagram source (Mermaid), the thing to change:\n");
-                    message.push_str(&code);
+                    canvas.push_str("\n\nCurrent diagram source (Mermaid), the thing to change:\n");
+                    canvas.push_str(&code);
                 }
                 None => {
                     if let Some(context) = page_context(&s.page) {
-                        message.push_str("\n\nExisting page on the canvas, for reference:\n");
-                        message.push_str(&context);
+                        canvas.push_str("\n\nExisting page on the canvas, for reference:\n");
+                        canvas.push_str(&context);
                     }
                 }
             }
+            canvas.push_str(&tombstone_note(state, &s.doc, &s.page)?);
         }
     }
-    if message.len() > 90000 {
+    if message.len() + canvas.len() > 90000 {
         return Ok(fail("size"));
     }
     let input = client::Input {
@@ -462,6 +569,7 @@ fn start(
         key: state.ai.key.clone(),
         task,
         prompt: message,
+        context: (!canvas.is_empty()).then_some(canvas),
         attachment,
         size,
     };
@@ -489,8 +597,61 @@ fn start(
         preview,
         worker,
         recorded: false,
+        recorded_id: None,
+        preview_chars: 0,
+        preview_polls: 0,
+        preview_page: None,
     });
-    Ok(AiReply::Pending { id, partial: None })
+    Ok(AiReply::Pending {
+        id,
+        partial: None,
+        preview: None,
+    })
+}
+
+/// 增量预览的节流：流式文字比上次试解析时多了这么多字、或者轮询了这么多次，才再试一次。
+const PREVIEW_DELTA: usize = 40;
+const PREVIEW_POLLS: u32 = 4;
+/// 流式文字超过这个量级（行数或画出来的元素数）就不试了：预览的解析不该比正式的还重。
+const PREVIEW_LIMIT: usize = 300;
+
+/// 把流式文字试解析成预览：先整理，再解析；有问题就只取第一个问题之前的那些行再试一次。
+/// 什么都画不出来（还没有图类型声明、第一行就有问题、太长）就返回 `None`，不报错。
+fn preview_of_partial(
+    state: &EngineState,
+    partial: &str,
+) -> Option<crate::engine::dto::PagePreview> {
+    if partial.lines().count() > PREVIEW_LIMIT {
+        return None;
+    }
+    let code = engine_mermaid::tidy(partial).code;
+    let style = engine_mermaid::MermaidStyle::from_settings(&state.settings);
+    let mut diagram = engine_mermaid::build(&code, &state.fonts, &style);
+    if let Some(issue) = diagram.issues.first() {
+        // 断在半句上：只画第一个问题之前的行
+        let line = issue.line.max(1) as usize;
+        let head: String = code
+            .lines()
+            .take(line.saturating_sub(1))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if head.is_empty() {
+            return None;
+        }
+        diagram = engine_mermaid::build(&head, &state.fonts, &style);
+        if !diagram.issues.is_empty() {
+            return None;
+        }
+    }
+    if diagram.elements.is_empty() || diagram.elements.len() > PREVIEW_LIMIT {
+        return None;
+    }
+    Some(mermaid::preview_of(
+        state,
+        &diagram.elements,
+        diagram.width,
+        diagram.height,
+    ))
 }
 fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
     let (task, original, recorded, attempt, mut fixes, settings, input, answer) = {
@@ -504,7 +665,31 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
                 .ok()
                 .filter(|p| !p.is_empty())
                 .map(|p| p.clone());
-            return Ok(AiReply::Pending { id, partial });
+            // 节流：字数变化够了或轮询次数够了才重新试解析；其余时候沿用上次的预览
+            let mut preview = job.preview_page.clone();
+            let chars = partial.as_ref().map_or(0, |text| text.chars().count());
+            job.preview_polls += 1;
+            let due = partial.is_some()
+                && (chars >= job.preview_chars + PREVIEW_DELTA
+                    || job.preview_polls >= PREVIEW_POLLS);
+            if due {
+                job.preview_chars = chars;
+                job.preview_polls = 0;
+            }
+            if due {
+                let parsed = partial
+                    .as_deref()
+                    .and_then(|text| preview_of_partial(state, text));
+                preview = parsed.map(Box::new);
+                if let Some(job) = state.ai.job.as_mut().filter(|j| j.id == id) {
+                    job.preview_page = preview.clone();
+                }
+            }
+            return Ok(AiReply::Pending {
+                id,
+                partial,
+                preview,
+            });
         };
         let answer = match result {
             Err(reason) => return Ok(fail(reason)),
@@ -548,6 +733,7 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
             let prompt = repair_prompt(&code, &parsed.issues);
             let input = client::Input {
                 prompt,
+                context: None,
                 attachment: None,
                 ..input
             };
@@ -565,7 +751,11 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
                 job.preview = preview;
                 job.worker = worker;
             }
-            return Ok(AiReply::Pending { id, partial: None });
+            return Ok(AiReply::Pending {
+                id,
+                partial: None,
+                preview: None,
+            });
         }
         fixes.extend(tidied.fixes);
         let fixes = (!fixes.is_empty()).then_some(fixes);
@@ -588,15 +778,19 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
             });
         }
         if !recorded && task != AiTask::Probe {
-            state
-                .db
-                .record_ai_exchange(Some(&serde_json::to_string(&AiExchange {
-                    task,
-                    prompt: prompt_of(state, &id),
-                    answer: code.clone(),
-                })?))?;
+            let recorded_id =
+                state
+                    .db
+                    .record_ai_exchange(Some(&serde_json::to_string(&AiExchange {
+                        task,
+                        prompt: prompt_of(state, &id),
+                        answer: code.clone(),
+                        doc: None,
+                        labels: None,
+                    })?))?;
             if let Some(job) = state.ai.job.as_mut().filter(|j| j.id == id) {
                 job.recorded = true;
+                job.recorded_id = recorded_id;
             }
         }
         return Ok(AiReply::Ready {
@@ -616,12 +810,15 @@ fn poll(state: &mut EngineState, id: String) -> AppResult<AiReply> {
             } else {
                 answer.clone()
             },
+            doc: None,
+            labels: None,
         };
-        state
+        let recorded_id = state
             .db
             .record_ai_exchange(Some(&serde_json::to_string(&exchange)?))?;
         if let Some(job) = state.ai.job.as_mut().filter(|j| j.id == id) {
             job.recorded = true;
+            job.recorded_id = recorded_id;
         }
     }
     Ok(AiReply::Ready {
@@ -669,6 +866,7 @@ fn apply(
         return Ok(AiReply::Stopped);
     };
     let task = job.task;
+    let recorded_id = job.recorded_id;
     // 校订只替换本次识别的输出，候选任务、文档和选区仍由原请求决定。
     let answer = if let Some(text) = corrected_text {
         if let Err(reason) = checked_correction(task, &text) {
@@ -773,6 +971,14 @@ fn apply(
             },
         )?,
     };
+    // 图示落到文档上了：记下是哪份文档、图里有哪些节点文字（下次 Agent 请求算墓碑用）
+    if task.diagram() {
+        if let (Some(row), Some(editor)) = (recorded_id, state.editor.as_ref()) {
+            state
+                .db
+                .tag_ai_exchange(row, &editor.doc.id, &diagram_labels(state)?)?;
+        }
+    }
     state.ai.job = None;
     Ok(AiReply::Applied {
         scene: Box::new(scene),
@@ -940,31 +1146,24 @@ mod correction_tests {
         let _ = started(&mut state, AiTask::Agent);
         let job = state.ai.job.as_ref().unwrap();
         assert_eq!(job.replace.as_deref(), Some(owner.as_str()));
+        let context = job.input.context.as_deref().unwrap();
         assert!(
-            job.input
-                .prompt
-                .contains("flowchart TD\n  a[Start] --> b[Finish]"),
-            "原文交给了模型：{}",
-            job.input.prompt
+            context.contains("flowchart TD\n  a[Start] --> b[Finish]"),
+            "原文交给模型、跟在原话后面：{context}"
         );
         assert!(job.input.prompt.contains("加一步审核"));
+        assert!(!job.input.prompt.contains("flowchart TD"));
         assert_eq!(job.attempt, 0);
-        // 空选区：没有原文可带，只列页面上的节点与连线；图示制作不带上下文
+        // 空选区：没有原文可带，只列页面上的节点与连线（带形状名）；图示制作不带上下文
         state.editor.as_mut().unwrap().selection.clear();
         let _ = started(&mut state, AiTask::Agent);
         let job = state.ai.job.as_ref().unwrap();
         assert!(job.replace.is_none());
-        assert!(job.input.prompt.contains("Existing page on the canvas"));
-        assert!(job.input.prompt.contains("N1 shape \"Start\""));
+        let context = job.input.context.as_deref().unwrap();
+        assert!(context.contains("Existing page on the canvas"));
+        assert!(context.contains("N1 rectangle \"Start\""), "{context}");
         let _ = started(&mut state, AiTask::Diagram);
-        assert!(!state
-            .ai
-            .job
-            .as_ref()
-            .unwrap()
-            .input
-            .prompt
-            .contains("Existing page"));
+        assert!(state.ai.job.as_ref().unwrap().input.context.is_none());
     }
 
     #[test]
@@ -1134,7 +1333,7 @@ flowchart TD
         let context = page_context(&page_of(&state)).unwrap();
         // 两个没写字的图形、一条钉在它们之间、写着「提交"申请"」的线（引号换成空格，免得搅乱格式）
         assert!(
-            context.contains("Nodes [id kind \"label\"]: N1 shape \"\"; N2 shape \"\""),
+            context.contains("Nodes [id shape \"label\"]: N1 rectangle \"\"; N2 rectangle \"\""),
             "{context}"
         );
         assert!(context.contains("Edges: N1->N2 \"提交 申请\""), "{context}");
@@ -1173,5 +1372,545 @@ flowchart TD
                 ..
             }
         ));
+    }
+}
+
+/// 用录播回复走一遍真实的 HTTP 路径：本机起一个假服务，按顺序回预先写好的响应。
+#[cfg(test)]
+mod recorded_tests {
+    use super::*;
+    use crate::commands::doc::handle_doc_new;
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+
+    /// 回复的种类名（`AiReply` 没实现 `Debug`，断言信息里用）。
+    fn kind(reply: &AiReply) -> String {
+        match reply {
+            AiReply::Preferences { .. } => "preferences".into(),
+            AiReply::History { .. } => "history".into(),
+            AiReply::Pending { .. } => "pending".into(),
+            AiReply::Failed { reason } => format!("failed:{reason}"),
+            AiReply::Ready { .. } => "ready".into(),
+            AiReply::Stopped => "stopped".into(),
+            AiReply::Applied { .. } => "applied".into(),
+        }
+    }
+
+    /// 一段录播：状态码、额外的头、分几段写出的正文（每段写完停多久——模拟模型边想边写）。
+    #[derive(Clone)]
+    struct Step {
+        status: u16,
+        headers: Vec<(&'static str, String)>,
+        chunks: Vec<(String, Duration)>,
+    }
+
+    impl Step {
+        /// 流式回一段 Mermaid 代码（一个内容事件、收尾事件、`[DONE]`），可以分成几段写。
+        fn sse(parts: Vec<(&str, Duration)>) -> Self {
+            let mut chunks = Vec::new();
+            for (text, pause) in parts {
+                chunks.push((
+                    format!(
+                        "data: {}\n\n",
+                        serde_json::json!({"choices":[{"delta":{"content":text}}]})
+                    ),
+                    pause,
+                ));
+            }
+            chunks.push((
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    .into(),
+                Duration::ZERO,
+            ));
+            Self {
+                status: 200,
+                headers: vec![("Content-Type", "text/event-stream".into())],
+                chunks,
+            }
+        }
+        /// 整段回一个 JSON（非流式）。
+        fn json(status: u16, body: serde_json::Value) -> Self {
+            Self {
+                status,
+                headers: vec![("Content-Type", "application/json".into())],
+                chunks: vec![(body.to_string(), Duration::ZERO)],
+            }
+        }
+        fn rejected(status: u16, message: &str) -> Self {
+            Self::json(status, serde_json::json!({"error": {"message": message}}))
+        }
+        fn with_header(mut self, name: &'static str, value: &str) -> Self {
+            self.headers.push((name, value.into()));
+            self
+        }
+    }
+
+    /// 假服务：随机端口监听，每来一个连接回一段录播（`Connection: close`，下次请求另开连接），
+    /// 请求报文按顺序记下来。
+    struct Recorded {
+        url: String,
+        requests: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    fn record(steps: Vec<Step>) -> Recorded {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("监听");
+        let port = listener.local_path_port();
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = Arc::clone(&requests);
+        std::thread::spawn(move || {
+            for step in steps {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                // 读到请求正文结束（按 Content-Length）
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 8192];
+                let mut body_end = None;
+                while let Ok(n) = stream.read(&mut chunk) {
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    if body_end.is_none() {
+                        if let Some(at) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let head = String::from_utf8_lossy(&buf[..at]).to_ascii_lowercase();
+                            let length = head
+                                .lines()
+                                .find_map(|line| line.strip_prefix("content-length:"))
+                                .and_then(|value| value.trim().parse::<usize>().ok())
+                                .unwrap_or(0);
+                            body_end = Some(at + 4 + length);
+                        }
+                    }
+                    if buf.len() >= body_end.unwrap_or(usize::MAX) {
+                        break;
+                    }
+                }
+                log.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf).to_string());
+                let mut head = format!(
+                    "HTTP/1.1 {} {}\r\nConnection: close\r\n",
+                    step.status,
+                    if step.status == 200 { "OK" } else { "Error" }
+                );
+                for (name, value) in &step.headers {
+                    head.push_str(&format!("{name}: {value}\r\n"));
+                }
+                head.push_str("\r\n");
+                let _ = stream.write_all(head.as_bytes());
+                for (text, pause) in step.chunks {
+                    let _ = stream.write_all(text.as_bytes());
+                    let _ = stream.flush();
+                    std::thread::sleep(pause);
+                }
+            }
+        });
+        Recorded {
+            url: format!("http://127.0.0.1:{port}"),
+            requests,
+        }
+    }
+
+    trait LocalPort {
+        fn local_path_port(&self) -> u16;
+    }
+    impl LocalPort for std::net::TcpListener {
+        fn local_path_port(&self) -> u16 {
+            self.local_addr().unwrap().port()
+        }
+    }
+
+    fn page_with_diagram(state: &mut EngineState, code: &str) {
+        handle_doc_new(state, NewDocRequest::default()).expect("新建");
+        mermaid::handle_mermaid_insert(
+            state,
+            mermaid::MermaidInsertRequest {
+                replace: None,
+                code: code.into(),
+                zoom: 1.0,
+                at: None,
+            },
+        )
+        .expect("插入 Mermaid");
+    }
+
+    fn configure(state: &mut EngineState, server: &Recorded) {
+        handle_local_ai(
+            state,
+            AiRequest::Configure {
+                config: AiConfig {
+                    url: server.url.clone(),
+                    model: "test".into(),
+                    ..AiConfig::default()
+                },
+                key: None,
+            },
+        )
+        .unwrap();
+    }
+
+    fn start(state: &mut EngineState, task: AiTask) -> String {
+        match handle_local_ai(
+            state,
+            AiRequest::Start {
+                task,
+                prompt: "画一张图".into(),
+                attachment: None,
+                size: None,
+                home: false,
+            },
+        )
+        .unwrap()
+        {
+            AiReply::Pending { id, .. } => id,
+            other => panic!("起不来：{}", kind(&other)),
+        }
+    }
+
+    fn settle(state: &mut EngineState, id: &str) -> AiReply {
+        for _ in 0..1200 {
+            match handle_local_ai(state, AiRequest::Poll { id: id.into() }).unwrap() {
+                AiReply::Pending { .. } => std::thread::sleep(Duration::from_millis(10)),
+                reply => return reply,
+            }
+        }
+        panic!("任务一直没收场");
+    }
+
+    fn apply(state: &mut EngineState, id: &str) -> AiReply {
+        handle_local_ai(
+            state,
+            AiRequest::Apply {
+                id: id.into(),
+                new_document: false,
+                zoom: 1.0,
+                corrected_text: None,
+            },
+        )
+        .unwrap()
+    }
+
+    fn history(state: &mut EngineState) -> Vec<AiExchange> {
+        match handle_local_ai(state, AiRequest::History).unwrap() {
+            AiReply::History { entries } => entries,
+            _ => unreachable!(),
+        }
+    }
+
+    fn texts(state: &EngineState, ids: &[String]) -> Vec<String> {
+        let editor = state.editor.as_ref().unwrap();
+        let page = active_page(editor).unwrap();
+        let mut out: Vec<String> = Vec::new();
+        for element in page.elements.iter().filter(|e| ids.contains(&e.base().id)) {
+            let text = text_of(element).trim();
+            if !text.is_empty() && !out.iter().any(|known| known == text) {
+                out.push(text.to_string());
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn applying_a_diagram_records_its_labels_and_the_next_agent_request_names_the_deleted_nodes() {
+        let mut state = EngineState::in_memory();
+        let server = record(vec![
+            Step::sse(vec![(
+                "flowchart TD\n  a[\"开始\"] --> b[\"审核\"]\n  b --> c[\"结束\"]",
+                Duration::ZERO,
+            )]),
+            Step::sse(vec![(
+                "flowchart TD\n  a[\"开始\"] --> c[\"结束\"]",
+                Duration::ZERO,
+            )]),
+        ]);
+        configure(&mut state, &server);
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let doc = state.editor.as_ref().unwrap().doc.id.clone();
+        let id = start(&mut state, AiTask::Diagram);
+        let AiReply::Ready { .. } = settle(&mut state, &id) else {
+            panic!("录播的回复应当就绪");
+        };
+        let AiReply::Applied { scene } = apply(&mut state, &id) else {
+            panic!("应当应用成功");
+        };
+        let inserted = texts(&state, &scene.selection.unwrap().ids);
+        assert_eq!(inserted, ["开始", "审核", "结束"]);
+        let entries = history(&mut state);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].doc.as_deref(), Some(doc.as_str()));
+        assert_eq!(entries[0].labels, Some(inserted.clone()));
+        // 用户删掉了「审核」：下一次 Agent 请求里要点名，别的节点不提
+        {
+            let editor = state.editor.as_mut().unwrap();
+            let page = &mut editor.doc.pages[0];
+            let removed: Vec<String> = page
+                .elements
+                .iter()
+                .filter(|e| text_of(e).trim() == "审核")
+                .map(|e| e.base().id.clone())
+                .collect();
+            page.elements.retain(|e| !removed.contains(&e.base().id));
+            page.elements.retain(|e| match e {
+                Element::Connector(c) => {
+                    !removed.contains(&match &c.end {
+                        Endpoint::Port { element_id, .. } => element_id.clone(),
+                        _ => String::new(),
+                    }) && !removed.contains(&match &c.start {
+                        Endpoint::Port { element_id, .. } => element_id.clone(),
+                        _ => String::new(),
+                    })
+                }
+                _ => true,
+            });
+            editor.selection.clear();
+        }
+        let _ = start(&mut state, AiTask::Agent);
+        let context = state
+            .ai
+            .job
+            .as_ref()
+            .unwrap()
+            .input
+            .context
+            .clone()
+            .unwrap();
+        assert!(
+            context.contains("Do not bring any of them back unless the request asks for it: 审核"),
+            "{context}"
+        );
+        assert!(!context.contains("it: 开始"), "{context}");
+        // 第二版应用上去之后以它为准：新图里没有「审核」，墓碑也就清了
+        let id = state.ai.job.as_ref().unwrap().id.clone();
+        let AiReply::Ready { .. } = settle(&mut state, &id) else {
+            panic!("第二版也该就绪");
+        };
+        let reply = apply(&mut state, &id);
+        assert!(matches!(reply, AiReply::Applied { .. }), "{}", kind(&reply));
+        let entries = history(&mut state);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            entries[0].labels,
+            Some(vec!["开始".to_string(), "结束".to_string()])
+        );
+        let _ = start(&mut state, AiTask::Agent);
+        let job = state.ai.job.as_ref().unwrap();
+        let context = job.input.context.clone().unwrap_or_default();
+        assert!(
+            !context.contains("Do not bring any of them back"),
+            "{context}"
+        );
+        // 另一份文档里不提这份文档的墓碑
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let _ = start(&mut state, AiTask::Agent);
+        let job = state.ai.job.as_ref().unwrap();
+        assert!(job.input.context.is_none());
+        assert_eq!(server.requests.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_diagram_applied_into_a_new_document_is_remembered_for_that_document() {
+        let mut state = EngineState::in_memory();
+        let server = record(vec![Step::sse(vec![(
+            "flowchart TD\n  a[\"下单\"] --> b[\"支付\"]",
+            Duration::ZERO,
+        )])]);
+        configure(&mut state, &server);
+        handle_doc_new(&mut state, NewDocRequest::default()).unwrap();
+        let first_doc = state.editor.as_ref().unwrap().doc.id.clone();
+        let id = start(&mut state, AiTask::Diagram);
+        let AiReply::Ready { .. } = settle(&mut state, &id) else {
+            panic!("应当就绪");
+        };
+        let reply = handle_local_ai(
+            &mut state,
+            AiRequest::Apply {
+                id: id.clone(),
+                new_document: true,
+                zoom: 1.0,
+                corrected_text: None,
+            },
+        )
+        .unwrap();
+        assert!(matches!(reply, AiReply::Applied { .. }));
+        let new_doc = state.editor.as_ref().unwrap().doc.id.clone();
+        assert_ne!(new_doc, first_doc);
+        let entries = history(&mut state);
+        assert_eq!(entries[0].doc.as_deref(), Some(new_doc.as_str()));
+        assert_eq!(
+            entries[0].labels,
+            Some(vec!["下单".to_string(), "支付".to_string()])
+        );
+    }
+
+    #[test]
+    fn rejections_are_classified_and_rate_limits_are_waited_out() {
+        for (step, expected, requests) in [
+            (Step::rejected(401, "unauthorized"), "key", 1),
+            (Step::rejected(403, "forbidden"), "key", 1),
+            (
+                Step::rejected(404, "model 'x' not found, try pulling it first"),
+                "model_missing",
+                1,
+            ),
+            (Step::rejected(404, "Not Found"), "connection", 1),
+            (Step::rejected(500, "boom"), "connection", 1),
+            (Step::rejected(429, "slow down"), "rate_limit", 2),
+            // 图示制作不带画布上下文：上下文过长没有可去的，不重试
+            (
+                Step::rejected(400, "input length exceeds context length"),
+                "context",
+                1,
+            ),
+        ] {
+            let mut state = EngineState::in_memory();
+            let server = record(vec![step.clone(), step]);
+            configure(&mut state, &server);
+            let id = start(&mut state, AiTask::Diagram);
+            match settle(&mut state, &id) {
+                AiReply::Failed { reason } => assert_eq!(reason, expected),
+                other => panic!("{expected}: {}", kind(&other)),
+            }
+            assert_eq!(
+                server.requests.lock().unwrap().len(),
+                requests,
+                "{expected}"
+            );
+        }
+        // 限流一次之后回正常的：等了服务说的那会儿（Retry-After）再发一次，第二次成功
+        let mut state = EngineState::in_memory();
+        let server = record(vec![
+            Step::rejected(429, "slow down").with_header("Retry-After", "1"),
+            Step::sse(vec![("flowchart TD\n  a --> b", Duration::ZERO)]),
+        ]);
+        configure(&mut state, &server);
+        let id = start(&mut state, AiTask::Diagram);
+        let began = Instant::now();
+        match settle(&mut state, &id) {
+            AiReply::Ready { answer, .. } => assert_eq!(answer, "flowchart TD\n  a --> b"),
+            other => panic!("{}", kind(&other)),
+        }
+        assert!(
+            began.elapsed() >= Duration::from_millis(900),
+            "等够了 Retry-After"
+        );
+        assert_eq!(server.requests.lock().unwrap().len(), 2);
+        // 纯分类函数：几种服务对上下文太长的说法都认得
+        for (status, body, expected) in [
+            (400, "input length exceeds context length", Some("context")),
+            (
+                400,
+                "This model's maximum context length is 4096 tokens",
+                Some("context"),
+            ),
+            (400, "Context window exceeded", Some("context")),
+            (400, "bad request", None),
+            (
+                404,
+                r#"{"error":{"message":"model not found"}}"#,
+                Some("model_missing"),
+            ),
+            (404, "The model `x` does not exist.", Some("model_missing")),
+            (404, "not found", None),
+            (429, "", Some("rate_limit")),
+            (403, "", Some("key")),
+        ] {
+            assert_eq!(client::rejection(status, body), expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_too_long_context_is_dropped_and_the_request_sent_once_more() {
+        // 页面上有东西，Agent 的请求才带上下文
+        let mut state = EngineState::in_memory();
+        let server = record(vec![
+            Step::rejected(400, "prompt is too long: 99999 tokens > context length"),
+            Step::sse(vec![("flowchart TD\n  x[\"新图\"]", Duration::ZERO)]),
+        ]);
+        configure(&mut state, &server);
+        page_with_diagram(&mut state, "flowchart TD\n  a[Start] --> b[Finish]");
+        state.editor.as_mut().unwrap().selection.clear();
+        let id = start(&mut state, AiTask::Agent);
+        match settle(&mut state, &id) {
+            AiReply::Ready { answer, .. } => assert_eq!(answer, "flowchart TD\n  x[\"新图\"]"),
+            other => panic!("{}", kind(&other)),
+        }
+        let requests = server.requests.lock().unwrap().clone();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("Existing page on the canvas"));
+        assert!(requests[1].contains("画一张图"));
+        assert!(
+            !requests[1].contains("Existing page on the canvas"),
+            "第二次不带上下文"
+        );
+        // 系统提示两次都是带图形手册的那一份
+        assert!(requests[1].contains("Shape handbook"));
+        // 不带上下文的请求遇到上下文过长就不重试了
+        let mut state = EngineState::in_memory();
+        let server = record(vec![
+            Step::rejected(400, "context length exceeded"),
+            Step::sse(vec![("flowchart TD\n  a", Duration::ZERO)]),
+        ]);
+        configure(&mut state, &server);
+        let id = start(&mut state, AiTask::Diagram);
+        assert!(matches!(
+            settle(&mut state, &id),
+            AiReply::Failed { reason } if reason == "context"
+        ));
+        assert_eq!(server.requests.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_stream_is_previewed_while_the_model_is_still_writing() {
+        let mut state = EngineState::in_memory();
+        let server = record(vec![Step::sse(vec![
+            (
+                "flowchart TD\n  a[\"开始\"] --> b[\"审核\"]\n  b -->",
+                Duration::from_millis(900),
+            ),
+            (" c[\"结束\"]", Duration::ZERO),
+        ])]);
+        configure(&mut state, &server);
+        let id = start(&mut state, AiTask::Diagram);
+        let mut saw_preview = false;
+        let mut polls = 0;
+        loop {
+            match handle_local_ai(&mut state, AiRequest::Poll { id: id.clone() }).unwrap() {
+                AiReply::Pending {
+                    partial, preview, ..
+                } => {
+                    if let Some(text) = &partial {
+                        assert!(text.contains("开始"), "{text}");
+                        if let Some(page) = &preview {
+                            saw_preview = true;
+                            let labels: Vec<&str> = page
+                                .items
+                                .iter()
+                                .filter_map(|item| item.raw_text.as_deref())
+                                .collect();
+                            assert!(
+                                labels.contains(&"开始") && labels.contains(&"审核"),
+                                "{labels:?}"
+                            );
+                            assert!(!labels.contains(&"结束"), "还没写到的节点不在预览里");
+                        }
+                    }
+                    polls += 1;
+                    assert!(polls < 400, "流式预览一直没出");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                AiReply::Ready {
+                    answer, diagram, ..
+                } => {
+                    assert!(answer.ends_with("c[\"结束\"]"), "{answer}");
+                    let page = diagram.unwrap().preview.unwrap();
+                    assert!(page.items.len() >= 5, "最终的预览是整张图");
+                    break;
+                }
+                other => panic!("{}", kind(&other)),
+            }
+        }
+        assert!(saw_preview, "写出第一段时就有预览");
     }
 }

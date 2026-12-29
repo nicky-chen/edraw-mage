@@ -2304,13 +2304,18 @@
       "size": "The input or result is too large.",
       "timeout": "Check the timeout setting (3–600 seconds).",
       "selection": "Select one editable object of the appropriate type.",
-      "model": "Configure a local model for this task."
+      "model": "Configure a local model for this task.",
+      "key": "The credential was rejected. Check the API key.",
+      "model_missing": "The model does not exist. Check the model name or download it first.",
+      "rate_limit": "The service is rate limiting. Try again shortly.",
+      "context": "The input exceeds the model's context length. Shorten the request or use a model with a longer context."
     },
     "symbol": "AI symbol",
     "requestTimeout": "The local model timed out. Retry or increase the timeout.",
     "retry": "Retry",
     "fixed": "Tidied up automatically ({{count}}); hover to see what",
-    "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows."
+    "symbolPrompt": "Generate exactly one standalone Mermaid flowchart node without edges. I will save it as a symbol after insertion. Description follows.",
+    "livePreview": "Live preview"
   },
   "replaceColors": {
     "layout": "Adjust layout",

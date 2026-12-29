@@ -72,6 +72,8 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 160));
 export function useLocalAiJob() {
   const [busy, setBusy] = useState(false);
   const [partial, setPartial] = useState("");
+  // 引擎对流式文字试解析出来的实时预览（还画不出东西时为 null）
+  const [live, setLive] = useState<PagePreview | null>(null);
   const [error, setError] = useState("");
   const current = useRef(0);
   const job = useRef("");
@@ -80,6 +82,7 @@ export function useLocalAiJob() {
     if (job.current) void localAi({ kind: "stop", id: job.current }).catch(() => {});
     job.current = "";
     setPartial("");
+    setLive(null);
     setBusy(false);
   };
   useEffect(
@@ -109,6 +112,7 @@ export function useLocalAiJob() {
         }
         job.current = reply.id;
         setPartial(reply.partial ?? "");
+        setLive(reply.preview ?? null);
         await pause();
         if (serial !== current.current) return;
         reply = await localAi({ kind: "poll", id: reply.id });
@@ -122,10 +126,11 @@ export function useLocalAiJob() {
       if (serial === current.current) {
         setBusy(false);
         setPartial("");
+        setLive(null);
       }
     }
   }
-  return { busy, partial, error, setError, run, stop };
+  return { busy, partial, live, error, setError, run, stop };
 }
 
 export function AiPreferences({ changed }: { changed?: (config: AiConfig) => void }) {
@@ -752,6 +757,16 @@ export function AiWorkspace({
                 {job.partial}
               </pre>
             )}
+            {/* 流式文字能画出来的那部分：模型还在写就先给用户看 */}
+            {job.busy && job.live && (task === "diagram" || task === "agent") && (
+              <div
+                data-ai-live-preview=""
+                aria-label={t("ai.livePreview")}
+                className={cn("shrink-0 rounded-lg bg-background p-2", home ? "h-80" : "h-56")}
+              >
+                {preview(job.live)}
+              </div>
+            )}
             {result && (
               <>
                 {result.original && (
@@ -845,7 +860,7 @@ export function AiWorkspace({
             <p role="alert" className="flex-1 text-xs text-destructive">
               {t(job.error === "timeout" ? "ai.requestTimeout" : `ai.error.${job.error}`)}
             </p>
-            {!result && ["timeout", "connection", "response"].includes(job.error) && (
+            {!result && ["timeout", "connection", "response", "rate_limit", "context"].includes(job.error) && (
               <Button size="sm" variant="outline" disabled={job.busy || applying || empty} onClick={() => model ? void send() : setSettings(true)}>
                 {t("ai.retry")}
               </Button>

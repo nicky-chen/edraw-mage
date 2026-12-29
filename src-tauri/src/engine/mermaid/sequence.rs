@@ -278,6 +278,7 @@ impl Builder<'_> {
             shape: ShapeKind::Terminator,
             flip_h: false,
             flip_v: false,
+            stencil: None,
             cluster: 0,
         };
         let (width, height) = node_size(&node, measurer, &self.style.text);

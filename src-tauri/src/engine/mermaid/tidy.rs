@@ -5,6 +5,7 @@
 //!
 //! 只做不改变图的含义的整理：删掉的都是画不出东西的行，改写的都是同一个节点的另一种写法。
 
+use crate::engine::model::ShapeKind;
 use std::collections::HashSet;
 
 /// 整理结果：代码与做过的修正（每条一句话，可以直接给用户看）。
@@ -334,6 +335,11 @@ fn statement_start(line: &str, at: usize) -> bool {
 
 /// 新式节点写法 `A@{ shape: 菱形, label: "文字" }`：解析器还不认，改成同形的传统写法。
 /// 形状名认不出的按矩形；同一个节点第二次出现只留标识（传统写法里形状只声明一次）。
+///
+/// 传统写法没有的内置形状（云形、文档、组织结构图的位置框……）与 `stencil: 包/符号`（模型从图形
+/// 手册里挑的符号包符号）改成传统写法之后再接样式类：`:::shape-<形状>` / `:::stencil-<包>-<符号>`。
+/// 形状照传统写法的内置替身画，真正的形状 / 符号由编译器按这个类挂上（见 [`super::flowchart`] 的
+/// `read_classes`）。包没装载时就是普通的内置形状。
 fn expand_new_shapes(lines: Vec<String>, fixes: &mut Vec<String>) -> Vec<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut expanded: Vec<String> = Vec::new();
@@ -383,7 +389,8 @@ fn expand_in(line: &str, seen: &mut HashSet<String>, expanded: &mut Vec<String>)
                 if let Some(close) = matching_brace(line, at + 1) {
                     let classic = if seen.insert(id.to_string()) {
                         expanded.push(id.to_string());
-                        format!("{id}{}", classic_shape(&line[at + 2..close], id))
+                        let (classic, kind, stencil) = classic_shape(&line[at + 2..close], id);
+                        with_tags(format!("{id}{classic}"), kind, stencil)
                     } else {
                         id.to_string()
                     };
@@ -436,14 +443,70 @@ fn matching_brace(line: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// `A@{ … }` 的内容 → 传统形状写法。
-fn classic_shape(body: &str, id: &str) -> String {
-    let (shape, label) = fields(body);
+/// 新式写法里挑的符号包符号：编进样式类名（`/` 不能出现在类名里；分隔符用单个 `-`——包与符号的
+/// 标识都只有小写字母、数字、下划线，而 `--` 会被解析器当成连线的起笔）。
+pub(super) const STENCIL_CLASS: &str = "stencil-";
+/// 传统写法里没有的内置形状：`shape-<形状标识>`。
+pub(super) const SHAPE_CLASS: &str = "shape-";
+
+/// `包/符号` → `stencil-<包>-<符号>`；没有就返回 `None`。
+pub(super) fn stencil_class(stencil: &str) -> Option<String> {
+    let (pack, symbol) = stencil.split_once('/')?;
+    (!pack.is_empty() && !symbol.is_empty()).then(|| format!("{STENCIL_CLASS}{pack}-{symbol}"))
+}
+
+/// `stencil-<包>-<符号>` → `包/符号`；不是这个格式返回 `None`。
+pub(super) fn stencil_of_class(class: &str) -> Option<String> {
+    let rest = class.strip_prefix(STENCIL_CLASS)?;
+    let (pack, symbol) = rest.split_once('-')?;
+    (!pack.is_empty() && !symbol.is_empty()).then(|| format!("{pack}/{symbol}"))
+}
+
+/// `形状标识` → `shape-<标识>`。
+pub(super) fn shape_class(kind: ShapeKind) -> String {
+    format!("{SHAPE_CLASS}{}", kind.id())
+}
+
+/// `shape-<形状标识>` → 内置形状；不是这个格式、或标识认不出返回 `None`。
+pub(super) fn shape_of_class(class: &str) -> Option<ShapeKind> {
+    let id = class.strip_prefix(SHAPE_CLASS)?;
+    crate::engine::shapes::ALL
+        .iter()
+        .map(|def| def.kind)
+        .find(|kind| kind.id() == id)
+}
+
+/// 按名字找内置形状（`-` 与 `_` 等价）。
+fn builtin_kind(name: &str) -> Option<ShapeKind> {
+    let name = name.replace('-', "_");
+    crate::engine::shapes::ALL
+        .iter()
+        .map(|def| def.kind)
+        .find(|kind| kind.id() == name)
+}
+
+/// 传统写法后面接上形状 / 符号的类。
+fn with_tags(classic: String, kind: Option<ShapeKind>, stencil: Option<String>) -> String {
+    let mut out = classic;
+    if let Some(kind) = kind {
+        out.push_str(":::");
+        out.push_str(&shape_class(kind));
+    }
+    if let Some(stencil) = stencil {
+        out.push_str(":::");
+        out.push_str(&stencil);
+    }
+    out
+}
+
+/// `A@{ … }` 的内容 → 传统形状写法、传统写法里没有的内置形状、挑的符号包符号（编好的样式类名）。
+fn classic_shape(body: &str, id: &str) -> (String, Option<ShapeKind>, Option<String>) {
+    let (shape, label, stencil) = fields(body);
     let label = label.unwrap_or_else(|| id.to_string());
     // 传统写法里整段带引号，里面什么字符都可以；引号本身写成实体
     let quoted = format!("\"{}\"", label.replace('"', "#quot;"));
     let shape = shape.to_ascii_lowercase();
-    match shape.trim() {
+    let classic = match shape.trim() {
         "" | "rect" | "default" | "square" => format!("[{quoted}]"),
         "rounded" => format!("({quoted})"),
         "stadium" => format!("([{quoted}])"),
@@ -455,15 +518,25 @@ fn classic_shape(body: &str, id: &str) -> String {
         "parallelogram" => format!("[/{quoted}/]"),
         "trapezoid" => format!("[/{quoted}\\]"),
         "flag" => format!(">{quoted}]"),
+        // 其余内置形状（云形、文档……）：传统写法用矩形占位，形状记在类里由编译器挂上
+        other if builtin_kind(other.trim()).is_some() => {
+            return (
+                format!("[{quoted}]"),
+                builtin_kind(other.trim()),
+                stencil_class(&stencil),
+            );
+        }
         // 认不出的形状：文字还在，按矩形画
         _ => format!("[{quoted}]"),
-    }
+    };
+    (classic, None, stencil_class(&stencil))
 }
 
-/// `A@{ … }` 里的 `键: 值`（值可以带引号）：返回 (shape, label)。
-fn fields(body: &str) -> (String, Option<String>) {
+/// `A@{ … }` 里的 `键: 值`（值可以带引号）：返回 (shape, label, stencil)。
+fn fields(body: &str) -> (String, Option<String>, String) {
     let mut shape = String::new();
     let mut label = None;
+    let mut stencil = String::new();
     let mut rest = body.trim();
     while !rest.is_empty() {
         let Some(colon) = rest.find(':') else {
@@ -485,7 +558,13 @@ fn fields(body: &str) -> (String, Option<String>) {
                 }
             }
             let end = end.unwrap_or(tail.len());
-            value = tail[end..].trim_start();
+            // 收引号之后才是下一个键（引号里什么字符都可以，所以不能按逗号切）
+            let after = if tail.as_bytes().get(end) == Some(&b'"') {
+                end + 1
+            } else {
+                end
+            };
+            value = tail[after..].trim_start();
             tail[..end].replace("\\\"", "\"")
         } else {
             let end = value.find(',').unwrap_or(value.len());
@@ -496,11 +575,12 @@ fn fields(body: &str) -> (String, Option<String>) {
         match key.to_ascii_lowercase().as_str() {
             "shape" => shape = value_text,
             "label" => label = Some(value_text),
+            "stencil" => stencil = value_text.trim_matches('\'').to_string(),
             _ => {}
         }
         rest = value.strip_prefix(',').map_or("", str::trim_start);
     }
-    (shape, label)
+    (shape, label, stencil)
 }
 
 #[cfg(test)]
@@ -629,5 +709,124 @@ mod tests {
         let out = tidy("```\nflowchart TD\n  a --> b\n  accTitle: x\n```");
         assert_eq!(out.code, "flowchart TD\n  a --> b");
         assert_eq!(out.fixes.len(), 2);
+    }
+
+    #[test]
+    fn a_stencil_key_rides_along_as_a_class_and_the_compiler_hangs_it_on() {
+        // 装一个临时包，符号才挂得上；没装载的包照内置替身画（与手写代码同一规则）
+        let id = format!("tidy_{}", uuid::Uuid::new_v4().simple());
+        crate::engine::stencil::register(crate::engine::stencil::StencilPack {
+            schema: crate::engine::stencil::SCHEMA_VERSION,
+            generator: String::new(),
+            source: crate::engine::stencil::PackSource {
+                id: id.clone(),
+                name: "临时包".into(),
+                license: String::new(),
+                notice: String::new(),
+            },
+            stencils: vec![crate::engine::stencil::StencilDef {
+                text_frame: None,
+                id: "box".into(),
+                name: "盒子".into(),
+                width: 100.0,
+                height: 50.0,
+                aspect: crate::engine::stencil::PackAspect::Variable,
+                outline: "M 0 0 L 1 0 L 1 1 L 0 1 Z".into(),
+                details: String::new(),
+                filled: true,
+            }],
+        })
+        .expect("装载");
+        let key = format!("{id}/box");
+        let out = tidy(&format!(
+            "flowchart LR\n  a@{{ shape: rect, label: \"入库\", stencil: \"{key}\" }} --> b[\"出库\"]"
+        ));
+        assert_eq!(
+            out.code,
+            format!("flowchart LR\n  a[\"入库\"]:::stencil-{id}-box --> b[\"出库\"]")
+        );
+        assert_eq!(stencil_class(&key), Some(format!("stencil-{id}-box")));
+        assert_eq!(
+            stencil_of_class(&format!("stencil-{id}-box")),
+            Some(key.clone())
+        );
+        // 不是符号的类名、缺一半都不认
+        for not_stencil in ["red", "stencil-", "stencil-pack", "stencil-a-"] {
+            assert_eq!(stencil_of_class(not_stencil), None, "{not_stencil}");
+        }
+        let built = build(&out.code, &FakeMeasurer, &MermaidStyle::default());
+        assert!(built.issues.is_empty(), "{:?}", built.issues);
+        let shape = built
+            .elements
+            .iter()
+            .find_map(|e| match e {
+                crate::engine::model::Element::Shape(s)
+                    if s.text.as_ref().is_some_and(|t| t.content == "入库") =>
+                {
+                    Some(s)
+                }
+                _ => None,
+            })
+            .expect("有「入库」这个节点");
+        assert_eq!(shape.stencil.as_deref(), Some(key.as_str()));
+        // 体积按符号的默认尺寸走（100×50），不按内置替身的下限
+        assert_eq!((shape.base.width, shape.base.height), (100.0, 50.0));
+        crate::engine::stencil::unregister(&id);
+        // 卸掉之后：同一份代码照内置替身画，`stencil` 不挂
+        let built = build(&out.code, &FakeMeasurer, &MermaidStyle::default());
+        let shape = built
+            .elements
+            .iter()
+            .find_map(|e| match e {
+                crate::engine::model::Element::Shape(s)
+                    if s.text.as_ref().is_some_and(|t| t.content == "入库") =>
+                {
+                    Some(s)
+                }
+                _ => None,
+            })
+            .expect("节点还在");
+        assert!(shape.stencil.is_none());
+        assert_eq!(shape.shape, ShapeKind::Rectangle);
+    }
+
+    #[test]
+    fn builtin_shapes_without_a_shorthand_ride_as_a_class() {
+        let out = tidy(
+            "flowchart TD\n  a@{ shape: cloud, label: \"外部服务\" } --> b@{ shape: \"org-position\", label: \"总监\" }\n  b --> c@{ shape: \"document\" }\n  c --> d@{ shape: whatever, label: \"x\" } --> e@{ shape: rect, label: \"普通\", stencil: \"nope/ghost\" }",
+        );
+        assert_eq!(
+            out.code,
+            "flowchart TD\n  a[\"外部服务\"]:::shape-cloud --> b[\"总监\"]:::shape-org_position\n  b --> c[\"c\"]:::shape-document\n  c --> d[\"x\"] --> e[\"普通\"]:::stencil-nope-ghost"
+        );
+        let built = build(&out.code, &FakeMeasurer, &MermaidStyle::default());
+        assert!(built.issues.is_empty(), "{:?}", built.issues);
+        let shapes: Vec<_> = built
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                crate::engine::model::Element::Shape(s) => Some((
+                    s.shape,
+                    s.stencil.clone(),
+                    s.text.clone().map(|t| t.content),
+                )),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            shapes,
+            vec![
+                (ShapeKind::Cloud, None, Some("外部服务".into())),
+                (ShapeKind::OrgPosition, None, Some("总监".into())),
+                (ShapeKind::Document, None, Some("c".into())),
+                (ShapeKind::Rectangle, None, Some("x".into())),
+                // 没装载的包：`stencil` 不挂，照内置替身画
+                (ShapeKind::Rectangle, None, Some("普通".into())),
+            ]
+        );
+        assert_eq!(shape_of_class("shape-cloud"), Some(ShapeKind::Cloud));
+        assert_eq!(shape_of_class("shape-nope"), None);
+        assert_eq!(shape_of_class("cloud"), None);
+        assert_eq!(shape_class(ShapeKind::ErEntity), "shape-er_entity");
     }
 }

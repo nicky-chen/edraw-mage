@@ -20,6 +20,11 @@ mod source;
 mod styles;
 mod tidy;
 
+/// 符号包符号装载了没有（`包/符号`）：Mermaid 里挑的符号只挂装载了的。
+pub(crate) fn stencil_lookup(key: &str) -> bool {
+    super::stencil::lookup(key).is_some()
+}
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 

@@ -2,9 +2,14 @@
 import type { AiConfig } from "./AiConfig";
 import type { AiExchange } from "./AiExchange";
 import type { MermaidParseResult } from "./MermaidParseResult";
+import type { PagePreview } from "./PagePreview";
 import type { SceneDto } from "./SceneDto";
 
-export type AiReply = { "kind": "preferences", config: AiConfig, has_key: boolean, } | { "kind": "history", entries: Array<AiExchange>, } | { "kind": "pending", id: string, partial?: string, } | { "kind": "failed", reason: string, } | { "kind": "ready", id: string, answer: string, original: string, diagram: MermaidParseResult | null, 
+export type AiReply = { "kind": "preferences", config: AiConfig, has_key: boolean, } | { "kind": "history", entries: Array<AiExchange>, } | { "kind": "pending", id: string, partial?: string, 
+/**
+ * 流式文字画出来的实时预览（试解析出来的那部分；还画不出东西就不带）。
+ */
+preview?: PagePreview, } | { "kind": "failed", reason: string, } | { "kind": "ready", id: string, answer: string, original: string, diagram: MermaidParseResult | null, 
 /**
  * 图示代码整理时自动修过的地方（每条一句话）。没有修过就不带。
  */

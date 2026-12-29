@@ -46,6 +46,8 @@ pub(super) struct Node {
     pub shape: ShapeKind,
     pub flip_h: bool,
     pub flip_v: bool,
+    /// 挑的符号包符号（`包/符号`，来自 `A@{ stencil: … }`）；`shape` 是它没装载时的替身。
+    pub stencil: Option<String>,
     /// 所在的子图（`clusters` 的下标；0 是顶层）。
     pub cluster: usize,
 }
@@ -300,7 +302,8 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
 
-    /// 一个节点：标识、可选的 `:::类名`、可选的形状。
+    /// 一个节点：标识、可选的 `:::类名`、可选的形状。`tidy` 从 `A@{ shape, stencil }` 改写出来的
+    /// 两个类（`A["…"]:::shape-云形:::stencil-包-符号`）写在形状前后都认，挂在节点上而不当样式类记。
     fn node(&mut self, text: &str, at: &mut usize) -> Result<usize, String> {
         let start = *at;
         while !id_end_at(text, *at) {
@@ -310,14 +313,28 @@ impl<'a> Parser<'a> {
         if id.is_empty() {
             return Err(format!("无法识别的语句「{text}」"));
         }
-        self.read_classes(text, id, at);
+        let before = self.read_classes(text, id, at);
         let shape = if matches!(char_at(text, *at), Some('(' | '[' | '{' | '>')) {
             let Some(spec) = parse_shape(text, *at) else {
                 return Err(format!("节点「{id}」的形状写法不对：{}", &text[start..]));
             };
             *at = spec.end;
-            self.read_classes(text, id, at);
-            Some(spec)
+            let after = self.read_classes(text, id, at);
+            Some(ShapeSpec {
+                kind: after.kind.unwrap_or(spec.kind),
+                stencil: before.stencil.or(after.stencil),
+                ..spec
+            })
+        } else if before.stencil.is_some() || before.kind.is_some() {
+            // 只带了类、没写形状：文字就是标识，形状按类里的（没有就按内置替身矩形）
+            Some(ShapeSpec {
+                text: id.to_string(),
+                kind: before.kind.unwrap_or(ShapeKind::Rectangle),
+                flip_h: false,
+                flip_v: false,
+                stencil: before.stencil,
+                end: *at,
+            })
         } else {
             None
         };
@@ -336,19 +353,29 @@ impl<'a> Parser<'a> {
         Ok(index)
     }
 
-    fn read_classes(&mut self, text: &str, id: &str, at: &mut usize) {
+    /// 读标识后面的 `:::类名`（可以连着几个）。其中记形状 / 符号的两个不当样式类记，其余照旧。
+    fn read_classes(&mut self, text: &str, id: &str, at: &mut usize) -> Tags {
+        let mut tags = Tags::default();
         while text[*at..].starts_with(":::") {
             *at += 3;
             let start = *at;
             while !id_end_at(text, *at) {
                 *at += char_at(text, *at).map_or(0, char::len_utf8);
             }
-            self.graph.rules.assign(id, &text[start..*at]);
+            let class = &text[start..*at];
+            if let Some(key) = super::tidy::stencil_of_class(class) {
+                tags.stencil = Some(key);
+            } else if let Some(kind) = super::tidy::shape_of_class(class) {
+                tags.kind = Some(kind);
+            } else {
+                self.graph.rules.assign(id, class);
+            }
         }
+        tags
     }
 
     /// 按标识找节点；第一次出现时建一个（文字就是标识、矩形、属于当前的子图）。带形状的写法
-    /// 更新它的文字与形状。
+    /// 更新它的文字、形状与符号。
     fn register(&mut self, id: &str, shape: Option<ShapeSpec>) -> usize {
         if let Some(&index) = self.by_id.get(id) {
             if let Some(spec) = shape {
@@ -357,6 +384,7 @@ impl<'a> Parser<'a> {
                 node.shape = spec.kind;
                 node.flip_h = spec.flip_h;
                 node.flip_v = spec.flip_v;
+                node.stencil = spec.stencil;
             }
             return index;
         }
@@ -371,6 +399,7 @@ impl<'a> Parser<'a> {
             kind: ShapeKind::Rectangle,
             flip_h: false,
             flip_v: false,
+            stencil: None,
             end: 0,
         });
         self.graph.nodes.push(Node {
@@ -379,6 +408,7 @@ impl<'a> Parser<'a> {
             shape: spec.kind,
             flip_h: spec.flip_h,
             flip_v: spec.flip_v,
+            stencil: spec.stencil,
             cluster: self.stack.last().map_or(0, |&(index, _)| index),
         });
         self.by_id.insert(id.to_string(), index);
@@ -461,8 +491,17 @@ struct ShapeSpec {
     kind: ShapeKind,
     flip_h: bool,
     flip_v: bool,
+    /// 挑的符号包符号（`包/符号`，编在样式类里）；没有就 `None`。
+    stencil: Option<String>,
     /// 收尾符之后的位置。
     end: usize,
+}
+
+/// 节点后面 `:::类名` 里记形状 / 符号的两个（见 [`super::tidy`]）。
+#[derive(Default)]
+struct Tags {
+    kind: Option<ShapeKind>,
+    stencil: Option<String>,
 }
 
 /// 形状写法表：(开头, 收尾, 形状, 左右镜像, 上下镜像)。
@@ -498,6 +537,7 @@ fn parse_shape(s: &str, at: usize) -> Option<ShapeSpec> {
         kind,
         flip_h,
         flip_v,
+        stencil: None,
         end,
     })
 }
@@ -693,10 +733,26 @@ pub(super) fn text_extent(
 }
 
 /// 节点的尺寸：文字的尺寸加上余量，再按形状的文字区内缩比例放大回去（文字刚好落在文字区里）；
-/// 不小于符号默认尺寸的一半。圆形取正方形，菱形保持扁宽。取整到 pt。
+/// 不小于符号默认尺寸的一半。圆形取正方形，菱形保持扁宽。挂了符号包符号的按符号自己的默认
+/// 尺寸与文字区算（符号没装载时 `stencil` 已经是 `None`，照内置替身算）。取整到 pt。
 pub(super) fn node_size(node: &Node, measurer: &dyn TextMeasurer, style: &TextStyle) -> (f64, f64) {
-    let def = node.shape.def();
     let (text_w, text_h) = text_extent(measurer, style, &node.text);
+    if let Some(stencil) = node
+        .stencil
+        .as_deref()
+        .and_then(crate::engine::stencil::lookup_with_ports)
+        .map(|(stencil, _)| stencil)
+    {
+        // 符号的文字区是单位框的比例（没有就与 `shapes::text_rect` 一样四周各让一成）
+        let frame = stencil.text_frame.map_or([0.1, 0.1, 0.1, 0.1], |f| {
+            [f.min_x, f.min_y, 1.0 - f.max_x, 1.0 - f.max_y]
+        });
+        let width = ((text_w + 2.0 * LABEL_PAD_X) / (1.0 - frame[0] - frame[2])).max(stencil.width);
+        let height =
+            ((text_h + 2.0 * LABEL_PAD_Y) / (1.0 - frame[1] - frame[3])).max(stencil.height);
+        return (width.round().max(1.0), height.round().max(1.0));
+    }
+    let def = node.shape.def();
     let [left, top, right, bottom] = def.text_inset;
     let mut width = ((text_w + 2.0 * LABEL_PAD_X) / (1.0 - left - right)).max(def.width / 2.0);
     let mut height = ((text_h + 2.0 * LABEL_PAD_Y) / (1.0 - top - bottom)).max(def.height / 2.0);
@@ -827,6 +883,12 @@ pub(super) fn compile(
             shape.base.container_id = frames[node.cluster].as_ref().map(|f| f.base.id.clone());
             shape.base.flip_h = node.flip_h;
             shape.base.flip_v = node.flip_v;
+            // 挑的符号包符号：装载了才挂上；没装载照内置替身画（与手写代码引用没装载的包同一规则）
+            shape.stencil = node
+                .stencil
+                .as_deref()
+                .filter(|key| super::stencil_lookup(key))
+                .map(str::to_string);
             if shape.style.fill.kind != FillKind::None {
                 shape.style.fill.color = Some(style.fill_color.clone());
             }

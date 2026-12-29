@@ -80,6 +80,7 @@ impl Diagram<'_> {
             shape,
             flip_h: false,
             flip_v: false,
+            stencil: None,
             cluster: self.scope(),
         });
         Ok(i)
