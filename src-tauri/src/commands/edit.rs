@@ -15,10 +15,10 @@ use crate::commands::{
     scene_snapshot,
 };
 use crate::engine::dto::{
-    DeleteRequest, ElementIdRequest, GestureBeginRequest, GestureFrame, GestureFrameRequest,
-    GestureKind, GesturePoint, InsertShapeRequest, InteractionAction, MarqueeRequest, PickRequest,
-    SceneDto, SceneInteraction, SceneRequest, SelectionNeighborRequest, SelectionSetRequest,
-    TextInsertRequest,
+    BucketFillRequest, DeleteRequest, ElementIdRequest, EraserHitsRequest, GestureBeginRequest,
+    GestureFrame, GestureFrameRequest, GestureKind, GesturePoint, InsertShapeRequest,
+    InteractionAction, MarqueeRequest, PickRequest, SceneDto, SceneInteraction, SceneRequest,
+    SelectionNeighborRequest, SelectionSetRequest, TextInsertRequest,
 };
 use crate::engine::geom::handles::{selection_geometry, Handle};
 use crate::engine::geom::hit::{
@@ -31,10 +31,11 @@ use crate::engine::geom::resize::{
 use crate::engine::geom::{
     element_bounds, element_center, rad_to_deg, rotate_point, union_bounds, Bounds, Point,
 };
+use crate::engine::history_kind::HistoryKind;
 use crate::engine::layers;
 use crate::engine::model::{
-    Arrowhead, ConnectorElement, ConnectorKind, CropRect, Element, ElementBase, Endpoint, FillKind,
-    Page, PortRef, ShapeElement, ShapeKind, TextElement, TextProps,
+    Arrowhead, ConnectorElement, ConnectorKind, CropRect, Element, ElementBase, Endpoint, Fill,
+    FillKind, Page, PortRef, ShapeElement, ShapeKind, TextElement, TextProps,
 };
 use crate::engine::ops;
 use crate::engine::ports::{self, PortTable};
@@ -448,6 +449,67 @@ pub fn scene_hit(
     handle_scene_hit(&mut *state.lock().map_err(|_| AppError::StateLock)?, req)
 }
 
+/// 橡皮擦的预览：一笔（文档坐标折线）划过哪些元素——只读，不改选择、不入历史、不落库。
+pub fn handle_eraser_hits(
+    state: &mut EngineState,
+    req: EraserHitsRequest,
+) -> AppResult<Vec<String>> {
+    let editor = editor_of_mut(state)?;
+    let page = active_page(editor)?;
+    Ok(crate::engine::eraser::hits(page, &req.path))
+}
+
+#[tauri::command]
+pub fn eraser_hits(
+    state: State<'_, SharedState>,
+    req: EraserHitsRequest,
+) -> AppResult<Vec<String>> {
+    handle_eraser_hits(&mut *state.lock().map_err(|_| AppError::StateLock)?, req)
+}
+
+/// 油漆桶：从点击处找封闭面（轮廓与连接线当墙），落一块同形的多边形图形（当前填充色、无描边），
+/// 一步撤销；找不到封闭面就静默返回（不动文档、不入历史）。
+pub fn handle_bucket_fill(state: &mut EngineState, req: BucketFillRequest) -> AppResult<SceneDto> {
+    let zoom = req.zoom;
+    let color = crate::engine::theme::validate_color(&req.fill, "填充颜色")?.to_string();
+    let landed = {
+        let editor = editor_of_mut(state)?;
+        // 只读查看模式：不动文档、连选择集也不换
+        if editor.read_only {
+            false
+        } else {
+            let page = active_page(editor)?;
+            let shape = crate::engine::bucket::find_face(page, Point::new(req.x, req.y))
+                .and_then(|face| crate::engine::bucket::shape_from_face(&face, &color));
+            match shape {
+                Some(mut shape) => {
+                    shape.auto_members = crate::engine::containers::default_auto_members(
+                        &shape,
+                        editor.doc.template.as_deref(),
+                    );
+                    let mut element = Element::Shape(shape);
+                    layers::assign_target(page, &mut element);
+                    let id = element.base().id.clone();
+                    let change = ops::insert_elements(page, &[element]);
+                    commit_change(editor, change, None)?;
+                    editor.selection = vec![id];
+                    true
+                }
+                None => false,
+            }
+        }
+    };
+    if landed {
+        commit_autosave(state)?;
+    }
+    scene_snapshot(state, zoom)
+}
+
+#[tauri::command]
+pub fn bucket_fill(state: State<'_, SharedState>, req: BucketFillRequest) -> AppResult<SceneDto> {
+    handle_bucket_fill(&mut *state.lock().map_err(|_| AppError::StateLock)?, req)
+}
+
 fn pick_selection(editor: &mut Editor, req: &PickRequest) -> AppResult<()> {
     {
         let page = active_page(editor)?;
@@ -664,6 +726,8 @@ pub fn handle_gesture_begin(
 fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult<()> {
     // 新拉的连接线取应用设置的「默认连接线」（线型、终点箭头、线宽、虚线）
     let connector_defaults = state.settings.connector.clone();
+    // 自由曲线收尾时按「手绘笔迹平滑」开关决定做不做高斯平滑
+    let smoothing = state.settings.freehand_smoothing;
     // 历史栈给这一步记下种类：手势 diff 出来只是「元素变了 / 多了几个」，是拖动还是拖动复制
     // 只有这里知道（见 `commands::history::gesture_history_kind`）。下面按种类分支时 `req`
     // 会被拆开，所以先算好。
@@ -683,6 +747,7 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
             return Ok(());
         }
         let point = Point::new(req.x, req.y);
+        let recognize = req.recognize.unwrap_or(false);
         let gesture = match req.kind {
             GestureKind::Move { target } => {
                 let page = active_page(editor)?;
@@ -904,7 +969,12 @@ fn start_gesture(state: &mut EngineState, req: GestureBeginRequest) -> AppResult
                 begin_history_gesture(editor)?;
                 layers::push_element(active_page_mut(editor)?, element);
                 editor.selection = vec![id.clone()];
-                Some(Gesture::Connect { id, plain })
+                Some(Gesture::Connect {
+                    id,
+                    plain,
+                    smooth: smoothing,
+                    recognize,
+                })
             }
             GestureKind::Endpoint {
                 connector,
@@ -1385,8 +1455,16 @@ fn complete_gesture(
         match gesture {
             // 框选：选择即结果，不入历史；没起手势更是无事发生
             Some(Gesture::Marquee { .. }) | None => false,
-            Some(Gesture::Connect { ref id, .. }) => {
-                settle_new_connector(editor, id);
+            Some(Gesture::Connect {
+                ref id,
+                smooth,
+                recognize,
+                ..
+            }) => {
+                // 手绘识别落成了图形 / 直线：整份场景重算，别拿连接线形状的旧渲染计划
+                if settle_new_connector(editor, id, smooth, recognize) {
+                    plan = None;
+                }
                 finish_gesture(editor)
             }
             Some(Gesture::Endpoint { ref id, .. }) => {
@@ -1444,25 +1522,140 @@ fn complete_gesture(
 }
 
 /// 新拉的连接线收尾：两头几乎重合、又没画出采样点的丢掉（误操作）；自由曲线去掉紧挨终点的
-/// 尾部采样点（终点吸附到了胶点上时指针多半差着几pt，留着会折出一个小钩）。
-fn settle_new_connector(editor: &mut Editor, id: &str) {
+/// 尾部采样点（终点吸附到了胶点上时指针多半差着几pt，留着会折出一个小钩），按设置做一遍
+/// 笔迹平滑；开了「手绘识别」再试识别——命中就换成对应的图形（或直线 / 箭头），没命中照旧
+/// 留曲线。返回是不是换成了别的东西（调用方要丢掉缓存的渲染计划）。
+fn settle_new_connector(editor: &mut Editor, id: &str, smooth: bool, recognize: bool) -> bool {
     drop_degenerate_connector(editor, id);
-    let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
-        return;
+    let (start, end) = {
+        let Some(page) = editor.doc.pages.get(editor.doc.active_page) else {
+            return false;
+        };
+        let Some(Element::Connector(connector)) =
+            page.elements.iter().find(|element| element.base().id == id)
+        else {
+            return false;
+        };
+        if connector.connector != ConnectorKind::Freehand || connector.samples.is_empty() {
+            return false;
+        }
+        let (start, end, _, _) = render::connector_ends(&page.elements, connector);
+        (start, end)
+    };
+    let Some(connector) = connector_of_mut(editor, id) else {
+        return false;
+    };
+    freehand::trim_tail(&mut connector.samples, end);
+    if smooth {
+        connector.samples = freehand::smooth(start, end, &connector.samples);
+    }
+    if !recognize {
+        return false;
+    }
+    recognize_stroke(editor, id, start, end)
+}
+
+/// 手绘识别：把刚画完的自由曲线（起点 → 采样点 → 终点）交给 [`sketch_recognize::recognize`]，
+/// 认出直线 / 箭头就把它拉直成对应线型，认出矩形 / 椭圆 / 菱形 / 三角形就换成对应图形
+/// （线型带过去、不填充）；认不出来保持曲线不动。返回是不是改成了别的东西。
+fn recognize_stroke(editor: &mut Editor, id: &str, start: Point, end: Point) -> bool {
+    use crate::engine::sketch_recognize::SketchKind;
+    let index = editor.doc.active_page;
+    let Some(page) = editor.doc.pages.get(index) else {
+        return false;
     };
     let Some(Element::Connector(connector)) =
         page.elements.iter().find(|element| element.base().id == id)
     else {
-        return;
+        return false;
     };
-    if connector.connector != ConnectorKind::Freehand || connector.samples.is_empty() {
-        return;
+    let mut points = Vec::with_capacity(connector.samples.len() + 2);
+    points.push(start);
+    points.extend_from_slice(&connector.samples);
+    points.push(end);
+    let Some(found) = crate::engine::sketch_recognize::recognize(&points) else {
+        return false;
+    };
+    let Some(page) = editor.doc.pages.get_mut(index) else {
+        return false;
+    };
+    match found.kind {
+        SketchKind::Line | SketchKind::Arrow => {
+            let Some(Element::Connector(connector)) = page
+                .elements
+                .iter_mut()
+                .find(|element| element.base().id == id)
+            else {
+                return false;
+            };
+            connector.connector = ConnectorKind::Straight;
+            connector.samples.clear();
+            connector.waypoints.clear();
+            connector.start = Endpoint::Free { point: found.from };
+            connector.end = Endpoint::Free { point: found.to };
+            connector.style.begin_arrow = Arrowhead::None;
+            connector.style.end_arrow = if found.kind == SketchKind::Arrow {
+                match connector.style.end_arrow {
+                    Arrowhead::None => Arrowhead::Triangle,
+                    kept => kept,
+                }
+            } else {
+                Arrowhead::None
+            };
+        }
+        kind => {
+            let shape_kind = match kind {
+                SketchKind::Rectangle => ShapeKind::Rectangle,
+                SketchKind::Ellipse => ShapeKind::Ellipse,
+                SketchKind::Diamond => ShapeKind::Diamond,
+                SketchKind::Triangle => ShapeKind::Triangle,
+                SketchKind::Line | SketchKind::Arrow => return false,
+            };
+            let Some(Element::Connector(source)) = page
+                .elements
+                .iter()
+                .find(|element| element.base().id == id)
+                .cloned()
+            else {
+                return false;
+            };
+            let bounds = found.bounds;
+            // 旋转 90° / 270° 的三角形：画出来的框是长宽对调的，元素框按转之前的放
+            let quarter_turn =
+                (found.rotation - 90.0).abs() < 1.0 || (found.rotation - 270.0).abs() < 1.0;
+            let (width, height) = if shape_kind == ShapeKind::Triangle && quarter_turn {
+                (bounds.height(), bounds.width())
+            } else {
+                (bounds.width(), bounds.height())
+            };
+            let width = width.max(1.0);
+            let height = height.max(1.0);
+            let center = bounds.center();
+            let mut shape = ShapeElement::new(
+                center.x - width / 2.0,
+                center.y - height / 2.0,
+                width,
+                height,
+                shape_kind,
+            );
+            shape.base.rotation = found.rotation;
+            shape.base.layer_id = source.base.layer_id.clone();
+            // 线型带过去：颜色、线宽、虚线、不透明度、线帽照原曲线
+            shape.style.fill = Fill::none();
+            shape.style.stroke.color = source.style.color.clone();
+            shape.style.stroke.width = source.style.width;
+            shape.style.stroke.dash = source.style.dash;
+            shape.style.stroke.opacity = source.style.opacity;
+            shape.style.stroke.line_cap = source.style.line_cap;
+            let new_id = shape.base.id.clone();
+            page.elements.retain(|element| element.base().id != id);
+            layers::push_element(page, Element::Shape(shape));
+            editor.selection = vec![new_id];
+            editor.history.set_gesture_kind(HistoryKind::Insert);
+        }
     }
-    let (_, end, _, _) = render::connector_ends(&page.elements, connector);
-    let Some(connector) = connector_of_mut(editor, id) else {
-        return;
-    };
-    freehand::trim_tail(&mut connector.samples, end);
+    *editor.graph.get_mut() = Default::default();
+    true
 }
 
 /// 手势收尾：整页 diff 落成一步撤销；返回文档是否真的变了。
@@ -1544,8 +1737,14 @@ pub(crate) fn abandon_gesture(editor: &mut Editor) {
     };
     editor.guides.clear();
     editor.snap_glue.clear();
-    if let Gesture::Connect { ref id, .. } = gesture {
-        settle_new_connector(editor, id);
+    if let Gesture::Connect {
+        ref id,
+        smooth,
+        recognize,
+        ..
+    } = gesture
+    {
+        settle_new_connector(editor, id, smooth, recognize);
     }
     // 拖裁剪手柄时来了别的命令：整个裁剪会话就此落定（不再等 Enter）
     editor.crop_session = None;
@@ -3368,6 +3567,7 @@ mod tests {
             y: 110.,
             zoom: 1.,
             copy: None,
+            recognize: None,
         };
         let started = handle_gesture_begin(&mut state, req.clone()).unwrap();
         let limits = started.selection.unwrap().move_pointer.unwrap();
@@ -3382,6 +3582,7 @@ mod tests {
             &mut state,
             GestureBeginRequest {
                 copy: Some(true),
+                recognize: None,
                 ..req
             },
         )
@@ -3409,6 +3610,7 @@ mod tests {
                 y: 110.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开拖");
@@ -3449,6 +3651,7 @@ mod tests {
                 y: 100.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("拉线");
@@ -3531,6 +3734,7 @@ mod tests {
                 y,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开手势");
@@ -3597,6 +3801,7 @@ mod tests {
                     y: 125.,
                     zoom: 1.,
                     copy: None,
+                    recognize: None,
                 }),
             ),
         )
@@ -3669,6 +3874,7 @@ mod tests {
                 y: 120.,
                 zoom: 1.,
                 copy: Some(copy),
+                recognize: None,
             }))
         };
         assert!(handle_scene_interaction(&mut state, start(true))
@@ -3777,6 +3983,7 @@ mod tests {
                 y: 125.,
                 zoom: 1.,
                 copy: Some(true),
+                recognize: None,
             },
         )
         .unwrap();
@@ -4599,6 +4806,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -4689,6 +4897,7 @@ mod tests {
                     y: 125.,
                     zoom: 1.,
                     copy: None,
+                    recognize: None,
                 },
             )
             .unwrap();
@@ -4777,6 +4986,7 @@ mod tests {
                 y: 25.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -4837,6 +5047,7 @@ mod tests {
             y: 158.,
             zoom: 1.,
             copy: None,
+            recognize: None,
         };
         handle_gesture_begin(&mut state, start.clone()).unwrap();
         let updated = handle_gesture_update(&mut state, at(150., 178.)).unwrap();
@@ -5103,6 +5314,7 @@ mod tests {
                 y: 158.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5163,6 +5375,7 @@ mod tests {
                 y: press.y,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5194,6 +5407,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5225,6 +5439,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5269,6 +5484,7 @@ mod tests {
                 y: 0.,
                 zoom: 1.,
                 copy: None,
+                recognize: None,
             },
         )
         .unwrap();
@@ -5288,6 +5504,7 @@ mod tests {
                 y: 0.,
                 zoom: 1.,
                 copy: None,
+                recognize: None,
             },
         )
         .unwrap();
@@ -5316,6 +5533,7 @@ mod tests {
                 y: 50.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5395,6 +5613,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5431,6 +5650,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5474,6 +5694,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始");
@@ -5485,6 +5706,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("再次开始");
@@ -6434,6 +6656,7 @@ mod tests {
                 y: 110.0,
                 zoom: 1.0,
                 copy: Some(true),
+                recognize: None,
             },
         )
         .expect("拖出副本");
@@ -6477,6 +6700,7 @@ mod tests {
                 y: 125.0,
                 zoom: 1.0,
                 copy: Some(true),
+                recognize: None,
             },
         )
         .expect("拖出副本");
@@ -6907,6 +7131,7 @@ mod tests {
                 y: start.1,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始拉线");
@@ -7150,6 +7375,7 @@ mod tests {
                     y: 70.,
                     zoom: 1.,
                     copy: None,
+                    recognize: None,
                 },
             )
             .unwrap();
@@ -7336,6 +7562,7 @@ mod tests {
                     y: -10.0,
                     zoom: 1.0,
                     copy: None,
+                    recognize: None,
                 },
             )
             .expect("开始框选");
@@ -7439,6 +7666,8 @@ mod tests {
     fn a_freehand_stroke_records_samples_and_finishes_as_a_smooth_curve() {
         let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        // 这里看的是原始采样点（平滑另有用例）
+        state.settings.freehand_smoothing = false;
         begin(&mut state, connect_freehand(100.0, 100.0), 100.0, 100.0);
         let id = page(&state)
             .elements
@@ -7527,6 +7756,7 @@ mod tests {
     fn samples_of_a_freehand_curve_drag_like_waypoints() {
         let mut state = EngineState::in_memory();
         handle_doc_new(&mut state, NewDocRequest::default()).expect("新建");
+        state.settings.freehand_smoothing = false;
         let id = freehand_stroke(
             &mut state,
             &[

@@ -399,6 +399,7 @@ mod tests {
                 y,
                 zoom: 1.0,
                 copy,
+                recognize: None,
             },
         )
         .expect("开手势");

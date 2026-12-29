@@ -527,7 +527,10 @@
       "straight": "直線連接線",
       "freehand": "自由曲線連接線",
       "avoid": "自動避障",
-      "lasso": "套索選擇"
+      "lasso": "套索選擇",
+      "bucket": "油漆桶",
+      "eraser": "橡皮擦",
+      "sketch": "手繪辨識"
     },
     "clipboard": {
       "pasteSpecial": "選擇性貼上…",
@@ -1113,7 +1116,8 @@
       "addNeighbor": "朝這個方向接一個新圖形",
       "navBack": "頁面後退",
       "navForward": "頁面前進",
-      "cycleShape": "換成同類的下一個形狀"
+      "cycleShape": "換成同類的下一個形狀",
+      "laser": "簡報：雷射筆"
     },
     "option": {
       "dashSolid": "實線",
@@ -1373,7 +1377,10 @@
     "loadFailed": "讀取設定失敗：{{reason}}",
     "retry": "重試",
     "saveFailed": "儲存設定失敗：{{reason}}",
-    "currentColor": "目前顏色：{{color}}"
+    "currentColor": "目前顏色：{{color}}",
+    "freehandSmoothing": "手繪筆跡平滑",
+    "freehandSmoothingOn": "平滑手繪曲線",
+    "freehandSmoothingHint": "自由曲線收尾時抹平筆跡抖動，端點不漂。"
   },
   "editor": {
     "textEditor": "文字編輯",
@@ -1414,7 +1421,8 @@
         "nameRequired": "方案名稱不能為空",
         "noPages": "方案至少要有一頁",
         "defaultName": "自訂放映 {{n}}"
-      }
+      },
+      "laser": "雷射筆"
     },
     "navigator": "頁面導覽",
     "frameTitleDialog": {

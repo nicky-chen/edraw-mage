@@ -22,5 +22,6 @@
     "size": "A4",
     "orientation": "landscape"
   },
-  "history_limit": 60
+  "history_limit": 60,
+  "freehand_smoothing": true
 }

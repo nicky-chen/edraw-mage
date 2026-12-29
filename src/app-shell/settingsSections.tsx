@@ -218,18 +218,23 @@ function TextStyleToggles({
   );
 }
 
-/** 常规：语言（切换立即生效，记在本地）与撤销层数。 */
+/** 常规：语言（切换立即生效，记在本地）、撤销层数与手绘笔迹平滑。 */
 export function GeneralSection({
   currentLanguage,
   onPickLanguage,
   historyLimit,
   onHistoryLimit,
+  freehandSmoothing,
+  onFreehandSmoothing,
 }: {
   currentLanguage: Language;
   onPickLanguage: (language: Language) => void;
   /** 还没读到设置时为 null（撤销层数那一行先禁用）。 */
   historyLimit: number | null;
   onHistoryLimit: (limit: number) => void;
+  /** 手绘笔迹平滑开关；还没读到设置时为 null。 */
+  freehandSmoothing: boolean | null;
+  onFreehandSmoothing: (on: boolean) => void;
 }) {
   const { t } = useTranslation();
   const languageId = useId();
@@ -286,6 +291,24 @@ export function GeneralSection({
           />
         )}
         <p className="col-start-2 text-xs text-tertiary">{t("settings.historyHint")}</p>
+      </div>
+      <div className="mt-5 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
+        <span className="text-xs leading-6 text-foreground">{t("settings.freehandSmoothing")}</span>
+        {freehandSmoothing === null ? (
+          <p className="text-xs leading-6 text-tertiary">{t("settings.loading")}</p>
+        ) : (
+          <label className="flex h-6 items-center gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              aria-label={t("settings.freehandSmoothing")}
+              className="size-3.5 accent-primary"
+              checked={freehandSmoothing}
+              onChange={(event) => onFreehandSmoothing(event.target.checked)}
+            />
+            {t("settings.freehandSmoothingOn")}
+          </label>
+        )}
+        <p className="col-start-2 text-xs text-tertiary">{t("settings.freehandSmoothingHint")}</p>
       </div>
     </div>
   );

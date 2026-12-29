@@ -190,7 +190,14 @@ pub enum Gesture {
     },
     /// 新拉一条连接线：手势开始时就把它插进页面（`id`），起点固定，终点跟指针。
     /// `plain` 是线条工具画的直线：终点不钉到图形上。
-    Connect { id: String, plain: bool },
+    Connect {
+        id: String,
+        plain: bool,
+        /// 自由曲线收尾时要不要做高斯平滑（起手时按 `AppSettings.freehand_smoothing` 记下）。
+        smooth: bool,
+        /// 收尾时先试手绘识别（铅笔工具开着「手绘识别」时随起手请求带来）。
+        recognize: bool,
+    },
     /// 拖已有连接线的一端（`start_side` 为真是起点端），另一端不动。
     Endpoint { id: String, start_side: bool },
     /// 拖连接线的拐点：`index` 指向拐点数组（新增的拐点在手势开始时已插入）。

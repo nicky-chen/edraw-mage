@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  LASER_FADE_MS,
+  LASER_MAX_POINTS,
+  appendLaserPoint,
+  aliveLaserPoints,
+  laserChunks,
+} from "./laserStroke";
+
+describe("激光笔轨迹（纯函数）", () => {
+  it("贴得太近的点不加；超过上限丢最旧的", () => {
+    let points = appendLaserPoint([], 10, 10, 0);
+    expect(points).toHaveLength(1);
+    // 同一个位置再点一下不算
+    expect(appendLaserPoint(points, 10.5, 10.2, 5)).toBe(points);
+    points = appendLaserPoint(points, 20, 10, 10);
+    expect(points).toHaveLength(2);
+    let many: ReturnType<typeof appendLaserPoint> = [];
+    for (let i = 0; i < LASER_MAX_POINTS + 20; i++) {
+      many = appendLaserPoint(many, i * 5, 0, i);
+    }
+    expect(many).toHaveLength(LASER_MAX_POINTS);
+    expect(many[0].x).toBe(20 * 5);
+  });
+
+  it("过了 1.2 秒的点淡完被丢掉", () => {
+    const points = [
+      { x: 0, y: 0, t: 100 },
+      { x: 50, y: 0, t: 500 },
+      { x: 100, y: 0, t: 900 },
+    ];
+    // 第 100 毫秒的点寿命到 1300 毫秒
+    expect(aliveLaserPoints(points, LASER_FADE_MS + 100 - 1)).toHaveLength(3);
+    expect(aliveLaserPoints(points, LASER_FADE_MS + 100)).toHaveLength(2);
+    expect(aliveLaserPoints(points, LASER_FADE_MS + 900)).toHaveLength(0);
+    expect(laserChunks(points, LASER_FADE_MS + 900)).toEqual([]);
+  });
+
+  it("越旧的点越透明，中间的段是平滑的二次曲线", () => {
+    const points = [
+      { x: 0, y: 0, t: 0 },
+      { x: 40, y: 20, t: 300 },
+      { x: 80, y: 0, t: 600 },
+    ];
+    const chunks = laserChunks(points, 600);
+    expect(chunks).toHaveLength(3);
+    // 最旧的最淡、最新的最亮
+    expect(chunks[0].opacity).toBeLessThan(chunks[1].opacity);
+    expect(chunks[1].opacity).toBeLessThan(chunks[2].opacity);
+    expect(chunks[2].opacity).toBe(1);
+    // 中间那段从 (0,0) 与 (40,20) 的中点开始，经 (40,20)，弯到 (40,20) 与 (80,0) 的中点
+    expect(chunks[1].d).toBe("M20 10Q40 20 60 10");
+    // 首尾是直线段
+    expect(chunks[0].d.startsWith("M0 0L20 10")).toBe(true);
+    expect(chunks[2].d.startsWith("M60 10L80 0")).toBe(true);
+  });
+
+  it("单个点是带一小段线头的圆点", () => {
+    const chunks = laserChunks([{ x: 30, y: 40, t: 0 }], 0);
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0].d).toBe("M30 40L30.5 40");
+    expect(chunks[0].opacity).toBe(1);
+  });
+});

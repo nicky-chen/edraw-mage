@@ -196,29 +196,29 @@ export function useEditorSession() {
   const [restoredIds, setRestoredIds] = useState<string[]>();
   const requestSeq = useRef(0);
   /** 执行命令并替换场景；失败进 `error` 并返回 null。 */
-  const apply = useCallback(async (
-    action: () => Promise<SceneDto>,
-    epoch?: number,
-    mode?: "latest" | "history",
-  ) => {
-    const seq = ++requestSeq.current;
-    const docEpoch = documentEpoch.current;
-    const stale = () => docEpoch !== documentEpoch.current
-      || (mode !== undefined && seq !== requestSeq.current)
-      || (epoch !== undefined && epoch !== gestureEpoch.current);
-    try {
-      const next = await action();
-      if (stale()) return null;
-      setRestoredIds(mode === "history" ? next.selection?.ids : undefined);
-      setScene(next);
-      setError(null);
-      return next;
-    } catch (err) {
-      if (stale()) return null;
-      setError(err instanceof IpcError ? err.message : String(err));
-      return null;
-    }
-  }, []);
+  const apply = useCallback(
+    async (action: () => Promise<SceneDto>, epoch?: number, mode?: "latest" | "history") => {
+      const seq = ++requestSeq.current;
+      const docEpoch = documentEpoch.current;
+      const stale = () =>
+        docEpoch !== documentEpoch.current ||
+        (mode !== undefined && seq !== requestSeq.current) ||
+        (epoch !== undefined && epoch !== gestureEpoch.current);
+      try {
+        const next = await action();
+        if (stale()) return null;
+        setRestoredIds(mode === "history" ? next.selection?.ids : undefined);
+        setScene(next);
+        setError(null);
+        return next;
+      } catch (err) {
+        if (stale()) return null;
+        setError(err instanceof IpcError ? err.message : String(err));
+        return null;
+      }
+    },
+    [],
+  );
 
   /**
    * 新建文档的第一步：发 `doc_new` 并替换场景。默认标题按界面语言取（引擎只存建文档时给它的那一份）。
@@ -233,13 +233,16 @@ export function useEditorSession() {
    * 从内置模板新建文档（首页的模板卡片）：成功返回初始场景并替换场景、清掉错误，与 `doc_new` 走同一份场景状态；
    * 失败原样抛出（消息可直接展示），由首页就地提示——这时候还没进编辑器，错误横幅看不见。
    */
-  const createFromTemplate = useCallback(async (req: NewFromTemplateRequest) => {
-    const next = await newDocFromTemplate(req);
-    beginDocument();
-    setScene(next);
-    setError(null);
-    return next;
-  }, [beginDocument]);
+  const createFromTemplate = useCallback(
+    async (req: NewFromTemplateRequest) => {
+      const next = await newDocFromTemplate(req);
+      beginDocument();
+      setScene(next);
+      setError(null);
+      return next;
+    },
+    [beginDocument],
+  );
   const idleScene = useRef<SceneDto | null>(null);
   useLayoutEffect(() => {
     idleScene.current = scene?.scene_key && !scene.gesture_token ? scene : null;
@@ -283,16 +286,20 @@ export function useEditorSession() {
     async (command: () => Promise<SceneDto>, zoom: number) => {
       const epoch = gestureEpoch.current;
       let failed = false;
-      const result = await apply(async () => {
-        const seq = requestSeq.current;
-        try {
-          return await command();
-        } catch (error) {
-          if (epoch !== gestureEpoch.current || seq !== requestSeq.current) throw error;
-          failed = true;
-          return getScene(zoom);
-        }
-      }, epoch, "latest");
+      const result = await apply(
+        async () => {
+          const seq = requestSeq.current;
+          try {
+            return await command();
+          } catch (error) {
+            if (epoch !== gestureEpoch.current || seq !== requestSeq.current) throw error;
+            failed = true;
+            return getScene(zoom);
+          }
+        },
+        epoch,
+        "latest",
+      );
       return failed && result ? "failed" : result ? "applied" : "discarded";
     },
     [apply],
@@ -313,28 +320,55 @@ export function useEditorSession() {
       onto?: boolean,
     ) =>
       apply(() =>
-        insertShape({ x, y, width, height, shape, zoom, within, stencil, ...(onto ? { onto: true } : {}) }),
+        insertShape({
+          x,
+          y,
+          width,
+          height,
+          shape,
+          zoom,
+          within,
+          stencil,
+          ...(onto ? { onto: true } : {}),
+        }),
       ),
     [apply],
   );
   // 数字框失焦与画布拾取可来自同一次按下。等排列落地后才切换选区，
   // 避免引擎改写新对象或迟到的场景盖掉新选区。平时拾取不额外等待。
   const arranging = useRef<Promise<SceneDto | null> | null>(null);
-  const afterArrangement = useCallback((action: () => Promise<SceneDto>) => {
-    const pending = arranging.current;
-    const epoch = gestureEpoch.current;
-    if (!pending) return apply(action, epoch);
-    return pending.then(() => epoch === gestureEpoch.current ? apply(action, epoch) : null);
-  }, [apply]);
+  const afterArrangement = useCallback(
+    (action: () => Promise<SceneDto>) => {
+      const pending = arranging.current;
+      const epoch = gestureEpoch.current;
+      if (!pending) return apply(action, epoch);
+      return pending.then(() => (epoch === gestureEpoch.current ? apply(action, epoch) : null));
+    },
+    [apply],
+  );
   const select = useCallback(
-    (ids: string[], zoom: number, nested = false) => afterArrangement(() => setSelection({ ids, zoom, ...(nested ? {nested} : {}) })),
+    (ids: string[], zoom: number, nested = false) =>
+      afterArrangement(() => setSelection({ ids, zoom, ...(nested ? { nested } : {}) })),
     [afterArrangement],
   );
   /** 指针拾取：返回新场景（没点中任何元素时 selection 为空）。 */
   const pick = useCallback(
-    (x: number, y: number, zoom: number, additive: boolean, nested = false, cycleAfter?: string) => {
-      const request = { x, y, zoom, additive, ...(nested ? { nested: true } : {}),
-        ...(cycleAfter ? { cycle_after: cycleAfter } : {}) };
+    (
+      x: number,
+      y: number,
+      zoom: number,
+      additive: boolean,
+      nested = false,
+      cycleAfter?: string,
+    ) => {
+      const request = {
+        x,
+        y,
+        zoom,
+        additive,
+        ...(nested ? { nested: true } : {}),
+        ...(cycleAfter ? { cycle_after: cycleAfter } : {}),
+      };
       return afterArrangement(() => interact({ kind: "pick", request }, () => pickAt(request)));
     },
     [afterArrangement, interact],
@@ -350,11 +384,13 @@ export function useEditorSession() {
     [apply],
   );
   const undo = useCallback(
-    (zoom: number) => applyHistory(() => interact({ kind: "undo", request: { zoom } }, () => undoScene(zoom))),
+    (zoom: number) =>
+      applyHistory(() => interact({ kind: "undo", request: { zoom } }, () => undoScene(zoom))),
     [applyHistory, interact],
   );
   const redo = useCallback(
-    (zoom: number) => applyHistory(() => interact({ kind: "redo", request: { zoom } }, () => redoScene(zoom))),
+    (zoom: number) =>
+      applyHistory(() => interact({ kind: "redo", request: { zoom } }, () => redoScene(zoom))),
     [applyHistory, interact],
   );
   /** 一次撤销 `steps` 步（撤销下拉里点某一行）：与 `undo` 走同一条场景状态与错误提示。 */
@@ -373,14 +409,17 @@ export function useEditorSession() {
   useLayoutEffect(() => {
     if (!scene?.selection) clearing.current = null;
   }, [scene]);
-  const selectNone = useCallback((zoom: number) => {
-    const result = apply(() => setSelection({ ids: [], zoom }), gestureEpoch.current);
-    clearing.current = { seq: requestSeq.current, result };
-    void result.then((next) => {
-      if (!next && clearing.current?.result === result) clearing.current = null;
-    });
-    return result;
-  }, [apply]);
+  const selectNone = useCallback(
+    (zoom: number) => {
+      const result = apply(() => setSelection({ ids: [], zoom }), gestureEpoch.current);
+      clearing.current = { seq: requestSeq.current, result };
+      void result.then((next) => {
+        if (!next && clearing.current?.result === result) clearing.current = null;
+      });
+      return result;
+    },
+    [apply],
+  );
   const pendingClear = useCallback(() => {
     const pending = clearing.current;
     return pending?.seq === requestSeq.current ? pending.result : null;
@@ -401,7 +440,10 @@ export function useEditorSession() {
   );
   const clipboard = useCallback(
     (action: ClipboardAction, zoom: number, target?: ClipboardRequest["target"]) =>
-      apply(() => clipboardAction({ action, zoom, ...(target ? { target } : {}) }), gestureEpoch.current),
+      apply(
+        () => clipboardAction({ action, zoom, ...(target ? { target } : {}) }),
+        gestureEpoch.current,
+      ),
     [apply],
   );
   const setStyle = useCallback(
@@ -447,25 +489,41 @@ export function useEditorSession() {
    * 导入符号包（文件的 JSON 文本）。成功后重取符号目录，符号库面板与「形状」菜单随即有它；
    * 失败原样抛出（消息可直接展示），由调用方处理。
    */
-  const importStencilPack = useCallback(async (json: string) => {
-    const report = await stencilImport({ json });
-    await refreshSymbols();
-    return report;
-  }, [refreshSymbols]);
+  const importStencilPack = useCallback(
+    async (json: string) => {
+      const report = await stencilImport({ json });
+      await refreshSymbols();
+      return report;
+    },
+    [refreshSymbols],
+  );
   /** 悬浮「+」快速添加：在来源图形的某个胶点外侧放一个相连的新图形。外侧的落点上已经有能连的
    *  图形时直接连过去，按住 Alt（forceNew）才一定新建。 */
   const quickAdd = useCallback(
-    (source: string, port: number, shape: ShapeKind, zoom: number, branch?: BranchAction, forceNew?: boolean) =>
+    (
+      source: string,
+      port: number,
+      shape: ShapeKind,
+      zoom: number,
+      branch?: BranchAction,
+      forceNew?: boolean,
+    ) =>
       apply(() =>
         connectedShapeInsert({
-          source, port, shape, zoom, ...(branch ? { branch } : {}), ...(forceNew ? { force_new: true } : {}),
+          source,
+          port,
+          shape,
+          zoom,
+          ...(branch ? { branch } : {}),
+          ...(forceNew ? { force_new: true } : {}),
         }),
       ),
     [apply],
   );
   /** 方向键选邻近（Cmd / Ctrl + 方向键）：朝那个方向挑最近的可选元素，成组的按整组选。 */
   const neighbor = useCallback(
-    (direction: number, zoom: number) => afterArrangement(() => selectionNeighbor({ direction, zoom })),
+    (direction: number, zoom: number) =>
+      afterArrangement(() => selectionNeighbor({ direction, zoom })),
     [afterArrangement],
   );
   /** 大纲成图：按文本更新一张代码生成的思维导图（`replace` 给它的来源元素），或在页面空白处插一张新的。 */
@@ -480,7 +538,9 @@ export function useEditorSession() {
    *  `end` 为真是终点、否则是起点。线头已经钉在图形上时什么都不发生。 */
   const attachEnd = useCallback(
     (line: string, end: boolean, shape: ShapeKind, zoom: number) =>
-      apply(() => connectedShapeInsert({ source: line, port: end ? 1 : 0, shape, zoom, free_end: true })),
+      apply(() =>
+        connectedShapeInsert({ source: line, port: end ? 1 : 0, shape, zoom, free_end: true }),
+      ),
     [apply],
   );
   const page = useCallback(
@@ -561,14 +621,29 @@ export function useEditorSession() {
     appliedPoint.current = null;
   }, []);
 
-  /** 开手势。`copy`：按住 Ctrl / Cmd 在元素上拖动——引擎原地复制所选，被拖的是副本。返回开拖后的场景。 */
+  /** 开手势。`copy`：按住 Ctrl / Cmd 在元素上拖动——引擎原地复制所选，被拖的是副本；
+   *  `recognize`：铅笔 / 自由曲线收尾时先试手绘识别（`GestureBeginRequest.recognize`）。返回开拖后的场景。 */
   const begin = useCallback(
-    async (kind: GestureKind, x: number, y: number, zoom: number, copy = false) => {
+    async (
+      kind: GestureKind,
+      x: number,
+      y: number,
+      zoom: number,
+      copy = false,
+      recognize = false,
+    ) => {
       dropGesture();
       const epoch = gestureEpoch.current;
       // 开始时的场景就对应按下点（还没有位移，谈不上约束）
       appliedPoint.current = { x, y, free: true };
-      const request = copy ? { kind, x, y, zoom, copy: true } : { kind, x, y, zoom };
+      const request = {
+        kind,
+        x,
+        y,
+        zoom,
+        ...(copy ? { copy: true } : {}),
+        ...(recognize ? { recognize: true } : {}),
+      };
       const base = await apply(
         () => interact({ kind: "begin", request }, () => beginGesture(request)),
         epoch,
@@ -733,7 +808,11 @@ export function useEditorSession() {
   const closeDoc = useCallback(
     async (id: string, zoom: number, successor?: string): Promise<DocCloseResult | null> => {
       try {
-        const result = await docClose({ id, zoom, ...(successor ? { successor_id: successor } : {}) });
+        const result = await docClose({
+          id,
+          zoom,
+          ...(successor ? { successor_id: successor } : {}),
+        });
         if (result.scene || sceneIdRef.current === id) adoptScene(result.scene, result.docs);
         else {
           docsSeq.current += 1;

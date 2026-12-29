@@ -528,7 +528,10 @@
       "straight": "直线连接线",
       "freehand": "自由曲线连接线",
       "avoid": "自动避障",
-      "lasso": "套索选择"
+      "lasso": "套索选择",
+      "bucket": "油漆桶",
+      "eraser": "橡皮擦",
+      "sketch": "手绘识别"
     },
     "clipboard": {
       "pasteSpecial": "选择性粘贴…",
@@ -1102,6 +1105,7 @@
       "deselect": "取消选择 / 取消拖动",
       "slideNext": "演示：下一页",
       "slidePrev": "演示：上一页",
+      "laser": "演示：激光笔",
       "slideExit": "演示：退出",
       "treeChild": "添加子主题或下属",
       "treeParent": "插入父主题或上级",
@@ -1351,6 +1355,9 @@
     },
     "historyLimit": "撤销层数",
     "historyHint": "撤销栈最多保留的步数，超出的旧步骤会被丢弃。",
+    "freehandSmoothing": "手绘笔迹平滑",
+    "freehandSmoothingOn": "平滑手绘曲线",
+    "freehandSmoothingHint": "自由曲线收尾时抹平笔迹抖动，端点不漂。",
     "fontFamily": "字体",
     "fontSize": "字号",
     "fontColor": "文字颜色",
@@ -1391,6 +1398,7 @@
       "prev": "上一页",
       "next": "下一页",
       "exit": "退出演示",
+      "laser": "激光笔",
       "loading": "正在准备演示…",
       "empty": "没有可演示的页面",
       "customTitle": "自定义幻灯片",

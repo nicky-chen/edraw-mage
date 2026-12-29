@@ -1,9 +1,23 @@
 import { useRulerGuides } from "./RulerGuides";
 import { useWheelPan } from "./useWheelPan";
-import {ChartPoints} from "./ChartPoints";
-import {useLibraryDrop} from "./useLibraryDrop";
-import {SelectionDuringPreview,StructureLayer,DefaultFlow,WorkspaceHover,RelationLabels,PreviewOverlay} from "./StructureTools";
-import {ContainerPreview,BoardPreview,BranchPreview,CausePreview,LinkedItems,TaskHint} from "./SelectionFeedback";
+import { ChartPoints } from "./ChartPoints";
+import { useLibraryDrop } from "./useLibraryDrop";
+import {
+  SelectionDuringPreview,
+  StructureLayer,
+  DefaultFlow,
+  WorkspaceHover,
+  RelationLabels,
+  PreviewOverlay,
+} from "./StructureTools";
+import {
+  ContainerPreview,
+  BoardPreview,
+  BranchPreview,
+  CausePreview,
+  LinkedItems,
+  TaskHint,
+} from "./SelectionFeedback";
 import { isMacPlatform } from "./shortcuts";
 import { HoverCard } from "./HoverCard";
 import { isTauri } from "@tauri-apps/api/core";
@@ -15,13 +29,31 @@ import { moveRoutes } from "@/rendering/viewportItems";
 import { usePaintFrame } from "@/rendering/paintFrame";
 import { itemTransform } from "@/rendering/SvgScene";
 import { CropOverlay } from "@/rendering/CropOverlay";
-import { canFrame, TextFrameOverlay, SelectionOverlay, SelectionMembers, MovePreview, GlueMarkers, ConnectorHandles, PortMarkers, QuickAdd, quickAddMetrics } from "@/rendering/SelectionOverlay";
+import {
+  canFrame,
+  TextFrameOverlay,
+  SelectionOverlay,
+  SelectionMembers,
+  MovePreview,
+  GlueMarkers,
+  ConnectorHandles,
+  PortMarkers,
+  QuickAdd,
+  quickAddMetrics,
+} from "@/rendering/SelectionOverlay";
 import { PinnedLaneTitles } from "./PinnedLaneTitles";
 import { hasLanes, nextShape } from "@/lib/templateWorkspace";
 import { canReadSystemClipboard } from "@/lib/systemClipboard";
-import { allowsStyle, canEditText, canSaveSymbol, pasteCaps, selectionCaps, styleCaps } from "@/lib/selectionCaps";
+import {
+  allowsStyle,
+  canEditText,
+  canSaveSymbol,
+  pasteCaps,
+  selectionCaps,
+  styleCaps,
+} from "@/lib/selectionCaps";
 import type { SymbolSummary } from "@/lib/types/bindings/SymbolSummary";
-import {materialDrop} from "@/library/materialDrag";
+import { materialDrop } from "@/library/materialDrag";
 import { AiContext } from "@/components/LocalAi";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -45,8 +77,21 @@ import {
 import { Icon } from "@/components/icons/Icon";
 import { COLOR_BAND } from "@/lib/colorBand";
 import { solidFill } from "@/lib/styleOptions";
-import { isSymbolDrag, isStructureDrag, readStructureDrop, readSymbolDrop, type SymbolDragPayload } from "@/library/symbolDrag";
-import { hoverGuides, insertShape, nativeCanvas, sceneHit } from "@/lib/ipc";
+import {
+  isSymbolDrag,
+  isStructureDrag,
+  readStructureDrop,
+  readSymbolDrop,
+  type SymbolDragPayload,
+} from "@/library/symbolDrag";
+import {
+  bucketFill,
+  eraserHits,
+  hoverGuides,
+  insertShape,
+  nativeCanvas,
+  sceneHit,
+} from "@/lib/ipc";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
 import {
   formatShortcutField,
@@ -141,8 +186,13 @@ function ColorScopeIcon({ scope }: { scope: ColorScope }) {
   }
   return (
     <svg viewBox="0 0 16 16" width={16} height={16} fill="currentColor" aria-hidden="true">
-      <path d="M4 2 13 10 8.4 14.2Q7.6 15 6.7 14.2L2 9.5Q1.3 8.7 2 8L6.3 4.1"
-        fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" />
+      <path
+        d="M4 2 13 10 8.4 14.2Q7.6 15 6.7 14.2L2 9.5Q1.3 8.7 2 8L6.3 4.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
       <path d="M2 9h10l-4.5 5.4Z M13.5 11.2Q10.4 15 13.5 15Q16.6 15 13.5 11.2Z" />
       {scope === "fillAndLine" && <path d="M9 2h6v1.5H9Z" />}
     </svg>
@@ -175,7 +225,13 @@ function ColorStrip({
   }));
   scopeItems.push(
     { kind: "separator" },
-    { kind: "item", id: "color-settings", label: t("library.colorStripSettings"), icon: "settings", onPick: onOpenSettings },
+    {
+      kind: "item",
+      id: "color-settings",
+      label: t("library.colorStripSettings"),
+      icon: "settings",
+      onPick: onOpenSettings,
+    },
   );
   return (
     <div
@@ -212,18 +268,30 @@ function ColorStrip({
         className="color-swatches gallery-track grid min-w-0 flex-1 grid-flow-col items-center gap-0.5 overflow-x-auto overflow-y-hidden pl-0.5 pr-1"
         onWheel={(event) => {
           const strip = event.currentTarget;
-          if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaX ||
-              strip.scrollWidth <= strip.clientWidth) return;
+          if (
+            event.ctrlKey ||
+            event.metaKey ||
+            event.shiftKey ||
+            event.deltaX ||
+            strip.scrollWidth <= strip.clientWidth
+          )
+            return;
           const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
           strip.scrollLeft += event.deltaY * step;
         }}
         onKeyDown={(event) => {
           const strip = event.currentTarget;
           const chip = event.target as HTMLElement;
-          const next = event.key === "ArrowLeft" ? chip.previousElementSibling
-            : event.key === "ArrowRight" ? chip.nextElementSibling
-            : event.key === "Home" ? strip.firstElementChild
-            : event.key === "End" ? strip.lastElementChild : undefined;
+          const next =
+            event.key === "ArrowLeft"
+              ? chip.previousElementSibling
+              : event.key === "ArrowRight"
+                ? chip.nextElementSibling
+                : event.key === "Home"
+                  ? strip.firstElementChild
+                  : event.key === "End"
+                    ? strip.lastElementChild
+                    : undefined;
           if (next === undefined) return;
           event.preventDefault();
           event.stopPropagation();
@@ -249,15 +317,22 @@ function ColorStrip({
 }
 
 /** 标尺刻度：单位刻度随缩放自适应；页面原点为 0，向左 / 上为负。 */
-function Ruler({ length, origin, zoom, unit, vertical = false, onPress }: {
-  onPress:(e:ReactPointerEvent<SVGSVGElement>)=>void;
+function Ruler({
+  length,
+  origin,
+  zoom,
+  unit,
+  vertical = false,
+  onPress,
+}: {
+  onPress: (e: ReactPointerEvent<SVGSVGElement>) => void;
   length: number;
   origin: number;
   zoom: number;
   unit: RulerUnit;
   vertical?: boolean;
 }) {
-  const {t}=useTranslation();
+  const { t } = useTranslation();
   const { minor, label } = rulerScale(unit, zoom);
   const step = fromRulerUnit(minor, unit);
   const divisions = Math.round(label / minor);
@@ -265,11 +340,11 @@ function Ruler({ length, origin, zoom, unit, vertical = false, onPress }: {
     <svg
       width={vertical ? 17 : length}
       height={vertical ? length : 17}
-      className={`block shrink-0 touch-none select-none bg-background ${vertical?"cursor-ew-resize":"cursor-ns-resize"}`}
+      className={`block shrink-0 touch-none select-none bg-background ${vertical ? "cursor-ew-resize" : "cursor-ns-resize"}`}
       onPointerDown={onPress}
       aria-hidden="true"
     >
-      <title>{t(vertical?"ruler.dragVertical":"ruler.dragHorizontal")}</title>
+      <title>{t(vertical ? "ruler.dragVertical" : "ruler.dragHorizontal")}</title>
       {rulerTicks(length, origin, zoom, step).map((value) => {
         const index = Math.round(value / step);
         const main = index % divisions === 0;
@@ -345,7 +420,11 @@ function Scrollbar({ vertical, track, visible, range, fraction, label, onChange 
       aria-valuemin={0}
       aria-valuemax={100}
       data-scrollbar={vertical ? "vertical" : "horizontal"}
-      className={vertical ? "relative w-scrollbar shrink-0 bg-background" : "relative h-scrollbar min-w-0 flex-1 bg-background"}
+      className={
+        vertical
+          ? "relative w-scrollbar shrink-0 bg-background"
+          : "relative h-scrollbar min-w-0 flex-1 bg-background"
+      }
       onPointerDown={(event) => {
         event.preventDefault();
         capturePointer(event.currentTarget, event.pointerId);
@@ -455,14 +534,30 @@ function PageGuides({
 }
 
 /** 悬停提示只看当前图形。切页、重新布局或快速掠过时丢弃旧响应。 */
-function HoverGlue({ id, glueOf, zoom, tight }: { tight: boolean; id: string; glueOf: EditorSession["glueOf"]; zoom: number }) {
+function HoverGlue({
+  id,
+  glueOf,
+  zoom,
+  tight,
+}: {
+  tight: boolean;
+  id: string;
+  glueOf: EditorSession["glueOf"];
+  zoom: number;
+}) {
   const [points, setPoints] = useState<Point[]>([]);
   useEffect(() => {
     let active = true;
-    void glueOf(id).then(next => { if (active) setPoints(next); });
-    return () => { active = false; };
+    void glueOf(id).then((next) => {
+      if (active) setPoints(next);
+    });
+    return () => {
+      active = false;
+    };
   }, [id, glueOf]);
-  return points.length ? <GlueMarkers points={points} zoom={zoom} owner={id} compact={tight} /> : null;
+  return points.length ? (
+    <GlueMarkers points={points} zoom={zoom} owner={id} compact={tight} />
+  ) : null;
 }
 
 function HoverAlignment({ id, zoom }: { id: string; zoom: number }) {
@@ -470,9 +565,11 @@ function HoverAlignment({ id, zoom }: { id: string; zoom: number }) {
   useEffect(() => {
     let live = true;
     const timer = window.setTimeout(() => {
-      void hoverGuides({ id }).then((next) => {
-        if (live) setLines(next);
-      }).catch(() => undefined);
+      void hoverGuides({ id })
+        .then((next) => {
+          if (live) setLines(next);
+        })
+        .catch(() => undefined);
     }, 180);
     return () => {
       live = false;
@@ -481,8 +578,14 @@ function HoverAlignment({ id, zoom }: { id: string; zoom: number }) {
   }, [id]);
   if (!lines.length) return null;
   return (
-    <g data-canvas="hover-guides" aria-hidden="true" pointerEvents="none"
-      className="stroke-canvas-alignment" strokeWidth={1 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`}>
+    <g
+      data-canvas="hover-guides"
+      aria-hidden="true"
+      pointerEvents="none"
+      className="stroke-canvas-alignment"
+      strokeWidth={1 / zoom}
+      strokeDasharray={`${4 / zoom} ${3 / zoom}`}
+    >
       {lines.map(([a, b], i) => (
         <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
       ))}
@@ -495,8 +598,12 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
   return (
     <g aria-hidden="true">
       {guides && scene.guides.length > 0 && (
-        <g data-canvas="guides" pointerEvents="none" className="stroke-canvas-alignment"
-          strokeDasharray={`${7 / zoom} ${1 / zoom}`}>
+        <g
+          data-canvas="guides"
+          pointerEvents="none"
+          className="stroke-canvas-alignment"
+          strokeDasharray={`${7 / zoom} ${1 / zoom}`}
+        >
           {scene.guides.map((guide, index) =>
             guide.slant ? (
               // 斜参考线（角度吸附的 45° 对角线）：两端点由引擎给，已含端部留白
@@ -512,7 +619,8 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
             ) : guide.axis === "x" ? (
               <line
                 key={index}
-                data-axis="x" x1={guide.at}
+                data-axis="x"
+                x1={guide.at}
                 y1={guide.span ? guide.span[0] - 12 / zoom : 0}
                 x2={guide.at}
                 y2={guide.span ? guide.span[1] + 12 / zoom : scene.page.height}
@@ -522,7 +630,8 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
               <line
                 key={index}
                 x1={guide.span ? guide.span[0] - 12 / zoom : 0}
-                data-axis="y" y1={guide.at}
+                data-axis="y"
+                y1={guide.at}
                 x2={guide.span ? guide.span[1] + 12 / zoom : scene.page.width}
                 y2={guide.at}
                 strokeWidth={1 / zoom}
@@ -534,7 +643,7 @@ function Overlays({ scene, zoom, guides }: { scene: SceneDto; zoom: number; guid
       {scene.lasso && (
         <polygon
           data-lasso=""
-          points={scene.lasso.map(({x,y})=> x+","+y).join(" ")}
+          points={scene.lasso.map(({ x, y }) => x + "," + y).join(" ")}
           className="fill-primary/10 stroke-primary"
           strokeWidth={1 / zoom}
           strokeDasharray={[4 / zoom, 3 / zoom].join(" ")}
@@ -605,7 +714,9 @@ function TextEditor({
   const hug = item.kind === "connector" && !vertical;
   // 进入编辑那一刻的文字：只在挂载时写进输入框一次，之后的场景刷新不该重写正在输入的内容。
   // 用原始文字，不用排版后的行——折行是排版推出来的，拿行拼回去会把折行写成真实换行
-  const initialText = useRef(prefill ?? item.raw_text ?? item.text.map((line) => line.content).join("\n"));
+  const initialText = useRef(
+    prefill ?? item.raw_text ?? item.text.map((line) => line.content).join("\n"),
+  );
   const typed = useRef(prefill);
   /** 输入法正在组字（候选窗开着）。 */
   const [composing, setComposing] = useState(false);
@@ -686,7 +797,7 @@ function TextEditor({
       onContextMenu={(event) => event.stopPropagation()}
       className="absolute flex min-w-0 select-text flex-col overflow-visible whitespace-pre-wrap break-words bg-canvas-paper outline-dashed outline-1 outline-canvas-selection"
       style={{
-        pointerEvents:"auto",
+        pointerEvents: "auto",
         left: box.left,
         ...(hug
           ? {
@@ -708,7 +819,9 @@ function TextEditor({
               justifyContent: justify,
             }),
         fontFamily: item.text_style?.western_font
-          ? [item.text_style.western_font, item.text_style.font_family].map(name => JSON.stringify(name)).join(", ")
+          ? [item.text_style.western_font, item.text_style.font_family]
+              .map((name) => JSON.stringify(name))
+              .join(", ")
           : style?.font_family,
         textIndent: (style?.indent_first ?? 0) * zoom,
         paddingLeft: style?.indent_left ? (TEXT_PADDING + style.indent_left) * zoom : undefined,
@@ -725,7 +838,11 @@ function TextEditor({
         fontStyle: style?.italic ? "italic" : undefined,
         // 下划线与删除线可以同时有；都没有就不写
         textDecoration:
-          [style?.underline && "underline", style?.strike && "line-through", style?.overline && "overline"]
+          [
+            style?.underline && "underline",
+            style?.strike && "line-through",
+            style?.overline && "overline",
+          ]
             .filter(Boolean)
             .join(" ") || undefined,
         letterSpacing: style?.letter_spacing ? style.letter_spacing * zoom : undefined,
@@ -736,8 +853,14 @@ function TextEditor({
           width: "max-content",
           minWidth: box.width,
           height: box.height,
-          justifyContent: style.align === "left" ? "flex-end" : style.align === "right" ? "flex-start" : "center",
-          textAlign: style.v_align === "top" ? "start" as const : style.v_align === "bottom" ? "end" as const : "center" as const,
+          justifyContent:
+            style.align === "left" ? "flex-end" : style.align === "right" ? "flex-start" : "center",
+          textAlign:
+            style.v_align === "top"
+              ? ("start" as const)
+              : style.v_align === "bottom"
+                ? ("end" as const)
+                : ("center" as const),
         }),
         // 上下标：渲染项里的字号已是缩小后的，这里只补上基线位移；高光在编辑期间先铺满整个文字框
         transform:
@@ -789,6 +912,8 @@ type Drag =
       clientX: number;
       clientY: number;
     }
+  /** 橡皮擦按下了：拖动收一条路径（文档坐标），松手时删掉划过的元素；预览由 `eraser_hits` 给。 */
+  | { kind: "erase"; path: Point[] }
   /** 等引擎往返（拾取、开手势）期间：这时的松开先记下，往返一完成立刻按它收尾。 */
   | { kind: "starting" }
   /** 按下了还没拖起来：指针挪过拖动阈值才真正开手势，原地按下再松开只是一次点击。 */
@@ -804,6 +929,8 @@ type Drag =
       clientY: number;
       /** 拖起来之后要打位移预览的元素。 */
       selection: string[];
+      /** 铅笔工具开着「手绘识别」：收尾先试识别成图形（发给引擎的 `recognize`）。 */
+      recognize?: boolean;
     };
 
 type PendingDrag = Extract<Drag, { kind: "pending" }>;
@@ -830,11 +957,21 @@ function DrawPreview({ band, zoom }: { band: RubberBand; zoom: number }) {
   return (
     <g data-canvas="draw-preview" aria-hidden="true">
       {band.symbol ? (
-        <svg x={band.x} y={band.y} width={band.width} height={band.height}
+        <svg
+          x={band.x}
+          y={band.y}
+          width={band.width}
+          height={band.height}
           viewBox={"0 0 " + band.symbol.width + " " + band.symbol.height}
-          preserveAspectRatio={kind === "star5" ? "xMidYMid meet" : "none"} overflow="visible">
-          <path d={band.symbol.path} className={band.symbol.filled ? stroke.className : "fill-none stroke-primary"}
-            strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+          preserveAspectRatio={kind === "star5" ? "xMidYMid meet" : "none"}
+          overflow="visible"
+        >
+          <path
+            d={band.symbol.path}
+            className={band.symbol.filled ? stroke.className : "fill-none stroke-primary"}
+            strokeDasharray="4 3"
+            vectorEffect="non-scaling-stroke"
+          />
         </svg>
       ) : kind === "ellipse" ? (
         <ellipse
@@ -852,7 +989,13 @@ function DrawPreview({ band, zoom }: { band: RubberBand; zoom: number }) {
 }
 
 /** 指针位置（屏幕坐标 + 修饰键）：等引擎往返的异步流程里不再碰 React 事件，先抄下来。 */
-type PointerSample = { clientX: number; clientY: number; shift: boolean; alt: boolean; canceled?: boolean };
+type PointerSample = {
+  clientX: number;
+  clientY: number;
+  shift: boolean;
+  alt: boolean;
+  canceled?: boolean;
+};
 
 const sampleOf = (event: ReactPointerEvent<HTMLDivElement>): PointerSample => ({
   clientX: event.clientX,
@@ -903,7 +1046,8 @@ function capturePointer(target: HTMLDivElement, pointerId: number) {
 /** 指针目标（或其祖先）所属的元素 id。 */
 const elementIdAt = (target: EventTarget | null) =>
   target instanceof Element
-    ? (target.closest("[data-element-id]")?.getAttribute("data-element-id") ?? dataAttr(target, "data-route-owner"))
+    ? (target.closest("[data-element-id]")?.getAttribute("data-element-id") ??
+      dataAttr(target, "data-route-owner"))
     : null;
 
 /** 指针目标是不是某个自定义连接点的标记：是的话返回它在图形里的序号。 */
@@ -929,7 +1073,9 @@ const contextElementId = (target: EventTarget | null): string | null => {
  *  菜单作用于当前的选择集，不重新拾取。 */
 const onSelectionDecoration = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest("[data-selection-border], [data-fold], [data-handle], [data-endpoint], [data-protected-end], [data-waypoint]") !== null;
+  target.closest(
+    "[data-selection-border], [data-fold], [data-handle], [data-endpoint], [data-protected-end], [data-waypoint]",
+  ) !== null;
 
 /** 最近一次右键按下（见 `rightPress`）。 */
 interface RightPress {
@@ -997,6 +1143,8 @@ export interface CanvasStageProps {
   onManageGuides: () => void;
   /** 正在裁剪的图片（裁剪模式）：画裁剪手柄，画布上只认拖手柄；Enter / Esc 由编辑器收尾。 */
   cropId?: string | null;
+  /** 油漆桶的填充色：上次用过的填充，没用过取当前主题的第一个填充色。 */
+  bucketFillColor?: string;
 }
 
 /** 画布：标尺 + 工作区 + 页面（场景 SVG）+ 滚动条 + 取色色带 + 右键菜单。 */
@@ -1028,12 +1176,13 @@ export function CanvasStage({
   onRulerUnitChange,
   onManageGuides,
   cropId = null,
+  bucketFillColor = "",
 }: CanvasStageProps) {
   const { t } = useTranslation();
   // 隐藏参考线不影响图形之间的粘附。
   const snap = view.snap;
   /** 功能区 / 状态栏共用的那套动作：右键菜单里的剪贴板、排列、显示开关都走它。 */
-  const {open:openAi}=useContext(AiContext);
+  const { open: openAi } = useContext(AiContext);
   const actions = useEditorActions();
   /** 快捷键提示里的主修饰键（⌘ / Ctrl）。 */
   const mod = useModifier();
@@ -1056,6 +1205,9 @@ export function CanvasStage({
   const [spaceHeld, setSpaceHeld] = useState(false);
   /** 绘图 / 文本工具的橡皮筋（文档坐标）；没在拖时为 null。 */
   const [rubber, setRubber] = useState<RubberBand | null>(null);
+  /** 橡皮擦划的路径与命中的元素（预览：被划中的描红）；不在划时路径为空。 */
+  const [erase, setErase] = useState<{ path: Point[]; hits: string[] }>({ path: [], hits: [] });
+  const eraseSeq = useRef(0);
   /** 上一次用绘图 / 文本工具落下东西的时刻（`Date.now()`），给双击识别当冷却。 */
   const placedAt = useRef(0);
   const [gestureAlt, setGestureAlt] = useState(false);
@@ -1079,7 +1231,13 @@ export function CanvasStage({
   const latestScene = useRef(session.scene);
   const doubled = useRef(false);
   const cycled = useRef<{ scene: SceneDto; at: Point } | null>(null);
-  const quickPress = useRef<{ pointerId: number; button: Element; source: string; side: number; forceNew: boolean } | null>(null);
+  const quickPress = useRef<{
+    pointerId: number;
+    button: Element;
+    source: string;
+    side: number;
+    forceNew: boolean;
+  } | null>(null);
   const cancelRepeat = useCallback((event?: Event) => {
     if (quickPress.current && event instanceof KeyboardEvent && event.key === "Escape") {
       event.preventDefault();
@@ -1102,18 +1260,31 @@ export function CanvasStage({
     };
   }, [cancelRepeat]);
   useLayoutEffect(() => {
-    if (repeatTimer.current !== undefined || tool !== "select" || editingId ||
-        latestScene.current?.page.id !== session.scene?.page.id) cancelRepeat();
+    if (
+      repeatTimer.current !== undefined ||
+      tool !== "select" ||
+      editingId ||
+      latestScene.current?.page.id !== session.scene?.page.id
+    )
+      cancelRepeat();
     latestScene.current = session.scene;
-    if (cycled.current?.scene !== session.scene || tool !== "select" || editingId) cycled.current = null;
+    if (cycled.current?.scene !== session.scene || tool !== "select" || editingId)
+      cycled.current = null;
   }, [cancelRepeat, session.scene, tool, editingId]);
   const engineHit = useRef(false);
-  const reportSurface = useCallback((status: SurfaceStatus, useEngineHit: boolean) => {
-    engineHit.current = useEngineHit;
-    onSurfaceStatus?.(status);
-  }, [onSurfaceStatus]);
+  const reportSurface = useCallback(
+    (status: SurfaceStatus, useEngineHit: boolean) => {
+      engineHit.current = useEngineHit;
+      onSurfaceStatus?.(status);
+    },
+    [onSurfaceStatus],
+  );
   // 图形命中等引擎返回。只缓存最新移动和松开，保留原始按下序号。
-  type PressQueue = { keys?: Pick<PointerSample, "shift" | "alt">; move?: ReactPointerEvent<HTMLDivElement>; up?: ReactPointerEvent<HTMLDivElement> };
+  type PressQueue = {
+    keys?: Pick<PointerSample, "shift" | "alt">;
+    move?: ReactPointerEvent<HTMLDivElement>;
+    up?: ReactPointerEvent<HTMLDivElement>;
+  };
   const pressQueue = useRef<PressQueue | null>(null);
   const pressHit = useRef<Promise<string | null> | null>(null);
   const hoverSeq = useRef(0);
@@ -1159,20 +1330,31 @@ export function CanvasStage({
   }, []);
   const activePageId = session.scene?.page.id;
   // 双击参数工具时，第一下不能留下默认图形。连续在不同位置落图仍按次处理。
-  const placement = useRef<{ timer: number; x: number; y: number; commit: () => void } | null>(null);
+  const placement = useRef<{ timer: number; x: number; y: number; commit: () => void } | null>(
+    null,
+  );
   const cancelPlacement = useCallback(() => {
     if (placement.current) window.clearTimeout(placement.current.timer);
     placement.current = null;
   }, []);
   useLayoutEffect(() => {
-    if (!activePageId || tool !== "draw" ||
-        (drawTool !== "pentagon" && drawTool !== "star5" && drawTool !== "spiral")) return;
+    if (
+      !activePageId ||
+      tool !== "draw" ||
+      (drawTool !== "pentagon" && drawTool !== "star5" && drawTool !== "spiral")
+    )
+      return;
     const interrupt = (e: PointerEvent) => {
       const first = placement.current;
       if (!first) return;
       cancelPlacement();
-      if (e.button === 0 && e.target instanceof Node && viewportRef.current?.contains(e.target)
-          && Math.hypot(first.x - e.clientX, first.y - e.clientY) > DRAG_THRESHOLD) first.commit();
+      if (
+        e.button === 0 &&
+        e.target instanceof Node &&
+        viewportRef.current?.contains(e.target) &&
+        Math.hypot(first.x - e.clientX, first.y - e.clientY) > DRAG_THRESHOLD
+      )
+        first.commit();
     };
     window.addEventListener("pointerdown", interrupt, true);
     window.addEventListener("keydown", cancelPlacement, true);
@@ -1207,7 +1389,8 @@ export function CanvasStage({
     libraryTarget.current = target;
   }, []);
   const libraryAt = ({ clientX, clientY }: PointerSample) =>
-    document.elementFromPoint?.(clientX, clientY)?.closest<HTMLElement>("[data-symbol-target]") ?? null;
+    document.elementFromPoint?.(clientX, clientY)?.closest<HTMLElement>("[data-symbol-target]") ??
+    null;
   const pointerDoc = useRef<{ x: number; y: number } | null>(null);
   /** 最近一次指针采样能不能打预览（它的修饰键 + 吸附开关）。 */
   const previewable = useRef(false);
@@ -1254,10 +1437,13 @@ export function CanvasStage({
       const bounded = (value: number) => Math.min(max, Math.max(min, value));
       return bounded(next) - bounded(base);
     };
-    const lead = applied?.free && previewable.current && pointer ? {
-      x: offset(pointer.x, applied.x, limits?.min_x, limits?.max_x),
-      y: offset(pointer.y, applied.y, limits?.min_y, limits?.max_y),
-    } : { x: 0, y: 0 };
+    const lead =
+      applied?.free && previewable.current && pointer
+        ? {
+            x: offset(pointer.x, applied.x, limits?.min_x, limits?.max_x),
+            y: offset(pointer.y, applied.y, limits?.min_y, limits?.max_y),
+          }
+        : { x: 0, y: 0 };
     const transform = lead.x === 0 && lead.y === 0 ? "none" : `translate(${lead.x}px, ${lead.y}px)`;
     const preview = svgRef.current?.querySelector<SVGGElement>("[data-move-preview]");
     if (preview) {
@@ -1271,8 +1457,10 @@ export function CanvasStage({
       node?.style.setProperty("transform", transform);
     } else if (ids.length) {
       const moving = new Set(ids);
-      for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ?? []) {
-        if (moving.has(node.dataset.elementId ?? "")) node.style.setProperty("transform", transform);
+      for (const node of svgRef.current?.querySelectorAll<SVGGElement>("g[data-element-id]") ??
+        []) {
+        if (moving.has(node.dataset.elementId ?? ""))
+          node.style.setProperty("transform", transform);
       }
     }
   }, [appliedGesturePoint]);
@@ -1308,9 +1496,7 @@ export function CanvasStage({
     }
     if (!moveBase && previewIds.current.length === 0) return;
     // 被拖的元素没了（删除 / 撤销）：不再给它打预览
-    previewIds.current = previewIds.current.filter((id) =>
-      scene && sceneItem(scene.items, id),
-    );
+    previewIds.current = previewIds.current.filter((id) => scene && sceneItem(scene.items, id));
     paintPreview();
   }, [scene, moveBase, appliedGesturePoint, clearPreview, paintPreview, stopAutoPan]);
 
@@ -1384,8 +1570,16 @@ export function CanvasStage({
     };
   }, [moveGesture, paintPreview, zoom]);
 
-  useWheelPan(viewportRef, panRef, size, zoom, scene?.page, onPanChange, onZoomAt,
-    () => drag.current.kind !== "idle" || !!pressQueue.current);
+  useWheelPan(
+    viewportRef,
+    panRef,
+    size,
+    zoom,
+    scene?.page,
+    onPanChange,
+    onZoomAt,
+    () => drag.current.kind !== "idle" || !!pressQueue.current,
+  );
 
   // 拖动途中窗口失焦 / 页面被切到后台（Cmd+Tab、切桌面）：抬起事件再也等不到。按最后已知的
   // 指针位置把手势收掉，免得它悬在引擎里、拖动预览的位移留在元素上；还没拖起来的按下作废。
@@ -1426,7 +1620,16 @@ export function CanvasStage({
       document.removeEventListener("visibilitychange", hidden);
       stopAutoPan();
     };
-  }, [finish, stopAutoPan, cancelMovement, markLibrary, zoom, onPanChange, appliedGesturePoint, releasedEarly]);
+  }, [
+    finish,
+    stopAutoPan,
+    cancelMovement,
+    markLibrary,
+    zoom,
+    onPanChange,
+    appliedGesturePoint,
+    releasedEarly,
+  ]);
 
   /** 画到一半作废：橡皮筋收掉，松手时不再落图形 / 文本框。 */
   const cancelDrawing = useCallback(() => {
@@ -1436,6 +1639,11 @@ export function CanvasStage({
   // 画到一半工具被切走（拖动中按 Esc 退出工具、功能区换了别的工具）：这一下作废。
   // 还在绘图 / 文本工具上就不算切走（刚挂载、重复模式下重选同一个工具）
   useEffect(() => {
+    if (drag.current.kind === "erase" && tool !== "eraser") {
+      drag.current = { kind: "idle" };
+      eraseSeq.current++;
+      setErase({ path: [], hits: [] });
+    }
     if (tool === "draw" || tool === "text") return;
     if (drag.current.kind === "drawing") cancelDrawing();
   }, [tool, cancelDrawing]);
@@ -1470,60 +1678,121 @@ export function CanvasStage({
 
   // 原先的命中取自旧视口。滚动、缩放或换页后，不能让迟到的 GPU 拾取恢复悬停。
   const focusId = scene?.selection?.ids.length === 1 ? scene.selection.ids[0] : null;
-  const hoverView = useRef({ x: origin.x, y: origin.y, zoom, items: scene?.items, page: activePageId });
+  const hoverView = useRef({
+    x: origin.x,
+    y: origin.y,
+    zoom,
+    items: scene?.items,
+    page: activePageId,
+  });
   useLayoutEffect(() => {
     const previous = hoverView.current;
-    const sameView = previous.x === origin.x && previous.y === origin.y &&
-      previous.zoom === zoom && previous.page === activePageId;
+    const sameView =
+      previous.x === origin.x &&
+      previous.y === origin.y &&
+      previous.zoom === zoom &&
+      previous.page === activePageId;
     if (sameView && previous.items === scene?.items) return;
     hoverView.current = { x: origin.x, y: origin.y, zoom, items: scene?.items, page: activePageId };
     hoverSeq.current++;
     setGuideTarget(null);
     // 拾取也可能换掉整个渲染列表。图形没动时保留指针命中，避免静止单击后方向按钮闪退。
-    setHovered(id => {
-      if (!sameView || !id || id !== focusId || scene?.gesture_token || !previous.items || !scene) return null;
+    setHovered((id) => {
+      if (!sameView || !id || id !== focusId || scene?.gesture_token || !previous.items || !scene)
+        return null;
       const before = sceneItem(previous.items, id);
       const after = sceneItem(scene.items, id);
-      return before && after && before.x === after.x && before.y === after.y &&
-        before.width === after.width && before.height === after.height && before.rotation === after.rotation ? id : null;
+      return before &&
+        after &&
+        before.x === after.x &&
+        before.y === after.y &&
+        before.width === after.width &&
+        before.height === after.height &&
+        before.rotation === after.rotation
+        ? id
+        : null;
     });
   }, [origin.x, origin.y, zoom, activePageId, scene, focusId]);
   const hoveredItem = scene && hovered ? sceneItem(scene.items, hovered) : undefined;
   const editedItem = scene && editingId ? sceneItem(scene.items, editingId) : undefined;
   // 被编辑的元素没了（删除 / 撤销）：编辑态自然结束
   const editing = editedItem ? editingId : null;
-  const rulerGuides = useRulerGuides(scene?.page, viewportRef, toDoc,
-    action => void session.page(action,zoom), () => actions.setView({guides:true}),
-    view.guides, tool==="select" && !spaceHeld && !editing && !view.background, zoom, rulerUnit);
+  const rulerGuides = useRulerGuides(
+    scene?.page,
+    viewportRef,
+    toDoc,
+    (action) => void session.page(action, zoom),
+    () => actions.setView({ guides: true }),
+    view.guides,
+    tool === "select" && !spaceHeld && !editing && !view.background,
+    zoom,
+    rulerUnit,
+  );
   const focus = scene && focusId ? sceneItem(scene.items, focusId) : undefined;
-  const connecting = !!connectionId && focusId === connectionId && tool === "select" && !editing && !scene?.gesture_token;
+  const connecting =
+    !!connectionId &&
+    focusId === connectionId &&
+    tool === "select" &&
+    !editing &&
+    !scene?.gesture_token;
   if (connectionId && !connecting) setConnectionId(null);
   const pathTool = isPathTool(tool);
-  const frameTool = tool==="textFrame" || tool==="shapeText" || tool==="textAdjust";
+  const frameTool = tool === "textFrame" || tool === "shapeText" || tool === "textAdjust";
   // 小图形不能让悬停热区盖住自身。主动拉线和选中后的外置手柄不受影响。
   const multi = (scene?.selection?.ids.length ?? 0) > 1;
-  const directPick = tool === "select" && hoveredItem &&
+  const directPick =
+    tool === "select" &&
+    hoveredItem &&
     (multi || hoveredItem.timeline_field || !roomForHoverPorts(hoveredItem, zoom));
   const quickTarget = connecting ? focus : directPick ? undefined : hoveredItem;
   const quickMetrics = quickAddMetrics(quickTarget?.id === focusId ? 1 : zoom / ACTUAL_SIZE);
   // 选中对象的胶点已在场景内。悬停只取当前目标，旧请求晚到不能覆盖新目标。
-  const glueOwner = view.quickLink && !hoveredItem?.locked && !hoveredItem?.protection?.connect && !directPick && !editing && !connecting && !scene?.gesture_token &&
-    !frameTool && !pathTool && tool !== "ports" && hovered !== focusId ? hovered : null;
-  const original = moveBase && session.inGesture() && scene?.page.id === moveBase.page.id &&
-    (!moveBase.gesture_token || scene.gesture_token === moveBase.gesture_token) ? moveBase : null;
+  const glueOwner =
+    view.quickLink &&
+    !hoveredItem?.locked &&
+    !hoveredItem?.protection?.connect &&
+    !directPick &&
+    !editing &&
+    !connecting &&
+    !scene?.gesture_token &&
+    !frameTool &&
+    !pathTool &&
+    tool !== "ports" &&
+    hovered !== focusId
+      ? hovered
+      : null;
+  const original =
+    moveBase &&
+    session.inGesture() &&
+    scene?.page.id === moveBase.page.id &&
+    (!moveBase.gesture_token || scene.gesture_token === moveBase.gesture_token)
+      ? moveBase
+      : null;
   if (moveBase && !original) setMoveBase(null);
   const paper = scene?.paper_preview;
   const windowBounds = paintWindow(size.width, size.height, zoom, origin);
-  const frame = usePaintFrame(original?.items ?? scene?.items, windowBounds, original?.selection?.ids ?? scene?.selection?.ids, zoom,
-    editing, hovered, scene?.gesture_token ? focusId : null, view.noteDisplay, view.background);
+  const frame = usePaintFrame(
+    original?.items ?? scene?.items,
+    windowBounds,
+    original?.selection?.ids ?? scene?.selection?.ids,
+    zoom,
+    editing,
+    hovered,
+    scene?.gesture_token ? focusId : null,
+    view.noteDisplay,
+    view.background,
+  );
   const frameTarget = frameTool ? focus : undefined;
-  const enterFrame = (id:string) => {
-    if (!repeatTool && tool!=="textAdjust") onToolChange(tool==="textFrame"?"textAdjust":"select");
+  const enterFrame = (id: string) => {
+    if (!repeatTool && tool !== "textAdjust")
+      onToolChange(tool === "textFrame" ? "textAdjust" : "select");
     onEditingChange(id);
   };
   const selectedConnector = focus?.kind === "connector" ? focus : undefined;
   /** 裁剪模式里的那张图片：项还在、还是图片才画裁剪手柄（换页 / 删掉就自动不画）。 */
-  const cropItem = cropId ? scene?.items.find((item) => item.id === cropId && item.kind === "image") : undefined;
+  const cropItem = cropId
+    ? scene?.items.find((item) => item.id === cropId && item.kind === "image")
+    : undefined;
 
   /** 色带的作用对象：选区里有图形 / 文本框才能设填充，只有连接线时只能改线条色。 */
   const selection = selectionCaps(scene);
@@ -1554,7 +1823,14 @@ export function CanvasStage({
   const menuItems = useMemo<ContextMenuEntry[]>(() => {
     if (!menu) return [];
     if (menu.kind === "element")
-      return buildElementMenu({ scene: menu.scene, canPaste, at: menu.at, mod, t, actions:{...actions,openAi} });
+      return buildElementMenu({
+        scene: menu.scene,
+        canPaste,
+        at: menu.at,
+        mod,
+        t,
+        actions: { ...actions, openAi },
+      });
     return buildCanvasMenu({
       scene,
       view,
@@ -1584,9 +1860,10 @@ export function CanvasStage({
   /** 工具态「连接线」的起点：压在图形 / 文本 / 图片上就钉到它的自动端口，否则是自由点。 */
   const freeStart = (target: EventTarget | null, point: Point, id: string | null): Endpoint => {
     if (target instanceof Element) {
-      const index=dataAttr(target,"data-glue");
-      const source=dataAttr(target,"data-for")??focusId;
-      if(index!==null && source) return {kind:"port",element_id:source,port:{kind:"index",index:Number(index)}};
+      const index = dataAttr(target, "data-glue");
+      const source = dataAttr(target, "data-for") ?? focusId;
+      if (index !== null && source)
+        return { kind: "port", element_id: source, port: { kind: "index", index: Number(index) } };
     }
     const kind = id ? scene?.items.find((item) => item.id === id)?.kind : undefined;
     return id && (kind === "shape" || kind === "text" || kind === "image")
@@ -1597,8 +1874,11 @@ export function CanvasStage({
   const connectGesture = (start: Endpoint): GestureKind => ({
     kind: "connect",
     start,
-    ...(!freehandConnector && (connectorKind !== "orthogonal" || (scene?.connector_defaults?.kind ?? "orthogonal") !== "orthogonal")
-      ? { connector: connectorKind } : {}),
+    ...(!freehandConnector &&
+    (connectorKind !== "orthogonal" ||
+      (scene?.connector_defaults?.kind ?? "orthogonal") !== "orthogonal")
+      ? { connector: connectorKind }
+      : {}),
     ...(!avoidObstacles ? { avoid: false } : {}),
     // 「自由曲线」开关开着：这一笔画的是自由曲线（引擎采样指针轨迹）
     ...(freehandConnector ? { freehand: true } : {}),
@@ -1616,6 +1896,38 @@ export function CanvasStage({
     session.pick(x, y, zoom, additive, nestedPick);
   /** 用绘图工具落一个图形：`exact` 让引擎就按给定矩形落、不找空位。会话的插入没有这两个开关，
    *  同样是直接发命令再重取场景。 */
+  /** 橡皮擦的预览：这条路径划过哪些元素（只读查询；迟到的回包按序号丢掉）。 */
+  const requestEraseHits = useCallback(async (path: Point[]) => {
+    const seq = ++eraseSeq.current;
+    try {
+      const hits = await eraserHits({ path });
+      if (eraseSeq.current === seq) setErase((current) => ({ ...current, hits }));
+    } catch {
+      // 查询失败不影响接着擦
+    }
+  }, []);
+  /** 橡皮擦松开：先按整条路径查命中的元素，选中它们再删除（选区不是撤销步，删除是一步）。 */
+  const finishErase = async (path: Point[]) => {
+    let hits: string[] = [];
+    try {
+      hits = await eraserHits({ path });
+    } catch {
+      return;
+    }
+    if (!hits.length) return;
+    const picked = await session.select(hits, zoom);
+    if (!picked) return;
+    await session.remove(zoom);
+  };
+  /** 油漆桶：点在封闭面里就落一块同形多边形（引擎找面、算轮廓），没面静默。 */
+  const placeBucket = async (point: Point) => {
+    try {
+      await bucketFill({ x: point.x, y: point.y, fill: bucketFillColor, zoom });
+    } catch {
+      // 颜色不对、没有封闭面：静默
+    }
+    await session.loadScene(zoom);
+  };
   const drawShape = async (
     shape: DrawingShape,
     x: number,
@@ -1674,7 +1986,9 @@ export function CanvasStage({
           };
       const next = await session.insertTextBox(box.x, box.y, box.width, box.height, zoom, {
         ...actions.textDefaults,
-        ...(vertical && { style: textStylePatch({ ...actions.textDefaults?.style, writing_mode: "vertical_rl" }) }),
+        ...(vertical && {
+          style: textStylePatch({ ...actions.textDefaults?.style, writing_mode: "vertical_rl" }),
+        }),
       });
       onEditingChange(next?.selection?.ids[0] ?? null);
       return;
@@ -1686,14 +2000,17 @@ export function CanvasStage({
         placement.current = null;
         placed();
         // 单击给出纸面范围，拖绘仍保留用户指定的两个角。
-        const within = scene && !scene.page.auto_expand
-          ? { min_x: 0, min_y: 0, max_x: scene.page.width, max_y: scene.page.height }
-          : null;
+        const within =
+          scene && !scene.page.auto_expand
+            ? { min_x: 0, min_y: 0, max_x: scene.page.width, max_y: scene.page.height }
+            : null;
         void drawShape(shape, drawing.press.x, drawing.press.y, 0, 0, false, within);
       };
       if (shape === "pentagon" || shape === "star5" || shape === "spiral") {
         placement.current = {
-          x: event.clientX, y: event.clientY, commit,
+          x: event.clientX,
+          y: event.clientY,
+          commit,
           timer: window.setTimeout(commit, REPEAT_CLICK_MS),
         };
       } else commit();
@@ -1715,11 +2032,18 @@ export function CanvasStage({
     [zoom],
   );
 
-  const libraryDrop = useLibraryDrop(zoom, activePageId, viewportRef, dropPoint, (item, at, onto) => {
-    if ("role" in item) actions.arrange({ kind: "structure", action: { kind: "symbol", role: item.role, at } });
-    else if ("insert" in item) item.insert(at);
-    else onSymbolDrop?.(item, at, onto);
-  });
+  const libraryDrop = useLibraryDrop(
+    zoom,
+    activePageId,
+    viewportRef,
+    dropPoint,
+    (item, at, onto) => {
+      if ("role" in item)
+        actions.arrange({ kind: "structure", action: { kind: "symbol", role: item.role, at } });
+      else if ("insert" in item) item.insert(at);
+      else onSymbolDrop?.(item, at, onto);
+    },
+  );
   // 拖经连接线：预览报出会接进哪条线，给它描一道粗的提示线头会从图形这里断开
   const splitTarget =
     scene && libraryDrop.ghost?.split ? sceneItem(scene.items, libraryDrop.ghost.split) : undefined;
@@ -1752,13 +2076,19 @@ export function CanvasStage({
 
   // 指针事件挂在视口容器上而不是页面 SVG 上：页面外的灰色工作区同样能清空选择、拉出框选
   /** 拖入库时先还原文档，再用原选择集保存轮廓。 */
-  const dropInLibrary = async (originPan: Point, seq: number, target:HTMLElement, canceled = false) => {
+  const dropInLibrary = async (
+    originPan: Point,
+    seq: number,
+    target: HTMLElement,
+    canceled = false,
+  ) => {
     markLibrary(null);
     stopAutoPan();
     pressInSelection.current = null;
     onPanChange(originPan);
     const restored = await session.cancel(zoom);
-    if (!canceled && seq === pressSeq.current && canSaveSymbol(restored)) actions.saveSelectionAsSymbol(target.dataset.library);
+    if (!canceled && seq === pressSeq.current && canSaveSymbol(restored))
+      actions.saveSelectionAsSymbol(target.dataset.library);
   };
 
   /** 待拖的按下真的拖起来了：开手势。开手势也要等引擎往返，点得快时松开会先到——
@@ -1774,15 +2104,18 @@ export function CanvasStage({
     // 开拖的场景回来前谁也不打位移，回来后预览跟着被选中的副本走
     const copy = pending.copy && pending.gesture.kind === "move";
     // 普通移动只在落点层做即时位移，不能提前移走起手图形。
-    const showOriginal = moving && !copy && pending.selection.some((id) =>
-      scene && sceneItem(scene.items, id)?.kind !== "connector");
+    const showOriginal =
+      moving &&
+      !copy &&
+      pending.selection.some((id) => scene && sceneItem(scene.items, id)?.kind !== "connector");
     if (showOriginal && scene?.selection && scene.selection.ids === pending.selection) {
       setMoveBase(scene);
     }
     setGestureAlt(current.alt);
     setMeasuring(pending.gesture.kind);
     const gesture = pending.gesture;
-    const bounded = gesture.kind === "move" || gesture.kind === "resize" || gesture.kind === "rotate";
+    const bounded =
+      gesture.kind === "move" || gesture.kind === "resize" || gesture.kind === "rotate";
     const target = bounded ? movementTarget(view, scene?.page.auto_expand) : undefined;
     // 起手请求还在路上时，首帧也不能越过内框。收到指针范围后再追上最新采样。
     if (moving && target !== undefined) previewable.current = false;
@@ -1792,6 +2125,7 @@ export function CanvasStage({
       pending.press.y,
       zoom,
       copy,
+      pending.recognize === true,
     );
     if (pressSeq.current !== seq) return;
     if (!begun || !session.inGesture()) {
@@ -1806,7 +2140,10 @@ export function CanvasStage({
     const released = takeEarlyRelease();
     current = startingMove.current ?? current;
     startingMove.current = null;
-    const editAfter=pending.gesture.kind==="text_block" && pending.gesture.create ? pending.gesture.element : undefined;
+    const editAfter =
+      pending.gesture.kind === "text_block" && pending.gesture.create
+        ? pending.gesture.element
+        : undefined;
     drag.current = released ? { kind: "idle" } : { kind: "gesture", moving, originPan, editAfter };
     if (moving) {
       const target = libraryAt(released ?? current);
@@ -1829,7 +2166,7 @@ export function CanvasStage({
         return;
       }
       await finish(point, mods);
-      if(editAfter && !released.canceled && seq===pressSeq.current) enterFrame(editAfter);
+      if (editAfter && !released.canceled && seq === pressSeq.current) enterFrame(editAfter);
       return;
     }
     paintPreview();
@@ -1918,7 +2255,8 @@ export function CanvasStage({
     }
   };
 
-  const hit = (point: Point) => sceneHit({ x: point.x, y: point.y, zoom, additive: false, nested: nestedPick });
+  const hit = (point: Point) =>
+    sceneHit({ x: point.x, y: point.y, zoom, additive: false, nested: nestedPick });
   const onPointerDown = async (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target as Element;
     const viewport = event.currentTarget;
@@ -1931,9 +2269,18 @@ export function CanvasStage({
     const localId = elementIdAt(target);
     // 轮选到底层后，上层仍挡着鼠标。原位继续按下时沿用引擎刚选中的对象。
     const previous = cycled.current;
-    if (previous && previous.scene === scene && focusId && tool === "select" &&
-        event.button === 0 && !editing && !spaceHeld && !additivePick(event) &&
-        !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]")) {
+    if (
+      previous &&
+      previous.scene === scene &&
+      focusId &&
+      tool === "select" &&
+      event.button === 0 &&
+      !editing &&
+      !spaceHeld &&
+      !additivePick(event) &&
+      !onSelectionDecoration(target) &&
+      !target.closest("[data-glue],[data-quick-add],[data-badge]")
+    ) {
       const at = toDoc(event);
       if (Math.hypot(at.x - previous.at.x, at.y - previous.at.y) * zoom < DRAG_THRESHOLD) {
         pressHit.current = Promise.resolve(focusId);
@@ -1944,15 +2291,29 @@ export function CanvasStage({
     // Shift 加框前只查询命中。点空白时 selection_pick 会原样返回已有选区，无法区分命中与否。
     const checkBlank = event.shiftKey && !localId && scene?.selection && tool === "select";
     // 方向按钮可能覆盖邻接对象。加选时让引擎拾取下方图元，保留原有加减选和拖动复制。
-    const throughQuick = tool === "select" && additivePick(event) && !!target.closest("[data-quick-add]");
+    const throughQuick =
+      tool === "select" && additivePick(event) && !!target.closest("[data-quick-add]");
     const throughBorder = tool === "select" && !!target.closest("[data-selection-border]");
-    const queryCanvas = (engineHit.current || checkBlank) &&
+    const queryCanvas =
+      (engineHit.current || checkBlank) &&
       (tool === "select" || frameTool || tool === "ports" || tool === "connector") &&
-      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle],[data-route-owner]");
-    const query = event.button === 0 && !spaceHeld && !editing && (throughQuick || throughBorder || queryCanvas);
+      !onSelectionDecoration(target) &&
+      !target.closest(
+        "[data-glue],[data-quick-add],[data-port],[data-badge],[data-text-frame],[data-bend-handle],[data-route-owner]",
+      );
+    const query =
+      event.button === 0 &&
+      !spaceHeld &&
+      !editing &&
+      (throughQuick || throughBorder || queryCanvas);
     // SVG 拾取也要往返引擎。与原生画布共用队列，保留最后一次移动及随后的松开。
-    const queuedPick = event.button === 0 && !spaceHeld && !editing && tool === "select" &&
-      !onSelectionDecoration(target) && !target.closest("[data-glue],[data-quick-add],[data-badge]") &&
+    const queuedPick =
+      event.button === 0 &&
+      !spaceHeld &&
+      !editing &&
+      tool === "select" &&
+      !onSelectionDecoration(target) &&
+      !target.closest("[data-glue],[data-quick-add],[data-badge]") &&
       !(localId && scene?.selection?.ids.includes(localId));
     if (!query && !queuedPick) return dispatchPress(event, viewport, localId, epoch);
     capturePointer(viewport, event.pointerId);
@@ -1979,7 +2340,12 @@ export function CanvasStage({
     }
   };
 
-  const dispatchPress = async (event: ReactPointerEvent<HTMLDivElement>, viewport: HTMLDivElement, hitId: string | null, epoch: number) => {
+  const dispatchPress = async (
+    event: ReactPointerEvent<HTMLDivElement>,
+    viewport: HTMLDivElement,
+    hitId: string | null,
+    epoch: number,
+  ) => {
     // 平移视口：按住空格拖、或按鼠标中键拖（优先于一切画布手势）
     if (event.button === 1 || (event.button === 0 && spaceHeld)) {
       event.preventDefault();
@@ -2005,10 +2371,31 @@ export function CanvasStage({
     if (tool === "laneDivider") {
       event.preventDefault();
       if (event.button === 0) {
-        const result = await session.arrange({ kind: "lane", action: { kind: "divider", at: point } }, zoom);
-        if (!result?.items.some(item => item.lane_divider && result.selection?.ids.includes(item.id))) return;
+        const result = await session.arrange(
+          { kind: "lane", action: { kind: "divider", at: point } },
+          zoom,
+        );
+        if (
+          !result?.items.some(
+            (item) => item.lane_divider && result.selection?.ids.includes(item.id),
+          )
+        )
+          return;
       }
       onToolChange("select");
+      return;
+    }
+    if (tool === "bucket" && event.button === 0) {
+      event.preventDefault();
+      void placeBucket(point);
+      return;
+    }
+    if (tool === "eraser" && event.button === 0) {
+      event.preventDefault();
+      capturePointer(viewport, event.pointerId);
+      drag.current = { kind: "erase", path: [point] };
+      setErase({ path: [point], hits: [] });
+      void requestEraseHits([point]);
       return;
     }
     if (event.button === 2) {
@@ -2025,13 +2412,23 @@ export function CanvasStage({
         clientY: event.clientY,
         target,
         dragged: false,
-        picked: clearing ? clearing.then((next) =>
-          next && seq === pressSeq.current && next.page.id === scene.page.id
-            ? session.pick(point.x, point.y, zoom, false) : null)
-          : settled ? null : engineHit.current
-          ? hit(point).then((owner) => owner && scene.selection?.ids.includes(owner)
-            ? scene : session.pick(point.x, point.y, zoom, false)).catch(() => null)
-          : session.pick(point.x, point.y, zoom, false),
+        picked: clearing
+          ? clearing.then((next) =>
+              next && seq === pressSeq.current && next.page.id === scene.page.id
+                ? session.pick(point.x, point.y, zoom, false)
+                : null,
+            )
+          : settled
+            ? null
+            : engineHit.current
+              ? hit(point)
+                  .then((owner) =>
+                    owner && scene.selection?.ids.includes(owner)
+                      ? scene
+                      : session.pick(point.x, point.y, zoom, false),
+                  )
+                  .catch(() => null)
+              : session.pick(point.x, point.y, zoom, false),
       };
       return;
     }
@@ -2045,7 +2442,9 @@ export function CanvasStage({
     const sample = sampleOf(event);
     const quickAdd = target.closest("[data-quick-add]");
     const quickSource = quickAdd?.getAttribute("data-for");
-    setHovered(tool === "select" && !additive && !editing && !cropId ? quickSource ?? hitId : null);
+    setHovered(
+      tool === "select" && !additive && !editing && !cropId ? (quickSource ?? hitId) : null,
+    );
     // 最近一次按下的目标：双击靠它识别元素与手柄（见 `onDoubleClick`）
     pressTarget.current = target;
     pressInSelection.current = null;
@@ -2053,11 +2452,37 @@ export function CanvasStage({
     const seq = ++pressSeq.current;
     // 双击也要认得这次按下，但不能穿透到线身平移或底下的节点。
     if (tool === "select" && target.closest("[data-protected-end]")) return;
-    const pending = (gesture: GestureKind, selection: string[] = [], copy = false, item?: RenderItem) => {
-      const mapped = item?.link_click && item.link && !item.locked && !item.protection?.select &&
-        gesture.kind === "move" && tool === "select" && epoch === clickEpoch.current &&
-        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? { item, epoch } : undefined;
-      drag.current = { kind: "pending", gesture, copy, mapped, press: point, selection, ...sample };
+    const pending = (
+      gesture: GestureKind,
+      selection: string[] = [],
+      copy = false,
+      item?: RenderItem,
+      recognize = false,
+    ) => {
+      const mapped =
+        item?.link_click &&
+        item.link &&
+        !item.locked &&
+        !item.protection?.select &&
+        gesture.kind === "move" &&
+        tool === "select" &&
+        epoch === clickEpoch.current &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey
+          ? { item, epoch }
+          : undefined;
+      drag.current = {
+        kind: "pending",
+        gesture,
+        copy,
+        mapped,
+        press: point,
+        selection,
+        ...sample,
+        ...(recognize ? { recognize: true } : {}),
+      };
     };
     // 裁剪模式：只认裁剪手柄（拖的是裁剪区），别的按下都不管——免得边裁边改到别的元素
     if (cropId) {
@@ -2075,37 +2500,53 @@ export function CanvasStage({
       return false;
     };
 
-    if(pathTool){
-      if(tool!=="penTool")void pick(point.x,point.y,false);
+    if (pathTool) {
+      if (tool !== "penTool") void pick(point.x, point.y, false);
       return;
     }
     if (frameTool) {
       if (editing) return;
-      const frame=dataAttr(target,"data-text-frame");
-      const id=frame??hitId;
-      const item=scene.items.find(el=>el.id===id);
-      if(!canFrame(item)){
-        if (!id) void pick(point.x,point.y,false);
+      const frame = dataAttr(target, "data-text-frame");
+      const id = frame ?? hitId;
+      const item = scene.items.find((el) => el.id === id);
+      if (!canFrame(item)) {
+        if (!id) void pick(point.x, point.y, false);
         return;
       }
-      if(tool==="textFrame" || (tool==="textAdjust" && frame)){
-        pending({kind:"text_block",element:item.id,create:tool==="textFrame",handle:dataAttr(target,"data-frame-handle") as Handle|null});
+      if (tool === "textFrame" || (tool === "textAdjust" && frame)) {
+        pending({
+          kind: "text_block",
+          element: item.id,
+          create: tool === "textFrame",
+          handle: dataAttr(target, "data-frame-handle") as Handle | null,
+        });
         return;
       }
-      const next=await pick(point.x,point.y,false);
-      if(seq===pressSeq.current && tool==="shapeText" && next?.selection?.ids.includes(item.id))enterFrame(item.id);
+      const next = await pick(point.x, point.y, false);
+      if (
+        seq === pressSeq.current &&
+        tool === "shapeText" &&
+        next?.selection?.ids.includes(item.id)
+      )
+        enterFrame(item.id);
       return;
     }
     if (tool === "lasso") {
-      pending({kind:"lasso",nested:nestedPick});
+      pending({ kind: "lasso", nested: nestedPick });
       return;
     }
     const fold = target.closest("[data-fold]");
-    if (fold && focusId && tool==="select") {
+    if (fold && focusId && tool === "select") {
       event.preventDefault();
-      await session.arrange({kind:"set_branch_fold",source:focusId,
-        upstream:fold.getAttribute("data-fold")==="up",
-        folded:fold.getAttribute("data-folded")!=="true"},zoom);
+      await session.arrange(
+        {
+          kind: "set_branch_fold",
+          source: focusId,
+          upstream: fold.getAttribute("data-fold") === "up",
+          folded: fold.getAttribute("data-folded") !== "true",
+        },
+        zoom,
+      );
       return;
     }
     // 按下只记录按钮，松手仍在同一按钮上才真正插入。
@@ -2113,7 +2554,9 @@ export function CanvasStage({
       if (quickSource) {
         capturePointer(viewport, event.pointerId);
         quickPress.current = {
-          pointerId: event.pointerId, button: quickAdd, source: quickSource,
+          pointerId: event.pointerId,
+          button: quickAdd,
+          source: quickSource,
           side: Number(quickAdd.getAttribute("data-quick-add")),
           // 按住 Alt：外侧已有图形也一定新建
           forceNew: event.altKey,
@@ -2138,14 +2581,19 @@ export function CanvasStage({
 
     capturePointer(viewport, event.pointerId);
 
-    const tableGroup=dataAttr(target,"data-table-move");
-    if (tableGroup && tool==="select") {
-      const ids=scene.items.filter(i=>i.group_id===tableGroup&&i.table_cell).map(i=>i.id);
-      drag.current={kind:"starting"};
-      const table=await session.select(ids,zoom,true);
-      if(waitOver())return;
-      if(!table?.selection || table.selection.ids.length!==ids.length){drag.current={kind:"idle"};return;}
-      pending({kind:"move"},table.selection.ids);
+    const tableGroup = dataAttr(target, "data-table-move");
+    if (tableGroup && tool === "select") {
+      const ids = scene.items
+        .filter((i) => i.group_id === tableGroup && i.table_cell)
+        .map((i) => i.id);
+      drag.current = { kind: "starting" };
+      const table = await session.select(ids, zoom, true);
+      if (waitOver()) return;
+      if (!table?.selection || table.selection.ids.length !== ids.length) {
+        drag.current = { kind: "idle" };
+        return;
+      }
+      pending({ kind: "move" }, table.selection.ids);
       return;
     }
 
@@ -2169,13 +2617,30 @@ export function CanvasStage({
     // 工具态：绘图 / 文本工具按下后拖出橡皮筋预览，松手落下去（不等引擎往返）；
     // 连接线与线条工具拖一条线。开着「重复当前工具」时画完不回选择工具
     if (tool === "draw" && drawTool !== "line" && drawTool !== "bezier" && drawTool !== "pencil") {
-      const symbol = drawTool === "rectangle" || drawTool === "ellipse" ? undefined :
-        actions.symbols.find(group => group.category === "basic")?.symbols.find(item => item.id === drawTool);
-      drag.current = { kind: "drawing", tool: "draw", shape: drawTool, symbol, press: point, ...sample };
+      const symbol =
+        drawTool === "rectangle" || drawTool === "ellipse"
+          ? undefined
+          : actions.symbols
+              .find((group) => group.category === "basic")
+              ?.symbols.find((item) => item.id === drawTool);
+      drag.current = {
+        kind: "drawing",
+        tool: "draw",
+        shape: drawTool,
+        symbol,
+        press: point,
+        ...sample,
+      };
       return;
     }
     if (tool === "draw" || tool === "connector") {
-      pending(tool === "draw" ? lineGesture(point) : connectGesture(freeStart(target, point, hitId)));
+      pending(
+        tool === "draw" ? lineGesture(point) : connectGesture(freeStart(target, point, hitId)),
+        [],
+        false,
+        undefined,
+        tool === "draw" && drawTool === "pencil" && actions.sketchRecognize,
+      );
       return;
     }
     if (tool === "text") {
@@ -2250,10 +2715,15 @@ export function CanvasStage({
     const routeGesture = (item?: RenderItem): GestureKind => {
       if (item?.kind === "connector" && !item.locked && !duplicatePick(event)) {
         if (routeIndex !== null && item.segments?.length) {
-          return { kind: "route_edit", connector: item.id, index: Number(routeIndex),
-            corner: dataAttr(target, "data-route-corner") !== null };
+          return {
+            kind: "route_edit",
+            connector: item.id,
+            index: Number(routeIndex),
+            corner: dataAttr(target, "data-route-corner") !== null,
+          };
         }
-        if (target.closest("[data-bend-handle]")) return { kind: "bend", connector: item.id, index: null };
+        if (target.closest("[data-bend-handle]"))
+          return { kind: "bend", connector: item.id, index: null };
       }
       return { kind: "move" };
     };
@@ -2272,12 +2742,16 @@ export function CanvasStage({
       } else {
         // 先拾取（选中它）；拖起来再开拖
         drag.current = { kind: "starting" };
-        const picked = routeIndex !== null && !additive
-          ? await session.select([elementId], zoom, nestedPick)
-          : await pick(point.x, point.y, additive);
+        const picked =
+          routeIndex !== null && !additive
+            ? await session.select([elementId], zoom, nestedPick)
+            : await pick(point.x, point.y, additive);
         if (waitOver()) return;
         const ids = picked?.selection?.ids ?? [];
-        const single = picked && ids.length === 1 && ids[0] === elementId ? sceneItem(picked.items, elementId) : undefined;
+        const single =
+          picked && ids.length === 1 && ids[0] === elementId
+            ? sceneItem(picked.items, elementId)
+            : undefined;
         pending(routeGesture(single), ids, duplicatePick(event), single);
       }
       return;
@@ -2296,7 +2770,11 @@ export function CanvasStage({
       kind: "pending",
       // 嵌套选择：框到组成员只选成员（引擎扩组前先看这个开关）
       gesture: marqueeing
-        ? {kind:"marquee",...(nestedPick?{nested:true}:{}),...(view.containsOnly?{contains:true}:{})}
+        ? {
+            kind: "marquee",
+            ...(nestedPick ? { nested: true } : {}),
+            ...(view.containsOnly ? { contains: true } : {}),
+          }
         : { kind: "move" },
       copy: false,
       press: point,
@@ -2305,7 +2783,7 @@ export function CanvasStage({
     };
   };
 
-  const dragPaper = ({clientX, clientY}: ReactPointerEvent<HTMLDivElement>) => {
+  const dragPaper = ({ clientX, clientY }: ReactPointerEvent<HTMLDivElement>) => {
     const last = panDrag.current;
     if (!last || (last.x === clientX && last.y === clientY)) return;
     const next = scrolledPan(size, zoom, page, last.pan, {
@@ -2321,11 +2799,24 @@ export function CanvasStage({
     const quick = quickPress.current;
     if (quick && quick.pointerId === event.pointerId) {
       quickPress.current = null;
-      if (event.type === "pointerup" && event.button === 0 && scene && tool === "select" &&
-          onQuickButton(quick.button, event) &&
-          quick.button.getAttribute("data-for") === quick.source) {
+      if (
+        event.type === "pointerup" &&
+        event.button === 0 &&
+        scene &&
+        tool === "select" &&
+        onQuickButton(quick.button, event) &&
+        quick.button.getAttribute("data-for") === quick.source
+      ) {
         const item = sceneItem(scene.items, quick.source);
-        if (item) void session.quickAdd(quick.source, quick.side, nextShape(scene.doc.workspace, item.shape), zoom, undefined, quick.forceNew);
+        if (item)
+          void session.quickAdd(
+            quick.source,
+            quick.side,
+            nextShape(scene.doc.workspace, item.shape),
+            zoom,
+            undefined,
+            quick.forceNew,
+          );
       }
       return;
     }
@@ -2333,7 +2824,7 @@ export function CanvasStage({
       pressQueue.current.up = event;
       return;
     }
-    if (rulerGuides.track(event,true)) return;
+    if (rulerGuides.track(event, true)) return;
     // 右键松开：按下时挂起的菜单现在弹，位置在松开处；按住挪出过拖动阈值的那次不弹
     if (event.button === 2) {
       const press = rightPress.current;
@@ -2372,6 +2863,12 @@ export function CanvasStage({
     }
     const current = drag.current;
     drag.current = { kind: "idle" };
+    if (current.kind === "erase") {
+      setErase({ path: [], hits: [] });
+      eraseSeq.current++;
+      if (event.type !== "pointercancel") void finishErase(current.path);
+      return;
+    }
     if (current.kind === "drawing") {
       if (event.type === "pointercancel") cancelDrawing();
       else void releaseDrawing(current, event);
@@ -2389,9 +2886,14 @@ export function CanvasStage({
       void cancelMovement(zoom);
       return;
     }
-    const dropTarget=current.moving && libraryAt(sampleOf(event));
+    const dropTarget = current.moving && libraryAt(sampleOf(event));
     if (dropTarget) {
-      void dropInLibrary(current.originPan, pressSeq.current, dropTarget, event.type === "pointercancel");
+      void dropInLibrary(
+        current.originPan,
+        pressSeq.current,
+        dropTarget,
+        event.type === "pointercancel",
+      );
       return;
     }
     markLibrary(null);
@@ -2399,13 +2901,15 @@ export function CanvasStage({
     const point = toDoc(event);
     const mods = modsOf(sampleOf(event));
     lastPointer.current = { x: point.x, y: point.y, mods };
-    const seq=pressSeq.current;
+    const seq = pressSeq.current;
     void finish(point, mods).then(() => {
-      if(frameTool){
-        if(current.editAfter && event.type!=="pointercancel" && seq===pressSeq.current)enterFrame(current.editAfter);
+      if (frameTool) {
+        if (current.editAfter && event.type !== "pointercancel" && seq === pressSeq.current)
+          enterFrame(current.editAfter);
         return;
       }
-      if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool) onToolChange("select");
+      if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool)
+        onToolChange("select");
     });
   };
 
@@ -2421,29 +2925,55 @@ export function CanvasStage({
   const releaseClick = (pending: PendingDrag, event: ReactPointerEvent<HTMLDivElement>) => {
     const press = pressInSelection.current;
     pressInSelection.current = null;
-    if(pending.gesture.kind==="text_block"){
-      if(event.type!=="pointercancel")enterFrame(pending.gesture.element);
+    if (pending.gesture.kind === "text_block") {
+      if (event.type !== "pointercancel") enterFrame(pending.gesture.element);
       return;
     }
-    if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool) onToolChange("select");
+    if (tool !== "select" && tool !== "ports" && tool !== "lasso" && !repeatTool)
+      onToolChange("select");
     if (pending.gesture.kind === "lasso") {
-      const point=toDoc(event);
-      void pick(point.x,point.y,additivePick(event));
+      const point = toDoc(event);
+      void pick(point.x, point.y, additivePick(event));
       return;
     }
-    if (pending.gesture.kind !== "move" && pending.gesture.kind !== "marquee" && pending.gesture.kind !== "bend" && pending.gesture.kind !== "route_edit") return;
+    if (
+      pending.gesture.kind !== "move" &&
+      pending.gesture.kind !== "marquee" &&
+      pending.gesture.kind !== "bend" &&
+      pending.gesture.kind !== "route_edit"
+    )
+      return;
     if (event.type === "pointercancel") return;
     if (pending.mapped && pending.mapped.epoch !== clickEpoch.current) return;
     const mapped = pending.mapped?.item;
-    if (mapped && !doubled.current && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
-        Math.hypot(event.clientX - pending.clientX, event.clientY - pending.clientY) < DRAG_THRESHOLD) {
+    if (
+      mapped &&
+      !doubled.current &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      Math.hypot(event.clientX - pending.clientX, event.clientY - pending.clientY) < DRAG_THRESHOLD
+    ) {
       clickTimer.current = window.setTimeout(() => {
         const current = latestScene.current;
-        if (!current || current.page.id !== scene?.page.id || current.selection?.ids.length !== 1 ||
-            current.selection.ids[0] !== mapped.id || doubled.current) return;
+        if (
+          !current ||
+          current.page.id !== scene?.page.id ||
+          current.selection?.ids.length !== 1 ||
+          current.selection.ids[0] !== mapped.id ||
+          doubled.current
+        )
+          return;
         const item = sceneItem(current.items, mapped.id);
-        if (!item?.link || item.link !== mapped.link || item.link_click !== mapped.link_click ||
-            item.locked || item.protection?.select) return;
+        if (
+          !item?.link ||
+          item.link !== mapped.link ||
+          item.link_click !== mapped.link_click ||
+          item.locked ||
+          item.protection?.select
+        )
+          return;
         if (item.link_click === "hyperlink") actions.openLink(item.link);
         else editObject(item);
       }, REPEAT_CLICK_MS);
@@ -2479,7 +3009,8 @@ export function CanvasStage({
     if ((scene?.selection?.ids.length ?? 0) > 1) {
       const clicked = press;
       const member = scene?.items && sceneItem(scene.items, clicked.id);
-      const withinGroup = !!member?.group_id && chosen.every(item=>item.group_id===member.group_id);
+      const withinGroup =
+        !!member?.group_id && chosen.every((item) => item.group_id === member.group_id);
       void session.select([clicked.id], zoom, nestedPick || withinGroup);
     }
   };
@@ -2501,7 +3032,10 @@ export function CanvasStage({
     if (!inside) setHovered(null);
   };
 
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>, keys?: Pick<PointerSample, "shift" | "alt">) => {
+  const onPointerMove = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    keys?: Pick<PointerSample, "shift" | "alt">,
+  ) => {
     const quick = quickPress.current;
     if (quick && quick.pointerId === event.pointerId) {
       if (event.buttons === 1 && onQuickButton(quick.button, event)) return;
@@ -2535,6 +3069,22 @@ export function CanvasStage({
       dragPaper(event);
       return;
     }
+    if (drag.current.kind === "erase") {
+      const dragging = drag.current;
+      // 抬起没送到这里（捕获失败后在画布外松开）：无按键的移动视同抬起
+      if (event.buttons === 0) {
+        onPointerUp(event);
+        return;
+      }
+      const point = toDoc(event);
+      const lastPoint = dragging.path[dragging.path.length - 1];
+      if (Math.hypot(point.x - lastPoint.x, point.y - lastPoint.y) < 2) return;
+      dragging.path.push(point);
+      lastPointer.current = { x: point.x, y: point.y, mods: modsOf(sampleOf(event)) };
+      setErase((current) => ({ path: [...dragging.path], hits: current.hits }));
+      void requestEraseHits(dragging.path);
+      return;
+    }
     if (drag.current.kind === "drawing") {
       const drawing = drag.current;
       // 抬起没送到这里（捕获失败后在画布外松开）：无按键的移动视同抬起
@@ -2555,7 +3105,7 @@ export function CanvasStage({
         y: Math.min(drawing.press.y, point.y),
         width: Math.abs(point.x - drawing.press.x),
         height: Math.abs(point.y - drawing.press.y),
-        kind: drawing.tool === "text" ? "text" : drawing.shape ?? "rectangle",
+        kind: drawing.tool === "text" ? "text" : (drawing.shape ?? "rectangle"),
         symbol: drawing.symbol,
       });
       return;
@@ -2603,11 +3153,13 @@ export function CanvasStage({
         if (hoverFrame.current !== null) cancelAnimationFrame(hoverFrame.current);
         hoverFrame.current = requestAnimationFrame(() => {
           hoverFrame.current = null;
-          void hit(point).then((id) => {
-            if (token !== hoverSeq.current) return;
-            setGuideTarget(id);
-            if (id) setHovered(id);
-          }).catch(() => undefined);
+          void hit(point)
+            .then((id) => {
+              if (token !== hoverSeq.current) return;
+              setGuideTarget(id);
+              if (id) setHovered(id);
+            })
+            .catch(() => undefined);
         });
       }
       return;
@@ -2652,8 +3204,13 @@ export function CanvasStage({
   const onDoubleClick = async (event: ReactPointerEvent<HTMLDivElement>) => {
     doubled.current = true;
     cancelRepeat();
-    if (scene && !editing && tool === "draw" && placement.current &&
-        (drawTool === "pentagon" || drawTool === "star5" || drawTool === "spiral")) {
+    if (
+      scene &&
+      !editing &&
+      tool === "draw" &&
+      placement.current &&
+      (drawTool === "pentagon" || drawTool === "star5" || drawTool === "spiral")
+    ) {
       cancelPlacement();
       actions.openPrecision(drawTool, toDoc(event));
       return;
@@ -2666,11 +3223,22 @@ export function CanvasStage({
     const target = pressTarget.current;
     // 悬空的线头：双击在线头上接一个新图形，直接开始输入（钉在图形上的线头、受保护的端点不接）
     const end = target instanceof Element ? dataAttr(target, "data-endpoint") : null;
-    if (end !== null && selectedConnector && !event.shiftKey && !selectedConnector.locked &&
-        !(Number(end) === 0 ? selectedConnector.protection?.start : selectedConnector.protection?.end) &&
-        scene.selection?.bound_ends?.[Number(end)] === false) {
+    if (
+      end !== null &&
+      selectedConnector &&
+      !event.shiftKey &&
+      !selectedConnector.locked &&
+      !(Number(end) === 0
+        ? selectedConnector.protection?.start
+        : selectedConnector.protection?.end) &&
+      scene.selection?.bound_ends?.[Number(end)] === false
+    ) {
       const next = await session.attachEnd(
-        selectedConnector.id, Number(end) === 1, nextShape(scene.doc.workspace, undefined), zoom);
+        selectedConnector.id,
+        Number(end) === 1,
+        nextShape(scene.doc.workspace, undefined),
+        zoom,
+      );
       onEditingChange(next?.selection?.ids[0] ?? null);
       return;
     }
@@ -2762,11 +3330,22 @@ export function CanvasStage({
       ? "cursor-grab"
       : formatBrush !== null
         ? "cursor-copy"
-        : tool === "connector" || tool === "draw" || tool === "ports" || tool === "laneDivider" || tool === "lasso" || pathTool || tool==="textFrame" || tool==="textAdjust"
+        : tool === "connector" ||
+            tool === "draw" ||
+            tool === "ports" ||
+            tool === "laneDivider" ||
+            tool === "lasso" ||
+            tool === "eraser" ||
+            tool === "bucket" ||
+            pathTool ||
+            tool === "textFrame" ||
+            tool === "textAdjust"
           ? "cursor-crosshair"
-          : tool === "text" || tool==="shapeText"
+          : tool === "text" || tool === "shapeText"
             ? "cursor-text"
-            : guideTarget && ((multi && frame.selected.has(guideTarget)) || hoveredItem?.kind === "connector") && !hoveredItem?.locked
+            : guideTarget &&
+                ((multi && frame.selected.has(guideTarget)) || hoveredItem?.kind === "connector") &&
+                !hoveredItem?.locked
               ? "cursor-move"
               : "";
 
@@ -2797,26 +3376,49 @@ export function CanvasStage({
               <ContextMenu
                 label={t("ruler.unitMenu")}
                 anchor={unitMenu.anchor}
-                items={[...RULER_UNITS.map((unit): ContextMenuEntry => ({
-                  kind: "checkbox",
-                  id: `ruler-unit-${unit}`,
-                  label: t(`ruler.unit.${unit}`),
-                  checked: unit === rulerUnit,
-                  onPick: () => onRulerUnitChange(unit),
-                })), {kind:"separator"}, {
-                  kind:"item", id:"ruler-guides", label:t("ruler.manage"), onPick:onManageGuides,
-                }]}
+                items={[
+                  ...RULER_UNITS.map((unit): ContextMenuEntry => ({
+                    kind: "checkbox",
+                    id: `ruler-unit-${unit}`,
+                    label: t(`ruler.unit.${unit}`),
+                    checked: unit === rulerUnit,
+                    onPick: () => onRulerUnitChange(unit),
+                  })),
+                  { kind: "separator" },
+                  {
+                    kind: "item",
+                    id: "ruler-guides",
+                    label: t("ruler.manage"),
+                    onPick: onManageGuides,
+                  },
+                ]}
                 onClose={unitMenu.close}
                 returnFocusTo={unitButton}
               />
             )}
-            <Ruler onPress={e=>rulerGuides.start(e,"x",null)} vertical length={size.height} origin={origin.y} zoom={zoom / scale} unit={rulerUnit} />
+            <Ruler
+              onPress={(e) => rulerGuides.start(e, "x", null)}
+              vertical
+              length={size.height}
+              origin={origin.y}
+              zoom={zoom / scale}
+              unit={rulerUnit}
+            />
           </div>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {view.ruler && (
-            <div data-canvas="ruler-h" className="shrink-0 overflow-hidden border-b border-border bg-background">
-              <Ruler onPress={e=>rulerGuides.start(e,"y",null)} length={size.width} origin={origin.x} zoom={zoom / scale} unit={rulerUnit} />
+            <div
+              data-canvas="ruler-h"
+              className="shrink-0 overflow-hidden border-b border-border bg-background"
+            >
+              <Ruler
+                onPress={(e) => rulerGuides.start(e, "y", null)}
+                length={size.width}
+                origin={origin.x}
+                zoom={zoom / scale}
+                unit={rulerUnit}
+              />
             </div>
           )}
           <div className="flex min-h-0 flex-1">
@@ -2831,8 +3433,12 @@ export function CanvasStage({
               onPointerDownCapture={(event) => {
                 // 浏览器默认失焦晚于 pointerdown 拾取，先把数字草稿提交给原选区。
                 const input = document.activeElement;
-                if (input instanceof HTMLInputElement && input.inputMode === "decimal" &&
-                    !event.currentTarget.contains(input)) input.blur();
+                if (
+                  input instanceof HTMLInputElement &&
+                  input.inputMode === "decimal" &&
+                  !event.currentTarget.contains(input)
+                )
+                  input.blur();
                 if (view.nativeCanvas) setPressedOnCanvas(true);
               }}
               onPointerUpCapture={() => setPressedOnCanvas(false)}
@@ -2843,11 +3449,14 @@ export function CanvasStage({
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerUp}
               onPointerOver={onPointerOver}
-              onPointerLeave={() => { hoverSeq.current++; setHovered(null); setGuideTarget(null); }}
+              onPointerLeave={() => {
+                hoverSeq.current++;
+                setHovered(null);
+                setGuideTarget(null);
+              }}
               onDoubleClick={onDoubleClick}
               onKeyDown={(event) => {
-                if (event.key === " " || PAGE_KEYS.has(event.key))
-                  event.preventDefault();
+                if (event.key === " " || PAGE_KEYS.has(event.key)) event.preventDefault();
               }}
               onContextMenu={onContextMenu}
               // 从符号库拖符号过来：拖经时拦下默认行为（否则浏览器不触发 drop），松开时按页面坐标交给编辑器
@@ -2866,13 +3475,20 @@ export function CanvasStage({
                 event.dataTransfer.dropEffect = "copy";
               }}
               onDragLeave={(event) => {
-                if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) libraryDrop.clear();
+                if (!(
+                  event.relatedTarget instanceof Node &&
+                  event.currentTarget.contains(event.relatedTarget)
+                ))
+                  libraryDrop.clear();
               }}
               onDrop={(event) => {
                 const role = readStructureDrop(event.dataTransfer);
                 if (role) {
                   event.preventDefault();
-                  actions.arrange({kind:"structure",action:{kind:"symbol",role,at:toDoc(event)}});
+                  actions.arrange({
+                    kind: "structure",
+                    action: { kind: "symbol", role, at: toDoc(event) },
+                  });
                   return;
                 }
                 if (isFileDrag(event.dataTransfer?.types)) {
@@ -2891,8 +3507,8 @@ export function CanvasStage({
                   }
                   return;
                 }
-                const insertMaterial=materialDrop(event);
-                if(insertMaterial){
+                const insertMaterial = materialDrop(event);
+                if (insertMaterial) {
                   event.preventDefault();
                   insertMaterial(toDoc(event));
                   return;
@@ -2901,7 +3517,11 @@ export function CanvasStage({
                 if (!payload) return;
                 event.preventDefault();
                 const point = toDoc(event);
-                onSymbolDrop?.(payload, { x: point.x, y: point.y }, !(event.altKey || event.shiftKey));
+                onSymbolDrop?.(
+                  payload,
+                  { x: point.x, y: point.y },
+                  !(event.altKey || event.shiftKey),
+                );
               }}
             >
               <svg
@@ -2939,9 +3559,14 @@ export function CanvasStage({
                   )}
                 </defs>
                 {paper && (
-                  <path data-paper-preview="" pointerEvents="none" className="fill-canvas-paper"
-                    style={{ fill: scene?.page.background ?? undefined }} fillRule="evenodd"
-                    d={`M${paper.min_x} ${paper.min_y}H${paper.max_x}V${paper.max_y}H${paper.min_x}Z M0 0H${page.width}V${page.height}H0Z`} />
+                  <path
+                    data-paper-preview=""
+                    pointerEvents="none"
+                    className="fill-canvas-paper"
+                    style={{ fill: scene?.page.background ?? undefined }}
+                    fillRule="evenodd"
+                    d={`M${paper.min_x} ${paper.min_y}H${paper.max_x}V${paper.max_y}H${paper.min_x}Z M0 0H${page.width}V${page.height}H0Z`}
+                  />
                 )}
                 {/* 页面背景图：背景色之上、网格与装饰之下 */}
                 <PageBackground
@@ -2960,61 +3585,157 @@ export function CanvasStage({
                 {/* 页面装饰（水印 → 边框与标题）：背景与网格之上、元素之下；不是元素，不响应指针 */}
                 {scene && <PageDecorations decorations={scene.page.decorations ?? []} />}
                 {rulerGuides.lines}
-                <SceneSurface key={String(!!view.nativeCanvas)} frame={frame} docId={scene?.doc.id} pageId={scene?.page.id}
-                  size={size} pageSize={page} origin={origin} enabled={!!view.nativeCanvas} frozen={!!original}
-                  direct={!scene?.page.background_image && !scene?.page.decorations?.length && !frame.dimmed &&
-                    (isWindowsDesktop() ? "dcomp" : isTauri() && isMacPlatform() && "metal")}
+                <SceneSurface
+                  key={String(!!view.nativeCanvas)}
+                  frame={frame}
+                  docId={scene?.doc.id}
+                  pageId={scene?.page.id}
+                  size={size}
+                  pageSize={page}
+                  origin={origin}
+                  enabled={!!view.nativeCanvas}
+                  frozen={!!original}
+                  direct={
+                    !scene?.page.background_image &&
+                    !scene?.page.decorations?.length &&
+                    !frame.dimmed &&
+                    (isWindowsDesktop() ? "dcomp" : isTauri() && isMacPlatform() && "metal")
+                  }
                   grid={view.grid ? step : undefined}
                   overlay={!frameTool && !pathTool && !editing && !selectedConnector && !connecting}
                   selection={original?.selection ?? scene?.selection}
                   marquee={scene?.marquee}
                   gestureToken={scene?.gesture_token}
                   interacting={pressedOnCanvas || !!scene?.gesture_token}
-                  paint={paintNative} onStatus={reportSurface} />
-                {scene && tool === "select" && !editing && !view.background && !scene.gesture_token &&
-                  !multi && hoveredItem?.kind === "connector" && hoveredItem.id === guideTarget &&
-                  !scene.selection?.ids.includes(hoveredItem.id) && !hoveredItem.protection?.select && (
+                  paint={paintNative}
+                  onStatus={reportSurface}
+                />
+                {scene &&
+                  tool === "select" &&
+                  !editing &&
+                  !view.background &&
+                  !scene.gesture_token &&
+                  !multi &&
+                  hoveredItem?.kind === "connector" &&
+                  hoveredItem.id === guideTarget &&
+                  !scene.selection?.ids.includes(hoveredItem.id) &&
+                  !hoveredItem.protection?.select && (
                     <ConnectorHandles item={hoveredItem} hover waypoints={[]} zoom={zoom} />
                   )}
                 {scene && tool === "select" && !editing && !view.background && (
                   <>
                     {(multi || scene.marquee || scene.lasso) && (
-                      <SelectionMembers zoom={zoom} items={frame.visible.filter(item => frame.selected.has(item.id))}
-                        primary={selection.arrangeReference?.id ?? chosen.filter(item => item.kind !== "connector").at(-1)?.id} />
+                      <SelectionMembers
+                        zoom={zoom}
+                        items={frame.visible.filter((item) => frame.selected.has(item.id))}
+                        primary={
+                          selection.arrangeReference?.id ??
+                          chosen.filter((item) => item.kind !== "connector").at(-1)?.id
+                        }
+                      />
                     )}
-                    {glueOwner && hoveredItem?.kind === "shape" && !hoveredItem.locked &&
-                      !hoveredItem.protection?.connect && !hoveredItem.table_cell && (
-                        <rect data-hover-frame={glueOwner} transform={itemTransform(hoveredItem, false)}
-                          fill="none" className="stroke-canvas-selection" pointerEvents="none"
-                          width={hoveredItem.width} height={hoveredItem.height} strokeWidth={1 / zoom} />
-                    )}
+                    {glueOwner &&
+                      hoveredItem?.kind === "shape" &&
+                      !hoveredItem.locked &&
+                      !hoveredItem.protection?.connect &&
+                      !hoveredItem.table_cell && (
+                        <rect
+                          data-hover-frame={glueOwner}
+                          transform={itemTransform(hoveredItem, false)}
+                          fill="none"
+                          className="stroke-canvas-selection"
+                          pointerEvents="none"
+                          width={hoveredItem.width}
+                          height={hoveredItem.height}
+                          strokeWidth={1 / zoom}
+                        />
+                      )}
                   </>
                 )}
-                {scene?.doc.workspace && tool==="select"&&!editing&&!pressedOnCanvas&&!scene.gesture_token&&!view.background&&<>
-                  {!multi && hoveredItem && <WorkspaceHover key={hoveredItem.id} item={hoveredItem} scene={scene} zoom={zoom}
-                    insert={action=>{const source=hoveredItem.id;void session.select([source],zoom,true).then(next=>{
-                      if(next?.selection?.ids[0]===source)void session.arrange({kind:"structure",action},zoom);
-                    });}}/>}
-                  {scene.doc.workspace.subcategory==="concept"&&<RelationLabels scene={scene} edit={id=>void session.select([id],zoom,true).then(next=>{
-                    if(next?.selection?.ids[0]===id)onEditingChange(id);
-                  })}/>}
-                </>}
-                {hoveredItem?.kind==="image"&&tool==="select"&&!editing&&!scene?.gesture_token&&!view.background&&<ChartPoints key={hoveredItem.id} item={hoveredItem}/>}
-                {scene && !multi && tool==="select" && !editing && !pressedOnCanvas && !scene.gesture_token && !view.background &&
-                  <LinkedItems scene={scene} item={hoveredItem??focus}/>}
-                {view.pinLaneTitles && hasLanes(scene?.doc.workspace) && !editing && !view.background && (
-                  <PinnedLaneTitles items={frame.visible} viewport={viewportRect(size.width,size.height,zoom,origin)} />
-                )}
-                {scene && !multi && view.guides && tool === "select" && !spaceHeld && !editing &&
-                  !scene.gesture_token && guideTarget && hoveredItem?.kind === "shape" &&
+                {scene?.doc.workspace &&
+                  tool === "select" &&
+                  !editing &&
+                  !pressedOnCanvas &&
+                  !scene.gesture_token &&
+                  !view.background && (
+                    <>
+                      {!multi && hoveredItem && (
+                        <WorkspaceHover
+                          key={hoveredItem.id}
+                          item={hoveredItem}
+                          scene={scene}
+                          zoom={zoom}
+                          insert={(action) => {
+                            const source = hoveredItem.id;
+                            void session.select([source], zoom, true).then((next) => {
+                              if (next?.selection?.ids[0] === source)
+                                void session.arrange({ kind: "structure", action }, zoom);
+                            });
+                          }}
+                        />
+                      )}
+                      {scene.doc.workspace.subcategory === "concept" && (
+                        <RelationLabels
+                          scene={scene}
+                          edit={(id) =>
+                            void session.select([id], zoom, true).then((next) => {
+                              if (next?.selection?.ids[0] === id) onEditingChange(id);
+                            })
+                          }
+                        />
+                      )}
+                    </>
+                  )}
+                {hoveredItem?.kind === "image" &&
+                  tool === "select" &&
+                  !editing &&
+                  !scene?.gesture_token &&
+                  !view.background && <ChartPoints key={hoveredItem.id} item={hoveredItem} />}
+                {scene &&
+                  !multi &&
+                  tool === "select" &&
+                  !editing &&
+                  !pressedOnCanvas &&
+                  !scene.gesture_token &&
+                  !view.background && <LinkedItems scene={scene} item={hoveredItem ?? focus} />}
+                {view.pinLaneTitles &&
+                  hasLanes(scene?.doc.workspace) &&
+                  !editing &&
+                  !view.background && (
+                    <PinnedLaneTitles
+                      items={frame.visible}
+                      viewport={viewportRect(size.width, size.height, zoom, origin)}
+                    />
+                  )}
+                {scene &&
+                  !multi &&
+                  view.guides &&
+                  tool === "select" &&
+                  !spaceHeld &&
+                  !editing &&
+                  !scene.gesture_token &&
+                  guideTarget &&
+                  hoveredItem?.kind === "shape" &&
                   guideTarget === hoveredItem.id && (
                     <HoverAlignment key={guideTarget} id={guideTarget} zoom={zoom} />
                   )}
                 {view.actionButton &&
-                  tool === "select" && !spaceHeld && scene &&
-                  quickTarget?.kind === "shape" && !scene.gesture_token &&
-                  !quickTarget.locked && !quickTarget.table_cell && !quickTarget.protection?.connect &&
-                  !editing && <QuickAdd metrics={quickMetrics} item={quickTarget} compact={connecting} zoom={zoom} />}
+                  tool === "select" &&
+                  !spaceHeld &&
+                  scene &&
+                  quickTarget?.kind === "shape" &&
+                  !scene.gesture_token &&
+                  !quickTarget.locked &&
+                  !quickTarget.table_cell &&
+                  !quickTarget.protection?.connect &&
+                  !editing && (
+                    <QuickAdd
+                      metrics={quickMetrics}
+                      item={quickTarget}
+                      compact={connecting}
+                      zoom={zoom}
+                    />
+                  )}
                 {scene && (
                   <PageGuides
                     scene={scene}
@@ -3027,27 +3748,91 @@ export function CanvasStage({
                 )}
                 {scene && !frameTool && !pathTool && !editing && !selectedConnector && !cropId && (
                   <SelectionDuringPreview>
-                    <SelectionOverlay selection={original?.selection ?? scene.selection} connecting={connecting}
+                    <SelectionOverlay
+                      selection={original?.selection ?? scene.selection}
+                      connecting={connecting}
                       movableBorder={tool === "select" && !scene.gesture_token && !view.background}
-                      showFolds={tool==="select" && !original && view.actionButton} zoom={zoom} />
-                  </SelectionDuringPreview>
-                )}
-                {scene && cropItem && <CropOverlay item={cropItem} zoom={zoom} />}
-                {tool==="textAdjust" && !editing && canFrame(frameTarget) && <TextFrameOverlay item={frameTarget} zoom={zoom}/>}
-                {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
-                {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}
-                {scene && !original && !editing && !frameTool && !pathTool && tool !== "ports" && !cropId && (
-                  <SelectionDuringPreview>
-                    <GlueMarkers
-                      points={connecting ? scene.glue_points : scene.selection?.link_handles ?? scene.glue_points}
-                      compact={connecting || !!scene.selection?.link_handles}
+                      showFolds={tool === "select" && !original && view.actionButton}
                       zoom={zoom}
-                      owner={focusId ?? undefined}
                     />
                   </SelectionDuringPreview>
                 )}
+                {scene && cropItem && <CropOverlay item={cropItem} zoom={zoom} />}
+                {scene && tool === "eraser" && erase.path.length > 0 && (
+                  <g data-eraser-preview="" pointerEvents="none" aria-hidden="true">
+                    {erase.hits.map((id) => {
+                      const item = sceneItem(scene.items, id);
+                      if (!item) return null;
+                      return item.kind === "connector" ? (
+                        <path
+                          key={id}
+                          data-erase-hit={id}
+                          d={item.path ?? undefined}
+                          transform={itemTransform(item, true)}
+                          fill="none"
+                          className="stroke-destructive"
+                          strokeOpacity={0.6}
+                          strokeWidth={Math.min(item.stroke_width, 1.5 / zoom)}
+                          strokeLinejoin="round"
+                        />
+                      ) : (
+                        <rect
+                          key={id}
+                          data-erase-hit={id}
+                          transform={itemTransform(item, false)}
+                          width={item.width}
+                          height={item.height}
+                          fill="none"
+                          className="stroke-destructive"
+                          strokeOpacity={0.6}
+                          strokeWidth={2 / zoom}
+                        />
+                      );
+                    })}
+                    <polyline
+                      points={erase.path.map((p) => `${p.x},${p.y}`).join(" ")}
+                      fill="none"
+                      className="stroke-destructive"
+                      strokeOpacity={0.55}
+                      strokeWidth={2 / zoom}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                )}
+                {tool === "textAdjust" && !editing && canFrame(frameTarget) && (
+                  <TextFrameOverlay item={frameTarget} zoom={zoom} />
+                )}
+                {scene && tool === "ports" && <PortMarkers dots={scene.custom_ports} zoom={zoom} />}
+                {/* 连接点工具只管连接点：选中图形的胶点与悬浮快速添加箭头都收起来，免得点错 */}
+                {scene &&
+                  !original &&
+                  !editing &&
+                  !frameTool &&
+                  !pathTool &&
+                  tool !== "ports" &&
+                  !cropId && (
+                    <SelectionDuringPreview>
+                      <GlueMarkers
+                        points={
+                          connecting
+                            ? scene.glue_points
+                            : (scene.selection?.link_handles ?? scene.glue_points)
+                        }
+                        compact={connecting || !!scene.selection?.link_handles}
+                        zoom={zoom}
+                        owner={focusId ?? undefined}
+                      />
+                    </SelectionDuringPreview>
+                  )}
                 {glueOwner && (
-                  <HoverGlue tight={view.actionButton && quickMetrics.tight} key={"glue-" + glueOwner} id={glueOwner} glueOf={session.glueOf} zoom={zoom} />
+                  <HoverGlue
+                    tight={view.actionButton && quickMetrics.tight}
+                    key={"glue-" + glueOwner}
+                    id={glueOwner}
+                    glueOf={session.glueOf}
+                    zoom={zoom}
+                  />
                 )}
                 {scene && !editing && !frameTool && !pathTool && selectedConnector && (
                   <ConnectorHandles
@@ -3060,47 +3845,120 @@ export function CanvasStage({
                 )}
                 {scene && <Overlays scene={scene} zoom={zoom} guides={view.guides} />}
                 {original && scene?.selection && (
-                  <MovePreview items={chosen} selection={scene.selection} points={scene.glue_points} zoom={zoom}
-                    routes={moveRoutes(original.items, scene.items, windowBounds, frame.selected)} />
+                  <MovePreview
+                    items={chosen}
+                    selection={scene.selection}
+                    points={scene.glue_points}
+                    zoom={zoom}
+                    routes={moveRoutes(original.items, scene.items, windowBounds, frame.selected)}
+                  />
                 )}
-                {scene?.selection?.branch_members && !editing && tool==="select"&& <BranchPreview scene={scene}/>}
+                {scene?.selection?.branch_members && !editing && tool === "select" && (
+                  <BranchPreview scene={scene} />
+                )}
                 {scene && !view.background && <ConnectorFlow scene={scene} zoom={zoom} />}
-                {scene && view.highlightFlow && !onResumeFlow && tool==="select" && !editing &&
-                  !view.background && !scene.marquee && !scene.lasso &&
-                  <DefaultFlow zoom={zoom} scene={scene} all={view.fullFlow} play={view.animateFlow}/>}
-                {scene?.selection?.cause_preview && !scene.gesture_token && !editing && tool==="select"&& <CausePreview box={scene.selection.cause_preview}/>}
-                {scene?.selection && tool==="select"&&!editing&&!view.background&&<StructureLayer key={"structure-"+scene.selection.ids.join(",")} scene={scene} zoom={zoom} toDoc={toDoc}/>}
-                {scene?.selection?.container_hints && <ContainerPreview hints={scene.selection.container_hints} zoom={zoom}/>}
-                {scene?.selection?.board_target && <BoardPreview target={scene.selection.board_target} zoom={zoom}/>}
+                {scene &&
+                  view.highlightFlow &&
+                  !onResumeFlow &&
+                  tool === "select" &&
+                  !editing &&
+                  !view.background &&
+                  !scene.marquee &&
+                  !scene.lasso && (
+                    <DefaultFlow
+                      zoom={zoom}
+                      scene={scene}
+                      all={view.fullFlow}
+                      play={view.animateFlow}
+                    />
+                  )}
+                {scene?.selection?.cause_preview &&
+                  !scene.gesture_token &&
+                  !editing &&
+                  tool === "select" && <CausePreview box={scene.selection.cause_preview} />}
+                {scene?.selection && tool === "select" && !editing && !view.background && (
+                  <StructureLayer
+                    key={"structure-" + scene.selection.ids.join(",")}
+                    scene={scene}
+                    zoom={zoom}
+                    toDoc={toDoc}
+                  />
+                )}
+                {scene?.selection?.container_hints && (
+                  <ContainerPreview hints={scene.selection.container_hints} zoom={zoom} />
+                )}
+                {scene?.selection?.board_target && (
+                  <BoardPreview target={scene.selection.board_target} zoom={zoom} />
+                )}
                 {scene && pathTool && !editing && (
-                  <PathTool key={JSON.stringify([scene.page.id,tool,tool==="penTool"?null:focusId])}
-                    pageId={scene.page.id} zoom={zoom} tool={tool} panning={spaceHeld}
-                    target={tool==="penTool"?undefined:scene.items.find(item=>item.id===focusId)}
-                    toDoc={toDoc} onCommit={async()=>{
+                  <PathTool
+                    key={JSON.stringify([scene.page.id, tool, tool === "penTool" ? null : focusId])}
+                    pageId={scene.page.id}
+                    zoom={zoom}
+                    tool={tool}
+                    panning={spaceHeld}
+                    target={
+                      tool === "penTool"
+                        ? undefined
+                        : scene.items.find((item) => item.id === focusId)
+                    }
+                    toDoc={toDoc}
+                    onCommit={async () => {
                       await session.loadScene(zoom);
-                      if(tool==="penTool" && !repeatTool)onToolChange("select");
-                    }}/>
+                      if (tool === "penTool" && !repeatTool) onToolChange("select");
+                    }}
+                  />
                 )}
                 {rulerGuides.ghost}
                 {rubber && <DrawPreview band={rubber} zoom={zoom} />}
-                {libraryDrop.ghost && <g data-canvas="library-drop" pointerEvents="none">
-                  {splitTarget?.path && <path data-split-target={splitTarget.id} d={splitTarget.path}
-                    transform={`translate(${splitTarget.x} ${splitTarget.y})`} fill="none"
-                    className="stroke-canvas-selection" strokeOpacity={0.3} strokeWidth={10}
-                    vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />}
-                  <PreviewOverlay library ghost={libraryDrop.ghost}/>
-                </g>}
+                {libraryDrop.ghost && (
+                  <g data-canvas="library-drop" pointerEvents="none">
+                    {splitTarget?.path && (
+                      <path
+                        data-split-target={splitTarget.id}
+                        d={splitTarget.path}
+                        transform={`translate(${splitTarget.x} ${splitTarget.y})`}
+                        fill="none"
+                        className="stroke-canvas-selection"
+                        strokeOpacity={0.3}
+                        strokeWidth={10}
+                        vectorEffect="non-scaling-stroke"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                    )}
+                    <PreviewOverlay library ghost={libraryDrop.ghost} />
+                  </g>
+                )}
               </svg>
               {rulerGuides.hint}
               {scene?.gesture_token && !editing && !focus?.task && measuring && (
-                <GestureReadout scene={scene} kind={measuring} item={focus} unit={rulerUnit}
-                  scale={scale} snap={snap} alt={gestureAlt} showHints={size.width >= 450}/>
+                <GestureReadout
+                  scene={scene}
+                  kind={measuring}
+                  item={focus}
+                  unit={rulerUnit}
+                  scale={scale}
+                  snap={snap}
+                  alt={gestureAlt}
+                  showHints={size.width >= 450}
+                />
               )}
-              {!editing&&tool==="select"&&!view.background&&((scene?.gesture_token?focus:hoveredItem)?.task)&&
-                <TaskHint task={(scene?.gesture_token?focus:hoveredItem)!.task!}/>}
+              {!editing &&
+                tool === "select" &&
+                !view.background &&
+                (scene?.gesture_token ? focus : hoveredItem)?.task && (
+                  <TaskHint task={(scene?.gesture_token ? focus : hoveredItem)!.task!} />
+                )}
               {frameTool && !editing && (
                 <p className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded-md bg-background px-3 py-1 text-xs text-muted-foreground shadow">
-                  {t(tool==="textFrame"?"symbolText.frameHint":tool==="shapeText"?"symbolText.shapeHint":"symbolText.adjustHint")}
+                  {t(
+                    tool === "textFrame"
+                      ? "symbolText.frameHint"
+                      : tool === "shapeText"
+                        ? "symbolText.shapeHint"
+                        : "symbolText.adjustHint",
+                  )}
                 </p>
               )}
               {tool === "ports" && (
@@ -3112,25 +3970,41 @@ export function CanvasStage({
                 </p>
               )}
               {/* 悬停提示卡片：指针在图形上停住一会儿才出，手势中与编辑中都收起 */}
-              <HoverCard viewportRef={viewportRef} items={scene?.items}
-                enabled={!!scene && !editing && !scene.gesture_token && tool === "select" && !view.background} />
+              <HoverCard
+                viewportRef={viewportRef}
+                items={scene?.items}
+                enabled={
+                  !!scene &&
+                  !editing &&
+                  !scene.gesture_token &&
+                  tool === "select" &&
+                  !view.background
+                }
+              />
               {editedItem && (
-                <div className="pointer-events-none absolute inset-0" style={editedItem.rotation?{
-                  transformOrigin:`${origin.x+(editedItem.x+editedItem.width/2)*zoom}px ${origin.y+(editedItem.y+editedItem.height/2)*zoom}px`,
-                  transform:`rotate(${editedItem.rotation}deg)`,
-                }:undefined}>
-                <TextEditor
-                  key={editedItem.id}
-                  item={editedItem}
-                  zoom={zoom}
-                  box={textBoxPlacement(editedItem, zoom, origin)}
-                  prefill={editPrefill}
-                  onFormat={(patch) => void session.setTextStyle(patch, zoom, editedItem.id)}
-                  onCommit={(content) => {
-                    void session.commitText(editedItem.id, content, zoom);
-                    onEditingChange(null);
-                  }}
-                />
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={
+                    editedItem.rotation
+                      ? {
+                          transformOrigin: `${origin.x + (editedItem.x + editedItem.width / 2) * zoom}px ${origin.y + (editedItem.y + editedItem.height / 2) * zoom}px`,
+                          transform: `rotate(${editedItem.rotation}deg)`,
+                        }
+                      : undefined
+                  }
+                >
+                  <TextEditor
+                    key={editedItem.id}
+                    item={editedItem}
+                    zoom={zoom}
+                    box={textBoxPlacement(editedItem, zoom, origin)}
+                    prefill={editPrefill}
+                    onFormat={(patch) => void session.setTextStyle(patch, zoom, editedItem.id)}
+                    onCommit={(content) => {
+                      void session.commitText(editedItem.id, content, zoom);
+                      onEditingChange(null);
+                    }}
+                  />
                 </div>
               )}
             </div>
@@ -3159,7 +4033,13 @@ export function CanvasStage({
         />
         <span aria-hidden="true" className="w-scrollbar shrink-0" />
       </div>
-      {!actions.focusMode && <ColorStrip targets={colorTargets} onPick={applyBandColor} onOpenSettings={onOpenSettings} />}
+      {!actions.focusMode && (
+        <ColorStrip
+          targets={colorTargets}
+          onPick={applyBandColor}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
       {menu && (
         <ContextMenu
           label={menu.kind === "element" ? t("menu.element") : t("menu.canvas")}
@@ -3174,31 +4054,61 @@ export function CanvasStage({
 }
 
 /** 数值来自最新引擎帧；不从指针推算尺寸或吸附结果。 */
-function GestureReadout({scene,kind,item,unit,scale,snap,alt,showHints}: {
-  scene:SceneDto; kind:GestureKind["kind"]; item?:RenderItem; unit:RulerUnit;
-  scale:number; snap:boolean; alt:boolean; showHints:boolean;
+function GestureReadout({
+  scene,
+  kind,
+  item,
+  unit,
+  scale,
+  snap,
+  alt,
+  showHints,
+}: {
+  scene: SceneDto;
+  kind: GestureKind["kind"];
+  item?: RenderItem;
+  unit: RulerUnit;
+  scale: number;
+  snap: boolean;
+  alt: boolean;
+  showHints: boolean;
 }) {
-  const {t}=useTranslation();
-  const box=scene.marquee ?? scene.selection?.geometry.bounds;
-  const value=(n:number)=>Number(toRulerUnit(n*scale,unit).toFixed(unit==="in"?3:2));
+  const { t } = useTranslation();
+  const box = scene.marquee ?? scene.selection?.geometry.bounds;
+  const value = (n: number) => Number(toRulerUnit(n * scale, unit).toFixed(unit === "in" ? 3 : 2));
   let text: string;
   if (kind === "connect" || kind === "endpoint") {
-    text=t("studio.connector");
+    text = t("studio.connector");
   } else if (!box) return null;
-  else if (kind==="rotate") text=Number(scene.selection?.geometry.rotation.toFixed(1))+"°";
-  else if (kind==="resize" || kind==="marquee") {
-    const width=kind==="resize" && scene.selection?.ids.length === 1 && item ? item.width : box.max_x-box.min_x;
-    const height=kind==="resize" && scene.selection?.ids.length === 1 && item ? item.height : box.max_y-box.min_y;
-    text=value(width)+" × "+value(height)+" "+unit;
-  } else if (kind==="move") {
-    text="X "+value(box.min_x)+"   Y "+value(box.min_y)+" "+unit;
+  else if (kind === "rotate") text = Number(scene.selection?.geometry.rotation.toFixed(1)) + "°";
+  else if (kind === "resize" || kind === "marquee") {
+    const width =
+      kind === "resize" && scene.selection?.ids.length === 1 && item
+        ? item.width
+        : box.max_x - box.min_x;
+    const height =
+      kind === "resize" && scene.selection?.ids.length === 1 && item
+        ? item.height
+        : box.max_y - box.min_y;
+    text = value(width) + " × " + value(height) + " " + unit;
+  } else if (kind === "move") {
+    text = "X " + value(box.min_x) + "   Y " + value(box.min_y) + " " + unit;
   } else return null;
-  const aligned = (kind==="move" || kind==="resize") && scene.guides.length>0;
-  return <div data-canvas="gesture-readout" aria-hidden="true"
-    className="pointer-events-none absolute inset-x-1 bottom-3 z-10 mx-auto flex w-fit select-none max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums shadow-md">
-    <span className="whitespace-pre-wrap font-medium">{text}</span>
-    {aligned ? <span className="font-medium text-primary">{t("studio.snapped")}</span>
-      : kind==="move" && (alt || !snap || showHints) ?
-        <span className="text-muted-foreground">{t(alt||!snap?"studio.freeMove":"studio.snapPause")}</span> : null}
-  </div>;
+  const aligned = (kind === "move" || kind === "resize") && scene.guides.length > 0;
+  return (
+    <div
+      data-canvas="gesture-readout"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-1 bottom-3 z-10 mx-auto flex w-fit select-none max-w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs tabular-nums shadow-md"
+    >
+      <span className="whitespace-pre-wrap font-medium">{text}</span>
+      {aligned ? (
+        <span className="font-medium text-primary">{t("studio.snapped")}</span>
+      ) : kind === "move" && (alt || !snap || showHints) ? (
+        <span className="text-muted-foreground">
+          {t(alt || !snap ? "studio.freeMove" : "studio.snapPause")}
+        </span>
+      ) : null}
+    </div>
+  );
 }

@@ -160,6 +160,47 @@ pub fn change_kind(
     connector.connector = kind;
 }
 
+/// 手绘平滑的高斯核（5 抽头）：中间权最大、两侧递减，一遍就把采样点上的抖动抹平。
+const SMOOTH_KERNEL: [f64; 5] = [1.0, 4.0, 6.0, 4.0, 1.0];
+/// 平滑至少要有这么多采样点：更少的笔迹本来就直，平滑反而把清楚的折线抹圆。
+const SMOOTH_MIN_SAMPLES: usize = 3;
+
+/// 手绘采样点的平滑（高斯 + 端点镜像）：对「起点 → 采样点 → 终点」这条折线的每个采样点取
+/// 邻域加权平均（核 `[1, 4, 6, 4, 1] / 16`）。起点与终点固定不动（笔迹不会漂）；折叠线两端缺的
+/// 邻居按端点镜像补（`2·p₀ − p₁` 与 `2·pₙ₋₁ − pₙ₋₂`），所以贴着端点的采样点也不会被拽向端点。
+/// 共线的等距采样点原样不动（核的权加起来是 1）。采样点少于 3 个时原样返回。
+pub fn smooth(start: Point, end: Point, samples: &[Point]) -> Vec<Point> {
+    if samples.len() < SMOOTH_MIN_SAMPLES {
+        return samples.to_vec();
+    }
+    let mut line: Vec<Point> = Vec::with_capacity(samples.len() + 2);
+    line.push(start);
+    line.extend_from_slice(samples);
+    line.push(end);
+    let last = line.len() - 1;
+    // 第 i 个点：越界按两端镜像（起点、终点本身不参与平滑，只在算邻居时用到）
+    let at = |i: isize| -> Point {
+        if i < 0 {
+            line[0].scale(2.0).sub(line[(-i) as usize])
+        } else if i as usize > last {
+            let over = i as usize - last;
+            line[last].scale(2.0).sub(line[last - over])
+        } else {
+            line[i as usize]
+        }
+    };
+    (1..=last - 1)
+        .map(|i| {
+            let mut sum = Point::ZERO;
+            for (offset, weight) in SMOOTH_KERNEL.iter().enumerate() {
+                let at_index = i as isize + offset as isize - 2;
+                sum = sum.add(at(at_index).scale(*weight));
+            }
+            sum.scale(1.0 / 16.0)
+        })
+        .collect()
+}
+
 /// 「起点 → 采样点 → 终点」的向心 Catmull-Rom 样条，写成首尾相接的三次贝塞尔链
 /// （每段 `[起点, 控制1, 控制2, 终点]`）。曲线经过每一个点；相邻的点重合时只算一个。
 /// 两端的切向取相邻一段的方向：没有采样点就是两端的连线。少于两个点返回空链。
@@ -442,5 +483,44 @@ mod tests {
             Route::Cubic(segments) => segments[0],
             Route::Polyline(_) => panic!("应为曲线"),
         }
+    }
+
+    #[test]
+    fn smoothing_keeps_the_ends_and_moves_jitter_toward_its_neighbours() {
+        // 一条上下抖动的近似直线：起点、终点与共线的等距点不动，中间的锯齿被抹平
+        let start = point(0.0, 0.0);
+        let end = point(100.0, 0.0);
+        let zigzag: Vec<Point> = (1..20)
+            .map(|i| point(i as f64 * 5.0, if i % 2 == 0 { 4.0 } else { -4.0 }))
+            .collect();
+        let smoothed = smooth(start, end, &zigzag);
+        assert_eq!(smoothed.len(), zigzag.len());
+        // 两端附近的点：镜像补齐邻居，不会往端点漂（原端点不在采样点里）
+        assert!(
+            smoothed[0].y.abs() < 4.0,
+            "贴起点的采样点被抹平：{smoothed:?}"
+        );
+        assert!(
+            smoothed[smoothed.len() - 1].y.abs() < 4.0,
+            "贴终点的采样点被抹平"
+        );
+        // 中间的锯齿幅度被压低，但方向不变（没有过冲成反向）
+        for (before, after) in zigzag.iter().zip(&smoothed).skip(2).take(zigzag.len() - 4) {
+            // 抖幅变小、方向不翻转（交替 ±4 的锯齿正好把 y 抵消成 0：低通把奈奎斯特频率抹掉）
+            assert!(
+                after.y.abs() < before.y.abs() && after.y * before.y >= 0.0,
+                "{before:?} → {after:?}"
+            );
+            assert!((after.x - before.x).abs() < 1e-9, "只抹平，不挪 x");
+        }
+        // 共线的等距点原样不动（核权加起来是 1）
+        let straight: Vec<Point> = (1..10).map(|i| point(i as f64 * 10.0, 0.0)).collect();
+        let kept = smooth(start, point(100.0, 0.0), &straight);
+        for (before, after) in straight.iter().zip(&kept) {
+            assert!((before.dist(*after)) < 1e-9, "{before:?} → {after:?}");
+        }
+        // 采样点太少不平滑
+        let two = [point(10.0, 5.0), point(20.0, -5.0)];
+        assert_eq!(smooth(start, end, &two), two.to_vec());
     }
 }

@@ -8,4 +8,8 @@ export type GestureBeginRequest = { kind: GestureKind, x: number, y: number, zoo
 /**
  * 拖动复制：按住 Ctrl / Cmd 在元素上拖动时为真——把选中的元素原地复制一份，拖的是副本。
  */
-copy?: boolean, };
+copy?: boolean, 
+/**
+ * 手绘识别：铅笔 / 自由曲线收尾时先试识别成图形（命中落图形、否则照旧落曲线）。
+ */
+recognize?: boolean, };

@@ -42,11 +42,30 @@ import type { ExportKind, ImageExportOptions } from "@/lib/export";
 export type StyleChange = Omit<StyleRequest, "zoom">;
 
 /** 画布工具：选择（默认）/ 绘图（「形状」工具：拖出矩形、椭圆或画一条线）/ 文本（点一下或拖出一个文本框）/
- *  连接线（拖一条线，可以是自由曲线）/ 连接点（给图形加 / 拖 / 删自定义连接点）。 */
-export type Tool = "select" | "laneDivider" | "lasso" | "draw" | "text" | "connector" | "ports" | "textFrame" | "shapeText" | "textAdjust" | "penTool" | "moveAnchor" | "addAnchor" | "deleteAnchor" | "convertAnchor";
+ *  连接线（拖一条线，可以是自由曲线）/ 连接点（给图形加 / 拖 / 删自定义连接点）/
+ *  橡皮擦（拖一条路径划掉元素）/ 油漆桶（点封闭面填一块同形多边形）。 */
+export type Tool =
+  | "select"
+  | "laneDivider"
+  | "lasso"
+  | "draw"
+  | "text"
+  | "connector"
+  | "ports"
+  | "textFrame"
+  | "shapeText"
+  | "textAdjust"
+  | "penTool"
+  | "moveAnchor"
+  | "addAnchor"
+  | "deleteAnchor"
+  | "convertAnchor"
+  | "eraser"
+  | "bucket";
 
 /** 「形状」工具当前画的东西；`line` 是线条工具（用不带箭头的直线承载）。 */
-export type DrawingShape = "rectangle" | "ellipse" | "rounded_rectangle" | "pentagon" | "star5" | "quarter_arc" | "spiral";
+export type DrawingShape =
+  "rectangle" | "ellipse" | "rounded_rectangle" | "pentagon" | "star5" | "quarter_arc" | "spiral";
 export type DrawTool = DrawingShape | "line" | "bezier" | "pencil";
 
 /** 元素种类（「按类型选择」用）：与渲染项的 `kind` 同一组取值。 */
@@ -172,7 +191,10 @@ export const PERSISTED_VIEW = [
   "nativeCanvas",
   "pinLaneTitles",
   "canvasQuickTools",
-  "containsOnly","highlightFlow","fullFlow","animateFlow",
+  "containsOnly",
+  "highlightFlow",
+  "fullFlow",
+  "animateFlow",
 ] as const satisfies readonly (keyof ViewSettings)[];
 
 /**
@@ -318,7 +340,7 @@ export interface EditorActions {
   /** 全选当前页的未锁定元素（成组的按整组选）。 */
   selectAll: () => void;
   /** 按类型选择：选中当前页上指定种类的未锁定元素（成组的按整组选）。 */
-  selectByKind: (kinds: ElementKind[], layers?: (string|null)[], scope?:TreeScope) => void;
+  selectByKind: (kinds: ElementKind[], layers?: (string | null)[], scope?: TreeScope) => void;
   /** 打开「按类型选择」对话框（勾选种类，确定后调 `selectByKind`）。 */
   openSelectByKind: () => void;
   /** 嵌套选择：点组成员 / 框到组成员只选成员，不扩成整组。 */
@@ -417,8 +439,15 @@ export interface EditorActions {
   rulerUnit: RulerUnit;
   setRulerUnit: (unit: RulerUnit) => void;
   openLayout: () => void;
-  openMaterials: (pane: "template" | "chart" | "image" | "icon" | "sticker" | "timeline" | "echarts") => void;
-  insertTemplate: (id: string, at?: Point, values?: TemplateInsertRequest["values"], timelineCount?: TemplateInsertRequest["timeline_count"]) => void;
+  openMaterials: (
+    pane: "template" | "chart" | "image" | "icon" | "sticker" | "timeline" | "echarts",
+  ) => void;
+  insertTemplate: (
+    id: string,
+    at?: Point,
+    values?: TemplateInsertRequest["values"],
+    timelineCount?: TemplateInsertRequest["timeline_count"],
+  ) => void;
   textDefaults?: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style">;
   setTextDefaults?: (next: Pick<TextInsertRequest, "wrap" | "auto_fit" | "style">) => void;
   saveStyleDefault: (request: StyleDefaultRequest) => Promise<boolean>;
@@ -443,8 +472,8 @@ export interface EditorActions {
   toggleSymbolSheet: () => void;
   shapeDataOpen?: boolean;
   openVertical: () => void;
-  editEmbeddedImage: (id:string, href?:string|null) => boolean;
-  openCapture: (fromFile?:boolean) => void;
+  editEmbeddedImage: (id: string, href?: string | null) => boolean;
+  openCapture: (fromFile?: boolean) => void;
   openSpelling: () => void;
   openSmartShape: () => void;
   frameView: (target: "selection" | "content" | "previous") => void;
@@ -477,6 +506,9 @@ export interface EditorActions {
   navForward: () => void;
   /** 只读查看模式：开着时只能选择、缩放平移、切页与放映；换文档恢复可写。 */
   setReadOnly: (on: boolean) => void;
+  /** 「手绘识别」：铅笔（自由曲线）收尾先试识别成直线 / 箭头 / 矩形 / 椭圆 / 菱形 / 三角形；会话内状态（不落库）。 */
+  sketchRecognize: boolean;
+  setSketchRecognize: (on: boolean) => void;
 }
 
 const noop = () => undefined;
@@ -645,6 +677,8 @@ const EMPTY_ACTIONS: EditorActions = {
   navBack: noop,
   navForward: noop,
   setReadOnly: noop,
+  sketchRecognize: false,
+  setSketchRecognize: noop,
 };
 
 export const EditorActionsContext = createContext<EditorActions>(EMPTY_ACTIONS);
@@ -678,11 +712,15 @@ export function strokePatch(patch: Partial<StrokePatch>): StrokePatch {
     ...(patch.compound !== undefined ? { compound: patch.compound } : {}),
     ...(patch.line_gradient ? { line_gradient: patch.line_gradient } : {}),
     ...(patch.clear_line_gradient ? { clear_line_gradient: true } : {}),
-    ...(patch.line_gradient_angle !== undefined ? { line_gradient_angle: patch.line_gradient_angle } : {}),
+    ...(patch.line_gradient_angle !== undefined
+      ? { line_gradient_angle: patch.line_gradient_angle }
+      : {}),
     ...(patch.line_gradient_to !== undefined ? { line_gradient_to: patch.line_gradient_to } : {}),
     ...(patch.line_cap !== undefined ? { line_cap: patch.line_cap } : {}),
     ...(patch.arrow_scale !== undefined ? { arrow_scale: patch.arrow_scale } : {}),
-    ...(patch.begin_arrow_scale !== undefined ? { begin_arrow_scale: patch.begin_arrow_scale } : {}),
+    ...(patch.begin_arrow_scale !== undefined
+      ? { begin_arrow_scale: patch.begin_arrow_scale }
+      : {}),
     ...(patch.corner_radius !== undefined ? { corner_radius: patch.corner_radius } : {}),
     ...(patch.sketch !== undefined ? { sketch: patch.sketch } : {}),
     ...(patch.end_arrow_scale !== undefined ? { end_arrow_scale: patch.end_arrow_scale } : {}),
@@ -714,7 +752,10 @@ function changedTextFields(patch: Partial<TextStylePatch>) {
   return Object.fromEntries(Object.entries(patch).filter(([, value]) => value != null));
 }
 
-export function mergeTextPreset(previous: TextStylePatch | undefined, patch: Partial<TextStylePatch>) {
+export function mergeTextPreset(
+  previous: TextStylePatch | undefined,
+  patch: Partial<TextStylePatch>,
+) {
   return textStylePatch({ ...previous, ...changedTextFields(patch) });
 }
 
@@ -722,7 +763,11 @@ export function mergeTextPreset(previous: TextStylePatch | undefined, patch: Par
 export function textPresetPreview(base: TextStyle, patch?: TextStylePatch): TextStyle {
   if (!patch) return base;
   const { highlight, ...fields } = patch;
-  return { ...base, ...changedTextFields(fields), highlight: highlight ? highlight.color : base.highlight };
+  return {
+    ...base,
+    ...changedTextFields(fields),
+    highlight: highlight ? highlight.color : base.highlight,
+  };
 }
 
 /**

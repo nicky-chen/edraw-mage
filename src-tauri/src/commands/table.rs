@@ -764,6 +764,7 @@ mod tests {
                 y: before.y + 36.,
                 zoom: 1.,
                 copy: None,
+                recognize: None,
             },
         )
         .unwrap();
@@ -950,6 +951,7 @@ mod tests {
                     y: 50.,
                     zoom: 1.,
                     copy: None,
+                    recognize: None,
                 },
             )
             .unwrap();
@@ -963,6 +965,7 @@ mod tests {
                 y: 50.,
                 zoom: 1.,
                 copy: Some(true),
+                recognize: None,
             },
         )
         .unwrap();

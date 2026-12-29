@@ -8,7 +8,14 @@ import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/icons/Icon";
 import { useEditorActions, type DrawingShape } from "@/lib/editorActions";
 import type { ConnectorKind } from "@/lib/types/bindings/ConnectorKind";
-import { obstacleOption, textToolOptions, chooseConnector, connectorTools, drawingTools, selectionKinds } from "./drawingTools";
+import {
+  obstacleOption,
+  textToolOptions,
+  chooseConnector,
+  connectorTools,
+  drawingTools,
+  selectionKinds,
+} from "./drawingTools";
 import { clipboardCaps, hasSelectableKind } from "@/lib/selectionCaps";
 import { cn } from "@/lib/utils";
 
@@ -363,6 +370,18 @@ export function ToolsGroup() {
               iconNode={<Lasso size={16} />}
               onPick={() => actions.setTool("lasso")}
             />
+            <RibbonMenuIconItem
+              label={t("ribbon.tools.bucket")}
+              active={tool === "bucket"}
+              iconNode={<Icon name="bucket" size={16} />}
+              onPick={() => actions.setTool("bucket")}
+            />
+            <RibbonMenuIconItem
+              label={t("ribbon.tools.eraser")}
+              active={tool === "eraser"}
+              iconNode={<Icon name="eraser" size={16} />}
+              onPick={() => actions.setTool("eraser")}
+            />
             <RibbonMenuSeparator />
             <RibbonMenuIconItem
               label={t("ribbon.tools.selectAll")}
@@ -412,6 +431,14 @@ export function ToolsGroup() {
               />
             ))}
             <RibbonMenuSeparator />
+            {/* 手绘识别只对铅笔有意义：选了铅笔才多出这一项，别的绘图工具菜单保持原样 */}
+            {drawTool === "pencil" && (
+              <RibbonMenuCheckItem
+                label={t("ribbon.tools.sketch")}
+                checked={actions.sketchRecognize}
+                onPick={() => actions.setSketchRecognize(!actions.sketchRecognize)}
+              />
+            )}
             <RibbonMenuCheckItem
               label={t("ribbon.tools.repeat")}
               checked={repeatTool}

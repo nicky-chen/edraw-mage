@@ -86,6 +86,7 @@ const settings: AppSettings = {
   connector: { kind: "curved", end_arrow: "open", width: 2, dash: "dash" },
   page: { size: "Letter", orientation: "portrait" },
   history_limit: 120,
+  freehand_smoothing: false,
 };
 
 /** 替身 fetch：只实现 ipc.ts 用到的 ok / status / json。 */
@@ -116,7 +117,7 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     preloadDocument();
     expect(await docList()).toEqual([{ id: "first" }]);
     expect(first).toHaveBeenCalledTimes(2);
-    expect(first.mock.calls.map(c => c[0])).toEqual(["/ipc/doc_list", "/ipc/doc_restore"]);
+    expect(first.mock.calls.map((c) => c[0])).toEqual(["/ipc/doc_list", "/ipc/doc_restore"]);
     const next = stubFetch(true, 200, null);
     expect((await restoreDocument())?.doc.id).toBe("first");
     expect(next).not.toHaveBeenCalled();
@@ -153,12 +154,20 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
     const scene = await restoreDocument();
     expect(scene?.instances).toBeUndefined();
     expect(scene?.items.map((i) => [i.id, i.x, i.shape_number, i.raw_text])).toEqual([
-      ["a", 80, 0, "甲"], ["b", 40, undefined, "换\n行"], ["c", 30, 101, "乙"],
+      ["a", 80, 0, "甲"],
+      ["b", 40, undefined, "换\n行"],
+      ["c", 30, 101, "乙"],
     ]);
-    expect(scene?.items[0].paint_bounds).toEqual({ min_x: -1.25, min_y: 0, max_x: 82.375, max_y: 14 });
+    expect(scene?.items[0].paint_bounds).toEqual({
+      min_x: -1.25,
+      min_y: 0,
+      max_x: 82.375,
+      max_y: 14,
+    });
     expect(scene?.items[1].paint_bounds).toBeUndefined();
     expect(scene?.items[2]).toMatchObject({
-      fill: "#215b77", paint_bounds: { min_x: 7 },
+      fill: "#215b77",
+      paint_bounds: { min_x: 7 },
       text: [{ content: "乙", x: 4, y: 5, width: 19, style: { bold: true } }],
     });
     const fetchMock = stubFetch(true, 200, { scene: packed, docs: [] });
@@ -219,7 +228,7 @@ describe("ipc · 联调桥通道（普通浏览器）", () => {
 
   it("读取中断进入失败分支，合法的空文档仍返回 null", async () => {
     const fetch = stubFetch(true, 200, null);
-    fetch.mockResolvedValueOnce({ok: true, json: async () => JSON.parse("[")});
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => JSON.parse("[") });
     await expect(restoreDocument()).rejects.toBeInstanceOf(IpcError);
     await expect(restoreDocument()).resolves.toBeNull();
   });
@@ -438,7 +447,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
     await symbolCatalog();
     await pagesRender();
     await stencilImport({ json: '{"schema":1}' });
-    await libraryEdit({kind:"create",name:"图库"});
+    await libraryEdit({ kind: "create", name: "图库" });
     await symbolSave({ ids: ["a"], name: "方框" });
     await symbolRemove({ symbol: "my_library/box" });
     const restored = await restoreDocument();
@@ -490,7 +499,7 @@ describe("ipc · 桌面通道（Tauri）", () => {
       ["symbol_catalog", undefined],
       ["pages_render", undefined],
       ["stencil_import", { req: { json: '{"schema":1}' } }],
-      ["library_edit",{req:{kind:"create",name:"图库"}}],
+      ["library_edit", { req: { kind: "create", name: "图库" } }],
       ["symbol_save", { req: { ids: ["a"], name: "方框" } }],
       ["symbol_remove", { req: { symbol: "my_library/box" } }],
       ["doc_restore", { compact: true, flat: true }],
@@ -652,9 +661,7 @@ describe("ipc · 导出文件（原始字节）与另存为", () => {
       json: async () => body,
       // jsdom 的 TextEncoder 造的视图与测试文件的 Uint8Array 不同源，instanceof 不可靠
       arrayBuffer: async () =>
-        ArrayBuffer.isView(body)
-          ? (body as Uint8Array).buffer
-          : new ArrayBuffer(0),
+        ArrayBuffer.isView(body) ? (body as Uint8Array).buffer : new ArrayBuffer(0),
     });
     vi.stubGlobal("fetch", fetchMock);
     return fetchMock;

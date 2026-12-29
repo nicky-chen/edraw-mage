@@ -20,6 +20,7 @@ import {
   Clapperboard,
   Database,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   File,
@@ -55,6 +56,7 @@ import {
   MousePointerClick,
   MoveHorizontal,
   Palette,
+  PaintBucket,
   Paperclip,
   Pencil,
   Pilcrow,
@@ -190,6 +192,8 @@ const lucideIcons = {
   pageFit: Scaling,
   // 符号
   pencil: Pencil,
+  eraser: Eraser,
+  bucket: PaintBucket,
   symbolData: Database,
   saveSymbol: Save,
   // 高级
@@ -235,7 +239,11 @@ const registry: Record<string, IconDef> = {
 };
 
 export type IconName =
-  keyof typeof symbolIcons | keyof typeof designIcons | keyof typeof lucideIcons | keyof typeof customIcons | keyof typeof templateIcons;
+  | keyof typeof symbolIcons
+  | keyof typeof designIcons
+  | keyof typeof lucideIcons
+  | keyof typeof customIcons
+  | keyof typeof templateIcons;
 
 export interface IconProps {
   name: IconName;

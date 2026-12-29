@@ -9,6 +9,13 @@ import { isTauri } from "@tauri-apps/api/core";
 
 import { Icon } from "@/components/icons/Icon";
 import { pagesRender } from "@/lib/ipc";
+import {
+  LASER_FADE_MS,
+  appendLaserPoint,
+  laserChunks,
+  type LaserChunk,
+  type LaserPoint,
+} from "@/lib/laserStroke";
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +103,12 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
   const moved = useRef(false);
   const [autoplay, setAutoplay] = useState(false);
   const [interval, setIntervalSeconds] = useState<number>(DEFAULT_INTERVAL);
+  /** 激光笔：开着时按住拖动在屏幕上画红色轨迹（1.2 秒淡出），不动文档。 */
+  const [laser, setLaser] = useState(false);
+  /** 当前这一帧要画的轨迹片段（动画帧里算好，渲染只照着画）。 */
+  const [laserTrail, setLaserTrail] = useState<LaserChunk[]>([]);
+  const laserPoints = useRef<LaserPoint[]>([]);
+  const laserDrawing = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const idleTimer = useRef<number | null>(null);
@@ -187,8 +200,33 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
   const setStep = useCallback((index: number) => {
     setLevel(FIT);
     drag.current = null;
+    laserPoints.current = [];
+    laserDrawing.current = null;
     changeStep(index);
   }, []);
+  const toggleLaser = useCallback(() => {
+    wake();
+    setLaser((on) => {
+      if (on) laserDrawing.current = null;
+      return !on;
+    });
+  }, [wake]);
+  // 激光笔轨迹的动画帧：没淡完的点（或激光笔开着）就每帧重画一遍，点都淡完就停
+  useEffect(() => {
+    let frame = 0;
+    const same = (a: LaserChunk[], b: LaserChunk[]) =>
+      a.length === b.length &&
+      a.every((chunk, i) => chunk.d === b[i].d && Math.abs(chunk.opacity - b[i].opacity) < 0.01);
+    const tick = () => {
+      const now = performance.now();
+      laserPoints.current = laserPoints.current.filter((p) => now - p.t < LASER_FADE_MS);
+      const next = laserChunks(laserPoints.current, now);
+      setLaserTrail((current) => (same(current, next) ? current : next));
+      if (laserPoints.current.length || laser) frame = requestAnimationFrame(tick);
+    };
+    if (laser || laserPoints.current.length) frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [laser]);
 
   // WebKit 可先由浏览器处理 Esc，页面只收到离开全屏的事件。
   useEffect(() => {
@@ -271,6 +309,16 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       // 回车 / 空格点按钮，不拿来翻页
       const target = event.target;
       if (target instanceof Element && target.closest("[data-slideshow-toolbar]")) return;
+      if (
+        (event.key === "l" || event.key === "L") &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        toggleLaser();
+        return;
+      }
       if (["+", "=", "-", "0"].includes(event.key) && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         wake();
@@ -295,7 +343,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [next, prev, goTo, last, onClose, wake]);
+  }, [next, prev, goTo, last, onClose, wake, toggleLaser]);
 
   // 默认停在末页。开启循环时，末页同样停留一个完整间隔。
   useEffect(() => {
@@ -395,17 +443,60 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
       aria-modal="true"
       aria-label={t("editor.slideshow.title")}
       data-slideshow
+      data-laser={laser ? "on" : "off"}
       tabIndex={-1}
       onClick={(e) => {
+        // 激光笔开着时点一下是「用笔点」，不翻页
+        if (laser) return;
         if (!moved.current || e.detail === 0) next();
         moved.current = false;
       }}
-      onPointerMove={wake}
+      onPointerMove={(event) => {
+        wake();
+        if (!laser || laserDrawing.current !== event.pointerId) return;
+        laserPoints.current = appendLaserPoint(
+          laserPoints.current,
+          event.clientX,
+          event.clientY,
+          performance.now(),
+        );
+      }}
+      onPointerDown={(event) => {
+        if (!laser || event.button !== 0) return;
+        laserDrawing.current = event.pointerId;
+        laserPoints.current = appendLaserPoint([], event.clientX, event.clientY, performance.now());
+      }}
+      onPointerUp={(event) => {
+        if (laserDrawing.current === event.pointerId) laserDrawing.current = null;
+      }}
+      onPointerCancel={(event) => {
+        if (laserDrawing.current === event.pointerId) laserDrawing.current = null;
+      }}
       className={cn(
         "fixed inset-0 z-50 flex flex-col bg-foreground text-background",
         !chrome && "cursor-none",
       )}
     >
+      {(laser || laserTrail.length > 0) && (
+        <svg
+          data-slideshow-laser=""
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-10 h-full w-full"
+        >
+          {laserTrail.map((chunk, index) => (
+            <path
+              key={index}
+              d={chunk.d}
+              fill="none"
+              className="stroke-destructive"
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeOpacity={chunk.opacity}
+            />
+          ))}
+        </svg>
+      )}
       <div
         ref={stageRef}
         data-slideshow-stage
@@ -415,7 +506,7 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
         )}
         onPointerDown={(event) => {
           moved.current = false;
-          if (event.button !== 0 || level <= FIT) return;
+          if (laser || event.button !== 0 || level <= FIT) return;
           const el = event.currentTarget;
           el.setPointerCapture(event.pointerId);
           drag.current = {
@@ -573,6 +664,17 @@ export function Slideshow({ pages, regions, onClose }: SlideshowState & { onClos
             onClick={() => setLoop(!loop)}
           >
             <Repeat size={16} />
+          </button>
+          <button
+            type="button"
+            data-slideshow-laser-toggle=""
+            className={TOOL_BUTTON}
+            title={t("editor.slideshow.laser")}
+            aria-label={t("editor.slideshow.laser")}
+            aria-pressed={laser}
+            onClick={() => toggleLaser()}
+          >
+            <Icon name="laser" size={16} />
           </button>
           <button
             type="button"

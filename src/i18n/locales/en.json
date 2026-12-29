@@ -527,7 +527,10 @@
       "straight": "Straight connector",
       "freehand": "Freehand connector",
       "avoid": "Route around shapes",
-      "lasso": "Lasso Select"
+      "lasso": "Lasso Select",
+      "bucket": "Paint bucket",
+      "eraser": "Eraser",
+      "sketch": "Sketch recognition"
     },
     "clipboard": {
       "pasteSpecial": "Paste special…",
@@ -1113,7 +1116,8 @@
       "addNeighbor": "Add a connected shape in that direction",
       "navBack": "Page back",
       "navForward": "Page forward",
-      "cycleShape": "Switch to the next shape in its category"
+      "cycleShape": "Switch to the next shape in its category",
+      "laser": "Slideshow: Laser pointer"
     },
     "option": {
       "dashSolid": "Solid",
@@ -1373,7 +1377,10 @@
     "loadFailed": "Couldn’t load the settings: {{reason}}",
     "retry": "Retry",
     "saveFailed": "Couldn’t save the settings: {{reason}}",
-    "currentColor": "Current color: {{color}}"
+    "currentColor": "Current color: {{color}}",
+    "freehandSmoothing": "Freehand smoothing",
+    "freehandSmoothingOn": "Smooth freehand strokes",
+    "freehandSmoothingHint": "Smooths jitter in freehand strokes when the stroke ends; endpoints stay put."
   },
   "editor": {
     "textEditor": "Text editing",
@@ -1414,7 +1421,8 @@
         "nameRequired": "Plan name cannot be empty",
         "noPages": "A plan needs at least one page",
         "defaultName": "Custom show {{n}}"
-      }
+      },
+      "laser": "Laser pointer"
     },
     "navigator": "Page navigator",
     "frameTitleDialog": {

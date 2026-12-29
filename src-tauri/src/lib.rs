@@ -52,6 +52,8 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::edit::selection_neighbor,
         commands::edit::hover_guides,
         commands::edit::scene_hit,
+        commands::edit::eraser_hits,
+        commands::edit::bucket_fill,
         commands::edit::selection_pick,
         commands::edit::selection_marquee,
         commands::arrange::selection_by_kind,
@@ -414,6 +416,12 @@ mod tests {
             (
                 "scene_hit",
                 json!({"req":{"x":0,"y":0,"zoom":1,"additive":false}}),
+            ),
+            ("eraser_hits", json!({ "req": { "path": [] } })),
+            // 油漆桶：点在页面之外（没有封闭面）——静默无事，不改动页面
+            (
+                "bucket_fill",
+                json!({ "req": { "x": -10000.0, "y": -10000.0, "fill": "#ffffff", "zoom": 1.0 } }),
             ),
             (
                 "selection_pick",

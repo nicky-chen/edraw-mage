@@ -278,6 +278,12 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
         ("scene_hit", |state, body| {
             bridge(state, body, "req", commands::edit::handle_scene_hit)
         }),
+        ("eraser_hits", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_eraser_hits)
+        }),
+        ("bucket_fill", |state, body| {
+            bridge(state, body, "req", commands::edit::handle_bucket_fill)
+        }),
         ("selection_pick", |state, body| {
             bridge(state, body, "req", commands::edit::handle_selection_pick)
         }),

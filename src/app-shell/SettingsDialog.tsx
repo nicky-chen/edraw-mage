@@ -30,7 +30,7 @@ import {
 } from "./settingsSections";
 
 /** 设置分组，顺序即左侧导航的顺序。 */
-const SECTIONS = ["general", "text", "shape", "connector", "page","ai"] as const;
+const SECTIONS = ["general", "text", "shape", "connector", "page", "ai"] as const;
 type SectionId = (typeof SECTIONS)[number];
 
 /** 出厂默认值（「恢复默认」用）：与引擎那边的默认值是同一组，Rust 测试钉着两边一致。 */
@@ -58,6 +58,7 @@ function defaultsCopy(): AppSettings {
     connector: { ...DEFAULT_SETTINGS.connector },
     page: { ...DEFAULT_SETTINGS.page },
     history_limit: DEFAULT_SETTINGS.history_limit,
+    freehand_smoothing: DEFAULT_SETTINGS.freehand_smoothing,
   };
 }
 
@@ -69,7 +70,15 @@ function defaultsCopy(): AppSettings {
  * 丢弃草稿。语言是例外——它记在浏览器本地、不进数据库，切换立即生效（界面语言要在引擎起来之前
  * 就能读到）。
  */
-export function SettingsDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved?: () => void }) {
+export function SettingsDialog({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
   // 关着就不渲染：每次打开都重新挂载下面的主体，草稿、错误、所在分组都从头来
   if (!open) return null;
   return <SettingsDialogBody onClose={onClose} onSaved={onSaved} />;
@@ -137,6 +146,8 @@ function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved
     setDraft((current) =>
       current ? { ...current, history_limit: Math.round(history_limit) } : current,
     );
+  const setFreehandSmoothing = (on: boolean) =>
+    setDraft((current) => (current ? { ...current, freehand_smoothing: on } : current));
 
   const confirm = async () => {
     if (!draft || saving) return;
@@ -173,6 +184,8 @@ function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved
           onPickLanguage={(language) => void changeLanguage(language)}
           historyLimit={null}
           onHistoryLimit={() => undefined}
+          freehandSmoothing={null}
+          onFreehandSmoothing={() => undefined}
         />
       ) : (
         <p role="status" className="mt-5 text-xs text-tertiary">
@@ -191,6 +204,8 @@ function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved
             {...shared}
             historyLimit={draft.history_limit}
             onHistoryLimit={setHistoryLimit}
+            freehandSmoothing={draft.freehand_smoothing}
+            onFreehandSmoothing={setFreehandSmoothing}
           />
         );
         break;
@@ -206,7 +221,7 @@ function SettingsDialogBody({ onClose, onSaved }: { onClose: () => void; onSaved
         content = <ConnectorSection connector={draft.connector} onChange={setConnector} />;
         break;
       case "ai":
-        content = <AiPreferences/>;
+        content = <AiPreferences />;
         break;
       case "page":
         content = <PageSection page={draft.page} onChange={setPage} />;

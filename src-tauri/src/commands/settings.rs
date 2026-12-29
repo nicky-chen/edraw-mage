@@ -160,6 +160,7 @@ mod tests {
             history_limit: 120,
             key_bindings: None,
             dictionary: None,
+            freehand_smoothing: false,
         }
     }
 
@@ -511,6 +512,7 @@ mod tests {
                 y: 10.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始拉线");
@@ -543,6 +545,7 @@ mod tests {
                 y: 10.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开始拉线");

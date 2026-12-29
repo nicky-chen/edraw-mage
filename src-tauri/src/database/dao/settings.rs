@@ -178,6 +178,7 @@ mod tests {
             history_limit: 120,
             key_bindings: None,
             dictionary: None,
+            freehand_smoothing: false,
         }
     }
 
@@ -207,7 +208,7 @@ mod tests {
         // 还没写过设置：表是空的，读出来的默认值不是从表里来的
         assert_eq!(row_count(&db), 0);
         db.save_app_settings(&AppSettings::default()).expect("save");
-        assert_eq!(row_count(&db), 15, "一行一个设置项");
+        assert_eq!(row_count(&db), 16, "一行一个设置项");
         assert_eq!(
             db.load_app_settings().expect("load"),
             AppSettings::default()
@@ -255,10 +256,10 @@ mod tests {
                 [],
             )
             .expect("stale row");
-        assert_eq!(row_count(&db), 16);
+        assert_eq!(row_count(&db), 17);
 
         db.save_app_settings(&AppSettings::default()).expect("save");
-        assert_eq!(row_count(&db), 15, "整体写回：表里只剩这次的设置项");
+        assert_eq!(row_count(&db), 16, "整体写回：表里只剩这次的设置项");
         let stale: Option<String> = db
             .conn
             .query_row(

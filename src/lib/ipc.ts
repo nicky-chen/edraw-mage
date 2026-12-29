@@ -2,10 +2,10 @@ import type { VerticalDraft } from "@/lib/types/bindings/VerticalDraft";
 import type { VectorTextRun } from "@/lib/types/bindings/VectorTextRun";
 import type { StyleDefaultRequest } from "@/lib/types/bindings/StyleDefaultRequest";
 import type { TemplateInsertRequest } from "@/lib/types/bindings/TemplateInsertRequest";
-import type {ProjectRequest} from "@/lib/types/bindings/ProjectRequest";
-import type {ProjectReply} from "@/lib/types/bindings/ProjectReply";
-import type {LayoutPlan} from "@/lib/types/bindings/LayoutPlan";
-import type {LayoutPreview} from "@/lib/types/bindings/LayoutPreview";
+import type { ProjectRequest } from "@/lib/types/bindings/ProjectRequest";
+import type { ProjectReply } from "@/lib/types/bindings/ProjectReply";
+import type { LayoutPlan } from "@/lib/types/bindings/LayoutPlan";
+import type { LayoutPreview } from "@/lib/types/bindings/LayoutPreview";
 import type { AiReply } from "@/lib/types/bindings/AiReply";
 import type { AiRequest } from "@/lib/types/bindings/AiRequest";
 // 与后端通信的唯一入口。
@@ -74,6 +74,8 @@ import type { OutlineTextRequest } from "@/lib/types/bindings/OutlineTextRequest
 import type { PagePreview } from "@/lib/types/bindings/PagePreview";
 import type { PageRequest } from "@/lib/types/bindings/PageRequest";
 import type { ReadOnlyRequest } from "@/lib/types/bindings/ReadOnlyRequest";
+import type { BucketFillRequest } from "@/lib/types/bindings/BucketFillRequest";
+import type { EraserHitsRequest } from "@/lib/types/bindings/EraserHitsRequest";
 import type { PickRequest } from "@/lib/types/bindings/PickRequest";
 import type { SavedThemeRequest } from "@/lib/types/bindings/SavedThemeRequest";
 import type { SavedTheme } from "@/lib/types/bindings/SavedTheme";
@@ -425,8 +427,8 @@ export function themeCatalog(): Promise<ThemeSummary[]> {
 }
 
 /** 内置模板目录（分类 → 子分类 → 模板，带缩略图 SVG 片段）。`zoom` 是缩略图的显示比例，引擎按它定线与文字的粗细。 */
-export function insertTemplate(req:TemplateInsertRequest):Promise<SceneDto>{
-  return call<SceneDto>("template_insert",{req});
+export function insertTemplate(req: TemplateInsertRequest): Promise<SceneDto> {
+  return call<SceneDto>("template_insert", { req });
 }
 
 export function templateCatalog(req: TemplateCatalogRequest): Promise<TemplateCatalog> {
@@ -467,7 +469,9 @@ export function gluePointsOf(req: ElementIdRequest): Promise<Point[]> {
   return call<Point[]>("glue_points_get", { req });
 }
 
-export function libraryEdit(req: import("./types/bindings/LibraryEdit").LibraryEdit): Promise<string> {
+export function libraryEdit(
+  req: import("./types/bindings/LibraryEdit").LibraryEdit,
+): Promise<string> {
   return call<string>("library_edit", { req });
 }
 
@@ -509,7 +513,8 @@ export function preloadDocument() {
 export async function restoreDocument(): Promise<SceneDto | null> {
   const pending = startupDocument;
   startupDocument = undefined;
-  const scene = await (pending ?? call<SceneDto | null>("doc_restore", { compact: true, flat: true }));
+  const scene = await (pending ??
+    call<SceneDto | null>("doc_restore", { compact: true, flat: true }));
   return scene ? expandScene(scene) : null;
 }
 
@@ -519,9 +524,8 @@ function expandScene(scene: SceneDto): SceneDto {
   const { instances, items, ...header } = scene;
   const expanded = instances.map((row) => {
     const [slot, id, x, y] = row;
-    const bounds = row.length === 10
-      ? { min_x: row[4], min_y: row[5], max_x: row[6], max_y: row[7] }
-      : row[4];
+    const bounds =
+      row.length === 10 ? { min_x: row[4], min_y: row[5], max_x: row[6], max_y: row[7] } : row[4];
     const number = row.length === 10 ? row[8] : row[5];
     const line = row.length === 10 ? row[9] : row[6];
     const template = items[slot];
@@ -802,7 +806,9 @@ export function docComments(req: import("./types/bindings/CommentsRequest").Comm
   return call<import("./types/bindings/DocComment").DocComment[]>("doc_comments", { req });
 }
 
-export function elementAttachmentsSet(req: import("./types/bindings/AttachmentsRequest").AttachmentsRequest): Promise<SceneDto> {
+export function elementAttachmentsSet(
+  req: import("./types/bindings/AttachmentsRequest").AttachmentsRequest,
+): Promise<SceneDto> {
   return call<SceneDto>("element_attachments_set", { req });
 }
 
@@ -815,20 +821,25 @@ export function localAi(req: AiRequest) {
   return call<AiReply>("local_ai", { req });
 }
 
-export function smartPreview(req: Extract<ArrangeRequest["action"], { kind: "smart_shape" | "smart_insert" | "timeline" | "data_map" | "floor" | "precision" }>) {
+export function smartPreview(
+  req: Extract<
+    ArrangeRequest["action"],
+    { kind: "smart_shape" | "smart_insert" | "timeline" | "data_map" | "floor" | "precision" }
+  >,
+) {
   return call<PagePreview | null>("smart_preview", { req });
 }
 import type { StructureProbe } from "./types/bindings/StructureProbe";
 import type { StructurePreview } from "./types/bindings/StructurePreview";
-export function structurePreview(req:StructureProbe){
- return call<StructurePreview|null>("structure_preview",{req});
+export function structurePreview(req: StructureProbe) {
+  return call<StructurePreview | null>("structure_preview", { req });
 }
-export function layoutPreview(req:LayoutPlan){
- return call<LayoutPreview>("layout_preview",{req});
+export function layoutPreview(req: LayoutPlan) {
+  return call<LayoutPreview>("layout_preview", { req });
 }
 
-export function project(req:ProjectRequest){
- return call<ProjectReply>("project",{req});
+export function project(req: ProjectRequest) {
+  return call<ProjectReply>("project", { req });
 }
 
 import type { PathEditRequest } from "./types/bindings/PathEditRequest";
@@ -845,7 +856,9 @@ export function symbolSheet(req: SymbolSheetRequest): Promise<SymbolSheet> {
   return call<SymbolSheet>("symbol_sheet", { req });
 }
 
-export function shapeDataSet(req: import("./types/bindings/ShapeDataRequest").ShapeDataRequest): Promise<SceneDto> {
+export function shapeDataSet(
+  req: import("./types/bindings/ShapeDataRequest").ShapeDataRequest,
+): Promise<SceneDto> {
   return call<SceneDto>("shape_data_set", { req });
 }
 
@@ -856,6 +869,16 @@ export function nativeCanvas(req: CanvasRequest): Promise<Uint8Array> {
 /** 命中查询只返回最上层可选元素，不改变选择或撤销历史。 */
 export function sceneHit(req: PickRequest): Promise<string | null> {
   return call<string | null>("scene_hit", { req });
+}
+
+/** 橡皮擦的预览：一笔（文档坐标折线）划过哪些元素——只读，不改选择、不入历史、不落库。 */
+export function eraserHits(req: EraserHitsRequest): Promise<string[]> {
+  return call<string[]>("eraser_hits", { req });
+}
+
+/** 油漆桶：点在封闭面里就落一块同形的多边形图形（当前填充色、无描边），一步撤销；没面就静默。 */
+export function bucketFill(req: BucketFillRequest): Promise<SceneDto> {
+  return call<SceneDto>("bucket_fill", { req });
 }
 
 export function viewPreferences(req: import("./types/bindings/ViewPreferences").ViewPreferences) {

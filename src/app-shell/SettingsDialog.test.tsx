@@ -30,6 +30,7 @@ const stored: AppSettings = {
   connector: { kind: "curved", end_arrow: "open", width: 2, dash: "dash" },
   page: { size: "Letter", orientation: "portrait" },
   history_limit: 120,
+  freehand_smoothing: false,
 };
 
 const DEFAULTS: AppSettings = defaultSettings as AppSettings;
@@ -208,6 +209,7 @@ describe("「选项」对话框", () => {
       page: { ...stored.page, size: "A5", orientation: "landscape" },
       // 撤销层数取整
       history_limit: 201,
+      freehand_smoothing: false,
     });
     // 关闭由父组件按 open 控制：这里只要求回调被调到一次
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -242,7 +244,26 @@ describe("「选项」对话框", () => {
       connector: DEFAULTS.connector,
       page: DEFAULTS.page,
       history_limit: DEFAULTS.history_limit,
+      freehand_smoothing: DEFAULTS.freehand_smoothing,
     });
+  });
+
+  it("手绘笔迹平滑：常规里恢复默认回到出厂值（开），写回设置", async () => {
+    render(<SettingsDialog open onClose={onClose} />);
+    const dialog = await screen.findByRole("dialog", { name: "选项" });
+    const toggle = await waitFor(() =>
+      within(dialog).getByRole("checkbox", { name: "手绘笔迹平滑" }),
+    );
+    // 库里存的是关
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    // 恢复默认：出厂值是开着的
+    fireEvent.click(within(dialog).getByRole("button", { name: "恢复默认" }));
+    expect(within(dialog).getByRole("checkbox", { name: "手绘笔迹平滑" })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("button", { name: "确定" }));
+    await waitFor(() => expect(mocks.appSettingsSet).toHaveBeenCalledTimes(1));
+    expect(mocks.appSettingsSet.mock.calls[0][0].freehand_smoothing).toBe(true);
   });
 
   it("取消在恢复默认之后：库里还是原来那份", async () => {

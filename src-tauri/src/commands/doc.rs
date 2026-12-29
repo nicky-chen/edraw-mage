@@ -1130,6 +1130,7 @@ mod tests {
                 y: 120.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("移动手势");
@@ -1160,6 +1161,7 @@ mod tests {
                 y: 50.0,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("框选手势");

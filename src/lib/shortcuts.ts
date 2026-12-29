@@ -78,10 +78,22 @@ export const EDITOR_SHORTCUTS: readonly Shortcut[] = [
 export const PASTE_SPECIAL = "mod+alt+v";
 
 export function commandKeys(
-  id: FormatShortcutField | "print" | "copy" | "cut" | "paste" | "pasteSpecial" | "group" | "ungroup" | "selectAll",
+  id:
+    | FormatShortcutField
+    | "print"
+    | "copy"
+    | "cut"
+    | "paste"
+    | "pasteSpecial"
+    | "group"
+    | "ungroup"
+    | "selectAll",
   mac = isMacPlatform(),
 ) {
-  const combo = id === "pasteSpecial" ? PASTE_SPECIAL.split("+") : EDITOR_SHORTCUTS.find((s) => s.id === id)?.combo;
+  const combo =
+    id === "pasteSpecial"
+      ? PASTE_SPECIAL.split("+")
+      : EDITOR_SHORTCUTS.find((s) => s.id === id)?.combo;
   return combo ? formatCombo(combo, mac).replaceAll(" ", mac ? "" : "+") : "";
 }
 
@@ -96,6 +108,7 @@ export const SLIDESHOW_SHORTCUTS: readonly Shortcut[] = [
   { id: "slidePrev", combo: ["arrowup"] },
   { id: "slidePrev", combo: ["pageup"] },
   { id: "slidePrev", combo: ["backspace"] },
+  { id: "laser", combo: ["l"] },
   { id: "slideExit", combo: ["escape"] },
 ];
 
@@ -152,7 +165,8 @@ export function formatKey(token: string, isMac: boolean): string {
  * （macOS 写 `⇧ ⌘ Z`，其余平台写 `Ctrl Shift Z`）。
  */
 export function formatCombo(combo: readonly string[], isMac: boolean): string {
-  if (combo.length === 2 && combo.every(key => key === "space")) return formatKey("space", isMac) + " × 2";
+  if (combo.length === 2 && combo.every((key) => key === "space"))
+    return formatKey("space", isMac) + " × 2";
   const order = isMac ? MODIFIER_ORDER.mac : MODIFIER_ORDER.text;
   const rank = (token: string) => {
     const index = order.indexOf(token);

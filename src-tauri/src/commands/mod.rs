@@ -32,6 +32,8 @@ pub mod text_find;
 pub mod theme;
 
 #[cfg(test)]
+mod drawing_tests;
+#[cfg(test)]
 mod protection_tests;
 
 use std::collections::HashSet;
@@ -69,6 +71,8 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "selection_neighbor",
     "hover_guides",
     "scene_hit",
+    "eraser_hits",
+    "bucket_fill",
     "selection_pick",
     "selection_marquee",
     "selection_by_kind",

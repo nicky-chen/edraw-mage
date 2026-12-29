@@ -43,6 +43,7 @@ function makeActions(overrides: Partial<EditorActions> = {}): EditorActions {
     lockFormatBrush: vi.fn(),
     openPasteSpecial: vi.fn(),
     pasteSpecial: vi.fn(),
+    setSketchRecognize: vi.fn(),
     ...overrides,
   };
 }
@@ -122,11 +123,31 @@ describe("功能区 · 工具分组", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     menu = await openMenu("选择");
-    expect(within(menu).getAllByRole("menuitem").map(item=>item.textContent)).toEqual([
-      "选择","套索选择","选中全部","选择所有连接线","选择所有形状","选择所有文本框","更多选择"
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "选择",
+      "套索选择",
+      "油漆桶",
+      "橡皮擦",
+      "选中全部",
+      "选择所有连接线",
+      "选择所有形状",
+      "选择所有文本框",
+      "更多选择",
     ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "套索选择" }));
     expect(actions.setTool).toHaveBeenCalledWith("lasso");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    menu = await openMenu("选择");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "油漆桶" }));
+    expect(actions.setTool).toHaveBeenCalledWith("bucket");
+    menu = await openMenu("选择");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "橡皮擦" }));
+    expect(actions.setTool).toHaveBeenCalledWith("eraser");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     menu = await openMenu("选择");
@@ -142,8 +163,11 @@ describe("功能区 · 工具分组", () => {
   it("套索选择激活时，主体点击退出套索", async () => {
     const actions = mount(<ToolsGroup />, { tool: "lasso" });
     const menu = await openMenu("选择");
-    expect(within(menu).getByRole("menuitem",{name:"套索选择"})).toHaveAttribute("aria-current","true");
-    fireEvent.click(screen.getByRole("button",{name:"选择"}));
+    expect(within(menu).getByRole("menuitem", { name: "套索选择" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
     expect(menu).not.toBeInTheDocument();
     expect(actions.setTool).toHaveBeenCalledWith("select");
   });
@@ -178,6 +202,19 @@ describe("功能区 · 工具分组", () => {
     expect(lineMain).toHaveAttribute("aria-pressed", "true");
     expect(lineMain.querySelector("svg path")).not.toBeNull();
     expect(lineMain.querySelector("svg rect")).toBeNull();
+  });
+
+  it("形状▾：「手绘识别」勾选框只在铅笔工具时出现，切换识别开关", async () => {
+    mount(<ToolsGroup />);
+    let menu = await openMenu("形状");
+    expect(within(menu).queryByRole("menuitemcheckbox", { name: "手绘识别" })).toBeNull();
+    cleanup();
+    const actions = mount(<ToolsGroup />, { drawTool: "pencil" });
+    menu = await openMenu("形状");
+    const sketch = within(menu).getByRole("menuitemcheckbox", { name: "手绘识别" });
+    expect(sketch).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(sketch);
+    expect(actions.setSketchRecognize).toHaveBeenCalledWith(true);
   });
 
   it("形状▾：当前就是某个绘图工具时，主体高亮、下拉里标出它", async () => {
@@ -268,11 +305,13 @@ describe("功能区 · 工具分组", () => {
   });
 
   it("文本▾：混选时自适应没有统一值，换行呈半选并能统一打开", async () => {
-    const actions = mount(<ToolsGroup />, {scene: sceneOf([
-      item({id:"a",kind:"text",auto_fit:"resize_shape",text_wrap:true}),
-      item({id:"b",kind:"shape",auto_fit:"none",text_wrap:false}),
-      LINE("connector"),
-    ])});
+    const actions = mount(<ToolsGroup />, {
+      scene: sceneOf([
+        item({ id: "a", kind: "text", auto_fit: "resize_shape", text_wrap: true }),
+        item({ id: "b", kind: "shape", auto_fit: "none", text_wrap: false }),
+        LINE("connector"),
+      ]),
+    });
     const menu = await openMenu("文本");
     const wrap = within(menu).getByRole("menuitemcheckbox", { name: "自动换行" });
     expect(wrap).toHaveAttribute("aria-checked", "mixed");
@@ -280,7 +319,7 @@ describe("功能区 · 工具分组", () => {
       expect(radio).toHaveAttribute("aria-checked", "false");
     }
     fireEvent.click(wrap);
-    expect(actions.setTextProps).toHaveBeenCalledWith({wrap:true});
+    expect(actions.setTextProps).toHaveBeenCalledWith({ wrap: true });
   });
 
   it("文本▾：空选区设置新文本框，有选区但无文字目标时禁用", async () => {
@@ -329,8 +368,18 @@ describe("功能区 · 工具分组", () => {
     const names = within(menu)
       .getAllByRole("menuitem")
       .map((entry) => entry.textContent);
-    expect(names).toEqual(["连接线", "曲线连接线", "直线连接线", "自由曲线连接线", "连接点工具", "设置连接点"]);
-    expect(within(menu).getByRole("menuitem", { name: "设置连接点" })).toHaveAttribute("aria-disabled", "true");
+    expect(names).toEqual([
+      "连接线",
+      "曲线连接线",
+      "直线连接线",
+      "自由曲线连接线",
+      "连接点工具",
+      "设置连接点",
+    ]);
+    expect(within(menu).getByRole("menuitem", { name: "设置连接点" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     // 自由曲线：当前关着，点一下打开（同一份开关状态）
     fireEvent.click(within(menu).getByRole("menuitem", { name: "自由曲线连接线" }));
     expect(actions.setFreehandConnector).toHaveBeenCalledWith(true);
@@ -354,21 +403,21 @@ describe("功能区 · 工具分组", () => {
   });
 
   it("退出手绘后不把上次线型标成活动工具，点击主体仍可继续手绘", async () => {
-    const actions = mount(<ToolsGroup />, {tool:"select",freehandConnector:true});
+    const actions = mount(<ToolsGroup />, { tool: "select", freehandConnector: true });
     const menu = await openMenu("连接线");
     expect(menu.querySelectorAll('[aria-current="true"]')).toHaveLength(0);
-    fireEvent.keyDown(document.activeElement!, {key:"Escape"});
-    fireEvent.click(screen.getByRole("button",{ name:"连接线" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "连接线" }));
     expect(actions.setTool).toHaveBeenCalledWith("connector");
   });
 
   it("连接点工具开启时，只高亮连接点，保留上次手绘模式", async () => {
-    const actions = mount(<ToolsGroup />, {tool:"ports",freehandConnector:true});
+    const actions = mount(<ToolsGroup />, { tool: "ports", freehandConnector: true });
     const menu = await openMenu("连接线");
     expect(menu.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
-    expect(within(menu).getByRole("menuitem",{name:"连接点工具"})).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, {key:"Escape"});
-    fireEvent.click(screen.getByRole("button",{ name:"连接线" }));
+    expect(within(menu).getByRole("menuitem", { name: "连接点工具" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "连接线" }));
     expect(actions.setTool).toHaveBeenCalledWith("connector");
   });
 

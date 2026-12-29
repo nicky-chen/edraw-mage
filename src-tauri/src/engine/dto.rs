@@ -664,6 +664,33 @@ pub struct GestureBeginRequest {
     #[serde(default)]
     #[ts(optional)]
     pub copy: Option<bool>,
+    /// 手绘识别：铅笔 / 自由曲线收尾时先试识别成图形（命中落图形、否则照旧落曲线）。
+    #[serde(default)]
+    #[ts(optional)]
+    pub recognize: Option<bool>,
+}
+
+/// `eraser_hits` 入参：橡皮擦拖动收的那条路径（文档坐标折线，至少一个点）。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/EraserHitsRequest.ts"
+)]
+pub struct EraserHitsRequest {
+    pub path: Vec<Point>,
+}
+
+/// `bucket_fill` 入参：点在哪个面里（文档坐标）、填什么颜色与视口缩放。
+#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
+#[ts(
+    export,
+    export_to = "../../src/lib/types/bindings/BucketFillRequest.ts"
+)]
+pub struct BucketFillRequest {
+    pub x: f64,
+    pub y: f64,
+    pub fill: String,
+    pub zoom: f64,
 }
 
 /// `gesture_update` / `gesture_end` 入参。
@@ -2134,6 +2161,9 @@ pub struct AppSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub dictionary: Option<Vec<(String, String)>>,
+    /// 手绘笔迹平滑：自由曲线收尾时对采样点做一遍高斯平滑（默认开）。
+    #[serde(default = "default_true")]
+    pub freehand_smoothing: bool,
 }
 
 impl Default for AppSettings {
@@ -2146,8 +2176,14 @@ impl Default for AppSettings {
             history_limit: super::history::DEFAULT_HISTORY_LIMIT as u32,
             key_bindings: None,
             dictionary: None,
+            freehand_smoothing: true,
         }
     }
+}
+
+/// 缺省为真的开关（旧设置里没有这一项时按开）。
+fn default_true() -> bool {
+    true
 }
 
 impl AppSettings {
@@ -2673,6 +2709,7 @@ mod app_settings_tests {
             history_limit: 99_999,
             key_bindings: None,
             dictionary: None,
+            freehand_smoothing: false,
         };
         let defaults = AppSettings::default();
         let normalized = settings.normalized();
@@ -2735,6 +2772,35 @@ mod app_settings_tests {
         let frontend: AppSettings =
             serde_json::from_value(value).expect("文件的结构与 AppSettings 一致");
         assert_eq!(frontend, AppSettings::default());
+    }
+
+    #[test]
+    fn old_json_without_freehand_smoothing_defaults_to_on() {
+        // 旧的完整 JSON 里没有这一项：缺省按开（旧库读设置也是从默认值叠加的）
+        let mut value = serde_json::to_value(AppSettings::default()).expect("序列化");
+        value
+            .as_object_mut()
+            .expect("对象")
+            .remove("freehand_smoothing");
+        let missing: AppSettings = serde_json::from_value(value).expect("缺字段可读");
+        assert!(missing.freehand_smoothing, "旧设置缺省为开");
+        // 显式关掉的读回来还是关的
+        let mut off = serde_json::to_value(AppSettings::default()).expect("序列化");
+        off["freehand_smoothing"] = serde_json::Value::Bool(false);
+        let kept: AppSettings = serde_json::from_value(off).expect("读回");
+        assert!(!kept.freehand_smoothing);
+    }
+
+    #[test]
+    fn old_json_without_recognize_reads_as_no_sketch_recognition() {
+        let request: GestureBeginRequest = serde_json::from_value(serde_json::json!({
+            "kind": { "kind": "connect", "start": { "kind": "free", "point": { "x": 0.0, "y": 0.0 } } },
+            "x": 0.0,
+            "y": 0.0,
+            "zoom": 1.0
+        }))
+        .expect("缺 recognize 的旧请求可读");
+        assert_eq!(request.recognize, None);
     }
 
     #[test]

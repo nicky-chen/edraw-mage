@@ -18,6 +18,7 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
     connector: { kind: "orthogonal", end_arrow: "triangle", width: 1, dash: "solid" },
     page: { size: "A4", orientation: "landscape" },
     history_limit: 60,
+    freehand_smoothing: true,
   };
   /** 文档摘要替身：默认已可撤销、不可重做。 */
   const docSummary = (overrides: Record<string, unknown> = {}) => ({
@@ -250,18 +251,22 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       // 多文档：文档列表 / 切到一份 / 收起一份。默认替身是「库里只有当前这一份」的最简情形，
       // 多文档的用例（文件末尾那一块）会换成按引擎语义记账的替身
       docList: vi.fn<typeof DocListFn>(() => Promise.resolve([])),
-      docOpen: vi.fn<typeof DocOpenFn>().mockImplementation(() =>
-        Promise.resolve({ scene: sceneWithRect() as unknown as SceneDto, docs: [] }),
-      ),
-      docClose: vi.fn<typeof DocCloseFn>().mockImplementation(() =>
-        Promise.resolve({ docs: [], scene: null }),
-      ),
+      docOpen: vi
+        .fn<typeof DocOpenFn>()
+        .mockImplementation(() =>
+          Promise.resolve({ scene: sceneWithRect() as unknown as SceneDto, docs: [] }),
+        ),
+      docClose: vi
+        .fn<typeof DocCloseFn>()
+        .mockImplementation(() => Promise.resolve({ docs: [], scene: null })),
       insertText: vi.fn(scene),
       connectorInsert: vi.fn(scene),
       connectedShapeInsert: vi.fn(scene),
       structurePreview: vi.fn(
-        (_req: { kind: string; request?: Record<string, unknown> }): Promise<Record<string, unknown> | null> =>
-          Promise.resolve(null),
+        (_req: {
+          kind: string;
+          request?: Record<string, unknown>;
+        }): Promise<Record<string, unknown> | null> => Promise.resolve(null),
       ),
       selectAllElements: vi.fn(scene),
       selectByKind: vi.fn(scene),
@@ -361,15 +366,22 @@ const { mocks, sceneWithRect, selectionOfRect, symbolGroups, quickStyles } = vi.
       // 图案 / 纹理的样式目录：十六种样式各给一个占位单元（图案八种、纹理八种）
       fillTileCatalog: vi.fn(() =>
         Promise.resolve([
-          ...["diagonal", "reverse_diagonal", "cross_hatch", "horizontal", "vertical", "grid", "dots", "brick"].map(
-            (style) => ({
-              kind: "pattern",
-              style,
-              width: 8,
-              height: 8,
-              shapes: [{ d: "M0 0L8 8", stroke: 1 }],
-            }),
-          ),
+          ...[
+            "diagonal",
+            "reverse_diagonal",
+            "cross_hatch",
+            "horizontal",
+            "vertical",
+            "grid",
+            "dots",
+            "brick",
+          ].map((style) => ({
+            kind: "pattern",
+            style,
+            width: 8,
+            height: 8,
+            shapes: [{ d: "M0 0L8 8", stroke: 1 }],
+          })),
           ...["weave", "basket", "linen", "grain", "wave", "honeycomb", "scales", "zigzag"].map(
             (style) => ({
               kind: "texture",
@@ -593,7 +605,8 @@ describe("应用外壳", () => {
   });
 
   it.each([false, true])("样式与操作指南切换后可收起，选中图形 %s", async (selected) => {
-    if (selected) mocks.newDocument.mockResolvedValueOnce(sceneWithRect({ selection: selectionOfRect }));
+    if (selected)
+      mocks.newDocument.mockResolvedValueOnce(sceneWithRect({ selection: selectionOfRect }));
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
     await screen.findByRole("tab", { name: "开始" }, { timeout: 5000 });
@@ -1218,7 +1231,7 @@ describe("编辑会话接线", () => {
     fireEvent.click(preview);
     const strip = await screen.findByRole("region", { name: "页面预览" });
     expect(strip.querySelectorAll("[data-preview-page]")).toHaveLength(3);
-    expect(screen.queryByRole("dialog", {name:"幻灯片演示"})).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "幻灯片演示" })).toBeNull();
     fireEvent.click(preview);
 
     // 自定义幻灯片：去掉第一页，从第二页放起
@@ -1449,10 +1462,10 @@ describe("编辑会话接线", () => {
     const input = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error("符号库面板应有选文件的输入框");
     const openPicker = vi.spyOn(input, "click").mockImplementation(() => undefined);
-    expect(within(pane()).getByRole("button", {name:"AI 生成符号"})).toBeEnabled();
-    fireEvent.click(within(pane()).getByRole("button", {name:"导入符号"}));
-    fireEvent.click(within(pane()).getByRole("button", {name:"管理"}));
-    fireEvent.click(screen.getByRole("menuitem", {name:"导入符号…"}));
+    expect(within(pane()).getByRole("button", { name: "AI 生成符号" })).toBeEnabled();
+    fireEvent.click(within(pane()).getByRole("button", { name: "导入符号" }));
+    fireEvent.click(within(pane()).getByRole("button", { name: "管理" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "导入符号…" }));
     expect(openPicker).toHaveBeenCalledTimes(2);
 
     // 选了一个文件：内容原样交给引擎
@@ -1798,7 +1811,11 @@ describe("编辑会话接线", () => {
       fireEvent.keyDown(window, { key, metaKey: true });
       // 粘贴先探一遍系统剪贴板（异步），走完才轮到应用内剪贴板
       await waitFor(() =>
-        expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action, zoom: 1, ...(action === "paste" ? { target: ["d1", "p1"] } : {}) }),
+        expect(mocks.clipboardAction).toHaveBeenLastCalledWith({
+          action,
+          zoom: 1,
+          ...(action === "paste" ? { target: ["d1", "p1"] } : {}),
+        }),
       );
     }
 
@@ -1814,17 +1831,27 @@ describe("编辑会话接线", () => {
     { all_locked: false, can_remove: true, copy: true },
   ])("剪贴板按钮与快捷键共用引擎权限 %o", async ({ all_locked, can_remove, copy }) => {
     await openEditorWith({ selection: { ...selectionOfRect, all_locked, can_remove } });
-    for (const [key, name, allowed] of [["c", "复制", copy], ["x", "剪切", can_remove]] as const) {
+    for (const [key, name, allowed] of [
+      ["c", "复制", copy],
+      ["x", "剪切", can_remove],
+    ] as const) {
       expect(screen.getByRole("button", { name })).toHaveProperty("disabled", !allowed);
       mocks.clipboardAction.mockClear();
       fireEvent.keyDown(window, { key, metaKey: true });
       expect(mocks.clipboardAction).toHaveBeenCalledTimes(allowed ? 1 : 0);
-      if (allowed) expect(mocks.clipboardAction).toHaveBeenCalledWith({ action: key === "c" ? "copy" : "cut", zoom: 1 });
+      if (allowed)
+        expect(mocks.clipboardAction).toHaveBeenCalledWith({
+          action: key === "c" ? "copy" : "cut",
+          zoom: 1,
+        });
     }
   });
 
   it("功能区：剪切 / 复制 / 粘贴走剪贴板命令，工具按钮切换工具态", async () => {
-    await openEditorWith({ selection: selectionOfRect, doc: { ...sceneWithRect().doc, can_paste: true } });
+    await openEditorWith({
+      selection: selectionOfRect,
+      doc: { ...sceneWithRect().doc, can_paste: true },
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "复制" }));
     expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "copy", zoom: 1 });
@@ -1833,7 +1860,11 @@ describe("编辑会话接线", () => {
     fireEvent.click(screen.getByRole("button", { name: "粘贴" }));
     // 粘贴先探一遍系统剪贴板（异步），读不到再走应用内剪贴板
     await waitFor(() =>
-      expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "paste", zoom: 1, target: ["d1", "p1"] }),
+      expect(mocks.clipboardAction).toHaveBeenLastCalledWith({
+        action: "paste",
+        zoom: 1,
+        target: ["d1", "p1"],
+      }),
     );
 
     const text = screen.getByRole("button", { name: "文本" });
@@ -1862,7 +1893,7 @@ describe("编辑会话接线", () => {
     const alignMenu = await screen.findByRole("menu", { name: "对齐" });
     expect(within(alignMenu).getByRole("checkbox", { name: "相对页面" })).toBeChecked();
     expect(within(alignMenu).getByRole("menuitem", { name: "左对齐" })).toBeEnabled();
-    fireEvent.click(within(alignMenu).getByRole("menuitem",{name:"左对齐"}));
+    fireEvent.click(within(alignMenu).getByRole("menuitem", { name: "左对齐" }));
     expect(mocks.arrangeElements).toHaveBeenLastCalledWith({
       action: {
         kind: "align",
@@ -1912,7 +1943,11 @@ describe("编辑会话接线", () => {
 
     // 箭头才开弹层（主体是套用上次使用的值）；色板里取一个标准色
     fireEvent.click(screen.getByRole("button", { name: "填充：更多选项" }));
-    fireEvent.click(within(await screen.findByRole("group", { name: "标准颜色" })).getByRole("button", { name: "#0070c0" }));
+    fireEvent.click(
+      within(await screen.findByRole("group", { name: "标准颜色" })).getByRole("button", {
+        name: "#0070c0",
+      }),
+    );
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
       fill: { kind: "solid", color: "#0070c0", opacity: 1, gradient: null },
       stroke: null,
@@ -1925,7 +1960,7 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "线条：更多选项" }));
-    fireEvent.click(await screen.findByRole("menuitem",{name:"虚线"}));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "虚线" }));
     const dashedOption = await screen.findByRole("button", { name: "虚线" });
     expect(dashedOption).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "实线" })).toHaveAttribute("aria-pressed", "false");
@@ -1949,7 +1984,7 @@ describe("编辑会话接线", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "线条：更多选项" }));
-    fireEvent.click(await screen.findByRole("menuitem",{name:"粗细"}));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "粗细" }));
     fireEvent.click(await screen.findByRole("button", { name: "2 pt" }));
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
       fill: null,
@@ -2067,7 +2102,8 @@ describe("编辑会话接线", () => {
     fireEvent.keyDown(again, { key: "Enter" });
     expect(mocks.pageAction).toHaveBeenCalledTimes(1);
     expect(mocks.pageAction).toHaveBeenCalledWith({
-      action: { kind: "rename", index: 0, name: "流程" }, zoom: 1,
+      action: { kind: "rename", index: 0, name: "流程" },
+      zoom: 1,
     });
   });
 
@@ -2455,7 +2491,10 @@ describe("编辑会话接线", () => {
   // 即时位移只施加在落点预览层，原件和原连线保留起手位置。
   function previewTransform(group: SVGGElement) {
     expect(group.style.transform).toBe("");
-    return group.ownerSVGElement?.querySelector<SVGGElement>("[data-move-preview]")?.style.transform ?? "";
+    return (
+      group.ownerSVGElement?.querySelector<SVGGElement>("[data-move-preview]")?.style.transform ??
+      ""
+    );
   }
 
   it("启用边距时首帧不抢跑，越界后回拉只预览边界以内的位移", async () => {
@@ -2849,9 +2888,9 @@ describe("编辑会话接线", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "矢量文本" }));
     const vector = await screen.findByRole("dialog", { name: "添加矢量文本" });
-    expect(within(vector).getByRole("textbox", {name:"添加文本"})).toHaveFocus();
+    expect(within(vector).getByRole("textbox", { name: "添加文本" })).toHaveFocus();
     expect(mocks.insertText).not.toHaveBeenCalled();
-    fireEvent.click(within(vector).getByRole("button",{name:"取消"}));
+    fireEvent.click(within(vector).getByRole("button", { name: "取消" }));
     expect(vector).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "空白页" }));
     expect(mocks.pageAction).toHaveBeenCalledWith({ action: { kind: "add" }, zoom: 1 });
@@ -2874,7 +2913,11 @@ describe("编辑会话接线", () => {
 
     // 填充页签：标准颜色里取色
     fireEvent.click(await screen.findByRole("button", { name: "颜色" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "标准颜色" })).getByRole("button", { name: "#0070c0" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "标准颜色" })).getByRole("button", {
+        name: "#0070c0",
+      }),
+    );
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith({
       fill: { kind: "solid", color: "#0070c0", opacity: 1, gradient: null },
       stroke: null,
@@ -2962,7 +3005,12 @@ describe("编辑会话接线", () => {
 
   it("首次加载字体时可输入，关掉再开复用请求，加载完继续过滤", async () => {
     let finish!: (names: string[]) => void;
-    mocks.fontFamilies.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    mocks.fontFamilies.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     await openEditorWith({ selection: selectionOfRect });
     const trigger = screen.getByRole("button", { name: "字体" });
     fireEvent.click(trigger);
@@ -3186,7 +3234,10 @@ describe("编辑会话接线", () => {
     // 画布：滤镜定义在 defs 里，图形副本包在挂了滤镜的外层组里（投影方向不随图形旋转）
     const { item, svg } = canvasNodes(container);
     await waitFor(() => expect(svg.querySelector("filter[id='canvas-shadow-e1']")).not.toBeNull());
-    expect(svg.querySelector("#canvas-shadow-e1 feGaussianBlur")).toHaveAttribute("stdDeviation", "9");
+    expect(svg.querySelector("#canvas-shadow-e1 feGaussianBlur")).toHaveAttribute(
+      "stdDeviation",
+      "9",
+    );
     expect(item.querySelector("g[filter] path")).toHaveAttribute("fill-opacity", "0.3");
     const group = item.querySelector("g[filter]");
     expect(group).toHaveAttribute("filter", "url(#canvas-shadow-e1)");
@@ -3218,7 +3269,7 @@ describe("编辑会话接线", () => {
     const width = await screen.findByRole("textbox", { name: "宽度" });
     const height = screen.getByRole("textbox", { name: "高度" });
     expect(width).toHaveValue("42.33");
-    fireEvent.change(screen.getByRole("combobox",{name:"单位"}),{target:{value:"pt"}});
+    fireEvent.change(screen.getByRole("combobox", { name: "单位" }), { target: { value: "pt" } });
     expect(width).toHaveValue("120");
     expect(height).toHaveValue("80");
 
@@ -4137,17 +4188,26 @@ describe("编辑会话接线", () => {
     });
   });
 
-  it.each([0,45,90])("悬浮箭头复用形状的局部坐标变换（%i°）",async rotation=>{
+  it.each([0, 45, 90])("悬浮箭头复用形状的局部坐标变换（%i°）", async (rotation) => {
     const base = sceneWithRect();
-    const {container}=await openEditorWith({items:[{...base.items[0],rotation}]});
+    const { container } = await openEditorWith({ items: [{ ...base.items[0], rotation }] });
     fireEvent.pointerOver(canvasNodes(container).item);
-    await waitFor(()=>expect(container.querySelectorAll("[data-quick-add]")).toHaveLength(4));
-    expect(container.querySelector("[data-quick-ring]")).toHaveAttribute("transform",
-      "translate(100 100)" + (rotation ? ` rotate(${rotation} 60 40)` : ""));
-    const positions=Array.from(container.querySelectorAll("[data-quick-add] circle"),
-      c=>[Number(c.getAttribute("cx")),Number(c.getAttribute("cy"))]);
+    await waitFor(() => expect(container.querySelectorAll("[data-quick-add]")).toHaveLength(4));
+    expect(container.querySelector("[data-quick-ring]")).toHaveAttribute(
+      "transform",
+      "translate(100 100)" + (rotation ? ` rotate(${rotation} 60 40)` : ""),
+    );
+    const positions = Array.from(container.querySelectorAll("[data-quick-add] circle"), (c) => [
+      Number(c.getAttribute("cx")),
+      Number(c.getAttribute("cy")),
+    ]);
     // 本例每文档点 1px，对应 75% 视图，方向按钮距边缘 30px。
-    expect(positions).toEqual([[60,-30],[150,40],[60,110],[-30,40]]);
+    expect(positions).toEqual([
+      [60, -30],
+      [150, 40],
+      [60, 110],
+      [-30, 40],
+    ]);
   });
 
   it("已选中且无填充的图形：内部垫一块透明命中区（外观不变），从图形内部也能拖动", async () => {
@@ -4301,10 +4361,10 @@ describe("左栏与符号库", () => {
       const item = within(rail).getByRole("button", { name });
       expect(item).toBeEnabled();
       fireEvent.click(item);
-      expect(item).toHaveAttribute("aria-pressed","true");
-      expect(screen.getByRole("complementary",{name})).toBeInTheDocument();
+      expect(item).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("complementary", { name })).toBeInTheDocument();
     }
-    fireEvent.click(within(rail).getByRole("button",{name:"符号"}));
+    fireEvent.click(within(rail).getByRole("button", { name: "符号" }));
     expect(within(rail).getByRole("button", { name: "符号" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -4511,12 +4571,27 @@ describe("左栏与符号库", () => {
         clientX: 0,
         clientY: 0,
       });
-      drag("dragover", viewport, { dataTransfer: transfer, clientX: 120, clientY: 150 }, { altKey: true });
+      drag(
+        "dragover",
+        viewport,
+        { dataTransfer: transfer, clientX: 120, clientY: 150 },
+        { altKey: true },
+      );
       await waitFor(() => expect(mocks.structurePreview).toHaveBeenCalled());
       expect(mocks.structurePreview.mock.lastCall?.[0].request).not.toHaveProperty("onto");
-      drag("drop", viewport, { dataTransfer: transfer, clientX: 120, clientY: 150 }, { altKey: true });
+      drag(
+        "drop",
+        viewport,
+        { dataTransfer: transfer, clientX: 120, clientY: 150 },
+        { altKey: true },
+      );
       expect(lastInsert()).not.toHaveProperty("onto");
-      drag("drop", viewport, { dataTransfer: transfer, clientX: 120, clientY: 150 }, { shiftKey: true });
+      drag(
+        "drop",
+        viewport,
+        { dataTransfer: transfer, clientX: 120, clientY: 150 },
+        { shiftKey: true },
+      );
       expect(lastInsert()).not.toHaveProperty("onto");
     } finally {
       width.mockRestore();
@@ -4926,7 +5001,9 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
 
     fireEvent.keyDown(editor, { key: "b", metaKey: true });
     expect(lastStyle()).toEqual({ ...emptyTextPatch, bold: true });
-    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith(expect.objectContaining({ editing_id: "e1" }));
+    expect(mocks.setTextStyleOf).toHaveBeenLastCalledWith(
+      expect.objectContaining({ editing_id: "e1" }),
+    );
     fireEvent.keyDown(editor, { key: "b", metaKey: true, repeat: true });
     expect(mocks.setTextStyleOf).toHaveBeenCalledTimes(1);
     // 还在编辑，内容没有被提交
@@ -4956,7 +5033,7 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
   it("回显：没有文字的图形设了文字样式后，功能区的字号与加粗跟着变", async () => {
     const base = sceneWithRect();
     await openEditorWith({ selection: selectionOfRect });
-    expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("10");
+    expect(screen.getByRole("textbox", { name: "自定义字号" })).toHaveValue("10");
     expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute("aria-pressed", "false");
 
     // 把字号设成 20：命令回的场景里图形没有文字行，只带着挂上去的文字样式
@@ -4972,7 +5049,7 @@ describe("字体和段落：文字格式快捷键与删除线", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "加粗" }));
     await waitFor(() => {
-      expect(screen.getByRole("textbox",{name:"自定义字号"})).toHaveValue("20");
+      expect(screen.getByRole("textbox", { name: "自定义字号" })).toHaveValue("20");
       expect(screen.getByRole("button", { name: "加粗" })).toHaveAttribute("aria-pressed", "true");
     });
   });
@@ -5249,7 +5326,9 @@ describe("设置 / 操作指南 / 放映", () => {
           continue;
         }
         // 把每种按法拆成按键事件：mod = ⌘ / Ctrl，shift = Shift，alt = Alt
-        const keys = combo.filter((token) => token !== "mod" && token !== "shift" && token !== "alt");
+        const keys = combo.filter(
+          (token) => token !== "mod" && token !== "shift" && token !== "alt",
+        );
         expect(keys, `${row.id} 的组合里只能有一个主键`).toHaveLength(1);
         mocks.selectionNeighbor.mockClear();
         if (row.id === "group" || row.id === "ungroup") {
@@ -5278,7 +5357,11 @@ describe("设置 / 操作指南 / 放映", () => {
           case "duplicate":
             // 粘贴先读一遍系统剪贴板再决定走哪条路（异步），等它落到命令上
             await waitFor(() =>
-              expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: row.id, zoom: 1, ...(row.id === "paste" ? { target: ["d1", "p1"] } : {}) }),
+              expect(mocks.clipboardAction).toHaveBeenLastCalledWith({
+                action: row.id,
+                zoom: 1,
+                ...(row.id === "paste" ? { target: ["d1", "p1"] } : {}),
+              }),
             );
             break;
           case "selectAll":
@@ -5302,7 +5385,10 @@ describe("设置 / 操作指南 / 放映", () => {
           case "neighbor":
             // ⌘ / Ctrl + 方向键：选中那个方向的邻近元素。排在前面的微调还没收尾，这一下等它落地再发（异步）
             await waitFor(() =>
-              expect(mocks.selectionNeighbor).toHaveBeenLastCalledWith({ direction: sides[keyOf[keys[0]]], zoom: 1 }),
+              expect(mocks.selectionNeighbor).toHaveBeenLastCalledWith({
+                direction: sides[keyOf[keys[0]]],
+                zoom: 1,
+              }),
             );
             break;
           case "addNeighbor":
@@ -5323,9 +5409,7 @@ describe("设置 / 操作指南 / 放映", () => {
             // 唯一选中的图形进入文字编辑；看完退出，别影响下一种按法
             const editor = screen.getByRole("textbox", { name: "文字编辑" });
             fireEvent.keyDown(editor, { key: "Escape" });
-            await waitFor(() =>
-              expect(editor).not.toBeInTheDocument(),
-            );
+            await waitFor(() => expect(editor).not.toBeInTheDocument());
             break;
           }
           case "print": {
@@ -5339,7 +5423,7 @@ describe("设置 / 操作指南 / 放映", () => {
           case "quickSearch": {
             const field = screen.getByRole("searchbox", { name: /搜索功能/ });
             expect(field).toHaveFocus();
-            fireEvent.keyDown(field, {key:"Escape"});
+            fireEvent.keyDown(field, { key: "Escape" });
             break;
           }
           case "fitContent":
@@ -5410,6 +5494,17 @@ describe("设置 / 操作指南 / 放映", () => {
           await screen.findByText("3 / 3");
           fireEvent.keyDown(window, { key });
           await screen.findByText("2 / 3");
+        } else if (row.id === "laser") {
+          // 激光笔开关：按一下开、再按一下关，不翻页也不退出
+          fireEvent.keyDown(window, { key });
+          await waitFor(() =>
+            expect(document.querySelector("[data-slideshow]")).toHaveAttribute("data-laser", "on"),
+          );
+          fireEvent.keyDown(window, { key });
+          await waitFor(() =>
+            expect(document.querySelector("[data-slideshow]")).toHaveAttribute("data-laser", "off"),
+          );
+          expect(screen.getByText("2 / 3")).toBeInTheDocument();
         } else {
           fireEvent.keyDown(window, { key });
           await waitFor(() => expect(screen.queryByText("2 / 3")).not.toBeInTheDocument());
@@ -5527,10 +5622,12 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
 
   it("排列快捷键：逐个触发对应的排列命令", async () => {
     const ids = ["e1", "e2", "e3"];
-    await openEditor(selected({
-      items: ids.map((id, i) => ({ ...sceneWithRect().items[0], id, x: 120 * i })),
-      selection: { ...selectionOfRect, ids },
-    }));
+    await openEditor(
+      selected({
+        items: ids.map((id, i) => ({ ...sceneWithRect().items[0], id, x: 120 * i })),
+        selection: { ...selectionOfRect, ids },
+      }),
+    );
     const mod = { metaKey: true };
     const table: Array<[string, KeyboardEventInit, { kind: string; [key: string]: unknown }]> = [
       ["组合", { key: "g", ...mod }, { kind: "group" }],
@@ -5583,7 +5680,9 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
       mocks.arrangeElements.mockClear();
       const notCancelled = fireEvent.keyDown(window, init);
       expect(mocks.arrangeElements, name).toHaveBeenCalledWith({
-        action, zoom: 1, ...(action.kind === "rotate" ? { transform_target: defaultFrame } : {}),
+        action,
+        zoom: 1,
+        ...(action.kind === "rotate" ? { transform_target: defaultFrame } : {}),
       });
       // 浏览器自己的快捷键（Cmd+R 刷新、Cmd+[ 后退…）一并拦下
       expect(notCancelled, name).toBe(false);
@@ -5596,10 +5695,12 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
 
   it("排列快捷键不抢已有的键：再制 / 取消组合 / 复制 / 撤销 / 微调照旧；没选中、焦点在输入框里时不触发", async () => {
     const ids = ["e1", "e2"];
-    const view = await openEditor(selected({
-      items: ids.map((id, i) => ({ ...sceneWithRect().items[0], id, group_id: "g", x: 120 * i })),
-      selection: { ...selectionOfRect, ids, group_actions: [false, true] },
-    }));
+    const view = await openEditor(
+      selected({
+        items: ids.map((id, i) => ({ ...sceneWithRect().items[0], id, group_id: "g", x: 120 * i })),
+        selection: { ...selectionOfRect, ids, group_actions: [false, true] },
+      }),
+    );
     fireEvent.keyDown(window, { key: "d", metaKey: true });
     expect(mocks.arrangeElements).not.toHaveBeenCalled();
     expect(mocks.clipboardAction).toHaveBeenLastCalledWith({ action: "duplicate", zoom: 1 });
@@ -5680,10 +5781,9 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     const unlock = within(screen.getByRole("toolbar", { name: "解除锁定" }));
     expect(unlock.getByRole("button", { name: "解除锁定" })).toBeEnabled();
     expect(document.querySelector("[data-format-tools]")).toBeNull();
-    expect(within(screen.getByRole("tabpanel")).getByRole("button", { name: "解除锁定" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(
+      within(screen.getByRole("tabpanel")).getByRole("button", { name: "解除锁定" }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "位置" })).toBeDisabled();
     locked.unmount();
 
@@ -5745,16 +5845,20 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
     fireEvent.click(await screen.findByRole("menuitem", { name: "填充选项…" }));
     expect(screen.queryByRole("heading", { name: "如何制作流程图？" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("button", {name: "收起面板"}));
-    expect(screen.queryByRole("tab", {name: "填充"})).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name: "展开面板"}));
-    expect(screen.getByRole("tab", {name: "填充"})).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: "收起面板" }));
+    expect(screen.queryByRole("tab", { name: "填充" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "展开面板" }));
+    expect(screen.getByRole("tab", { name: "填充" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("上次使用的填充与锁定纵横比记在本地：重开编辑器后主体一键套用、开关还在", async () => {
     const first = await openEditor(selected());
     fireEvent.click(screen.getByRole("button", { name: "填充：更多选项" }));
-    fireEvent.click(within(await screen.findByRole("group", { name: "标准颜色" })).getByRole("button", { name: "#0070c0" }));
+    fireEvent.click(
+      within(await screen.findByRole("group", { name: "标准颜色" })).getByRole("button", {
+        name: "#0070c0",
+      }),
+    );
     expect(
       JSON.parse(window.localStorage.getItem("editor.style.lastUsed") ?? "null"),
     ).toMatchObject({
@@ -5802,7 +5906,9 @@ describe("样式与排列：快捷键、样式面板、画布上的新画法", (
 
   it("快速样式目录按当前主题取；画廊画出目录里的预设，点一下一并下发填充、线条与文字色", async () => {
     await openEditor(selected());
-    await waitFor(() => expect(mocks.quickStyleCatalog).toHaveBeenCalledWith({ theme: "default", scheme: 0 }));
+    await waitFor(() =>
+      expect(mocks.quickStyleCatalog).toHaveBeenCalledWith({ theme: "default", scheme: 0 }),
+    );
     expect(screen.getByRole("button", { name: "快速样式 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "快速样式 2" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "快速样式 3" })).not.toBeInTheDocument();
@@ -6162,7 +6268,10 @@ describe("工具与剪贴板", () => {
     const { container } = await openEditorWith();
     const { svg, viewport } = canvasNodes(container);
 
-    for (const [label, shape] of [["矩形工具", "rectangle"], ["椭圆工具", "ellipse"]] as const) {
+    for (const [label, shape] of [
+      ["矩形工具", "rectangle"],
+      ["椭圆工具", "ellipse"],
+    ] as const) {
       mocks.insertShape.mockClear();
       await pick("形状", label);
       drag(viewport, [300, 300], [301, 301], svg);
@@ -6322,9 +6431,13 @@ describe("工具与剪贴板", () => {
     await pick("竖排文本", "在画布上绘制竖排文本");
     const { svg, viewport } = canvasNodes(container);
     drag(viewport, [100, 100], [140, 260], svg);
-    await waitFor(() => expect(mocks.insertText).toHaveBeenCalledWith(expect.objectContaining({
-      style: expect.objectContaining({ bold: true, writing_mode: "vertical_rl" }),
-    })));
+    await waitFor(() =>
+      expect(mocks.insertText).toHaveBeenCalledWith(
+        expect.objectContaining({
+          style: expect.objectContaining({ bold: true, writing_mode: "vertical_rl" }),
+        }),
+      ),
+    );
     expect(mocks.setTextStyleOf).not.toHaveBeenCalled();
   });
 
@@ -6482,7 +6595,10 @@ describe("工具与剪贴板", () => {
   });
 
   it("对话框：「按类型选择」「选择性粘贴」能打开、能取消；命令替身缺新命令时也不崩", async () => {
-    await openEditorWith({ selection: selectionOfRect, doc: { ...sceneWithRect().doc, can_paste: true } });
+    await openEditorWith({
+      selection: selectionOfRect,
+      doc: { ...sceneWithRect().doc, can_paste: true },
+    });
 
     await pick("选择", "更多选择");
     expect(screen.getByRole("dialog", { name: "按类型选择" })).toBeInTheDocument();
@@ -6768,7 +6884,10 @@ describe("右键菜单与状态栏", () => {
 
     // 本页仅有形状，连接线入口不可用。
     rightClick(viewport, 60, 60);
-    expect(await screen.findByRole("menuitem", { name: "选择所有连接线" })).toHaveAttribute("aria-disabled", "true");
+    expect(await screen.findByRole("menuitem", { name: "选择所有连接线" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     fireEvent.click(await screen.findByRole("menuitem", { name: "选择所有形状" }));
     expect(mocks.selectByKind).toHaveBeenCalledWith({ kinds: ["shape"], zoom: 1 });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -7027,7 +7146,16 @@ describe("右键菜单与状态栏", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((row) => row.textContent),
-    ).toEqual(["新建页", "删除", "复制", "重命名", "将该页另存为", "移动至其他文件", "左移", "右移"]);
+    ).toEqual([
+      "新建页",
+      "删除",
+      "复制",
+      "重命名",
+      "将该页另存为",
+      "移动至其他文件",
+      "左移",
+      "右移",
+    ]);
     await act(async () => {
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     });
@@ -7552,9 +7680,9 @@ describe("右键菜单与状态栏", () => {
     fireEvent.click(screen.getByRole("button", { name: "更多视图选项" }));
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "页面导航" }));
     expect(await screen.findByRole("group", { name: "页面导航器" })).toBeInTheDocument();
-    fireEvent.keyDown(strip,{key:"Escape"});
+    fireEvent.keyDown(strip, { key: "Escape" });
     expect(strip).not.toBeInTheDocument();
-    expect(toggle).toHaveAttribute("aria-pressed","false");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(screen.getByRole("button", { name: "页面导航" }));
     expect(screen.queryByRole("group", { name: "页面导航器" })).toBeNull();
   });
@@ -7635,8 +7763,7 @@ function fakeDocEngine() {
       })),
     } as unknown as SceneDto;
   };
-  const missing = (id: string) =>
-    Promise.reject(new IpcError("not_found", `文档 ${id} 不存在`));
+  const missing = (id: string) => Promise.reject(new IpcError("not_found", `文档 ${id} 不存在`));
 
   return {
     /** 预置一份库里已有的文档：返回它的 id（s1、s2…）。 */
@@ -7699,7 +7826,8 @@ function fakeDocEngine() {
         let scene: SceneDto | null = null;
         if (current === req.id) {
           const rest = open.filter((id) => id !== req.id);
-          const neighbour = rest.find((id) => id === req.successor_id) ?? rest[Math.max(0, position - 1)];
+          const neighbour =
+            rest.find((id) => id === req.successor_id) ?? rest[Math.max(0, position - 1)];
           current = neighbour ?? null;
           scene = neighbour ? sceneOf(neighbour) : null;
         }
@@ -7744,8 +7872,7 @@ describe("多文档标签条", () => {
   /** 某个标签上的关闭按钮。 */
   const closeOn = (tab: HTMLElement) => within(tab).getByRole("button", { name: /^关闭「/ });
   /** 状态栏的页面标签：页数跟文档序号相同，用它认出编辑器里是哪一份。 */
-  const pageTabs = () =>
-    within(screen.getByRole("tablist", { name: "页面" })).getAllByRole("tab");
+  const pageTabs = () => within(screen.getByRole("tablist", { name: "页面" })).getAllByRole("tab");
   /** 点标题栏的「+」新建一份：等标签条上多出它、场景到位（撤销可用）。 */
   async function newDoc() {
     const before = docTabs().length;
@@ -7792,11 +7919,7 @@ describe("多文档标签条", () => {
     fireEvent.dragStart(docTab(1), { dataTransfer: dt });
     fireEvent.drop(docTab(3), { dataTransfer: dt });
     await waitFor(() =>
-      expect(docTabs().map((tab) => tab.getAttribute("data-doc-id"))).toEqual([
-        "d2",
-        "d3",
-        "d1",
-      ]),
+      expect(docTabs().map((tab) => tab.getAttribute("data-doc-id"))).toEqual(["d2", "d3", "d1"]),
     );
     fireEvent.click(docTab(3));
     await waitFor(() => expect(pageTabs()).toHaveLength(1));
@@ -7834,10 +7957,7 @@ describe("多文档标签条", () => {
     await newDocs(1);
     // 新建第二份：原来那份还开着、留在标签条上，当前是新建的这份
     await newDoc();
-    expect(docTabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual([
-      "false",
-      "true",
-    ]);
+    expect(docTabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual(["false", "true"]);
     expect(pageTabs()).toHaveLength(2);
     mocks.docOpen.mockClear();
 
@@ -7872,7 +7992,11 @@ describe("多文档标签条", () => {
 
     fireEvent.click(closeOn(docTab(3)));
     await waitFor(() =>
-      expect(mocks.docClose).toHaveBeenCalledWith({ id: "d3", successor_id: "d2", zoom: expect.any(Number) }),
+      expect(mocks.docClose).toHaveBeenCalledWith({
+        id: "d3",
+        successor_id: "d2",
+        zoom: expect.any(Number),
+      }),
     );
     await waitFor(() => expect(docTabs()).toHaveLength(2));
     expect(docTab(2)).toHaveAttribute("aria-selected", "true");
@@ -7950,7 +8074,9 @@ describe("多文档标签条", () => {
     engine.seed({ title: "旧文件", open: true });
     const restore = mocks.restoreDocument.getMockImplementation()!;
     let resume!: () => void;
-    const delay = new Promise<void>((resolve) => { resume = resolve; });
+    const delay = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
     mocks.restoreDocument.mockImplementationOnce(async () => {
       const restored = await restore();
       await delay;
@@ -7960,7 +8086,9 @@ describe("多文档标签条", () => {
     await screen.findByRole("tab", { name: "旧文件" });
     await newDoc();
     expect(pageTabs()).toHaveLength(2);
-    await act(async () => { resume(); });
+    await act(async () => {
+      resume();
+    });
     expect(docTab(2)).toHaveAttribute("aria-selected", "true");
     expect(pageTabs()).toHaveLength(2);
     expect(engine.current()).toBe("d2");
@@ -7970,14 +8098,18 @@ describe("多文档标签条", () => {
     await newDocs(4);
     const open = mocks.docOpen.getMockImplementation()!;
     let resume!: () => void;
-    const delay = new Promise<void>((resolve) => { resume = resolve; });
+    const delay = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
     mocks.docOpen.mockImplementationOnce(async (request) => {
       const opened = await open(request);
       await delay;
       return opened;
     });
     for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: "Tab", ctrlKey: true });
-    await act(async () => { resume(); });
+    await act(async () => {
+      resume();
+    });
     expect(mocks.docOpen.mock.calls.map(([req]) => req.id)).toEqual(["d1", "d3"]);
     expect(docTab(3)).toHaveAttribute("aria-selected", "true");
     expect(pageTabs()).toHaveLength(3);
@@ -7988,15 +8120,21 @@ describe("多文档标签条", () => {
     await newDocs(3);
     const open = mocks.docOpen.getMockImplementation()!;
     let resume!: () => void;
-    const delay = new Promise<void>((resolve) => { resume = resolve; });
-    mocks.docOpen.mockImplementationOnce(async (request) => {
-      const opened = await open(request);
-      await delay;
-      return opened;
-    }).mockRejectedValueOnce(new Error("无法读取目标文档"));
+    const delay = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    mocks.docOpen
+      .mockImplementationOnce(async (request) => {
+        const opened = await open(request);
+        await delay;
+        return opened;
+      })
+      .mockRejectedValueOnce(new Error("无法读取目标文档"));
     fireEvent.click(docTab(1));
     fireEvent.click(docTab(2));
-    await act(async () => { resume(); });
+    await act(async () => {
+      resume();
+    });
     expect(engine.current()).toBe("d1");
     expect(docTab(1)).toHaveAttribute("aria-selected", "true");
     expect(pageTabs()).toHaveLength(1);
@@ -8037,7 +8175,11 @@ describe("多文档标签条", () => {
       // 关当前文档时按接棒的 d2 请求场景，不能沿用 d1 放大后的比例
       fireEvent.click(closeOn(docTab(1)));
       await waitFor(() =>
-        expect(mocks.docClose).toHaveBeenCalledWith({ id: "d1", successor_id: "d2", zoom: fitted * ACTUAL_SIZE }),
+        expect(mocks.docClose).toHaveBeenCalledWith({
+          id: "d1",
+          successor_id: "d2",
+          zoom: fitted * ACTUAL_SIZE,
+        }),
       );
       await waitFor(() =>
         expect(screen.getByText(`${Math.round(fitted * 100)}%`)).toBeInTheDocument(),
@@ -8263,7 +8405,9 @@ describe("撤销 / 重做历史下拉", () => {
 describe("图片元素", () => {
   /** 一张 1×1 的 PNG：字节与它的 data URL（jsdom 的 FileReader 读出来就是这一串）。 */
   const PNG_BYTES = Uint8Array.from(
-    atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="),
+    atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    ),
     (char) => char.charCodeAt(0),
   );
   const PNG_DATA_URL =
@@ -8365,7 +8509,9 @@ describe("图片元素", () => {
 
   /** 功能区里的「图片」按钮（左栏「图片」分栏同名，但它一直是禁用的）。 */
   const imageButton = () =>
-    screen.getAllByRole("button", { name: "图片" }).find((button) => !button.hasAttribute("disabled"));
+    screen
+      .getAllByRole("button", { name: "图片" })
+      .find((button) => !button.hasAttribute("disabled"));
 
   beforeEach(async () => {
     await changeLanguage("zh");
@@ -8497,7 +8643,9 @@ describe("图片元素", () => {
 
   it("双击原图进入图片编辑，取消后只有显式替换才选文件", async () => {
     const frames = await import("@/lib/screenCapture");
-    const decode = vi.spyOn(frames, "imageFrame").mockResolvedValue(document.createElement("canvas"));
+    const decode = vi
+      .spyOn(frames, "imageFrame")
+      .mockResolvedValue(document.createElement("canvas"));
     const paint = vi.spyOn(frames, "renderFrame").mockImplementation(() => {});
     mocks.assetGet.mockImplementation(() => Promise.resolve(asset("a2")));
     const { container } = await openEditorWith({
@@ -8506,7 +8654,13 @@ describe("图片元素", () => {
     });
     const node = container.querySelector("[data-element-id='img1']") as Element;
     // 真实浏览器：按下时视口捕获了指针，双击的目标是视口容器——按按下的目标识别元素
-    fireEvent.pointerDown(node, { button: 0, buttons: 1, clientX: 160, clientY: 140, pointerId: 7 });
+    fireEvent.pointerDown(node, {
+      button: 0,
+      buttons: 1,
+      clientX: 160,
+      clientY: 140,
+      pointerId: 7,
+    });
     fireEvent.pointerUp(viewportOf(container), {
       button: 0,
       clientX: 160,
@@ -8809,9 +8963,9 @@ describe("自由曲线连接线与连接点工具", () => {
 
   it("「自由曲线」开关：打开后拉出来的连接线带 freehand 标记", async () => {
     const { container } = await openEditorWith();
-    const menu=screen.getByRole("button",{name:"连接线更多选项"});
+    const menu = screen.getByRole("button", { name: "连接线更多选项" });
     fireEvent.click(menu);
-    const freehand=await screen.findByRole("menuitem",{name:"自由曲线连接线"});
+    const freehand = await screen.findByRole("menuitem", { name: "自由曲线连接线" });
     expect(freehand).not.toHaveAttribute("aria-current");
     fireEvent.click(freehand);
     // 拖一笔：连接线手势带着 freehand: true
@@ -8840,11 +8994,16 @@ describe("自由曲线连接线与连接点工具", () => {
       shift: false,
     });
     fireEvent.click(menu);
-    expect(await screen.findByRole("menuitem",{name:"自由曲线连接线"})).not.toHaveAttribute("aria-current");
+    expect(await screen.findByRole("menuitem", { name: "自由曲线连接线" })).not.toHaveAttribute(
+      "aria-current",
+    );
     fireEvent.click(menu);
     fireEvent.click(screen.getByRole("button", { name: "连接线" }));
     fireEvent.click(menu);
-    expect(await screen.findByRole("menuitem",{name:"自由曲线连接线"})).toHaveAttribute("aria-current","true");
+    expect(await screen.findByRole("menuitem", { name: "自由曲线连接线" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
   });
 
   it("连接点工具：提示与标记；点图形加连接点、Alt 点标记删除、拖标记开手势", async () => {
@@ -9146,12 +9305,12 @@ describe("自定义放映方案与显示小项", () => {
     fireEvent.click(screen.getByRole("tab", { name: "视图" }));
     const line = () => document.querySelector("[data-canvas='margins']");
     expect(line()).not.toHaveAttribute("stroke-dasharray");
-    const button = (name: string) => screen.getByRole("button", {name});
+    const button = (name: string) => screen.getByRole("button", { name });
     fireEvent.click(button("网格和页边距"));
-    const popup = within(screen.getByRole("menu", {name: "网格和页边距"}));
+    const popup = within(screen.getByRole("menu", { name: "网格和页边距" }));
     fireEvent.click(popup.getByLabelText("显示背景网格线"));
     fireEvent.click(popup.getByLabelText("根据标尺自动计算"));
-    fireEvent.click(popup.getByRole("button", {name:"增加 网格水平间距"}));
+    fireEvent.click(popup.getByRole("button", { name: "增加 网格水平间距" }));
     const pattern = document.querySelector("[data-canvas='page'] pattern");
     expect(Number(pattern?.getAttribute("width"))).toBeCloseTo(72 / 2.54);
     expect(Number(pattern?.getAttribute("height"))).toBeCloseTo(36 / 2.54);
@@ -9161,17 +9320,20 @@ describe("自定义放映方案与显示小项", () => {
     fireEvent.click(button("网格和页边距"));
     for (const action of ["取消", "确定"]) {
       fireEvent.click(button("打开网格和页边距设置"));
-      const dialog = within(screen.getByRole("dialog", {name:"网格和页边距"}));
+      const dialog = within(screen.getByRole("dialog", { name: "网格和页边距" }));
       fireEvent.click(dialog.getByLabelText("显示页边距"));
       expect(dialog.getByLabelText("页边距（左）")).toHaveValue("10.00");
-      fireEvent.click(dialog.getByRole("button", {name:"增加 页边距（左）"}));
+      fireEvent.click(dialog.getByRole("button", { name: "增加 页边距（左）" }));
       expect(line()).toBeNull();
-      fireEvent.click(dialog.getByRole("button", {name: action}));
+      fireEvent.click(dialog.getByRole("button", { name: action }));
       if (action === "取消") expect(line()).toBeNull();
     }
-    expect(Number(line()?.getAttribute("x"))).toBeCloseTo(11 * 72 / 25.4);
+    expect(Number(line()?.getAttribute("x"))).toBeCloseTo((11 * 72) / 25.4);
     expect(JSON.parse(localStorage.getItem("editor.view")!)).toMatchObject({
-      grid: true, gridAuto: false, margins: true, gridNumbers: {left:11, right:10, horizontal:2}
+      grid: true,
+      gridAuto: false,
+      margins: true,
+      gridNumbers: { left: 11, right: 10, horizontal: 2 },
     });
   });
 });
@@ -9326,10 +9488,10 @@ describe("主题方案：文档记主题、「颜色」菜单选方案", () => {
     await openEditor();
     const color = within(screen.getByRole("tabpanel")).getByRole("button", { name: "颜色" });
     fireEvent.click(color);
-    const menu = await screen.findByRole("menu", {name:"颜色"});
+    const menu = await screen.findByRole("menu", { name: "颜色" });
     expect(mocks.applyTheme).not.toHaveBeenCalled();
-    fireEvent.click(within(menu).getByRole("menuitem", {name:"深色"}));
-    expect(lastThemeRequest()).toMatchObject({theme:"default",scheme:1});
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "深色" }));
+    expect(lastThemeRequest()).toMatchObject({ theme: "default", scheme: 1 });
   });
 
   it("一键美化沿用：套当前主题的下一套（不带方案，引擎按文档当前方案取）", async () => {
@@ -9428,15 +9590,22 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
     // 图案 / 纹理的样式目录：图案八种、纹理八种
     mocks.fillTileCatalog.mockImplementation(() =>
       Promise.resolve([
-        ...["diagonal", "reverse_diagonal", "cross_hatch", "horizontal", "vertical", "grid", "dots", "brick"].map(
-          (style) => ({
-            kind: "pattern",
-            style,
-            width: 8,
-            height: 8,
-            shapes: [{ d: "M0 0L8 8", stroke: 1 }],
-          }),
-        ),
+        ...[
+          "diagonal",
+          "reverse_diagonal",
+          "cross_hatch",
+          "horizontal",
+          "vertical",
+          "grid",
+          "dots",
+          "brick",
+        ].map((style) => ({
+          kind: "pattern",
+          style,
+          width: 8,
+          height: 8,
+          shapes: [{ d: "M0 0L8 8", stroke: 1 }],
+        })),
         ...["weave", "basket", "linen", "grain", "wave", "honeycomb", "scales", "zigzag"].map(
           (style) => ({
             kind: "texture",
@@ -9457,13 +9626,27 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
         ...base.items[0],
         fill: "#fff8ef",
         pattern: brickPattern,
-        shadow: { color: "#000000", opacity: 0.4, blur: 8, offset_x: 3, offset_y: 3, shadow_kind: "inner" },
+        shadow: {
+          color: "#000000",
+          opacity: 0.4,
+          blur: 8,
+          offset_x: 3,
+          offset_y: 3,
+          shadow_kind: "inner",
+        },
       },
       {
         ...base.items[0],
         id: "e2",
         x: 300,
-        shadow: { color: "#000000", opacity: 0.3, blur: 6, offset_x: 3, offset_y: 3, shadow_kind: "perspective" },
+        shadow: {
+          color: "#000000",
+          opacity: 0.3,
+          blur: 6,
+          offset_x: 3,
+          offset_y: 3,
+          shadow_kind: "perspective",
+        },
         perspective: perspectiveShadow,
       },
     ];
@@ -9510,7 +9693,11 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
   it("功能区阴影菜单：内阴影 / 透视阴影可点，换种类保留参数", async () => {
     await openEditorWith(selected());
     fireEvent.click(screen.getByRole("button", { name: "阴影：更多选项" }));
-    fireEvent.click(within(await screen.findByRole("menu", { name: "阴影" })).getByRole("button", { name: "内阴影" }));
+    fireEvent.click(
+      within(await screen.findByRole("menu", { name: "阴影" })).getByRole("button", {
+        name: "内阴影",
+      }),
+    );
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({
         shadow: {
@@ -9527,7 +9714,11 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
 
     // 再开菜单换成透视阴影：仍是同一套参数
     fireEvent.click(screen.getByRole("button", { name: "阴影：更多选项" }));
-    fireEvent.click(within(await screen.findByRole("menu", { name: "阴影" })).getByRole("button", { name: "透视阴影" }));
+    fireEvent.click(
+      within(await screen.findByRole("menu", { name: "阴影" })).getByRole("button", {
+        name: "透视阴影",
+      }),
+    );
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({
         shadow: expect.objectContaining({ kind: "set", shadow_kind: "perspective" }),
@@ -9542,7 +9733,14 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
         ...base.items[0],
         fill: "#fff8ef",
         pattern: brickPattern,
-        shadow: { color: "#000000", opacity: 0.4, blur: 8, offset_x: 3, offset_y: 3, shadow_kind: "inner" },
+        shadow: {
+          color: "#000000",
+          opacity: 0.4,
+          blur: 8,
+          offset_x: 3,
+          offset_y: 3,
+          shadow_kind: "inner",
+        },
       },
     ];
     const { unmount } = await openEditorWith({ items, selection: selectionOfRect });
@@ -9557,7 +9755,10 @@ describe("阴影与填充的种类扩展：内阴影 / 透视阴影、图案 / �
     // 图案样式网格：列出八种图案，点了换样式的请求体对
     const grid = await screen.findByRole("radiogroup", { name: "图案样式" });
     expect(within(grid).getAllByRole("radio")).toHaveLength(8);
-    expect(within(grid).getByRole("radio", { name: "砖纹" })).toHaveAttribute("aria-checked", "true");
+    expect(within(grid).getByRole("radio", { name: "砖纹" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     fireEvent.click(within(grid).getByRole("radio", { name: "斜线" }));
     expect(mocks.setElementStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -9689,16 +9890,16 @@ describe("Mermaid绘图", () => {
 
   it("打开对话框 → 有示例代码 → 调了解析 → 点插入调了插入命令并关闭", async () => {
     const dialog = await openMermaid();
-    const code = within(dialog).getByRole("textbox", { name: "Mermaid 代码" }) as HTMLTextAreaElement;
+    const code = within(dialog).getByRole("textbox", {
+      name: "Mermaid 代码",
+    }) as HTMLTextAreaElement;
     // 打开时预置了示例流程图（不是空框）
     expect(code.value).toContain("flowchart TD");
     // 输入停下后去解析（带的是框里的代码）
     await waitFor(() => expect(mocks.mermaidParse).toHaveBeenCalledTimes(1));
     expect(mocks.mermaidParse).toHaveBeenCalledWith({ code: code.value });
     // 预览按渲染项画出来：纸面 + 一个形状
-    await waitFor(() =>
-      expect(dialog.querySelector("svg[role='img'] path")).not.toBeNull(),
-    );
+    await waitFor(() => expect(dialog.querySelector("svg[role='img'] path")).not.toBeNull());
     const insert = within(dialog).getByRole("button", { name: "插入" });
     await waitFor(() => expect(insert).toBeEnabled());
     fireEvent.click(insert);
@@ -9737,10 +9938,14 @@ describe("Mermaid绘图", () => {
     // 插入没被调用
     expect(mocks.mermaidInsert).not.toHaveBeenCalled();
 
-    const field = within(dialog).getByRole("textbox", { name: "Mermaid 代码" }) as HTMLTextAreaElement;
+    const field = within(dialog).getByRole("textbox", {
+      name: "Mermaid 代码",
+    }) as HTMLTextAreaElement;
     fireEvent.click(within(alert).getByRole("button"));
     expect(field).toHaveFocus();
-    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(field.value.split("\n")[2]);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(
+      field.value.split("\n")[2],
+    );
     // 改好代码：下一次解析通过，问题消失、插入可用
     mocks.mermaidParse.mockImplementation(() => Promise.resolve(parseResult()));
     const code = within(dialog).getByRole("textbox", { name: "Mermaid 代码" });
@@ -9925,7 +10130,13 @@ describe("元素超链接与注释", () => {
     const { container } = await openEditor();
     const item = container.querySelector('[data-element-id="e1"]');
     if (!item) throw new Error("场景还没有渲染出来");
-    fireEvent.pointerDown(item, { button: 2, buttons: 2, clientX: 160, clientY: 140, pointerId: 9 });
+    fireEvent.pointerDown(item, {
+      button: 2,
+      buttons: 2,
+      clientX: 160,
+      clientY: 140,
+      pointerId: 9,
+    });
     fireEvent.contextMenu(item, { clientX: 160, clientY: 140 });
     const menu = await screen.findByRole("menu", { name: "图形菜单" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: "超链接…" }));
@@ -9933,7 +10144,13 @@ describe("元素超链接与注释", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "超链接" })).not.toBeInTheDocument();
 
-    fireEvent.pointerDown(item, { button: 2, buttons: 2, clientX: 160, clientY: 140, pointerId: 9 });
+    fireEvent.pointerDown(item, {
+      button: 2,
+      buttons: 2,
+      clientX: 160,
+      clientY: 140,
+      pointerId: 9,
+    });
     fireEvent.contextMenu(item, { clientX: 160, clientY: 140 });
     const again = await screen.findByRole("menu", { name: "图形菜单" });
     fireEvent.click(within(again).getByRole("menuitem", { name: "注释…" }));

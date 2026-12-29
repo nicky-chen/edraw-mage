@@ -489,6 +489,7 @@ mod tests {
                 y: from.y,
                 zoom: ZOOM,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开拖");
@@ -691,6 +692,7 @@ mod tests {
                 y: start.y,
                 zoom: ZOOM,
                 copy: None,
+                recognize: None,
             },
         )
         .unwrap();
@@ -725,6 +727,7 @@ mod tests {
                 y: start.y,
                 zoom: ZOOM,
                 copy: None,
+                recognize: None,
             },
         )
         .unwrap();
@@ -1125,6 +1128,7 @@ mod tests {
                 y: inside.y,
                 zoom: ZOOM,
                 copy: Some(true),
+                recognize: None,
             },
         )
         .unwrap();
@@ -1678,6 +1682,7 @@ mod tests {
                     y: spot(0).y,
                     zoom: ZOOM,
                     copy: None,
+                    recognize: None,
                 },
             );
             assert!(matches!(result, Err(AppError::InvalidInput(_))));

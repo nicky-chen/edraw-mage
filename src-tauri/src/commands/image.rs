@@ -876,6 +876,7 @@ mod tests {
                 y,
                 zoom: 1.0,
                 copy: None,
+                recognize: None,
             },
         )
         .expect("开手势");
@@ -1516,6 +1517,7 @@ mod tests {
                 y: 150.0,
                 zoom: 1.0,
                 copy: Some(true),
+                recognize: None,
             },
         )
         .expect("拖出副本");
