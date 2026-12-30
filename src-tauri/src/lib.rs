@@ -9,6 +9,7 @@ mod bindings_export;
 mod canvas;
 mod commands;
 mod database;
+mod dock_icon;
 mod engine;
 mod error;
 mod ipc_bridge;
@@ -378,6 +379,8 @@ pub fn run() {
     start_desktop_webui(&app);
     start_desktop_mcp(&app);
     updater::init(app.handle().clone());
+    // 程序坞里的图标回摆（macOS 之外是空操作）
+    dock_icon::start(app.handle().clone());
     // `App::run` 不返回 Result：事件循环出错时由 Tauri 自己结束进程。
     app.run(|_, _| {});
 }

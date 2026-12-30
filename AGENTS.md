@@ -94,6 +94,7 @@ src-tauri/src/
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
   error.rs store.rs bindings_export.rs updater.rs（应用内更新状态机：清单与安装包取 GitHub Release）
+  dock_icon.rs  macOS 程序坞图标的启动回摆（AppKit 直接换应用图标，按帧播放）
 src/
   lib/ipc.ts            唯一的后端调用入口：桌面走 Tauri invoke，浏览器走联调桥
   lib/editorActions.ts  功能区 / 面板驱动编辑器的动作上下文（ribbon、panels 不 import editor）；工具（Tool /
@@ -121,7 +122,7 @@ src/
   lib/designBaseline.test.ts   设计契约回归锁
   app-shell/ 标题栏（多文档标签条）、设置对话框（「选项」）、「打开」对话框、版本提示、startupShell、
               AboutDialog + useUpdater（「关于」与应用内更新）
-              （启动壳的退场握手：index.html 内联的图标与产品名弹出、呼吸闪烁，停留够且首屏已提交才揭页）
+              （启动壳的退场握手：index.html 内联的图标与产品名弹出、宝石闪光、呼吸闪烁，停留够且首屏已提交才揭页）
   start/      首页（模板目录）、subcategoryIcons（模板分类 / 子分类的图标映射）
   ribbon/     功能区：自研 Tab / Group / 各档按钮 / 分离按钮 / Gallery / RibbonMenu 下拉浮层、符号选择器、
               命令搜索、FileMenu（「文件」弹层）、HistoryMenu（撤销 / 重做历史下拉）、protectionList
@@ -206,7 +207,7 @@ src-tauri/resources/dmg/ DMG 的 Finder 窗口背景（background.svg，create-d
 - 验证结果必须真实跑过并在回复中报告，不允许只陈述「应该没问题」。
 - **能单测的逻辑不留在组件里**：右键菜单的模型（`editor/contextMenus.ts`）、视口与标尺的换算（`editor/layout.ts`）、可用条件（`lib/selectionCaps.ts`）、样式选项的换算（`lib/styleOptions.ts`）、系统剪贴板的读写（`lib/systemClipboard.ts`）都是纯函数加单测。画布交互（指针、手势、右键、剪贴板互通）在 jsdom 里测不全：组件测试盖能盖的部分，其余起联调桥在真实浏览器里冒烟。
 - **整体 mock `@/lib/ipc` 的测试要补 `docList`**：多文档启动时外壳会取文档列表（`App.tsx` 启动时 `refreshDocs`），只 mock 用到的几个函数会让 `docList is not a function` 直接把整棵界面带崩；`App.test.tsx` / `EditorShortcuts.test.tsx` 都补了这一项。
-- **Rust 测试有两个只在 Windows CI 上红的坑**（macOS 本地全绿）：用临时文件数据库的测试，删临时目录前先 `drop` 掉开过它的 `Database` / `EngineState`，清理走 `database::remove_temp_dir`（带重试：Windows 不许删还开着的文件——`Os code 32`，连接都关了之后杀毒 / 索引也可能还扫着刚写过的库）；`lib.rs` 里 mock IPC 的请求来源取 `webview.url()`，不要写死 `tauri://localhost`——那是 macOS / Linux 的应用来源，Windows 是 `http://tauri.localhost`，写死会被判成远程来源、被 ACL 拒掉（`not allowed. Plugin not found`）。拿不到 Windows 机器时 `gh workflow run windows.yml --ref main` 单跑一遍（约 20 分钟）。
+- **Rust 测试有三个只在 Windows CI 上红的坑**（macOS 本地全绿）：用临时文件数据库的测试，删临时目录前先 `drop` 掉开过它的 `Database` / `EngineState`，清理走 `database::remove_temp_dir`（带重试：Windows 不许删还开着的文件——`Os code 32`，连接都关了之后杀毒 / 索引也可能还扫着刚写过的库）；`lib.rs` 里 mock IPC 的请求来源取 `webview.url()`，不要写死 `tauri://localhost`——那是 macOS / Linux 的应用来源，Windows 是 `http://tauri.localhost`，写死会被判成远程来源、被 ACL 拒掉（`not allowed. Plugin not found`）；连不上的地址（`http://127.0.0.1:1`）macOS 立刻拒绝，Windows 要先重发两次 SYN 才认拒绝、CI 的慢机器上要两秒以上——等后台任务收场的轮询按墙上时钟给上限（`commands/ai/mod.rs` 测试里的 `settled`：30 秒），不要数次数。拿不到 Windows 机器时 `gh workflow run windows.yml --ref main` 单跑一遍（约 20 分钟）。
 - **新增模板子分类要补图标**：首页模板目录的图标按 `engine/templates/registry.rs` 解析（`src/start/subcategoryIcons.test.tsx`），新子分类要在 `src/start/subcategoryIcons.ts` 登记一张图，漏了测试会拦下。
 
 - 背景图、图片导出与浏览器冒烟运行 `pnpm smoke`（Chrome、sqlite3、Poppler 和 librsvg），临时库实测 `asset_upload`、`page.set_background_image`、撤销重做、SVG 和 PDF 像素。
@@ -245,7 +246,8 @@ src-tauri/resources/dmg/ DMG 的 Finder 窗口背景（background.svg，create-d
 - **安装器对齐参考项目的做法**（除品牌图标）：Tauri 只出 `.app`（`bundle.targets`），DMG 由 `scripts/create-dmg.mjs` 生成——把 `src-tauri/resources/dmg/background.svg` 渲成 Finder 背景、直接写 `.DS_Store` 定位应用与「应用程序」（Tauri 自带的 DMG 排版靠 AppleScript，CI 上出不来），文件名 `句芒图示_<版本>_<架构>.dmg`（Intel 是 `x86_64`，Windows 的安装包是 `x64`）；`macos-alias` 的原生模块没有安装脚本，脚本发现缺了会就地 `node-gyp rebuild`（要 Xcode 命令行工具）。Windows 的 NSIS 向导按当前用户安装、简体 / 繁体 / 英文三语加首页语言选择器，头部图与侧栏图是 `src-tauri/nsis/*.svg` 经 `pnpm installer:art` 渲出的 24 位 BMP（CI 不渲染，改了 SVG 要重新生成并提交）。
 - **应用内更新的清单和包都在 GitHub Release 上**：`tauri.conf.json` 的 `plugins.updater` 指向 `releases/latest/download/latest.json`，`release publish` 把它和三个平台的更新包一起传上去——macOS 的 `.app.tar.gz` 两个架构同名，上传前加架构后缀；Windows 的更新包就是安装程序本身——现在的 Tauri CLI 直接给 `-setup.exe` 签名，产出 `-setup.exe.sig`（旧版 CLI 出的 `-setup.nsis.zip` 也认），安装程序只传一次；`.sig` 的内容写进清单，文件本身不传。`actions/upload-artifact` 以几条路径的公共祖先为根，下载下来的产物可能套着 `dmg/`、`macos/` 子目录，`publish` 递归列文件、只认文件名。预发布标签的清单叫 `latest-rc.json`，不进正式通道。
 - **签名私钥只在发版机与仓库机密里**：`src-tauri/keys/edraw-mage.key`（+ `.password`，已 gitignore）是 `pnpm tauri signer generate` 生成的一对，公钥在 `tauri.conf.json`；CI 从机密 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 取。私钥丢了就再也推不了更新，务必备份；换钥匙等于所有存量用户收不到更新。更新包只在发版构建里产出（`--config src-tauri/tauri.release.conf.json` 叠上 `createUpdaterArtifacts`），本地 `pnpm build` 不带它，没有私钥也照常出包。
-- **更新器是唯一拿 `AppHandle` 的模块**（`src-tauri/src/updater.rs`，与 `mcp.rs` 一样在顶层，不进 `commands/`）：状态机在 Rust——检查 → 后台下载 → 就绪 → 安装重启，就绪记录落 `应用数据目录/updater.json`；前端只经 `updater_get_state / updater_check / updater_install` 三个命令，状态与进度靠 `updater://state` / `updater://progress` / `updater://install-failed` 事件。开发构建与浏览器联调桥里一律「不可用」（联调桥路由回 disabled 快照）。界面是标题栏的应用标识与新版本标记点开的「关于」对话框（`app-shell/AboutDialog.tsx`，状态在 `useUpdater`，纯逻辑在 `lib/updater.ts`），别把这套流程再抄一份到前端。更新器插件给 `reqwest` 打开的是 `rustls-no-provider`：进程里没装加密提供方就 `Client::builder().build()`，reqwest 直接 panic——新建任何 reqwest 客户端之前先调 `commands/ai/client.rs` 的 `ensure_tls_provider`（装 ring，与插件同一个；不要换成 aws-lc-rs，那是给三个平台的 CI 平白加一套 C 编译）。
+- **程序坞图标的启动回摆在 Rust**（`src-tauri/src/dock_icon.rs`，macOS 之外是空操作）：Tauri 的窗口 `set_icon` 只改标题栏的代理图标，程序坞认的是 `NSApplication` 的应用图标，所以直接走 AppKit（`objc2-app-kit` 的 `NSApplication` / `NSImage` / `NSWorkspace`）：后台线程用 `image` 把 `icons/128x128@2x.png` 按衰减曲线（0 → −14° → 10° → −6.5° → 3.5° → 0）转出 31 帧、编成 PNG，从启动起 0.72 秒（窗口里的图标弹出收尾时）起 30fps 逐帧回主线程 `setApplicationIconImage`，播完传 nil 交还给包里的图标。`image` 0.25 只有 90° 整数倍的旋转，自由角度是自己写的双线性采样（先预乘 alpha，边缘不发黑），曲线与采样有单测。「减少动态效果」（`NSWorkspace.accessibilityDisplayShouldReduceMotion`，objc2-app-kit 0.3 没生成绑定、直接 `msg_send!`）开着、或 `EDRAW_DESKTOP_SMOKE` 时不播。窗口里启动壳的动效（弹出、宝石闪光、呼吸）在 `index.html`，窗口里的图标不摆——两边一起摆会显得乱。
+- **更新器拿 `AppHandle`，在顶层**（`src-tauri/src/updater.rs`，与 `mcp.rs`、`dock_icon.rs` 一样不进 `commands/`）：状态机在 Rust——检查 → 后台下载 → 就绪 → 安装重启，就绪记录落 `应用数据目录/updater.json`；前端只经 `updater_get_state / updater_check / updater_install` 三个命令，状态与进度靠 `updater://state` / `updater://progress` / `updater://install-failed` 事件。开发构建与浏览器联调桥里一律「不可用」（联调桥路由回 disabled 快照）。界面是标题栏的应用标识与新版本标记点开的「关于」对话框（`app-shell/AboutDialog.tsx`，状态在 `useUpdater`，纯逻辑在 `lib/updater.ts`），别把这套流程再抄一份到前端。更新器插件给 `reqwest` 打开的是 `rustls-no-provider`：进程里没装加密提供方就 `Client::builder().build()`，reqwest 直接 panic——新建任何 reqwest 客户端之前先调 `commands/ai/client.rs` 的 `ensure_tls_provider`（装 ring，与插件同一个；不要换成 aws-lc-rs，那是给三个平台的 CI 平白加一套 C 编译）。
 
 ## 素材与版权
 

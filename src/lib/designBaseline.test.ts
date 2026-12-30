@@ -421,9 +421,36 @@ describe("设计基线 · 启动壳", () => {
     expect(designDoc).toMatch(/每 2\.8 秒一轮/);
   });
 
+  it("弹出收尾后图标正中的宝石闪一下；揭开与减少动态效果时一起停（图标的回摆在程序坞里，窗口里不摆）", () => {
+    // 窗口里的图标不转：回摆是程序坞里应用图标的动效（src-tauri/src/dock_icon.rs）
+    expect(head).not.toMatch(/startup-wobble/);
+    expect(head).toMatch(/\.startup-mark\s*\{[^}]*position: relative;[^}]*width: 120px;[^}]*height: 120px;\s*\}/);
+    // 宝石的两层叠加：轮廓与星光都在图宽 50.8%、图高 58.2%（120 里的 61、70），1.45 秒起闪 0.6 秒
+    for (const layer of ["startup-gem", "startup-spark"]) {
+      expect(head).toMatch(
+        new RegExp(
+          `\\.${layer}\\s*\\{[^}]*left: 61px;[^}]*top: 70px;[^}]*animation: ${layer} 0\\.6s [^;]* 1\\.45s both;`,
+        ),
+      );
+      expect(head).toMatch(new RegExp(`@keyframes ${layer}\\s*\\{`));
+    }
+    expect(html).toMatch(
+      /<div class="startup-mark">\s*<img src="\/src\/mark\.png" alt="" \/>\s*<span class="startup-gem" aria-hidden="true"><\/span>\s*<span class="startup-spark" aria-hidden="true"><\/span>\s*<\/div>/,
+    );
+    // 揭开时与整组一起定住；减少动态效果时不播、叠加层不显示
+    expect(head).toMatch(
+      /body\.startup-ready \.startup-gem,\s*body\.startup-ready \.startup-spark\s*\{\s*animation-play-state: paused;/,
+    );
+    expect(head).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.startup-gem,\s*\.startup-spark\s*\{\s*opacity: 0;/,
+    );
+    expect(designDoc).toMatch(/那是程序坞里应用图标的动效（`src-tauri\/src\/dock_icon\.rs`，macOS），窗口里的图标不摆/);
+    expect(designDoc).toMatch(/中心在图宽 50\.8%、图高 58\.2%/);
+  });
+
   it("产品名在图标下方、位置一直留着，文字只由语言包填入（不写死任何一种语言）", () => {
     expect(html).toMatch(
-      /<div class="startup-brand">\s*<img class="startup-mark"[^>]*>\s*<div class="startup-name"><\/div>/,
+      /<div class="startup-brand">\s*<div class="startup-mark">[\s\S]*?<\/div>\s*<div class="startup-name"><\/div>/,
     );
     expect(head).toMatch(/\.startup-name\s*\{[^}]*height: 28px;/);
     expect(shell).toContain('shell.querySelector(".startup-name")');

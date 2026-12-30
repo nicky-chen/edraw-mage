@@ -7,8 +7,8 @@
     <title>句芒图示</title>
     <!--
       启动壳（契约见 DESIGN.md「启动壳」）：样式内联，不等样式表就能画出来，窗口一出来正中是应用图标而不是空白。
-      图标带着产品名先弹出，随后呼吸闪烁；名字在语言包就绪后由 src/app-shell/startupShell.ts 填入，
-      揭开主界面也在那里决定：给 <body> 加 startup-ready。
+      图标带着产品名先弹出，弹出收尾后正中的宝石闪一下，然后呼吸闪烁（图标本身的回摆在程序坞里，见 src-tauri/src/dock_icon.rs）；名字在语言包就绪后由
+      src/app-shell/startupShell.ts 填入，揭开主界面也在那里决定：给 <body> 加 startup-ready。
     -->
     <style>
       #root {
@@ -46,11 +46,43 @@
           startup-pop 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards,
           startup-breathe 2.8s cubic-bezier(0.37, 0, 0.63, 1) 1.2s infinite;
       }
-      /* 图里带一成透明留白：元素 120，看得见的底板是 96。 */
+      /* 图里带一成透明留白：元素 120，看得见的底板是 96。图标是底，宝石闪光与星光叠在它上面。 */
       .startup-mark {
+        position: relative;
         width: 120px;
         height: 120px;
+      }
+      .startup-mark > img {
+        display: block;
+        width: 100%;
+        height: 100%;
         filter: drop-shadow(0 20px 25px rgb(0 0 0 / 0.2)) drop-shadow(0 8px 10px rgb(0 0 0 / 0.2));
+      }
+      /* 宝石：图里 M 字底部正中那颗，中心在图宽 50.8%、图高 58.2%（120 里的 61、70）。收正时它闪一下。 */
+      .startup-gem {
+        position: absolute;
+        left: 61px;
+        top: 70px;
+        width: 20px;
+        height: 15px;
+        margin: -7.5px 0 0 -10px;
+        clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+        background: radial-gradient(circle, #fff 30%, rgb(125 216 245 / 0.95) 65%, rgb(125 216 245 / 0));
+        filter: drop-shadow(0 0 5px rgb(160 230 255 / 0.9));
+        animation: startup-gem 0.6s ease-out 1.45s both;
+      }
+      /* 星光：四角星，从宝石中心划出来再缩回去。带一点冰蓝：宝石两侧的 M 也是白的，纯白的星在白笔画上看不出来 */
+      .startup-spark {
+        position: absolute;
+        left: 61px;
+        top: 70px;
+        width: 48px;
+        height: 48px;
+        margin: -24px 0 0 -24px;
+        clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+        background: rgb(214 246 255);
+        filter: drop-shadow(0 0 6px rgb(200 240 255 / 0.95));
+        animation: startup-spark 0.6s cubic-bezier(0.22, 1, 0.36, 1) 1.45s both;
       }
       /* 名字的位置一直留着：语言包就绪前是空的，填进来时图标不跳。 */
       .startup-name {
@@ -65,6 +97,38 @@
       /* 揭开时定在当前帧，随启动壳一起淡出，不在淡出的半路上忽明忽暗。 */
       body.startup-ready .startup-brand {
         animation-play-state: paused;
+      }
+      body.startup-ready .startup-gem,
+      body.startup-ready .startup-spark {
+        animation-play-state: paused;
+      }
+      @keyframes startup-gem {
+        0% {
+          opacity: 0;
+          transform: scale(0.6);
+        }
+        30% {
+          opacity: 1;
+          transform: scale(1.4);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(1.05);
+        }
+      }
+      @keyframes startup-spark {
+        0% {
+          opacity: 0;
+          transform: scale(0.2) rotate(0deg);
+        }
+        35% {
+          opacity: 1;
+          transform: scale(1) rotate(25deg);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(0.45) rotate(45deg);
+        }
       }
       @keyframes startup-pop {
         0% {
@@ -101,6 +165,14 @@
           transform: none;
           animation: none;
         }
+        .startup-gem,
+        .startup-spark {
+          animation: none;
+        }
+        .startup-gem,
+        .startup-spark {
+          opacity: 0;
+        }
       }
     </style>
   </head>
@@ -108,7 +180,11 @@
     <div id="root"></div>
     <div id="startup" data-tauri-drag-region role="status" aria-busy="true">
       <div class="startup-brand">
-        <img class="startup-mark" src="/src/mark.png" alt="" />
+        <div class="startup-mark">
+          <img src="/src/mark.png" alt="" />
+          <span class="startup-gem" aria-hidden="true"></span>
+          <span class="startup-spark" aria-hidden="true"></span>
+        </div>
         <div class="startup-name"></div>
       </div>
     </div>
