@@ -1320,15 +1320,19 @@ mod correction_tests {
         }
     }
 
-    /// 轮询到出结果为止（连不上的地址很快就失败）。
+    /// 轮询到出结果为止（连不上的地址很快就失败）。按墙上时钟等、不按次数：Windows 对关着的本地端口
+    /// 要先重发两次 SYN 才认拒绝，CI 的慢机器上要两秒以上，数次数的 2 秒上限会在那儿等不到收场。
     fn settled(state: &mut EngineState, id: &str) -> AiReply {
-        for _ in 0..200 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
             match handle_local_ai(state, AiRequest::Poll { id: id.into() }).unwrap() {
-                AiReply::Pending { .. } => std::thread::sleep(std::time::Duration::from_millis(10)),
+                AiReply::Pending { .. } if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                AiReply::Pending { .. } => panic!("任务 30 秒还没收场"),
                 reply => return reply,
             }
         }
-        panic!("任务一直没收场");
     }
 
     fn page_with_diagram(state: &mut EngineState, code: &str) -> String {
