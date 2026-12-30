@@ -38,6 +38,7 @@ import {
   isPrerelease,
   latestTag,
   manifestName,
+  neverStarted,
   notesFromTag,
   parseVersion,
   publishCommand,
@@ -185,8 +186,22 @@ async function watchRun(tag, slug) {
         allowFail: true,
         inherit: true,
       });
-      if (!watched.ok)
+      if (!watched.ok) {
+        // 排队超时被取消、一步都没执行：是 GitHub 的 runner 容量问题，说清楚怎么办（重跑即可，别重推标签）
+        const view = gh(["run", "view", String(runId), "--json", "conclusion,jobs"], {
+          allowFail: true,
+        });
+        const info = view.ok ? JSON.parse(view.out) : null;
+        if (info && neverStarted(info.conclusion, info.jobs))
+          return fail(
+            [
+              "Actions 没跑起来：job 一直排队没被 runner 领走，到时限被 GitHub 取消，一步都没执行",
+              "（macOS runner 容量紧张时会这样，状态页也不会报故障）。",
+              `过一阵重跑同一个运行就行，不用重推标签：gh run rerun ${runId}`,
+            ].join("\n"),
+          );
         return fail(`Actions 没跑完或失败了：https://github.com/${slug}/actions/runs/${runId}`);
+      }
       const release = gh(["release", "view", tag, "--json", "url", "-q", ".url"], {
         allowFail: true,
       });

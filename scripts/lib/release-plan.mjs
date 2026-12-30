@@ -201,6 +201,14 @@ export function githubSlug(remote) {
   return match ? `${match[1]}/${match[2]}` : null;
 }
 
+/**
+ * Actions 的运行是不是「没跑起来」：结论是被取消，且没有任何 job 执行过一步——job 一直排在队列里没被
+ * runner 领走，到时限被 GitHub 取消（macOS arm64 runner 容量紧张时会这样）。重跑同一个运行即可，不用重推标签。
+ */
+export function neverStarted(conclusion, jobs) {
+  return conclusion === "cancelled" && !(jobs ?? []).some((job) => (job.steps ?? []).length > 0);
+}
+
 // ---------- 发行说明 ----------
 
 const COMMIT_TYPES = [

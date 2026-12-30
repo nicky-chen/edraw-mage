@@ -21,6 +21,7 @@ import {
   isPrerelease,
   latestTag,
   manifestName,
+  neverStarted,
   notesFromTag,
   packageJsonVersion,
   parseVersion,
@@ -542,6 +543,17 @@ describe("parseArgs", () => {
       dryRun: true,
       positional: ["0.2.0"],
     });
+  });
+});
+
+describe("neverStarted", () => {
+  it("被取消且没有任何 job 执行过一步才算没跑起来（runner 容量）；跑过的失败、成功都不算", () => {
+    // gh run view --json jobs：没被领走的 job 的 steps 是空数组
+    expect(neverStarted("cancelled", [{ steps: [] }, { steps: [] }])).toBe(true);
+    expect(neverStarted("cancelled", undefined)).toBe(true);
+    expect(neverStarted("cancelled", [{ steps: [{ name: "Run pnpm verify" }] }])).toBe(false);
+    expect(neverStarted("failure", [{ steps: [] }])).toBe(false);
+    expect(neverStarted("success", [{ steps: [] }])).toBe(false);
   });
 });
 
