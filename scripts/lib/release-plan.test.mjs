@@ -19,6 +19,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseArgs } from "../release.mjs";
 import {
+  ASSET_STEM,
+  bundleUploadName,
   cargoLockVersion,
   cargoTomlVersion,
   checksumLines,
@@ -26,6 +28,7 @@ import {
   compareVersions,
   githubSlug,
   inspectVersions,
+  installerUploadName,
   isPrerelease,
   latestTag,
   manifestName,
@@ -33,6 +36,7 @@ import {
   notesFromTag,
   packageJsonVersion,
   parseVersion,
+  PLATFORMS,
   publishCommand,
   releaseAssetUrl,
   releaseNotes,
@@ -41,7 +45,6 @@ import {
   tagMessage,
   tagVersion,
   updaterManifest,
-  withArchSuffix,
   withCargoLockVersion,
   withPackageJsonVersion,
   withVersions,
@@ -299,13 +302,13 @@ describe("collectAssets / checksumLines / publishCommand", () => {
     ],
   };
 
-  it("三个平台各一对「安装包 + 更新包 + .sig」才算齐，按平台顺序列出；macOS 更新包加架构后缀", () => {
+  it("三个平台各一对「安装包 + 更新包 + .sig」才算齐，按平台顺序列出；对外名一律 edrawMage 的 ASCII 名", () => {
     const { files, updates, errors } = collectAssets(dirs, { version });
     expect(errors).toEqual([]);
-    expect(files.map((file) => [file.platform, file.name])).toEqual([
-      ["macos-aarch64", "句芒图示_0.2.0_aarch64.dmg"],
-      ["macos-x86_64", "句芒图示_0.2.0_x86_64.dmg"],
-      ["windows-x64", "句芒图示_0.2.0_x64-setup.exe"],
+    expect(files.map((file) => [file.platform, file.name, file.uploadName])).toEqual([
+      ["macos-aarch64", "句芒图示_0.2.0_aarch64.dmg", "edrawMage_0.2.0_aarch64.dmg"],
+      ["macos-x86_64", "句芒图示_0.2.0_x86_64.dmg", "edrawMage_0.2.0_x86_64.dmg"],
+      ["windows-x64", "句芒图示_0.2.0_x64-setup.exe", "edrawMage_0.2.0_x64-setup.exe"],
     ]);
     expect(
       updates.map((update) => [update.key, update.name, update.sig, update.uploadName]),
@@ -314,21 +317,27 @@ describe("collectAssets / checksumLines / publishCommand", () => {
         "darwin-aarch64",
         "句芒图示.app.tar.gz",
         "句芒图示.app.tar.gz.sig",
-        "句芒图示-aarch64.app.tar.gz",
+        "edrawMage-aarch64.app.tar.gz",
       ],
       [
         "darwin-x86_64",
         "句芒图示.app.tar.gz",
         "句芒图示.app.tar.gz.sig",
-        "句芒图示-x86_64.app.tar.gz",
+        "edrawMage-x86_64.app.tar.gz",
       ],
       [
         "windows-x86_64",
         "句芒图示_0.2.0_x64-setup.nsis.zip",
         "句芒图示_0.2.0_x64-setup.nsis.zip.sig",
-        "句芒图示_0.2.0_x64-setup.nsis.zip",
+        "edrawMage_0.2.0_x64-setup.nsis.zip",
       ],
     ]);
+    // GitHub 保存附件名时会剥掉全部非 ASCII（v0.1.0 的更新清单就是这么指向不存在文件的），
+    // 对外名必须纯 ASCII 且以词干开头，否则中文名传上去就成了残名
+    for (const item of [...files, ...updates]) {
+      expect(item.uploadName).toMatch(new RegExp(`^${ASSET_STEM}[-_]`));
+      expect(item.uploadName).toMatch(/^[\x20-\x7E]+$/);
+    }
   });
 
   it("缺目录、多一个、版本号不对都报出来，不产出半套文件", () => {
@@ -385,38 +394,49 @@ describe("collectAssets / checksumLines / publishCommand", () => {
     expect(plain.updates[0]).toMatchObject({
       key: "windows-x86_64",
       name: `句芒图示_${version}_x64-setup.exe`,
-      uploadName: `句芒图示_${version}_x64-setup.exe`,
+      uploadName: `edrawMage_${version}_x64-setup.exe`,
+      // 安装程序本身就是更新包：跟安装包共用一个对外名，只上传一次
+      shared: true,
     });
   });
 
-  it("跨平台重名不行；更新包加了架构后缀就不算重名", () => {
-    const same = collectAssets(
-      {
-        ...dirs,
-        "desktop-macos-aarch64": ["句芒图示_0.2.0_x86_64.dmg", ...mac("x86_64").slice(1)],
-        "desktop-macos-x86_64": mac("x86_64"),
-      },
-      { version },
-    );
-    expect(same.errors).toEqual(["句芒图示_0.2.0_x86_64.dmg 与macOS（Apple 芯片）的安装包重名"]);
-    // 更新包按加了架构后缀的名字上传，同名也不撞；三个平台都在
-    expect(same.updates.map((update) => update.uploadName)).toEqual([
-      "句芒图示-aarch64.app.tar.gz",
-      "句芒图示-x86_64.app.tar.gz",
-      "句芒图示_0.2.0_x64-setup.nsis.zip",
-    ]);
+  it("对外名互不相同（架构与后缀都编在名字里）；同一平台登记两遍才会撞名", () => {
+    const { files, updates, errors } = collectAssets(dirs, { version });
+    expect(errors).toEqual([]);
+    const names = [...files, ...updates]
+      .filter((item) => !item.shared)
+      .map((item) => item.uploadName);
+    expect(new Set(names).size).toBe(names.length);
+    // 护栏：对外名由平台与版本推导，正常发版构造不出撞名；真撞上要红灯
+    const dup = collectAssets(dirs, { platforms: ["windows-x64", "windows-x64"], version });
+    expect(dup.errors[0]).toBe("edrawMage_0.2.0_x64-setup.exe 与Windows x64的安装包重名");
   });
 
-  it("withArchSuffix / releaseAssetUrl / updaterManifest / manifestName", () => {
-    expect(withArchSuffix("句芒图示.app.tar.gz", "aarch64")).toBe("句芒图示-aarch64.app.tar.gz");
-    expect(withArchSuffix("句芒图示-x86_64.app.tar.gz", "x86_64")).toBe(
-      "句芒图示-x86_64.app.tar.gz",
+  it("installerUploadName / bundleUploadName / releaseAssetUrl / updaterManifest / manifestName", () => {
+    // 对外名从平台与版本推导，不看磁盘名（构建器怎么命名都不影响）
+    expect(installerUploadName(PLATFORMS["macos-aarch64"], "0.2.0")).toBe(
+      "edrawMage_0.2.0_aarch64.dmg",
     );
-    // 没给架构（Windows）原样
-    expect(withArchSuffix("句芒图示_0.2.0_x64-setup.nsis.zip", undefined)).toBe(
-      "句芒图示_0.2.0_x64-setup.nsis.zip",
+    expect(installerUploadName(PLATFORMS["macos-x86_64"], "0.2.0")).toBe(
+      "edrawMage_0.2.0_x86_64.dmg",
     );
-    expect(withArchSuffix("别的.tar.gz", "x86_64")).toBe("别的.tar.gz");
+    expect(installerUploadName(PLATFORMS["windows-x64"], "0.2.0")).toBe(
+      "edrawMage_0.2.0_x64-setup.exe",
+    );
+    // 更新包：macOS 磁盘上两个架构同名，靠对外名里的架构区分；Windows 是安装程序本身或旧 CLI 的 .nsis.zip
+    expect(bundleUploadName("句芒图示.app.tar.gz", PLATFORMS["macos-aarch64"], "0.2.0")).toBe(
+      "edrawMage-aarch64.app.tar.gz",
+    );
+    expect(
+      bundleUploadName("句芒图示_0.2.0_x64-setup.exe", PLATFORMS["windows-x64"], "0.2.0"),
+    ).toBe("edrawMage_0.2.0_x64-setup.exe");
+    expect(
+      bundleUploadName("句芒图示_0.2.0_x64-setup.nsis.zip", PLATFORMS["windows-x64"], "0.2.0"),
+    ).toBe("edrawMage_0.2.0_x64-setup.nsis.zip");
+    expect(releaseAssetUrl("nicky-chen/edraw-mage", "v0.2.0", "edrawMage-aarch64.app.tar.gz")).toBe(
+      "https://github.com/nicky-chen/edraw-mage/releases/download/v0.2.0/edrawMage-aarch64.app.tar.gz",
+    );
+    // 文件名按段做百分号编码：带非 ASCII 的名字也能拼出可下载的直链
     expect(releaseAssetUrl("nicky-chen/edraw-mage", "v0.2.0", "句芒图示-aarch64.app.tar.gz")).toBe(
       "https://github.com/nicky-chen/edraw-mage/releases/download/v0.2.0/%E5%8F%A5%E8%8A%92%E5%9B%BE%E7%A4%BA-aarch64.app.tar.gz",
     );
@@ -594,18 +614,19 @@ describe("真实仓库", () => {
   /** 打印出来的那条 gh release create 命令：带没带 --draft / --prerelease 只看它（说明文字里什么词都可能有——
    *  CI 上看不到注释标签时说明是按提交记录生成的，提交标题里就带着「--draft ""」） */
   const ghLine = (stdout) => stdout.split("\n").find((line) => line.startsWith("$ gh "));
-  /** 每个 artifact 目录里的文件：安装包、更新包、更新包的 .sig（内容是「untrusted comment…」开头的 minisign 签名）。 */
+  /** 每个 artifact 目录里的文件：安装包、更新包、更新包的 .sig（内容是「untrusted comment…」开头的 minisign 签名）。
+   *  按 CI 真实产出摆：DMG 由 create-dmg.mjs 出（对外名）、更新包与 Windows 安装程序由 tauri 出（中文产品名）。 */
   const fixture = (version, extra = {}) => {
     const dir = mkdtempSync(path.join(tmpdir(), "edraw-release-"));
     temp.push(dir);
     const files = {
       "desktop-macos-aarch64": [
-        `句芒图示_${version}_aarch64.dmg`,
+        `edrawMage_${version}_aarch64.dmg`,
         "句芒图示.app.tar.gz",
         "句芒图示.app.tar.gz.sig",
       ],
       "desktop-macos-x86_64": [
-        `句芒图示_${version}_x86_64.dmg`,
+        `edrawMage_${version}_x86_64.dmg`,
         "句芒图示.app.tar.gz",
         "句芒图示.app.tar.gz.sig",
       ],
@@ -644,36 +665,52 @@ describe("真实仓库", () => {
     const res = publish(["--dir", dir, "--tag", `v${version}`]);
     expect(res.stderr).toBe("");
     expect(res.status).toBe(0);
-    // 校验和盖住安装包与更新包：.sig 不进；macOS 更新包按加了架构后缀的名字记（下面单独验）
+    // 校验和盖住安装包与更新包：.sig 不进；磁盘名就是对外名的（create-dmg 的 DMG）照原名记，
+    // tauri 用中文产品名命的（更新包、Windows 安装程序）按对外 ASCII 名记（下面逐个验）
     for (const [name, hash] of Object.entries(sha)) {
-      if (name.endsWith(".sig") || name === "句芒图示.app.tar.gz") continue;
+      if (name.endsWith(".sig") || name.startsWith("句芒图示")) continue;
       expect(res.stdout).toContain(`${hash}  ${name}`);
     }
-    expect(res.stdout).toContain(`${sha["句芒图示.app.tar.gz"]}  句芒图示-aarch64.app.tar.gz`);
-    expect(res.stdout).toContain(`${sha["句芒图示.app.tar.gz"]}  句芒图示-x86_64.app.tar.gz`);
-    // 清单：三个平台键、直链带百分号编码、签名取自 .sig
+    expect(res.stdout).toContain(`${sha["句芒图示.app.tar.gz"]}  edrawMage-aarch64.app.tar.gz`);
+    expect(res.stdout).toContain(`${sha["句芒图示.app.tar.gz"]}  edrawMage-x86_64.app.tar.gz`);
+    expect(res.stdout).toContain(
+      `${sha[`句芒图示_${version}_x64-setup.exe`]}  edrawMage_${version}_x64-setup.exe`,
+    );
+    expect(res.stdout).toContain(
+      `${sha[`句芒图示_${version}_x64-setup.nsis.zip`]}  edrawMage_${version}_x64-setup.nsis.zip`,
+    );
+    // 清单：三个平台键、直链是对外 ASCII 名、签名取自 .sig
     expect(res.stdout).toContain("latest.json（应用内更新清单）");
     expect(res.stdout).toContain(`"version": "${version}"`);
     for (const key of ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]) {
       expect(res.stdout).toContain(`"${key}": {`);
     }
     expect(res.stdout).toContain(
-      `"url": "https://github.com/nicky-chen/edraw-mage/releases/download/v${version}/%E5%8F%A5%E8%8A%92%E5%9B%BE%E7%A4%BA-aarch64.app.tar.gz"`.replace(
+      `"url": "https://github.com/nicky-chen/edraw-mage/releases/download/v${version}/edrawMage-aarch64.app.tar.gz"`.replace(
         "nicky-chen/edraw-mage",
         process.env.GITHUB_REPOSITORY || "nicky-chen/edraw-mage",
       ),
     );
+    // v0.1.0 的事故：清单地址是中文名、GitHub 把附件名剥成残名、更新器 404——清单里的每条
+    // 地址都必须是实际会存在的对外 ASCII 名
+    for (const [, url] of res.stdout.matchAll(/"url": "(.*?)"/g)) {
+      expect(url).toMatch(/\/edrawMage[-_]/);
+    }
     expect(res.stdout).toContain("RUQ5cGFWQTAzeHZBNFE2N29qdmJnb2xrVGtLRA==");
-    // 上传：安装包原路径；更新包里 Windows 不改名就地传、macOS 两个架构改名走暂存目录；再加校验和与清单
+    // 上传：磁盘名就是对外名的（DMG）原路径上传；其余拷进暂存目录改名；再加校验和与清单
     expect(res.stdout).toContain(`gh release create v${version} `);
     expect(res.stdout).toContain(
-      path.join(dir, "desktop-windows-x64", `句芒图示_${version}_x64-setup.exe`),
+      path.join(dir, "desktop-macos-aarch64", `edrawMage_${version}_aarch64.dmg`),
     );
     expect(res.stdout).toContain(
-      path.join(dir, "desktop-windows-x64", `句芒图示_${version}_x64-setup.nsis.zip`),
+      path.join(dir, "desktop-macos-x86_64", `edrawMage_${version}_x86_64.dmg`),
     );
-    expect(res.stdout).toContain(path.join(dir, "upload", "句芒图示-aarch64.app.tar.gz"));
-    expect(res.stdout).toContain(path.join(dir, "upload", "句芒图示-x86_64.app.tar.gz"));
+    expect(res.stdout).toContain(path.join(dir, "upload", `edrawMage_${version}_x64-setup.exe`));
+    expect(res.stdout).toContain(
+      path.join(dir, "upload", `edrawMage_${version}_x64-setup.nsis.zip`),
+    );
+    expect(res.stdout).toContain(path.join(dir, "upload", "edrawMage-aarch64.app.tar.gz"));
+    expect(res.stdout).toContain(path.join(dir, "upload", "edrawMage-x86_64.app.tar.gz"));
     expect(res.stdout).toContain(path.join(dir, "SHA256SUMS.txt"));
     expect(res.stdout).toContain(path.join(dir, "latest.json"));
     expect(res.stdout).not.toContain("-setup.exe.sig");
@@ -722,9 +759,9 @@ describe("真实仓库", () => {
       }
     };
     // macOS 的两条上传路径（dmg/ 与 macos/）以 bundle/ 为公共祖先
-    moveInto("desktop-macos-aarch64", "dmg", [`句芒图示_${version}_aarch64.dmg`]);
+    moveInto("desktop-macos-aarch64", "dmg", [`edrawMage_${version}_aarch64.dmg`]);
     moveInto("desktop-macos-aarch64", "macos", ["句芒图示.app.tar.gz", "句芒图示.app.tar.gz.sig"]);
-    moveInto("desktop-macos-x86_64", "dmg", [`句芒图示_${version}_x86_64.dmg`]);
+    moveInto("desktop-macos-x86_64", "dmg", [`edrawMage_${version}_x86_64.dmg`]);
     moveInto("desktop-macos-x86_64", "macos", ["句芒图示.app.tar.gz", "句芒图示.app.tar.gz.sig"]);
     // Windows：Tauri CLI 直接给安装程序签名，没有 .nsis.zip，只有 -setup.exe 与它的 .sig
     moveInto("desktop-windows-x64", "nsis", [`句芒图示_${version}_x64-setup.exe`]);
@@ -736,19 +773,19 @@ describe("真实仓库", () => {
     const res = publish(["--dir", dir, "--tag", `v${version}`]);
     expect(res.stderr).toBe("");
     expect(res.status).toBe(0);
-    // 三个平台的键都在；Windows 的签名取自 .exe.sig，直链指向安装程序本身
+    // 三个平台的键都在；Windows 的签名取自 .exe.sig，直链指向安装程序本身（对外 ASCII 名）
     for (const key of ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]) {
       expect(res.stdout).toContain(`"${key}": {`);
     }
     expect(res.stdout).toContain("RUQ5cGFWQTAzeHZBNFE2N29qdmJnb2xrVGtLRA==");
     expect(res.stdout).toContain(
-      `/releases/download/v${version}/%E5%8F%A5%E8%8A%92%E5%9B%BE%E7%A4%BA_${version}_x64-setup.exe`,
+      `"url": "https://github.com/${process.env.GITHUB_REPOSITORY || "nicky-chen/edraw-mage"}/releases/download/v${version}/edrawMage_${version}_x64-setup.exe"`,
     );
     // 上传清单里没有 .nsis.zip（说明文字里可能提到它，只盯 gh 命令行）
     expect(ghLine(res.stdout)).not.toContain("-setup.nsis.zip");
     // 安装程序只传一次、校验和只记一条（不是「安装包 + 更新包」各一条）
     expect(
-      res.stdout.match(new RegExp(`  句芒图示_${version}_x64-setup\\.exe$`, "gm")),
+      res.stdout.match(new RegExp(`  edrawMage_${version}_x64-setup\\.exe$`, "gm")),
     ).toHaveLength(1);
   });
 

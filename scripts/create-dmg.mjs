@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ASSET_STEM } from "./lib/release-plan.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TAURI_ROOT = join(ROOT, "src-tauri");
@@ -95,7 +96,6 @@ if (apps.length > 1) {
 
 const appName = apps[0];
 const appPath = join(MACOS_DIR, appName);
-const appDisplayName = appName.replace(/\.app$/, "");
 const volName = process.env.VOLNAME || DEFAULT_VOLNAME;
 
 // ── 读版本号 ────────────────────────────────────────
@@ -109,7 +109,8 @@ console.log(`[build:dmg] 应用: ${appName}  版本: ${version}  架构: ${archS
 if (!existsSync(DMG_DIR)) {
   mkdirSync(DMG_DIR, { recursive: true });
 }
-const dmgName = `${appDisplayName}_${version}_${archSuffix}.dmg`;
+// 附件名只能 ASCII（GitHub 会剥掉 Release 附件名里的非 ASCII），词干与发版脚本共用
+const dmgName = `${ASSET_STEM}_${version}_${archSuffix}.dmg`;
 const finalDmgPath = join(DMG_DIR, dmgName);
 
 if (existsSync(finalDmgPath)) rmSync(finalDmgPath);

@@ -451,7 +451,8 @@ function publish(args) {
       `${errors.join("\n")}\n产物不齐，不建 Release（缺平台 = 那个平台的用户拿不到包，装了旧版的也收不到更新）。`,
     );
 
-  // 2. 上传清单：安装包原样；更新包里 macOS 两个架构同名，拷进暂存目录加架构后缀，
+  // 2. 上传清单：附件一律用 edrawMage 开头的对外 ASCII 名（GitHub 会剥附件名里的非 ASCII，
+  //    磁盘上的中文名传上去就成残名，清单跟着指空）；与磁盘名不同的拷进暂存目录改名，
   //    .sig 的内容写进 latest.json（更新器只认清单里的签名，.sig 文件本身不用上传）
   const slug =
     process.env.GITHUB_REPOSITORY ||
@@ -459,10 +460,14 @@ function publish(args) {
   const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
   const uploads = files.map((file) => {
     const real = locate(file.name, file.dir);
-    return { name: file.name, from: real, to: real };
+    return {
+      name: file.name,
+      from: real,
+      to: file.uploadName === file.name ? real : path.join(dir, STAGE_DIR, file.uploadName),
+    };
   });
   const entries = files.map((file) => ({
-    name: file.name,
+    name: file.uploadName,
     sha256: sha256(locate(file.name, file.dir)),
   }));
   const manifestUpdates = [];
@@ -475,7 +480,7 @@ function publish(args) {
       uploads.push({
         name: update.uploadName,
         from,
-        // 不改名的（Windows）就地上传，改名的（macOS 两个架构）拷进暂存目录
+        // 对外名与磁盘名一致的（新 CLI 的安装程序兼更新包）就地上传，其余拷进暂存目录改名
         to: update.uploadName === update.name ? from : path.join(dir, STAGE_DIR, update.uploadName),
       });
       entries.push({ name: update.uploadName, sha256: sha256(from) });
@@ -548,7 +553,7 @@ function publish(args) {
       "",
       `${manifestName(tag)}（应用内更新清单）`,
       JSON.stringify(manifest, null, 2),
-      ...(renamed.length ? ["", "更新包改名上传：", ...renamed] : []),
+      ...(renamed.length ? ["", "改名上传（磁盘名 → 对外 ASCII 名）：", ...renamed] : []),
       "",
       `$ gh ${shown}`,
       "",

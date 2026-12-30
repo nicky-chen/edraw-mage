@@ -91,7 +91,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       # 带品牌背景与 Finder 布局的 DMG：scripts/create-dmg.mjs 直接写 .DS_Store，不靠 AppleScript，CI 上也能出
-      # （文件名 句芒图示_<版本>_<架构>.dmg，与 scripts/lib/release-plan.mjs 的 PLATFORMS 对应）
+      # （文件名 edrawMage_<版本>_<架构>.dmg，与 scripts/lib/release-plan.mjs 的 PLATFORMS 对应；
+      # GitHub 会剥掉 Release 附件名里的非 ASCII，对外附件名一律用这个词干开头的 ASCII 名）
       - run: node scripts/create-dmg.mjs --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:

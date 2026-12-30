@@ -324,17 +324,33 @@ export const PLATFORMS = {
     suffix: "-setup.exe",
     label: "Windows x64",
     key: "windows-x86_64",
+    arch: "x64",
     bundle: "-setup.nsis.zip",
   },
 };
 
-/** macOS 的更新包两个架构同名（<产品名>.app.tar.gz）：上传前加架构后缀，免得在 Release 里撞名。 */
-export function withArchSuffix(name, arch) {
-  if (!arch) return name;
-  const suffix = [".app.tar.gz", ".nsis.zip"].find((candidate) => name.endsWith(candidate));
-  if (!suffix) return name;
-  const stem = name.slice(0, -suffix.length);
-  return stem.endsWith(`-${arch}`) ? name : `${stem}-${arch}${suffix}`;
+/** Release 附件名只能 ASCII：GitHub 保存附件名时会剥掉全部非 ASCII 字符（连显式传编码后的
+ *  name 参数也一样，实测），中文产品名上去就成了 `-aarch64.app.tar.gz` 这样的残名，更新清单
+ *  还指着原名、应用内更新 404。磁盘上的文件随构建器命名（tauri 用中文产品名），发布时统一
+ *  改名成这个词干开头的 ASCII 名；Release 标题不受影响，仍是中文产品名。 */
+export const ASSET_STEM = "edrawMage";
+
+/** 安装包的对外名：edrawMage_<版本>_<架构><后缀>（macOS 架构 aarch64 / x86_64，Windows x64）。
+ *  由版本与架构推导、不看磁盘名——构建器怎么命名都不影响对外的样子。 */
+export function installerUploadName(spec, version) {
+  return `${ASSET_STEM}_${version}_${spec.arch}${spec.suffix}`;
+}
+
+/** 更新包的对外名：macOS 是 edrawMage-<架构>.app.tar.gz（磁盘上两个架构同名，靠这一步区分）；
+ *  Windows 新 CLI 里安装程序本身就是更新包（对外名与安装包同一个），旧 CLI 的 `.nsis.zip`
+ *  同样换成词干开头。 */
+export function bundleUploadName(name, spec, version) {
+  if (name.endsWith(spec.bundle)) {
+    return spec.bundle === ".app.tar.gz"
+      ? `${ASSET_STEM}-${spec.arch}.app.tar.gz`
+      : `${ASSET_STEM}_${version}_${spec.arch}-setup.nsis.zip`;
+  }
+  return installerUploadName(spec, version);
 }
 
 /** 在一个产物目录里挑更新包。Windows 现在的 Tauri CLI 直接给安装程序签名，更新包就是 `-setup.exe` 旁边的
@@ -354,7 +370,8 @@ function pickBundle(names, spec, version) {
 /**
  * 逐个平台核对产物目录：恰好一个带版本号的安装包，外加一对更新包与 .sig；上传后跨平台不重名。
  * dirs 是「产物目录名 → 目录里的文件名」；缺一个平台就不放行——那个平台的用户这次会拿不到包，
- * 装了旧版的也收不到更新。macOS 的更新包文件名不带版本号，按后缀认。
+ * 装了旧版的也收不到更新。macOS 的更新包文件名不带版本号，按后缀认。上传一律用 edrawMage
+ * 开头的对外 ASCII 名（磁盘名只在本地，见 ASSET_STEM）。
  */
 export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), version }) {
   const files = [];
@@ -374,7 +391,12 @@ export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), versio
         `${spec.label}（dist/${spec.artifact}/）：应恰好一个 *${spec.suffix} 且文件名含 ${version} 的安装包，找到 ${names.length} 个${missing}`,
       );
     } else {
-      files.push({ platform, dir: spec.artifact, name: names[0] });
+      files.push({
+        platform,
+        dir: spec.artifact,
+        name: names[0],
+        uploadName: installerUploadName(spec, version),
+      });
     }
     const bundles = pickBundle(all, spec, version);
     const bundle = bundles[0];
@@ -385,7 +407,7 @@ export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), versio
     } else if (!all.includes(`${bundle}.sig`)) {
       errors.push(`${spec.label}：更新包 ${bundle} 没有 ${bundle}.sig，更新器不认没签名的包`);
     } else {
-      const uploadName = withArchSuffix(bundle, spec.arch);
+      const uploadName = bundleUploadName(bundle, spec, version);
       updates.push({
         platform,
         key: spec.key,
@@ -394,21 +416,23 @@ export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), versio
         sig: `${bundle}.sig`,
         uploadName,
         // 安装程序本身就是更新包（带 .sig 的 -setup.exe）：只上传一次、校验和只记一条
-        shared: files.some((file) => file.platform === platform && file.name === uploadName),
+        shared: files.some((file) => file.platform === platform && file.uploadName === uploadName),
       });
     }
   }
   const owner = new Map();
-  for (const item of [...files, ...updates]) {
-    if (item.shared) continue;
-    const name = item.uploadName ?? item.name;
+  const claim = (item, what) => {
+    if (item.shared) return;
+    const name = item.uploadName;
     const other = owner.get(name);
     if (other) {
       errors.push(`${name} 与${PLATFORMS[other.platform].label}的${other.what}重名`);
     } else {
-      owner.set(name, { ...item, what: item.uploadName ? "更新包" : "安装包" });
+      owner.set(name, { platform: item.platform, what });
     }
-  }
+  };
+  for (const file of files) claim(file, "安装包");
+  for (const update of updates) claim(update, "更新包");
   return { files, updates, errors };
 }
 
