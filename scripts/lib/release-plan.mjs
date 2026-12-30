@@ -337,15 +337,15 @@ export function withArchSuffix(name, arch) {
   return stem.endsWith(`-${arch}`) ? name : `${stem}-${arch}${suffix}`;
 }
 
-/** 在一个产物目录里挑更新包：优先 Tauri 2 的 `-setup.nsis.zip`，其次是带 .sig 的 `-setup.exe`。
- *  macOS 的 `<产品名>.app.tar.gz` 文件名不带版本号，只按后缀认。 */
+/** 在一个产物目录里挑更新包。Windows 现在的 Tauri CLI 直接给安装程序签名，更新包就是 `-setup.exe` 旁边的
+ *  `.sig`（旧版 CLI 出的 `-setup.nsis.zip` 也认，有就优先）；macOS 是 `<产品名>.app.tar.gz`，文件名不带版本号。 */
 function pickBundle(names, spec, version) {
   const zipped = names.filter(
     (name) =>
       name.endsWith(spec.bundle) && (spec.bundle === ".app.tar.gz" || name.includes(version)),
   );
   if (zipped.length) return zipped;
-  // Tauri 文档里的另一种形态：安装程序本身就是更新包（旁边有 .sig）
+  // 安装程序本身就是更新包（旁边有 .sig）
   return names.filter(
     (name) => name.endsWith(spec.suffix) && name.includes(version) && names.includes(`${name}.sig`),
   );

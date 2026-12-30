@@ -91,12 +91,30 @@ const sources = () => ({
   packageJson: read(VERSION_FILES.packageJson),
   cargoLock: read(VERSION_FILES.cargoLock),
 });
-const listFiles = (dir) => {
+/**
+ * 列出一个 artifact 目录里的文件：文件名列表 + 「文件名 → 相对路径」。actions/upload-artifact 以几条路径的
+ * 公共祖先为根，下载下来的产物可能套着 dmg/、macos/、nsis/ 子目录——核对与上传只认文件名，读盘按相对路径。
+ * 目录不存在当成空的（collectAssets 会报「目录不存在」）。
+ */
+const listArtifact = (dir) => {
+  const names = [];
+  const where = {};
+  const walk = (rel) => {
+    for (const entry of readdirSync(rel ? path.join(dir, rel) : dir, { withFileTypes: true })) {
+      const child = rel ? path.join(rel, entry.name) : entry.name;
+      if (entry.isDirectory()) walk(child);
+      else {
+        names.push(entry.name);
+        where[entry.name] = child;
+      }
+    }
+  };
   try {
-    return readdirSync(dir);
+    walk("");
   } catch {
-    return [];
+    return { names: [], where: {} };
   }
+  return { names, where };
 };
 const ask = (question) =>
   new Promise((resolve) => {
@@ -412,10 +430,21 @@ function publish(args) {
   // 1. 产物：每个平台恰好一个带版本号的安装包，外加一对更新包与 .sig；少一个就不建 Release
   const platforms = (args.platforms ?? Object.keys(PLATFORMS).join(",")).split(",").filter(Boolean);
   const dirs = {};
+  const where = {};
   for (const platform of platforms) {
     const artifact = PLATFORMS[platform]?.artifact;
-    if (artifact) dirs[artifact] = listFiles(path.join(dir, artifact));
+    if (!artifact) continue;
+    const listed = listArtifact(path.join(dir, artifact));
+    const repeated = listed.names.filter((name, index) => listed.names.indexOf(name) !== index);
+    if (repeated.length)
+      fail(
+        `dist/${artifact}/ 里有重名文件（${[...new Set(repeated)].join("、")}），上传后分不清是哪个`,
+      );
+    dirs[artifact] = listed.names;
+    where[artifact] = listed.where;
   }
+  // 产物在目录里的实际路径（可能套着子目录）
+  const locate = (name, artifact) => path.join(dir, artifact, where[artifact]?.[name] ?? name);
   const { files, updates, errors } = collectAssets(dirs, { platforms, version });
   if (errors.length)
     fail(
@@ -428,20 +457,19 @@ function publish(args) {
     process.env.GITHUB_REPOSITORY ||
     githubSlug(git(["remote", "get-url", "origin"], { allowFail: true }).out);
   const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
-  const uploads = files.map((file) => ({
-    name: file.name,
-    from: path.join(dir, file.dir, file.name),
-    to: path.join(dir, file.dir, file.name),
-  }));
+  const uploads = files.map((file) => {
+    const real = locate(file.name, file.dir);
+    return { name: file.name, from: real, to: real };
+  });
   const entries = files.map((file) => ({
     name: file.name,
-    sha256: sha256(path.join(dir, file.dir, file.name)),
+    sha256: sha256(locate(file.name, file.dir)),
   }));
   const manifestUpdates = [];
   for (const update of updates) {
-    const signature = readFileSync(path.join(dir, update.dir, update.sig), "utf8").trim();
+    const signature = readFileSync(locate(update.sig, update.dir), "utf8").trim();
     if (!signature) fail(`${update.name} 的签名文件是空的`);
-    const from = path.join(dir, update.dir, update.name);
+    const from = locate(update.name, update.dir);
     // 安装程序本身就是更新包时，它已经按安装包上传过、校验和也记过
     if (!update.shared) {
       uploads.push({

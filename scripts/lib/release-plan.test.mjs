@@ -5,7 +5,15 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -701,6 +709,47 @@ describe("真实仓库", () => {
     expect(draft.status).toBe(0);
     expect(draft.stdout).toContain(`标题    句芒图示 v${version}（草稿）`);
     expect(ghLine(draft.stdout)).toContain(" --draft ");
+  });
+
+  it("产物套着子目录（upload-artifact 以公共祖先为根）、Windows 的更新包就是安装程序 + .sig——照 CI 下载下来的样子", () => {
+    const version = cargoTomlVersion(read("src-tauri/Cargo.toml"));
+    const { dir } = fixture(version);
+    const root = (artifact) => path.join(dir, artifact);
+    const moveInto = (artifact, sub, names) => {
+      mkdirSync(path.join(root(artifact), sub), { recursive: true });
+      for (const name of names) {
+        renameSync(path.join(root(artifact), name), path.join(root(artifact), sub, name));
+      }
+    };
+    // macOS 的两条上传路径（dmg/ 与 macos/）以 bundle/ 为公共祖先
+    moveInto("desktop-macos-aarch64", "dmg", [`句芒图示_${version}_aarch64.dmg`]);
+    moveInto("desktop-macos-aarch64", "macos", ["句芒图示.app.tar.gz", "句芒图示.app.tar.gz.sig"]);
+    moveInto("desktop-macos-x86_64", "dmg", [`句芒图示_${version}_x86_64.dmg`]);
+    moveInto("desktop-macos-x86_64", "macos", ["句芒图示.app.tar.gz", "句芒图示.app.tar.gz.sig"]);
+    // Windows：Tauri CLI 直接给安装程序签名，没有 .nsis.zip，只有 -setup.exe 与它的 .sig
+    moveInto("desktop-windows-x64", "nsis", [`句芒图示_${version}_x64-setup.exe`]);
+    renameSync(
+      path.join(root("desktop-windows-x64"), `句芒图示_${version}_x64-setup.nsis.zip.sig`),
+      path.join(root("desktop-windows-x64"), "nsis", `句芒图示_${version}_x64-setup.exe.sig`),
+    );
+    rmSync(path.join(root("desktop-windows-x64"), `句芒图示_${version}_x64-setup.nsis.zip`));
+    const res = publish(["--dir", dir, "--tag", `v${version}`]);
+    expect(res.stderr).toBe("");
+    expect(res.status).toBe(0);
+    // 三个平台的键都在；Windows 的签名取自 .exe.sig，直链指向安装程序本身
+    for (const key of ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]) {
+      expect(res.stdout).toContain(`"${key}": {`);
+    }
+    expect(res.stdout).toContain("RUQ5cGFWQTAzeHZBNFE2N29qdmJnb2xrVGtLRA==");
+    expect(res.stdout).toContain(
+      `/releases/download/v${version}/%E5%8F%A5%E8%8A%92%E5%9B%BE%E7%A4%BA_${version}_x64-setup.exe`,
+    );
+    // 上传清单里没有 .nsis.zip（说明文字里可能提到它，只盯 gh 命令行）
+    expect(ghLine(res.stdout)).not.toContain("-setup.nsis.zip");
+    // 安装程序只传一次、校验和只记一条（不是「安装包 + 更新包」各一条）
+    expect(
+      res.stdout.match(new RegExp(`  句芒图示_${version}_x64-setup\\.exe$`, "gm")),
+    ).toHaveLength(1);
   });
 
   it("预发布标签要与 Cargo.toml 的版本（带 -rc）对得上，对不上就退出 1", () => {
