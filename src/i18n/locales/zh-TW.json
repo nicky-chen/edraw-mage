@@ -4047,5 +4047,25 @@
     "moveDown": "下移",
     "removeStep": "刪除這一步",
     "removeElement": "從這一步移除"
+  },
+  "about": {
+    "title": "關於句芒圖示",
+    "version": "版本 {{version}}",
+    "badge": "新版本 v{{version}}",
+    "found": "發現新版本 {{version}}，正在背景下載。",
+    "ready": "新版本 {{version}} 已下載，重新啟動後生效。",
+    "upToDate": "已是最新版本。",
+    "idle": "有新版本時會在這裡提示，也可以現在檢查。",
+    "check": "檢查更新",
+    "checking": "正在檢查…",
+    "downloading": "正在下載 {{percent}}%",
+    "install": "重新啟動以更新",
+    "restarting": "正在重新啟動…",
+    "installing": "正在安裝，應用程式馬上重新啟動…",
+    "later": "稍後",
+    "error": "檢查或下載更新失敗：{{message}}",
+    "installFailed": "更新沒有裝上：{{message}}",
+    "webOnly": "這裡不提供應用程式內更新（瀏覽器或開發版本），安裝檔請到發布頁下載。",
+    "releases": "發布頁與發行說明"
   }
 }

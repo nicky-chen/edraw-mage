@@ -14,6 +14,7 @@ mod error;
 mod ipc_bridge;
 mod mcp;
 mod store;
+mod updater;
 
 use std::{
     net::SocketAddr,
@@ -153,6 +154,9 @@ fn register_engine<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Buil
         commands::shape_data::shape_data_set,
         commands::comments::doc_comments,
         commands::element_meta::link_open,
+        updater::updater_get_state,
+        updater::updater_check,
+        updater::updater_install,
     ])
 }
 
@@ -195,7 +199,8 @@ fn build_app() -> tauri::Builder<tauri::Wry> {
     register_engine(
         tauri::Builder::default()
             .plugin(tauri_plugin_log::Builder::new().build())
-            .plugin(tauri_plugin_window_state::Builder::default().build()),
+            .plugin(tauri_plugin_window_state::Builder::default().build())
+            .plugin(tauri_plugin_updater::Builder::new().build()),
     )
 }
 
@@ -372,6 +377,7 @@ pub fn run() {
     manage_engine(&app, state);
     start_desktop_webui(&app);
     start_desktop_mcp(&app);
+    updater::init(app.handle().clone());
     // `App::run` 不返回 Result：事件循环出错时由 Tauri 自己结束进程。
     app.run(|_, _| {});
 }
@@ -951,6 +957,10 @@ mod tests {
                 "link_open",
                 json!({ "req": { "url": "https://example.com/smoke" } }),
             ),
+            // 更新器没有托管起来（测试应用不装它）：回「不可用」的快照，检查与安装都是空操作
+            ("updater_get_state", json!({})),
+            ("updater_check", json!({})),
+            ("updater_install", json!({})),
             ("scratch_list", json!({})),
             ("scratch_add", json!({ "req": { "zoom": 1.0 } })),
             (

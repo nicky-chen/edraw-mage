@@ -93,12 +93,13 @@ src-tauri/src/
               mod.rs（命令名清单、commit_change 系列与共用辅助），现有 app_info
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
-  error.rs store.rs bindings_export.rs
+  error.rs store.rs bindings_export.rs updater.rs（应用内更新状态机：清单与安装包取 GitHub Release）
 src/
   lib/ipc.ts            唯一的后端调用入口：桌面走 Tauri invoke，浏览器走联调桥
   lib/editorActions.ts  功能区 / 面板驱动编辑器的动作上下文（ribbon、panels 不 import editor）；工具（Tool /
                         DrawTool）、显示开关（ViewSettings）与「上次使用的值」（LastUsedStyle）的类型也在这里
   lib/systemClipboard.ts  与系统剪贴板互通的唯一去处（引擎只经 clipboard_export / clipboard_import 交换内容）
+  lib/updater.ts        应用内更新在前端的一侧：updater://* 事件订阅、「稍后」的本地记忆、发行说明拆行（状态机在 Rust 的 updater.rs）
   lib/imageAssets.ts    图片文件在前端一侧的事：认图片、读成 data URL、浏览器里的文件选择框
   lib/imageSources.ts   渲染项的图片引用（asset:<id>）→ 资源：按 id 经 asset_get 取一次并缓存
   lib/layers.ts         图层操作的转发（LayerAction → 六个图层命令）
@@ -118,7 +119,8 @@ src/
   lib/defaultSettings.json  应用设置的出厂默认值（「选项」的「恢复默认」；与引擎的 AppSettings::default() 有测试钉着一致）
   lib/types/bindings/   ts-rs 生成物（不要手改）
   lib/designBaseline.test.ts   设计契约回归锁
-  app-shell/ 标题栏（多文档标签条）、设置对话框（「选项」）、「打开」对话框、版本提示、startupShell
+  app-shell/ 标题栏（多文档标签条）、设置对话框（「选项」）、「打开」对话框、版本提示、startupShell、
+              AboutDialog + useUpdater（「关于」与应用内更新）
               （启动壳的退场握手：index.html 内联的图标与产品名弹出、呼吸闪烁，停留够且首屏已提交才揭页）
   start/      首页（模板目录）、subcategoryIcons（模板分类 / 子分类的图标映射）
   ribbon/     功能区：自研 Tab / Group / 各档按钮 / 分离按钮 / Gallery / RibbonMenu 下拉浮层、符号选择器、
@@ -220,7 +222,7 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 | 符号包 / 转换脚本                                                 | `pnpm exec vitest run scripts/lib/stencil-pack.test.mjs` + `cargo test --lib stencil`；转出来的包用 `--check-stencils` 过一遍；动了装载或渲染再起联调桥（带 `--stencils`）在真实浏览器里走一遍插入 / 点选 / 替换 / 撤销                                                                                       |
 | 画布交互 / 视口 / 手势 / 右键菜单 / 系统剪贴板                    | 起联调桥在真实浏览器里冒烟（jsdom 没有布局、也测不出指针捕获与「松开先到」）；系统剪贴板互通依赖浏览器的异步剪贴板 API，jsdom 里没有、内嵌内核里可能既不返回也不报错（`lib/systemClipboard.ts` 靠时限退回应用内剪贴板，互通本身要在真实浏览器里看）；符号引用这类要落库的内容，再带 `--db` 重启一次确认能恢复 |
 | 文档（`AGENTS.md` / `README.md`）                                 | `pnpm exec prettier --check README.md AGENTS.md`（Markdown 不在 `pnpm lint` 与 `pnpm format:check` 的范围内）。`README.md` 要干净；`AGENTS.md` 只允许剩 gromang 受管块里的空行差别——那几段由工具维护，不要为了格式手改                                                                                        |
-| 发版脚本 / 工作流                                                 | `pnpm exec vitest run scripts/lib/release-plan.test.mjs` + `pnpm release --dry-run`（预检与计划）+ `node scripts/release.mjs publish --dir <产物目录> --tag v<版本> --dry-run`（核对产物、拼 `gh` 命令）；改了工作流要真推一个标签把 Actions 跑一遍                                                           |
+| 发版脚本 / 工作流                                                 | `pnpm exec vitest run scripts/lib/release-plan.test.mjs` + `pnpm release --dry-run`；更新器另跑 `cargo test --lib updater` 与 `src/lib/updater.test.ts`、`src/app-shell/useUpdater.test.ts`、`src/app-shell/AboutDialog.test.tsx`；改了工作流要真推一个标签跑一遍 Actions                                     |
 
 ### 阶段收尾与提交前
 
@@ -232,8 +234,11 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - **发版只走标签**：`pnpm release`（`scripts/release.mjs`）做预检（在 `main` 上、没有未提交的改动、本地与 `origin/main` 一致、标签不存在且比已有标签新、三处版本号一致）→ `pnpm verify` → 给当前提交打注释标签 `v<版本>` 并推送，`.github/workflows/release.yml` 接手：macOS 上再跑一遍 `pnpm verify` 当门禁 → 构建 macOS（Apple 芯片 + Intel）与 Windows 安装包 → `release publish` 核对产物、写 `SHA256SUMS.txt`、建 GitHub Release（`vX.Y.Z-rc.1` 这类预发布标签自动标成 pre-release）。不要手敲 `pnpm tauri build` 往 Release 上传，也不要手建标签：发行说明写在标签注释里，手工 `git tag -a` 得自己写，轻量标签只能按提交记录生成。
 - **版本号只有一个真源**：`src-tauri/Cargo.toml` 的 `[package].version`（`tauri.conf.json` 不写 version，Tauri 打包与 `app_info` 都回退到它）；`package.json` 与 `Cargo.lock` 里的是镜像，`pnpm release bump <版本>` 三处一起改，`pnpm release --version <版本>` 是「改版本 → verify → 提交 → 打标签 → 推送」一步到位，`scripts/lib/release-plan.test.mjs` 钉着三处一致。`pnpm release --dry-run` 只打印计划。
 - **发行说明按提交记录分组生成**（`scripts/lib/release-plan.mjs` 的 `releaseNotes`：feat → 新增、fix → 修复、perf → 性能、docs → 文档、带 `!` 的 → 破坏性变更、其余 → 其他），所以提交说明按上面的约定写，说明就自动成形；`--notes` 整段覆盖，`--since` 指定起算的标签。
-- **缺平台就红灯**：`release publish` 按 `--platforms` 逐个核对产物目录（`desktop-macos-aarch64` / `desktop-macos-x86_64` / `desktop-windows-x64`），少一个安装包就失败、不建 Release——缺平台等于那个平台的用户这次拿不到包。
-- **Windows 的构建步骤只有一份**：`windows.yml` 既是 PR 上的 CI，也经 `workflow_call` 被 `release.yml` 调用；改 Windows 的构建只改它。artifact 名与 `PLATFORMS` 表对应，改名两头一起改。
+- **缺平台就红灯**：`release publish` 按 `--platforms` 逐个核对产物目录（`desktop-macos-aarch64` / `desktop-macos-x86_64` / `desktop-windows-x64`），每个平台要有一对「安装包 + 更新包 + `.sig`」，少一个就失败、不建 Release——缺平台等于那个平台的用户这次拿不到包，装了旧版的也收不到更新。
+- **Windows 的构建步骤只有一份**：`windows.yml` 既是 PR 上的 CI，也经 `workflow_call` 被 `release.yml` 调用（`secrets: inherit`，签名私钥才进得去）；改 Windows 的构建只改它。artifact 名与 `PLATFORMS` 表对应，改名两头一起改。
+- **应用内更新的清单和包都在 GitHub Release 上**：`tauri.conf.json` 的 `plugins.updater` 指向 `releases/latest/download/latest.json`，`release publish` 把它和三个平台的更新包一起传上去——macOS 的 `.app.tar.gz` 两个架构同名，上传前加架构后缀；Windows 是 `-setup.nsis.zip`；`.sig` 的内容写进清单，文件本身不传。预发布标签的清单叫 `latest-rc.json`，不进正式通道。
+- **签名私钥只在发版机与仓库机密里**：`src-tauri/keys/edraw-mage.key`（+ `.password`，已 gitignore）是 `pnpm tauri signer generate` 生成的一对，公钥在 `tauri.conf.json`；CI 从机密 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 取。私钥丢了就再也推不了更新，务必备份；换钥匙等于所有存量用户收不到更新。更新包只在发版构建里产出（`--config src-tauri/tauri.release.conf.json` 叠上 `createUpdaterArtifacts`），本地 `pnpm build` 不带它，没有私钥也照常出包。
+- **更新器是唯一拿 `AppHandle` 的模块**（`src-tauri/src/updater.rs`，与 `mcp.rs` 一样在顶层，不进 `commands/`）：状态机在 Rust——检查 → 后台下载 → 就绪 → 安装重启，就绪记录落 `应用数据目录/updater.json`；前端只经 `updater_get_state / updater_check / updater_install` 三个命令，状态与进度靠 `updater://state` / `updater://progress` / `updater://install-failed` 事件。开发构建与浏览器联调桥里一律「不可用」（联调桥路由回 disabled 快照）。界面是标题栏的应用标识与新版本标记点开的「关于」对话框（`app-shell/AboutDialog.tsx`，状态在 `useUpdater`，纯逻辑在 `lib/updater.ts`），别把这套流程再抄一份到前端。
 
 ## 素材与版权
 

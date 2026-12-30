@@ -44,6 +44,26 @@
     "version": "v{{version}} · {{os}} / {{arch}}",
     "starting": "正在启动…"
   },
+  "about": {
+    "title": "关于句芒图示",
+    "version": "版本 {{version}}",
+    "badge": "新版本 v{{version}}",
+    "found": "发现新版本 {{version}}，正在后台下载。",
+    "ready": "新版本 {{version}} 已下载，重启后生效。",
+    "upToDate": "已是最新版本。",
+    "idle": "有新版本时会在这里提示，也可以现在检查。",
+    "check": "检查更新",
+    "checking": "正在检查…",
+    "downloading": "正在下载 {{percent}}%",
+    "install": "重启以更新",
+    "restarting": "正在重启…",
+    "installing": "正在安装，应用马上重启…",
+    "later": "稍后",
+    "error": "检查或下载更新失败：{{message}}",
+    "installFailed": "更新没有装上：{{message}}",
+    "webOnly": "这里不提供应用内更新（浏览器或开发构建），安装包请到发布页下载。",
+    "releases": "发布页与发行说明"
+  },
   "common": {
     "close": "关闭",
     "width": "宽度",

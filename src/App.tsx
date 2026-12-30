@@ -9,12 +9,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsDialog } from "@/app-shell/SettingsDialog";
+import { AboutDialog } from "@/app-shell/AboutDialog";
 import { project } from "@/lib/ipc";
 import { copyPlainText } from "@/lib/systemClipboard";
 import type { TabCommands } from "@/app-shell/docMenu";
 import { TitleBar } from "@/app-shell/TitleBar";
 import { useCompositionKeys } from "@/app-shell/useCompositionKeys";
 import { useAppVersionTip } from "@/app-shell/useAppVersionTip";
+import { useUpdater } from "@/app-shell/useUpdater";
 import { EditorLoader } from "@/editor/EditorLoader";
 import { StartPage } from "@/start/StartPage";
 import { useEditorSession } from "@/editor/useEditorSession";
@@ -52,6 +54,9 @@ export default function App() {
     setAiRequest(task ? { task, owner, initial } : null);
   const aiTask = aiRequest?.owner === owner ? aiRequest.task : null;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  /** 应用内更新：桌面端启动后在后台检查并下载，有新版本时标题栏亮标记（见 useUpdater）。 */
+  const updater = useUpdater();
   /**
    * 编辑器的 key：文档之间切换时换成文档 id——整份重挂，界面状态与视口都从头来。
    * 新建的文档在场景到之前就占住编辑器，这时用一次性的 key；场景到了不换，编辑器不白白重挂一遍。
@@ -385,6 +390,8 @@ export default function App() {
 
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const openAbout = useCallback(() => setAboutOpen(true), []);
+  const closeAbout = useCallback(() => setAboutOpen(false), []);
   const createFromTemplate = session.createFromTemplate;
   /** 从首页的模板卡片新建文档：场景到位后才切到编辑器；打不开就抛回首页就地提示（人还停在首页）。 */
   const openFromTemplate = useCallback(
@@ -461,6 +468,8 @@ export default function App() {
             onNewDoc={newDoc}
             onMoveDoc={moveTab}
             versionTip={versionTip}
+            updateVersion={updater.badge}
+            onAbout={openAbout}
           />
           {view === "editor" ? (
             <EditorLoader
@@ -507,6 +516,7 @@ export default function App() {
               if (scene) void session.loadScene(docViews.current[scene.doc.id]?.zoom ?? 1);
             }}
           />
+          <AboutDialog open={aboutOpen} onClose={closeAbout} updater={updater} />
           {tagTarget && (
             <TagsDialog
               doc={tagTarget}

@@ -180,4 +180,19 @@ describe("标签右键菜单", () => {
     fireEvent.keyDown(next, { key: "Enter" });
     expect(commands.run).toHaveBeenCalledWith("rename", { id: "a", title: "新名称" });
   });
+
+  it("有新版本待安装时亮标记；点应用标识或标记都打开「关于」，没有新版本就没有标记", () => {
+    const onAbout = vi.fn();
+    const view = renderBar({ updateVersion: "0.2.0", onAbout });
+    const badge = screen.getByRole("button", { name: "新版本 v0.2.0" });
+    expect(badge).toHaveAttribute("title", "新版本 v0.2.0");
+    fireEvent.click(badge);
+    fireEvent.click(screen.getByRole("button", { name: "关于句芒图示" }));
+    expect(onAbout).toHaveBeenCalledTimes(2);
+    view.unmount();
+
+    renderBar({ updateVersion: null, onAbout });
+    expect(screen.queryByRole("button", { name: /新版本/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "关于句芒图示" })).toBeInTheDocument();
+  });
 });

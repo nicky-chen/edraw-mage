@@ -559,6 +559,21 @@ pub fn routes() -> &'static [(&'static str, Handler)] {
                 "浏览器联调桥读不了本地文件：请把图片拖进画布，或用页面上的文件选择".to_string(),
             ))
         }),
+        // 应用内更新只在桌面端有（要换掉正在运行的程序）：页面里回「不可用」的快照，不报错
+        ("updater_get_state", |_state, _body| {
+            let res = crate::updater::UpdaterSnapshot::disabled(env!("CARGO_PKG_VERSION"));
+            serde_json::to_vec(&res).map_err(AppError::from)
+        }),
+        ("updater_check", |_state, _body| {
+            Err(AppError::InvalidInput(
+                "浏览器联调桥不能更新桌面应用：请在桌面端检查更新".to_string(),
+            ))
+        }),
+        ("updater_install", |_state, _body| {
+            Err(AppError::InvalidInput(
+                "浏览器联调桥不能更新桌面应用：请在桌面端检查更新".to_string(),
+            ))
+        }),
         ("layer_add", |state, body| {
             bridge(state, body, "req", commands::layers::handle_layer_add)
         }),

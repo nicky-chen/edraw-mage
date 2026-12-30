@@ -12,3 +12,5 @@
 .zcode/
 /design/ref/
 /design/stencils/
+# 应用内更新的签名私钥与口令（公钥在 tauri.conf.json 里；私钥丢了就再也推不了更新，务必备份）
+/src-tauri/keys/

@@ -190,6 +190,9 @@ pub(crate) const COMMAND_NAMES: &[&str] = &[
     "shape_data_set",
     "doc_comments",
     "link_open",
+    "updater_get_state",
+    "updater_check",
+    "updater_install",
 ];
 
 /// 取出打开文档的编辑会话（没有文档时报 `not_found`）。

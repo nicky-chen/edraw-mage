@@ -9,6 +9,7 @@ import type { LayoutPlan } from "@/lib/types/bindings/LayoutPlan";
 import type { LayoutPreview } from "@/lib/types/bindings/LayoutPreview";
 import type { AiReply } from "@/lib/types/bindings/AiReply";
 import type { AiRequest } from "@/lib/types/bindings/AiRequest";
+import type { UpdaterSnapshot } from "@/lib/types/bindings/UpdaterSnapshot";
 // 与后端通信的唯一入口。
 //
 // 桌面端（Tauri 壳）走 IPC；普通浏览器里走联调桥——`pnpm dev:webui` 在同源提供页面与
@@ -857,6 +858,21 @@ export function elementAttachmentsSet(
 /** 交给系统的默认浏览器打开一个链接（只认 http / https / mailto）。 */
 export function linkOpen(req: LinkOpenRequest): Promise<void> {
   return call<void>("link_open", { req });
+}
+
+/** 应用内更新的状态快照。桌面端由更新器作答；浏览器联调桥回「不可用」的快照。 */
+export function updaterGetState(): Promise<UpdaterSnapshot> {
+  return call<UpdaterSnapshot>("updater_get_state");
+}
+
+/** 检查更新：有新版本就在后台下载，状态与进度经 `updater://*` 事件推送（见 lib/updater.ts）。 */
+export function updaterCheck(): Promise<void> {
+  return call<void>("updater_check");
+}
+
+/** 安装已就绪的更新并重启。立刻返回：安装最后会重启进程，失败靠 `updater://install-failed` 通知。 */
+export function updaterInstall(): Promise<void> {
+  return call<void>("updater_install");
 }
 
 export function localAi(req: AiRequest) {

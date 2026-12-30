@@ -33,7 +33,7 @@ log = "0.4"
 ts-rs = { version = "12", default-features = false, features = ["serde-compat", "serde-json-impl"] }
 # 浏览器联调桥（开发与 e2e 用）
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
 tower-http = { version = "0.6", features = ["fs"] }
 # 本地数据库：SQLite（bundled = 自带源码编译，不依赖系统库）。文档、页面与应用设置都存这里
 rusqlite = { version = "0.31", features = ["bundled"] }
@@ -44,6 +44,10 @@ unicode-segmentation = "1.12"
 libc = "0.2"
 tauri-plugin-window-state = "2"
 tauri-plugin-log = "2"
+# 应用内更新：清单与安装包都取 GitHub Release，签名校验不能关（公钥在 tauri.conf.json，私钥只在发版机的 TAURI_SIGNING_PRIVATE_KEY 里）
+tauri-plugin-updater = "2"
+# 更新器插件给 reqwest 开的是 rustls-no-provider：建客户端前进程里得先装一个加密提供方（commands/ai 建模型客户端时装 ring）
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 kurbo = "0.12"
 i_overlay = "4.5.2"
 wgpu = { version = "26.0.1", default-features = false, features = ["metal", "dx12", "vulkan"] }

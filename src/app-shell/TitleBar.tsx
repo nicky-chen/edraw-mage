@@ -31,6 +31,10 @@ export interface TitleBarProps {
   onMoveDoc?: (fromId: string, toId: string) => void;
   /** 应用版本提示（来自后端），拿不到时为 undefined。 */
   versionTip?: string;
+  /** 有新版本已下载待安装：标题栏亮一个标记（点开「关于」）；没有或已点「稍后」时为空。 */
+  updateVersion?: string | null;
+  /** 点应用标识或新版本标记：打开「关于」对话框。 */
+  onAbout?: () => void;
   commands?: TabCommands;
 }
 
@@ -74,6 +78,8 @@ export function TitleBar({
   onNewDoc,
   onMoveDoc,
   versionTip,
+  updateVersion,
+  onAbout,
   commands,
 }: TitleBarProps) {
   const { t } = useTranslation();
@@ -139,19 +145,39 @@ export function TitleBar({
       ) : (
         <div data-tauri-drag-region="" className="w-traffic-lights shrink-0 self-stretch" />
       )}
-      <div
-        data-tauri-drag-region=""
-        data-title-brand=""
-        title={versionTip}
-        className="flex h-full shrink-0 items-center gap-1.5 pr-4"
-      >
-        <img src={mark} width={24} height={24} alt="" draggable={false} />
-        <span className="hidden text-sm font-semibold text-foreground sm:inline">
-          {t("app.name")}
-        </span>
+      <div data-tauri-drag-region="" className="flex h-full shrink-0 items-center pr-4">
+        {/* 标识本身不带拖拽属性：按下去就是点击（打开「关于」），拖窗口用它周围的空白 */}
+        <button
+          type="button"
+          data-title-brand=""
+          title={versionTip}
+          aria-label={t("about.title")}
+          onClick={onAbout}
+          className="flex h-full items-center gap-1.5 rounded-md px-1 hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <img src={mark} width={24} height={24} alt="" draggable={false} />
+          <span className="hidden text-sm font-semibold text-foreground sm:inline">
+            {t("app.name")}
+          </span>
+        </button>
+        {updateVersion ? (
+          <button
+            type="button"
+            data-update-badge=""
+            onClick={onAbout}
+            title={t("about.badge", { version: updateVersion })}
+            className="ml-1 flex h-5 shrink-0 items-center rounded-full bg-primary/15 px-2 text-xs font-medium text-primary hover:bg-primary/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {t("about.badge", { version: updateVersion })}
+          </button>
+        ) : null}
       </div>
 
-      <div data-document-tabs="" data-tauri-drag-region="" className="flex min-w-0 flex-1 items-end overflow-hidden">
+      <div
+        data-document-tabs=""
+        data-tauri-drag-region=""
+        className="flex min-w-0 flex-1 items-end overflow-hidden"
+      >
         <div role="tablist" aria-label={t("doc.tabs")} className="flex min-w-0 items-end">
           <div
             role="tab"

@@ -838,6 +838,7 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
         size,
     } = input;
     let deadline = Instant::now() + Duration::from_secs(config.timeout.clamp(3, 600) as u64);
+    ensure_tls_provider();
     let client = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -941,6 +942,18 @@ pub async fn run(input: Input, preview: &std::sync::Mutex<String>) -> Result<Str
     Ok(image::to_data_url(format.mime, &bytes))
 }
 
+/// 更新器插件给 reqwest 开的是 `rustls-no-provider`：没装加密提供方就 build 客户端，reqwest 直接 panic。
+/// 插件只在它自己首次检查更新时才装 ring，模型请求可能来得更早——这里先装上。
+/// 装的仍是 ring（与插件同一个，先后无所谓）：模型请求走本机 HTTP，这个提供方只用来满足 reqwest 的前置条件，
+/// 没必要为它再拖一套 aws-lc-rs 的 C 编译进来；rustls 弃用它只是因为不支持后量子算法。
+#[allow(deprecated)]
+fn ensure_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        // 只在已经装了提供方时才会失败，上面查过了
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
 fn checked_text(_task: AiTask, text: &str) -> Result<String, &'static str> {
     // 围栏、说明文字、指令这些交给引擎的整理（`mermaid::tidy`）在命令层处理
     let text = text.trim();
@@ -953,6 +966,20 @@ fn checked_text(_task: AiTask, text: &str) -> Result<String, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_model_client_is_built_only_after_a_tls_provider_is_installed() {
+        // 更新器插件给 reqwest 开的是 rustls-no-provider：进程里没有加密提供方时 build 会 panic（reqwest 不自己挑）
+        ensure_tls_provider();
+        let provider = rustls::crypto::CryptoProvider::get_default().expect("装上了 ring");
+        assert!(!provider.cipher_suites.is_empty());
+        // 与 run 同样的构造：这一步不 panic
+        Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(3))
+            .build()
+            .unwrap();
+    }
     #[test]
     fn streamed_output_handles_split_characters_and_never_accepts_a_truncated_answer() {
         let text=": heartbeat\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"测试中文字\"}}]}\r\n\r\n";

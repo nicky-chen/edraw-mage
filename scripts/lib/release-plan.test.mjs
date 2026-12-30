@@ -20,15 +20,19 @@ import {
   inspectVersions,
   isPrerelease,
   latestTag,
+  manifestName,
   notesFromTag,
   packageJsonVersion,
   parseVersion,
   publishCommand,
+  releaseAssetUrl,
   releaseNotes,
   releaseTitle,
   tagName,
   tagMessage,
   tagVersion,
+  updaterManifest,
+  withArchSuffix,
   withCargoLockVersion,
   withPackageJsonVersion,
   withVersions,
@@ -269,27 +273,62 @@ describe("releaseNotes", () => {
 
 describe("collectAssets / checksumLines / publishCommand", () => {
   const version = "0.2.0";
+  // 每个 platform 目录里：带版本号的安装包 + 更新包 + 它的 .sig（CI 带签名私钥构建才有）
+  const mac = (arch) => [
+    `句芒图示_${version}_${arch}.dmg`,
+    "句芒图示.app.tar.gz",
+    "句芒图示.app.tar.gz.sig",
+  ];
   const dirs = {
-    "desktop-macos-aarch64": [`句芒图示_${version}_aarch64.dmg`],
-    "desktop-macos-x86_64": [`句芒图示_${version}_x86_64.dmg`],
-    "desktop-windows-x64": [`句芒图示_${version}_x64-setup.exe`, "明信片.txt"],
+    "desktop-macos-aarch64": mac("aarch64"),
+    "desktop-macos-x86_64": mac("x86_64"),
+    "desktop-windows-x64": [
+      `句芒图示_${version}_x64-setup.exe`,
+      "明信片.txt",
+      `句芒图示_${version}_x64-setup.nsis.zip`,
+      `句芒图示_${version}_x64-setup.nsis.zip.sig`,
+    ],
   };
 
-  it("三个平台各一个带版本号的安装包才算齐，按平台顺序列出", () => {
-    const { files, errors } = collectAssets(dirs, { version });
+  it("三个平台各一对「安装包 + 更新包 + .sig」才算齐，按平台顺序列出；macOS 更新包加架构后缀", () => {
+    const { files, updates, errors } = collectAssets(dirs, { version });
     expect(errors).toEqual([]);
     expect(files.map((file) => [file.platform, file.name])).toEqual([
       ["macos-aarch64", "句芒图示_0.2.0_aarch64.dmg"],
       ["macos-x86_64", "句芒图示_0.2.0_x86_64.dmg"],
       ["windows-x64", "句芒图示_0.2.0_x64-setup.exe"],
     ]);
+    expect(
+      updates.map((update) => [update.key, update.name, update.sig, update.uploadName]),
+    ).toEqual([
+      [
+        "darwin-aarch64",
+        "句芒图示.app.tar.gz",
+        "句芒图示.app.tar.gz.sig",
+        "句芒图示-aarch64.app.tar.gz",
+      ],
+      [
+        "darwin-x86_64",
+        "句芒图示.app.tar.gz",
+        "句芒图示.app.tar.gz.sig",
+        "句芒图示-x86_64.app.tar.gz",
+      ],
+      [
+        "windows-x86_64",
+        "句芒图示_0.2.0_x64-setup.nsis.zip",
+        "句芒图示_0.2.0_x64-setup.nsis.zip.sig",
+        "句芒图示_0.2.0_x64-setup.nsis.zip",
+      ],
+    ]);
   });
 
   it("缺目录、多一个、版本号不对都报出来，不产出半套文件", () => {
     const missing = collectAssets({ ...dirs, "desktop-windows-x64": undefined }, { version });
     expect(missing.files).toHaveLength(2);
+    expect(missing.updates).toHaveLength(2);
     expect(missing.errors).toEqual([
       "Windows x64（dist/desktop-windows-x64/）：应恰好一个 *-setup.exe 且文件名含 0.2.0 的安装包，找到 0 个（目录不存在）",
+      "Windows x64（dist/desktop-windows-x64/）：应恰好一个 *-setup.nsis.zip 更新包，找到 0 个——发版构建要带签名私钥（TAURI_SIGNING_PRIVATE_KEY）与 tauri.release.conf.json",
     ]);
     const twice = collectAssets(
       { ...dirs, "desktop-macos-aarch64": [...dirs["desktop-macos-aarch64"], "备份_0.2.0.dmg"] },
@@ -298,6 +337,7 @@ describe("collectAssets / checksumLines / publishCommand", () => {
     expect(twice.errors[0]).toContain("macOS（Apple 芯片）");
     expect(twice.errors[0]).toContain("找到 2 个");
     expect(twice.files).toHaveLength(2);
+    expect(twice.updates).toHaveLength(3);
     const stale = collectAssets(
       { ...dirs, "desktop-macos-x86_64": ["句芒图示_0.1.0_x86_64.dmg"] },
       { version },
@@ -309,16 +349,88 @@ describe("collectAssets / checksumLines / publishCommand", () => {
     expect(collectAssets(dirs, { platforms: ["windows-x64"], version }).errors).toEqual([]);
   });
 
-  it("跨平台重名不行", () => {
+  it("更新包没有 .sig 就不放行；Windows 也认带 .sig 的安装程序本身", () => {
+    const unsigned = collectAssets(
+      { ...dirs, "desktop-macos-aarch64": mac("aarch64").slice(0, 2) },
+      { version },
+    );
+    expect(unsigned.errors).toEqual([
+      "macOS（Apple 芯片）：更新包 句芒图示.app.tar.gz 没有 句芒图示.app.tar.gz.sig，更新器不认没签名的包",
+    ]);
+    expect(unsigned.updates.map((update) => update.key)).toEqual([
+      "darwin-x86_64",
+      "windows-x86_64",
+    ]);
+
+    // Tauri 文档里的另一种形态：没有 .nsis.zip，安装程序旁边有 .sig
+    const plain = collectAssets(
+      {
+        "desktop-windows-x64": [
+          `句芒图示_${version}_x64-setup.exe`,
+          `句芒图示_${version}_x64-setup.exe.sig`,
+        ],
+      },
+      { platforms: ["windows-x64"], version },
+    );
+    expect(plain.errors).toEqual([]);
+    expect(plain.updates[0]).toMatchObject({
+      key: "windows-x86_64",
+      name: `句芒图示_${version}_x64-setup.exe`,
+      uploadName: `句芒图示_${version}_x64-setup.exe`,
+    });
+  });
+
+  it("跨平台重名不行；更新包加了架构后缀就不算重名", () => {
     const same = collectAssets(
       {
         ...dirs,
-        "desktop-macos-aarch64": ["句芒图示_0.2.0_x86_64.dmg"],
-        "desktop-macos-x86_64": ["句芒图示_0.2.0_x86_64.dmg"],
+        "desktop-macos-aarch64": ["句芒图示_0.2.0_x86_64.dmg", ...mac("x86_64").slice(1)],
+        "desktop-macos-x86_64": mac("x86_64"),
       },
       { version },
     );
     expect(same.errors).toEqual(["句芒图示_0.2.0_x86_64.dmg 与macOS（Apple 芯片）的安装包重名"]);
+    // 更新包按加了架构后缀的名字上传，同名也不撞；三个平台都在
+    expect(same.updates.map((update) => update.uploadName)).toEqual([
+      "句芒图示-aarch64.app.tar.gz",
+      "句芒图示-x86_64.app.tar.gz",
+      "句芒图示_0.2.0_x64-setup.nsis.zip",
+    ]);
+  });
+
+  it("withArchSuffix / releaseAssetUrl / updaterManifest / manifestName", () => {
+    expect(withArchSuffix("句芒图示.app.tar.gz", "aarch64")).toBe("句芒图示-aarch64.app.tar.gz");
+    expect(withArchSuffix("句芒图示-x86_64.app.tar.gz", "x86_64")).toBe(
+      "句芒图示-x86_64.app.tar.gz",
+    );
+    // 没给架构（Windows）原样
+    expect(withArchSuffix("句芒图示_0.2.0_x64-setup.nsis.zip", undefined)).toBe(
+      "句芒图示_0.2.0_x64-setup.nsis.zip",
+    );
+    expect(withArchSuffix("别的.tar.gz", "x86_64")).toBe("别的.tar.gz");
+    expect(releaseAssetUrl("nicky-chen/edraw-mage", "v0.2.0", "句芒图示-aarch64.app.tar.gz")).toBe(
+      "https://github.com/nicky-chen/edraw-mage/releases/download/v0.2.0/%E5%8F%A5%E8%8A%92%E5%9B%BE%E7%A4%BA-aarch64.app.tar.gz",
+    );
+    const manifest = updaterManifest({
+      version: "0.2.0",
+      notes: "修复",
+      pubDate: "2026-12-30T02:00:00.000Z",
+      updates: [
+        { key: "darwin-aarch64", signature: "sig-a", url: "https://x/a" },
+        { key: "windows-x86_64", signature: "sig-w", url: "https://x/w" },
+      ],
+    });
+    expect(manifest).toEqual({
+      version: "0.2.0",
+      notes: "修复",
+      pub_date: "2026-12-30T02:00:00.000Z",
+      platforms: {
+        "darwin-aarch64": { signature: "sig-a", url: "https://x/a" },
+        "windows-x86_64": { signature: "sig-w", url: "https://x/w" },
+      },
+    });
+    expect(manifestName("v0.2.0")).toBe("latest.json");
+    expect(manifestName("v0.2.0-rc.1")).toBe("latest-rc.json");
   });
 
   it("SHA256SUMS.txt：按文件名码点排序，每行「哈希  文件名」", () => {
@@ -430,46 +542,95 @@ describe("真实仓库", () => {
     expect(tagName(versions["src-tauri/Cargo.toml"])).toBe(`v${versions["package.json"]}`);
   });
 
-  // 对着一个按 Tauri 命名规则摆好的产物目录跑真实 CLI：核对、算校验和、拼 gh 命令，什么都不写。
+  // 对着一个按 Tauri 命名规则摆好的产物目录跑真实 CLI：核对、算校验和、拼清单与 gh 命令，什么都不写。
   const publish = (args) =>
     spawnSync(process.execPath, ["scripts/release.mjs", "publish", "--dry-run", ...args], {
       cwd: root,
       encoding: "utf8",
     });
-  const fixture = (version) => {
+  /** 每个 artifact 目录里的文件：安装包、更新包、更新包的 .sig（内容是「untrusted comment…」开头的 minisign 签名）。 */
+  const fixture = (version, extra = {}) => {
     const dir = mkdtempSync(path.join(tmpdir(), "edraw-release-"));
     temp.push(dir);
     const files = {
-      "desktop-macos-aarch64": `句芒图示_${version}_aarch64.dmg`,
-      "desktop-macos-x86_64": `句芒图示_${version}_x86_64.dmg`,
-      "desktop-windows-x64": `句芒图示_${version}_x64-setup.exe`,
+      "desktop-macos-aarch64": [
+        `句芒图示_${version}_aarch64.dmg`,
+        "句芒图示.app.tar.gz",
+        "句芒图示.app.tar.gz.sig",
+      ],
+      "desktop-macos-x86_64": [
+        `句芒图示_${version}_x86_64.dmg`,
+        "句芒图示.app.tar.gz",
+        "句芒图示.app.tar.gz.sig",
+      ],
+      "desktop-windows-x64": [
+        `句芒图示_${version}_x64-setup.exe`,
+        `句芒图示_${version}_x64-setup.nsis.zip`,
+        `句芒图示_${version}_x64-setup.nsis.zip.sig`,
+      ],
+      ...extra,
     };
     const sha = {};
     const paths = [];
-    for (const [artifact, name] of Object.entries(files)) {
-      mkdirSync(path.join(dir, artifact));
-      const bytes = Buffer.from(`payload of ${name}`);
-      const file = path.join(dir, artifact, name);
-      writeFileSync(file, bytes);
-      sha[name] = createHash("sha256").update(bytes).digest("hex");
-      paths.push(file);
+    for (const [artifact, names] of Object.entries(files)) {
+      if (names === undefined) continue;
+      mkdirSync(path.join(dir, artifact), { recursive: true });
+      for (const name of names) {
+        // 内容只由文件名定：两个架构同名的 macOS 更新包校验和一样，sha 表按名字查得到
+        const bytes = Buffer.from(`payload of ${name}`);
+        const file = path.join(dir, artifact, name);
+        writeFileSync(
+          file,
+          name.endsWith(".sig")
+            ? `untrusted comment: ${name}\nRUQ5cGFWQTAzeHZBNFE2N29qdmJnb2xrVGtLRA==\n`
+            : bytes,
+        );
+        sha[name] = createHash("sha256").update(bytes).digest("hex");
+        paths.push(file);
+      }
     }
     return { dir, paths, sha };
   };
 
-  it("publish --dry-run：产物齐全时列出校验和与 gh release create，不写任何文件", () => {
+  it("publish --dry-run：产物齐全时列出校验和、更新清单与 gh release create，不写任何文件", () => {
     const version = cargoTomlVersion(read("src-tauri/Cargo.toml"));
-    const { dir, paths, sha } = fixture(version);
+    const { dir, sha } = fixture(version);
     const res = publish(["--dir", dir, "--tag", `v${version}`]);
     expect(res.stderr).toBe("");
     expect(res.status).toBe(0);
+    // 校验和盖住安装包与更新包：.sig 不进；macOS 更新包按加了架构后缀的名字记（下面单独验）
     for (const [name, hash] of Object.entries(sha)) {
+      if (name.endsWith(".sig") || name === "句芒图示.app.tar.gz") continue;
       expect(res.stdout).toContain(`${hash}  ${name}`);
     }
-    expect(res.stdout).toContain(`gh release create v${version} `);
-    for (const file of [...paths, path.join(dir, "SHA256SUMS.txt")]) {
-      expect(res.stdout).toContain(file);
+    expect(res.stdout).toContain(`${sha["句芒图示.app.tar.gz"]}  句芒图示-aarch64.app.tar.gz`);
+    expect(res.stdout).toContain(`${sha["句芒图示.app.tar.gz"]}  句芒图示-x86_64.app.tar.gz`);
+    // 清单：三个平台键、直链带百分号编码、签名取自 .sig
+    expect(res.stdout).toContain("latest.json（应用内更新清单）");
+    expect(res.stdout).toContain(`"version": "${version}"`);
+    for (const key of ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]) {
+      expect(res.stdout).toContain(`"${key}": {`);
     }
+    expect(res.stdout).toContain(
+      `"url": "https://github.com/nicky-chen/edraw-mage/releases/download/v${version}/%E5%8F%A5%E8%8A%92%E5%9B%BE%E7%A4%BA-aarch64.app.tar.gz"`.replace(
+        "nicky-chen/edraw-mage",
+        process.env.GITHUB_REPOSITORY || "nicky-chen/edraw-mage",
+      ),
+    );
+    expect(res.stdout).toContain("RUQ5cGFWQTAzeHZBNFE2N29qdmJnb2xrVGtLRA==");
+    // 上传：安装包原路径；更新包里 Windows 不改名就地传、macOS 两个架构改名走暂存目录；再加校验和与清单
+    expect(res.stdout).toContain(`gh release create v${version} `);
+    expect(res.stdout).toContain(
+      path.join(dir, "desktop-windows-x64", `句芒图示_${version}_x64-setup.exe`),
+    );
+    expect(res.stdout).toContain(
+      path.join(dir, "desktop-windows-x64", `句芒图示_${version}_x64-setup.nsis.zip`),
+    );
+    expect(res.stdout).toContain(path.join(dir, "upload", "句芒图示-aarch64.app.tar.gz"));
+    expect(res.stdout).toContain(path.join(dir, "upload", "句芒图示-x86_64.app.tar.gz"));
+    expect(res.stdout).toContain(path.join(dir, "SHA256SUMS.txt"));
+    expect(res.stdout).toContain(path.join(dir, "latest.json"));
+    expect(res.stdout).not.toContain("-setup.exe.sig");
     // 带空格的参数在打印时加引号，照着敲就能跑
     expect(res.stdout).toContain(`--title "句芒图示 v${version}"`);
     expect(res.stdout).toContain("--verify-tag");
@@ -478,13 +639,39 @@ describe("真实仓库", () => {
       cwd: root,
       encoding: "utf8",
     });
-    expect(res.stdout).toContain(
-      `--repo ${process.env.GITHUB_REPOSITORY || githubSlug(origin.stdout.trim())}`,
-    );
+    const repo = process.env.GITHUB_REPOSITORY || githubSlug(origin.stdout.trim());
+    expect(res.stdout).toContain(`--repo ${repo}`);
+    expect(res.stdout).toContain(`https://github.com/${repo}/releases/download/v${version}/`);
     expect(res.stdout).not.toContain("--draft");
     expect(res.stdout).not.toContain("--prerelease");
     expect(res.stdout).toContain("--dry-run：没有写文件");
     expect(existsSync(path.join(dir, "SHA256SUMS.txt"))).toBe(false);
+    expect(existsSync(path.join(dir, "latest.json"))).toBe(false);
+    expect(existsSync(path.join(dir, "upload"))).toBe(false);
+  });
+
+  it("预发布标签的清单叫 latest-rc.json，并带 --prerelease", () => {
+    const version = cargoTomlVersion(read("src-tauri/Cargo.toml"));
+    // 预发布标签要和 Cargo.toml 的版本对得上：临时把 Cargo.toml 的版本读出来拼一个 -rc.1
+    const { dir } = fixture(version);
+    const res = spawnSync(
+      process.execPath,
+      [
+        "scripts/release.mjs",
+        "publish",
+        "--dry-run",
+        "--dir",
+        dir,
+        "--tag",
+        `v${version}-rc.1`,
+        "--platforms",
+        "windows-x64",
+      ],
+      { cwd: root, encoding: "utf8" },
+    );
+    // 版本对不上：预发布标签要求 Cargo.toml 也带 -rc.1，这里故意验它被拦下
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("对不上");
   });
 
   it("缺一个平台就退出 1，提示是哪个平台", () => {

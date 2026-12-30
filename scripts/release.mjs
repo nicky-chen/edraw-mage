@@ -21,7 +21,7 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import readline from "node:readline";
@@ -37,14 +37,17 @@ import {
   inspectVersions,
   isPrerelease,
   latestTag,
+  manifestName,
   notesFromTag,
   parseVersion,
   publishCommand,
+  releaseAssetUrl,
   releaseNotes,
   releaseTitle,
   tagName,
   tagMessage,
   tagVersion,
+  updaterManifest,
   withVersions,
 } from "./lib/release-plan.mjs";
 
@@ -52,6 +55,8 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const WORKFLOW = "release.yml";
 const BRANCH = "main";
 const SUMS_FILE = "SHA256SUMS.txt";
+/** 更新包改名后的暂存目录（在 dist 里，随 Release 一起上传）。 */
+const STAGE_DIR = "upload";
 
 const log = (...parts) => console.log("[release]", ...parts);
 function fail(message) {
@@ -369,7 +374,7 @@ function bump(args) {
   );
 }
 
-/** CI 的最后一步：核对产物 → 写 SHA256SUMS.txt → gh release create。 */
+/** CI 的最后一步：核对产物（安装包 + 更新包与 .sig）→ SHA256SUMS.txt 与 latest.json → gh release create。 */
 function publish(args) {
   const tag = args.tag ?? process.env.GITHUB_REF_NAME;
   const version = tagVersion(tag);
@@ -381,30 +386,58 @@ function publish(args) {
     fail(`标签 ${tag} 与 src-tauri/Cargo.toml 的版本 ${versions[VERSION_FILES.cargoToml]} 对不上`);
   }
 
-  // 1. 产物：每个平台恰好一个带版本号的安装包，少一个就不建 Release
+  // 1. 产物：每个平台恰好一个带版本号的安装包，外加一对更新包与 .sig；少一个就不建 Release
   const platforms = (args.platforms ?? Object.keys(PLATFORMS).join(",")).split(",").filter(Boolean);
   const dirs = {};
   for (const platform of platforms) {
     const artifact = PLATFORMS[platform]?.artifact;
     if (artifact) dirs[artifact] = listFiles(path.join(dir, artifact));
   }
-  const { files, errors } = collectAssets(dirs, { platforms, version });
+  const { files, updates, errors } = collectAssets(dirs, { platforms, version });
   if (errors.length)
-    fail(`${errors.join("\n")}\n产物不齐，不建 Release（缺平台 = 那个平台的用户这次拿不到包）。`);
+    fail(
+      `${errors.join("\n")}\n产物不齐，不建 Release（缺平台 = 那个平台的用户拿不到包，装了旧版的也收不到更新）。`,
+    );
 
-  // 2. 校验和
-  const entries = files.map((file) => ({
-    name: file.name,
-    sha256: createHash("sha256")
-      .update(readFileSync(path.join(dir, file.dir, file.name)))
-      .digest("hex"),
-  }));
-  const sums = checksumLines(entries);
-
-  // 3. 发行说明：注释标签的正文；轻量标签没有正文，按提交记录生成
+  // 2. 上传清单：安装包原样；更新包里 macOS 两个架构同名，拷进暂存目录加架构后缀，
+  //    .sig 的内容写进 latest.json（更新器只认清单里的签名，.sig 文件本身不用上传）
   const slug =
     process.env.GITHUB_REPOSITORY ||
     githubSlug(git(["remote", "get-url", "origin"], { allowFail: true }).out);
+  const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+  const uploads = files.map((file) => ({
+    name: file.name,
+    from: path.join(dir, file.dir, file.name),
+    to: path.join(dir, file.dir, file.name),
+  }));
+  const entries = files.map((file) => ({
+    name: file.name,
+    sha256: sha256(path.join(dir, file.dir, file.name)),
+  }));
+  const manifestUpdates = [];
+  for (const update of updates) {
+    const signature = readFileSync(path.join(dir, update.dir, update.sig), "utf8").trim();
+    if (!signature) fail(`${update.name} 的签名文件是空的`);
+    const from = path.join(dir, update.dir, update.name);
+    // 安装程序本身就是更新包时，它已经按安装包上传过、校验和也记过
+    if (!update.shared) {
+      uploads.push({
+        name: update.uploadName,
+        from,
+        // 不改名的（Windows）就地上传，改名的（macOS 两个架构）拷进暂存目录
+        to: update.uploadName === update.name ? from : path.join(dir, STAGE_DIR, update.uploadName),
+      });
+      entries.push({ name: update.uploadName, sha256: sha256(from) });
+    }
+    manifestUpdates.push({
+      key: update.key,
+      signature,
+      url: releaseAssetUrl(slug, tag, update.uploadName),
+    });
+  }
+  const sums = checksumLines(entries);
+
+  // 3. 发行说明：注释标签的正文；轻量标签没有正文，按提交记录生成
   let notes = notesFromTag(git(["tag", "-l", "--format=%(contents)", `refs/tags/${tag}`]), tag);
   if (!notes) {
     const end = git(["rev-parse", "-q", "--verify", `${tag}^{commit}`], { allowFail: true }).ok
@@ -431,16 +464,26 @@ function publish(args) {
   }
   const notesFile = path.join(tmpdir(), "edraw-release-notes.md");
   const title = releaseTitle(tag, JSON.parse(read("src-tauri/tauri.conf.json")).productName);
+  const manifest = updaterManifest({
+    version,
+    notes: notes.trim(),
+    pubDate: new Date().toISOString(),
+    updates: manifestUpdates,
+  });
+  const manifestFile = path.join(dir, manifestName(tag));
   const command = publishCommand({
     tag,
     title,
-    files: [...files.map((file) => path.join(dir, file.dir, file.name)), path.join(dir, SUMS_FILE)],
+    files: [uploads.map((item) => item.to), path.join(dir, SUMS_FILE), manifestFile].flat(),
     notesFile,
     draft: args.draft,
     prerelease: isPrerelease(tag),
     repo: slug,
   });
   const shown = command.map((part) => (/\s/.test(part) ? JSON.stringify(part) : part)).join(" ");
+  const renamed = uploads
+    .filter((item) => item.from !== item.to)
+    .map((item) => `  ${path.relative(dir, item.from)} → ${path.relative(dir, item.to)}`);
   console.log(
     [
       "",
@@ -452,6 +495,10 @@ function publish(args) {
       `${SUMS_FILE}`,
       sums.trimEnd(),
       "",
+      `${manifestName(tag)}（应用内更新清单）`,
+      JSON.stringify(manifest, null, 2),
+      ...(renamed.length ? ["", "更新包改名上传：", ...renamed] : []),
+      "",
       `$ gh ${shown}`,
       "",
     ].join("\n"),
@@ -460,12 +507,19 @@ function publish(args) {
   if (!process.env.GH_TOKEN && !process.env.GITHUB_TOKEN) {
     fail("没有 GH_TOKEN：CI 里用 github.token，本地演练加 --dry-run");
   }
+  const staged = uploads.filter((item) => item.from !== item.to);
+  if (staged.length) mkdirSync(path.dirname(staged[0].to), { recursive: true });
+  for (const item of uploads) {
+    if (item.from !== item.to) copyFileSync(item.from, item.to);
+  }
   writeFileSync(path.join(dir, SUMS_FILE), sums);
+  writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
   writeFileSync(notesFile, notes);
   run("gh", command, { inherit: true });
   log(
     `✅ ${tag} ${args.draft ? "已建成草稿" : "已发布"}：https://github.com/${slug}/releases/tag/${tag}`,
   );
+  log(`更新清单：${releaseAssetUrl(slug, tag, manifestName(tag))}`);
 }
 
 async function main() {

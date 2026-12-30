@@ -4047,5 +4047,25 @@
     "moveDown": "Move down",
     "removeStep": "Remove this step",
     "removeElement": "Remove from this step"
+  },
+  "about": {
+    "title": "About edraw-mage",
+    "version": "Version {{version}}",
+    "badge": "New version v{{version}}",
+    "found": "Version {{version}} is available and downloading in the background.",
+    "ready": "Version {{version}} is downloaded and will start after a restart.",
+    "upToDate": "You're on the latest version.",
+    "idle": "New versions show up here. You can also check now.",
+    "check": "Check for updates",
+    "checking": "Checking…",
+    "downloading": "Downloading {{percent}}%",
+    "install": "Restart to update",
+    "restarting": "Restarting…",
+    "installing": "Installing. The app will restart shortly…",
+    "later": "Later",
+    "error": "Checking or downloading the update failed: {{message}}",
+    "installFailed": "The update could not be installed: {{message}}",
+    "webOnly": "In-app updates are not available here (browser or development build). Download the installer from the releases page.",
+    "releases": "Releases and release notes"
   }
 }

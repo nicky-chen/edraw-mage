@@ -289,23 +289,68 @@ export function checksumLines(entries) {
   return lines.length ? lines.join("\n") + "\n" : "";
 }
 
-/** 每个平台在 dist 里对应的产物目录、安装包后缀与对外叫法。目录名就是各构建 job 上传的 artifact 名。 */
+/**
+ * 每个平台在 dist 里对应的产物目录、安装包后缀与对外叫法，以及应用内更新要用的那一对文件：
+ * `bundle` 是更新器下载的包（CI 带 tauri.release.conf.json 构建时由 createUpdaterArtifacts 产出），
+ * 它的 `.sig` 侧车写进清单；`key` 是 latest.json 里的平台键。目录名就是各构建 job 上传的 artifact 名。
+ */
 export const PLATFORMS = {
   "macos-aarch64": {
     artifact: "desktop-macos-aarch64",
     suffix: ".dmg",
     label: "macOS（Apple 芯片）",
+    key: "darwin-aarch64",
+    arch: "aarch64",
+    bundle: ".app.tar.gz",
   },
-  "macos-x86_64": { artifact: "desktop-macos-x86_64", suffix: ".dmg", label: "macOS（Intel）" },
-  "windows-x64": { artifact: "desktop-windows-x64", suffix: "-setup.exe", label: "Windows x64" },
+  "macos-x86_64": {
+    artifact: "desktop-macos-x86_64",
+    suffix: ".dmg",
+    label: "macOS（Intel）",
+    key: "darwin-x86_64",
+    arch: "x86_64",
+    bundle: ".app.tar.gz",
+  },
+  "windows-x64": {
+    artifact: "desktop-windows-x64",
+    suffix: "-setup.exe",
+    label: "Windows x64",
+    key: "windows-x86_64",
+    bundle: "-setup.nsis.zip",
+  },
 };
 
+/** macOS 的更新包两个架构同名（<产品名>.app.tar.gz）：上传前加架构后缀，免得在 Release 里撞名。 */
+export function withArchSuffix(name, arch) {
+  if (!arch) return name;
+  const suffix = [".app.tar.gz", ".nsis.zip"].find((candidate) => name.endsWith(candidate));
+  if (!suffix) return name;
+  const stem = name.slice(0, -suffix.length);
+  return stem.endsWith(`-${arch}`) ? name : `${stem}-${arch}${suffix}`;
+}
+
+/** 在一个产物目录里挑更新包：优先 Tauri 2 的 `-setup.nsis.zip`，其次是带 .sig 的 `-setup.exe`。
+ *  macOS 的 `<产品名>.app.tar.gz` 文件名不带版本号，只按后缀认。 */
+function pickBundle(names, spec, version) {
+  const zipped = names.filter(
+    (name) =>
+      name.endsWith(spec.bundle) && (spec.bundle === ".app.tar.gz" || name.includes(version)),
+  );
+  if (zipped.length) return zipped;
+  // Tauri 文档里的另一种形态：安装程序本身就是更新包（旁边有 .sig）
+  return names.filter(
+    (name) => name.endsWith(spec.suffix) && name.includes(version) && names.includes(`${name}.sig`),
+  );
+}
+
 /**
- * 逐个平台核对产物目录：恰好一个带版本号的安装包，跨平台不重名。
- * dirs 是「产物目录名 → 目录里的文件名」；缺一个平台就不放行——那个平台的用户这次会拿不到包。
+ * 逐个平台核对产物目录：恰好一个带版本号的安装包，外加一对更新包与 .sig；上传后跨平台不重名。
+ * dirs 是「产物目录名 → 目录里的文件名」；缺一个平台就不放行——那个平台的用户这次会拿不到包，
+ * 装了旧版的也收不到更新。macOS 的更新包文件名不带版本号，按后缀认。
  */
 export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), version }) {
   const files = [];
+  const updates = [];
   const errors = [];
   for (const platform of platforms) {
     const spec = PLATFORMS[platform];
@@ -313,9 +358,8 @@ export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), versio
       errors.push(`未知平台：${platform}`);
       continue;
     }
-    const names = (dirs[spec.artifact] ?? []).filter(
-      (name) => name.endsWith(spec.suffix) && name.includes(version),
-    );
+    const all = dirs[spec.artifact] ?? [];
+    const names = all.filter((name) => name.endsWith(spec.suffix) && name.includes(version));
     if (names.length !== 1) {
       const missing = dirs[spec.artifact] ? "" : "（目录不存在）";
       errors.push(
@@ -324,17 +368,67 @@ export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), versio
     } else {
       files.push({ platform, dir: spec.artifact, name: names[0] });
     }
-  }
-  const owner = new Map();
-  for (const file of files) {
-    const other = owner.get(file.name);
-    if (other) {
-      errors.push(`${file.name} 与${PLATFORMS[other].label}的安装包重名`);
+    const bundles = pickBundle(all, spec, version);
+    const bundle = bundles[0];
+    if (bundles.length !== 1) {
+      errors.push(
+        `${spec.label}（dist/${spec.artifact}/）：应恰好一个 *${spec.bundle} 更新包，找到 ${bundles.length} 个——发版构建要带签名私钥（TAURI_SIGNING_PRIVATE_KEY）与 tauri.release.conf.json`,
+      );
+    } else if (!all.includes(`${bundle}.sig`)) {
+      errors.push(`${spec.label}：更新包 ${bundle} 没有 ${bundle}.sig，更新器不认没签名的包`);
     } else {
-      owner.set(file.name, file.platform);
+      const uploadName = withArchSuffix(bundle, spec.arch);
+      updates.push({
+        platform,
+        key: spec.key,
+        dir: spec.artifact,
+        name: bundle,
+        sig: `${bundle}.sig`,
+        uploadName,
+        // 安装程序本身就是更新包（带 .sig 的 -setup.exe）：只上传一次、校验和只记一条
+        shared: files.some((file) => file.platform === platform && file.name === uploadName),
+      });
     }
   }
-  return { files, errors };
+  const owner = new Map();
+  for (const item of [...files, ...updates]) {
+    if (item.shared) continue;
+    const name = item.uploadName ?? item.name;
+    const other = owner.get(name);
+    if (other) {
+      errors.push(`${name} 与${PLATFORMS[other.platform].label}的${other.what}重名`);
+    } else {
+      owner.set(name, { ...item, what: item.uploadName ? "更新包" : "安装包" });
+    }
+  }
+  return { files, updates, errors };
+}
+
+/** GitHub Release 附件的直链；文件名按段做百分号编码（中文文件名也能下）。 */
+export function releaseAssetUrl(repo, tag, name) {
+  const encoded = name.split("/").map(encodeURIComponent).join("/");
+  return `https://github.com/${repo}/releases/download/${tag}/${encoded}`;
+}
+
+/** Tauri 更新器的静态清单：更新器按 `{{target}}` 取 `platforms` 里的下载地址与签名。 */
+export function updaterManifest({ version, notes, pubDate, updates }) {
+  return {
+    version,
+    notes,
+    pub_date: pubDate,
+    platforms: Object.fromEntries(
+      updates.map((update) => [update.key, { signature: update.signature, url: update.url }]),
+    ),
+  };
+}
+
+/**
+ * 清单文件名：正式版是 latest.json——tauri.conf.json 里的清单地址
+ * `releases/latest/download/latest.json` 指向 GitHub 标为「最新」的那个 Release；
+ * 预发布版另起名字，不进正式通道（预发布不会被标成「最新」，这里再挡一道）。
+ */
+export function manifestName(tag) {
+  return isPrerelease(tag) ? "latest-rc.json" : "latest.json";
 }
 
 /** `gh release create` 的参数表；CI 执行的与 --dry-run 打印的是同一份。 */

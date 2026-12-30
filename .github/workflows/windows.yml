@@ -25,7 +25,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: rustup show
+      # 签名私钥在（发版、同仓库的 PR）就顺带产出应用内更新包与 .sig；fork 的 PR 没有密钥，只出安装程序
       - run: ./scripts/build-windows.ps1
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Verify NSIS payload, install, reinstall and reopen a test document
         env:
           EM_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -35,5 +39,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-windows-x64
-          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          path: |
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.nsis.zip
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.nsis.zip.sig
           if-no-files-found: error

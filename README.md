@@ -86,6 +86,8 @@ pnpm install --frozen-lockfile
 
 发行说明按上一个标签以来的提交记录分组生成，也可以用 `pnpm release --notes "…"` 整段指定。先看计划用 `pnpm release --dry-run`。
 
+桌面版会自己检查更新：清单和安装包都在 GitHub Releases 上（`latest.json`），启动后在后台检查，有新版本就下载好，标题栏亮起「新版本」标记，点开「关于」重启即可更新。更新包用 `pnpm tauri signer generate` 生成的密钥签名，私钥与口令配在仓库机密 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 里，公钥写在 `src-tauri/tauri.conf.json`。私钥丢失后已安装的版本将无法再收到更新，务必备份。
+
 - [项目约定](AGENTS.md) · [界面设计](DESIGN.md) · [画布与渲染](RENDERING.md) · [富文本方案](RICHTEXT.md) · [开发进度](REMAINING.md)
 - [Agent 与记忆系统实施计划](AI_AGENT_MEMORY_PLAN.md) · [模板对话样稿](docs/ai-template-chat-preview.html) · [AI 设置样稿](docs/ai-settings-preview.html)。两份 HTML 样稿可在本地打开，使用模拟数据，不连接模型。
 
