@@ -2,6 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["scripts/**/*.mjs"],
   "project": ["src/**/*", "scripts/**/*"],
-  "ignoreBinaries": ["sqlite3", "7z", "pdftoppm", "pdfinfo"],
+  "ignoreBinaries": ["sqlite3", "7z", "pdftoppm", "pdfinfo", "hdiutil", "chflags", "SetFile"],
   "ignore": ["src/lib/types/bindings/**", "scripts/lib/*.d.mts"]
 }

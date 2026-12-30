@@ -153,9 +153,13 @@ scripts/
   convert-drawio-stencils.mjs + lib/stencil-pack.mjs   drawio 符号库 → 符号包（解码、取几何、单位框路径）
   ref/extract-reference.mjs                            参考提取
   release.mjs + lib/release-plan.mjs                   发版：预检 · 打标签 · CI 侧核对产物与建 Release（纯决策与测试在 lib）
+  create-dmg.mjs        品牌 DMG：从 .app 出带 Finder 背景与图标布局的镜像（直接写 .DS_Store，不靠 AppleScript）
+  render-installer-art.mjs + lib/installer-art.test.mjs   Windows 安装向导的头部图 / 侧栏图（SVG → 24 位 BMP）
 根目录另有 DESIGN.md（设计契约）与 knip.json（闲置代码检查）。
 design/ref/             参考软件的截图、界面树、提取产物（仅本地，已 gitignore）
 design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore；见「符号库与 drawio 转换」）
+src-tauri/nsis/         Windows 安装向导的品牌图：header / sidebar 的 SVG 源与渲出的 BMP（CI 直接用 BMP）
+src-tauri/resources/dmg/ DMG 的 Finder 窗口背景（background.svg，create-dmg.mjs 渲染时填版本号）
 ```
 
 ## 参考材料
@@ -224,6 +228,7 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 | 画布交互 / 视口 / 手势 / 右键菜单 / 系统剪贴板                    | 起联调桥在真实浏览器里冒烟（jsdom 没有布局、也测不出指针捕获与「松开先到」）；系统剪贴板互通依赖浏览器的异步剪贴板 API，jsdom 里没有、内嵌内核里可能既不返回也不报错（`lib/systemClipboard.ts` 靠时限退回应用内剪贴板，互通本身要在真实浏览器里看）；符号引用这类要落库的内容，再带 `--db` 重启一次确认能恢复 |
 | 文档（`AGENTS.md` / `README.md`）                                 | `pnpm exec prettier --check README.md AGENTS.md`（Markdown 不在 `pnpm lint` 与 `pnpm format:check` 的范围内）。`README.md` 要干净；`AGENTS.md` 只允许剩 gromang 受管块里的空行差别——那几段由工具维护，不要为了格式手改                                                                                        |
 | 发版脚本 / 工作流                                                 | `pnpm exec vitest run scripts/lib/release-plan.test.mjs` + `pnpm release --dry-run`；更新器另跑 `cargo test --lib updater` 与 `src/lib/updater.test.ts`、`src/app-shell/useUpdater.test.ts`、`src/app-shell/AboutDialog.test.tsx`；改了工作流要真推一个标签跑一遍 Actions                                     |
+| 安装器（NSIS 向导 / DMG）                                         | `pnpm installer:art` 后提交 `src-tauri/nsis/*.bmp` + `pnpm exec vitest run scripts/lib/installer-art.test.mjs`；动了 DMG 脚本或背景就 `pnpm build:dmg`（或 `node scripts/create-dmg.mjs --target <triple>`）挂载看一眼；动了 NSIS 配置就 `gh workflow run windows.yml --ref main`                             |
 
 ### 阶段收尾与提交前
 
@@ -237,7 +242,8 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - **发行说明按提交记录分组生成**（`scripts/lib/release-plan.mjs` 的 `releaseNotes`：feat → 新增、fix → 修复、perf → 性能、docs → 文档、带 `!` 的 → 破坏性变更、其余 → 其他），所以提交说明按上面的约定写，说明就自动成形；`--notes` 整段覆盖，`--since` 指定起算的标签。
 - **缺平台就红灯**：`release publish` 按 `--platforms` 逐个核对产物目录（`desktop-macos-aarch64` / `desktop-macos-x86_64` / `desktop-windows-x64`），每个平台要有一对「安装包 + 更新包 + `.sig`」，少一个就失败、不建 Release——缺平台等于那个平台的用户这次拿不到包，装了旧版的也收不到更新。
 - **Windows 的构建步骤只有一份**：`windows.yml` 既是 PR 上的 CI，也经 `workflow_call` 被 `release.yml` 调用（`secrets: inherit`，签名私钥才进得去）；改 Windows 的构建只改它。artifact 名与 `PLATFORMS` 表对应，改名两头一起改。
-- **应用内更新的清单和包都在 GitHub Release 上**：`tauri.conf.json` 的 `plugins.updater` 指向 `releases/latest/download/latest.json`，`release publish` 把它和三个平台的更新包一起传上去——macOS 的 `.app.tar.gz` 两个架构同名，上传前加架构后缀；Windows 是 `-setup.nsis.zip`；`.sig` 的内容写进清单，文件本身不传。预发布标签的清单叫 `latest-rc.json`，不进正式通道。
+- **安装器对齐参考项目的做法**（除品牌图标）：Tauri 只出 `.app`（`bundle.targets`），DMG 由 `scripts/create-dmg.mjs` 生成——把 `src-tauri/resources/dmg/background.svg` 渲成 Finder 背景、直接写 `.DS_Store` 定位应用与「应用程序」（Tauri 自带的 DMG 排版靠 AppleScript，CI 上出不来），文件名 `句芒图示_<版本>_<架构>.dmg`（Intel 是 `x86_64`，Windows 的安装包是 `x64`）；`macos-alias` 的原生模块没有安装脚本，脚本发现缺了会就地 `node-gyp rebuild`（要 Xcode 命令行工具）。Windows 的 NSIS 向导按当前用户安装、简体 / 繁体 / 英文三语加首页语言选择器，头部图与侧栏图是 `src-tauri/nsis/*.svg` 经 `pnpm installer:art` 渲出的 24 位 BMP（CI 不渲染，改了 SVG 要重新生成并提交）。
+- **应用内更新的清单和包都在 GitHub Release 上**：`tauri.conf.json` 的 `plugins.updater` 指向 `releases/latest/download/latest.json`，`release publish` 把它和三个平台的更新包一起传上去——macOS 的 `.app.tar.gz` 两个架构同名，上传前加架构后缀；Windows 的更新包就是安装程序本身——现在的 Tauri CLI 直接给 `-setup.exe` 签名，产出 `-setup.exe.sig`（旧版 CLI 出的 `-setup.nsis.zip` 也认），安装程序只传一次；`.sig` 的内容写进清单，文件本身不传。`actions/upload-artifact` 以几条路径的公共祖先为根，下载下来的产物可能套着 `dmg/`、`macos/` 子目录，`publish` 递归列文件、只认文件名。预发布标签的清单叫 `latest-rc.json`，不进正式通道。
 - **签名私钥只在发版机与仓库机密里**：`src-tauri/keys/edraw-mage.key`（+ `.password`，已 gitignore）是 `pnpm tauri signer generate` 生成的一对，公钥在 `tauri.conf.json`；CI 从机密 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 取。私钥丢了就再也推不了更新，务必备份；换钥匙等于所有存量用户收不到更新。更新包只在发版构建里产出（`--config src-tauri/tauri.release.conf.json` 叠上 `createUpdaterArtifacts`），本地 `pnpm build` 不带它，没有私钥也照常出包。
 - **更新器是唯一拿 `AppHandle` 的模块**（`src-tauri/src/updater.rs`，与 `mcp.rs` 一样在顶层，不进 `commands/`）：状态机在 Rust——检查 → 后台下载 → 就绪 → 安装重启，就绪记录落 `应用数据目录/updater.json`；前端只经 `updater_get_state / updater_check / updater_install` 三个命令，状态与进度靠 `updater://state` / `updater://progress` / `updater://install-failed` 事件。开发构建与浏览器联调桥里一律「不可用」（联调桥路由回 disabled 快照）。界面是标题栏的应用标识与新版本标记点开的「关于」对话框（`app-shell/AboutDialog.tsx`，状态在 `useUpdater`，纯逻辑在 `lib/updater.ts`），别把这套流程再抄一份到前端。更新器插件给 `reqwest` 打开的是 `rustls-no-provider`：进程里没装加密提供方就 `Client::builder().build()`，reqwest 直接 panic——新建任何 reqwest 客户端之前先调 `commands/ai/client.rs` 的 `ensure_tls_provider`（装 ring，与插件同一个；不要换成 aws-lc-rs，那是给三个平台的 CI 平白加一套 C 编译）。
 

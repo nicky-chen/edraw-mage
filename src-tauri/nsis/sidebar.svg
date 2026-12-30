@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314">
+  <!-- Windows 安装向导的侧栏图（NSIS MUI_WELCOMEFINISHPAGE_BITMAP / MUI_UNWELCOMEFINISHPAGE_BITMAP，164×314）。
+       下面 <image> 的占位符在渲染时换成 src-tauri/icons/icon.png；改完跑 `pnpm installer:art` 重新生成 sidebar.bmp -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00e5ff"/>
+      <stop offset="40%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="164" height="314" fill="url(#bg)"/>
+  <image x="48" y="86" width="68" height="68" href="{{ICON_PNG}}"/>
+  <text x="82" y="200" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700" fill="#ffffff">句芒图示</text>
+  <text x="82" y="226" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="11" fill="#ffffff" opacity="0.85">桌面图示编辑器</text>
+</svg>

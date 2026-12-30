@@ -86,6 +86,8 @@ pnpm install --frozen-lockfile
 
 发行说明按上一个标签以来的提交记录分组生成，也可以用 `pnpm release --notes "…"` 整段指定。先看计划用 `pnpm release --dry-run`。
 
+安装包带着安装引导：macOS 的 DMG（`句芒图示_<版本>_aarch64.dmg` / `_x86_64.dmg`）有品牌背景，把应用拖到「应用程序」即可；Windows 的安装向导可选简体、繁体或英文，按当前用户安装、不需要管理员权限。DMG 由 `scripts/create-dmg.mjs` 生成，Windows 向导的头部图与侧栏图由 `pnpm installer:art` 从 `src-tauri/nsis/*.svg` 渲出。
+
 桌面版会自己检查更新：清单和安装包都在 GitHub Releases 上（`latest.json`），启动后在后台检查，有新版本就下载好，标题栏亮起「新版本」标记，点开「关于」重启即可更新。更新包用 `pnpm tauri signer generate` 生成的密钥签名，私钥与口令配在仓库机密 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 里，公钥写在 `src-tauri/tauri.conf.json`。私钥丢失后已安装的版本将无法再收到更新，务必备份。
 
 - [项目约定](AGENTS.md) · [界面设计](DESIGN.md) · [画布与渲染](RENDERING.md) · [富文本方案](RICHTEXT.md) · [开发进度](REMAINING.md)

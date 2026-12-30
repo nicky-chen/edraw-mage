@@ -84,12 +84,15 @@ jobs:
             echo "::error::缺仓库机密 TAURI_SIGNING_PRIVATE_KEY（与 TAURI_SIGNING_PRIVATE_KEY_PASSWORD）：应用内更新包要签名"
             exit 1
           fi
-      # 没有 Apple 开发者证书：不做代码签名、不公证；CI 环境下 Tauri 生成不带 Finder 排版的普通 DMG。
-      # 叠上 tauri.release.conf.json 多产出应用内更新用的 .app.tar.gz 与 .sig（更新器自己的签名）。
+      # 没有 Apple 开发者证书：不做代码签名、不公证。Tauri 只出 .app（bundle.targets），叠上 tauri.release.conf.json
+      # 多产出应用内更新用的 .app.tar.gz 与 .sig（更新器自己的签名）。
       - run: pnpm tauri build --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json -- --locked
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # 带品牌背景与 Finder 布局的 DMG：scripts/create-dmg.mjs 直接写 .DS_Store，不靠 AppleScript，CI 上也能出
+      # （文件名 句芒图示_<版本>_<架构>.dmg，与 scripts/lib/release-plan.mjs 的 PLATFORMS 对应）
+      - run: node scripts/create-dmg.mjs --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-macos-${{ matrix.arch }}
