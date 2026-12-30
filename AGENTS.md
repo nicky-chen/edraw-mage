@@ -94,7 +94,7 @@ src-tauri/src/
   ipc_bridge/ 浏览器联调桥：POST /ipc/:command + 静态 dist（开发与 e2e 用）
   lib.rs      装配层：开库、装载符号包、托管引擎状态、注册命令、解析启动参数（--webui / --stencils / --check-stencils）
   error.rs store.rs bindings_export.rs updater.rs（应用内更新状态机：清单与安装包取 GitHub Release）
-  dock_icon.rs  macOS 程序坞图标的启动回摆（AppKit 直接换应用图标，按帧播放）
+  dock_icon.rs  macOS 程序坞图标的呼吸动效（AppKit 刷新 NSDockTile）
 src/
   lib/ipc.ts            唯一的后端调用入口：桌面走 Tauri invoke，浏览器走联调桥
   lib/editorActions.ts  功能区 / 面板驱动编辑器的动作上下文（ribbon、panels 不 import editor）；工具（Tool /
@@ -247,7 +247,7 @@ src-tauri/resources/dmg/ DMG 的 Finder 窗口背景（background.svg，create-d
 - **Release 附件名只能 ASCII**：GitHub 保存附件名时会剥掉全部非 ASCII 字符（v0.1.0 实测：`句芒图示-aarch64.app.tar.gz` 传上去成了 `-aarch64.app.tar.gz`，更新清单还指着原名、应用内更新 404），所以对外附件名一律是 `edrawMage` 词干开头的 ASCII 名（`release-plan.mjs` 的 `ASSET_STEM` / `installerUploadName` / `bundleUploadName`，create-dmg 的 DMG 直接用它命名，`release publish` 把 tauri 用中文产品名命的文件拷进暂存目录改名再传）——Release 标题不受影响，仍是中文产品名。
 - **应用内更新的清单和包都在 GitHub Release 上**：`tauri.conf.json` 的 `plugins.updater` 指向 `releases/latest/download/latest.json`，`release publish` 把它和三个平台的更新包一起传上去——macOS 的 `.app.tar.gz` 两个架构同名，上传前改成 `edrawMage-<架构>.app.tar.gz`；Windows 的更新包就是安装程序本身——现在的 Tauri CLI 直接给 `-setup.exe` 签名，产出 `-setup.exe.sig`（旧版 CLI 出的 `-setup.nsis.zip` 也认），安装程序只传一次；`.sig` 的内容写进清单，文件本身不传。`actions/upload-artifact` 以几条路径的公共祖先为根，下载下来的产物可能套着 `dmg/`、`macos/` 子目录，`publish` 递归列文件、只认文件名。预发布标签的清单叫 `latest-rc.json`，不进正式通道。
 - **签名私钥只在发版机与仓库机密里**：`src-tauri/keys/edraw-mage.key`（+ `.password`，已 gitignore）是 `pnpm tauri signer generate` 生成的一对，公钥在 `tauri.conf.json`；CI 从机密 `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` 取。私钥丢了就再也推不了更新，务必备份；换钥匙等于所有存量用户收不到更新。更新包只在发版构建里产出（`--config src-tauri/tauri.release.conf.json` 叠上 `createUpdaterArtifacts`），本地 `pnpm build` 不带它，没有私钥也照常出包。
-- **程序坞图标的启动回摆在 Rust**（`src-tauri/src/dock_icon.rs`，macOS 之外是空操作）：Tauri 的窗口 `set_icon` 只改标题栏的代理图标，程序坞认的是 `NSApplication` 的应用图标，所以直接走 AppKit（`objc2-app-kit` 的 `NSApplication` / `NSImage` / `NSWorkspace`）：后台线程用 `image` 把 `icons/128x128@2x.png` 按衰减曲线（0 → −14° → 10° → −6.5° → 3.5° → 0）转出 31 帧、编成 PNG，从启动起 0.72 秒（窗口里的图标弹出收尾时）起 30fps 逐帧回主线程 `setApplicationIconImage`，播完传 nil 交还给包里的图标。`image` 0.25 只有 90° 整数倍的旋转，自由角度是自己写的双线性采样（先预乘 alpha，边缘不发黑），曲线与采样有单测。「减少动态效果」（`NSWorkspace.accessibilityDisplayShouldReduceMotion`，objc2-app-kit 0.3 没生成绑定、直接 `msg_send!`）开着、或 `EDRAW_DESKTOP_SMOKE` 时不播。窗口里启动壳的动效（弹出、宝石闪光、呼吸）在 `index.html`，窗口里的图标不摆——两边一起摆会显得乱。
+- **程序坞图标的呼吸动效在 Rust**（`src-tauri/src/dock_icon.rs`，仅 macOS）：`RunEvent::Ready` 后等 1.2 秒开始，`RunEvent::Reopen` 立即开始，播放中不叠加。与 `index.html` 的 `startup-breathe` 同节奏（2.8 秒一轮，不透明度 1 → 0.4 → 1，`cubic-bezier(0.37, 0, 0.63, 1)`）。主队列上用 `NSDockTile` 临时展示图标，按单调时钟更新 `NSImageView` 的不透明度并调用 `display`，连续两轮后清空自定义视图，交还系统。开启「减少动态效果」、设置了 `EDRAW_DESKTOP_SMOKE` 或已有自定义视图时跳过。
 - **更新器拿 `AppHandle`，在顶层**（`src-tauri/src/updater.rs`，与 `mcp.rs`、`dock_icon.rs` 一样不进 `commands/`）：状态机在 Rust——检查 → 后台下载 → 就绪 → 安装重启，就绪记录落 `应用数据目录/updater.json`；前端只经 `updater_get_state / updater_check / updater_install` 三个命令，状态与进度靠 `updater://state` / `updater://progress` / `updater://install-failed` 事件。开发构建与浏览器联调桥里一律「不可用」（联调桥路由回 disabled 快照）。界面是标题栏的应用标识与新版本标记点开的「关于」对话框（`app-shell/AboutDialog.tsx`，状态在 `useUpdater`，纯逻辑在 `lib/updater.ts`），别把这套流程再抄一份到前端。更新器插件给 `reqwest` 打开的是 `rustls-no-provider`：进程里没装加密提供方就 `Client::builder().build()`，reqwest 直接 panic——新建任何 reqwest 客户端之前先调 `commands/ai/client.rs` 的 `ensure_tls_provider`（装 ring，与插件同一个；不要换成 aws-lc-rs，那是给三个平台的 CI 平白加一套 C 编译）。
 
 ## 素材与版权

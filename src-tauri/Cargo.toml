@@ -68,8 +68,9 @@ rustix = { version = "1.1", features = ["fs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-# NSApplication / NSImage / NSWorkspace：程序坞图标的启动动效（dock_icon.rs）换应用图标、问「减少动态效果」
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "objc2-quartz-core", "NSApplication", "NSImage", "NSWorkspace"] }
+# 程序坞动效在主队列上按帧刷新 NSDockTile。
+dispatch2 = "0.3.1"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "objc2-quartz-core", "NSApplication", "NSDockTile", "NSImage", "NSImageView", "NSCell", "NSControl", "NSResponder", "NSWorkspace"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["CALayer", "CAMetalLayer", "CATransaction", "objc2-core-foundation"] }
 

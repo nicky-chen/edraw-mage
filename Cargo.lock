@@ -918,6 +918,7 @@ version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.21.7",
+ "dispatch2",
  "i_overlay",
  "image",
  "kurbo 0.12.0",

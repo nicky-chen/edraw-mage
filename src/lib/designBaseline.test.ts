@@ -419,10 +419,11 @@ describe("设计基线 · 启动壳", () => {
     expect(designDoc).toMatch(/图标带着产品名先弹出 0\.72 秒/);
     expect(designDoc).toMatch(/歇到 1\.2 秒起呼吸闪烁/);
     expect(designDoc).toMatch(/每 2\.8 秒一轮/);
+    expect(designDoc).toMatch(/macOS 程序坞的图标保持原位，按同一节奏连续呼吸两轮/);
   });
 
-  it("弹出收尾后图标正中的宝石闪一下；揭开与减少动态效果时一起停（图标的回摆在程序坞里，窗口里不摆）", () => {
-    // 窗口里的图标不转：回摆是程序坞里应用图标的动效（src-tauri/src/dock_icon.rs）
+  it("弹出收尾后图标正中的宝石闪一下；揭开与减少动态效果时一起停", () => {
+    // 窗口与程序坞的图标都只呼吸，不旋转。
     expect(head).not.toMatch(/startup-wobble/);
     expect(head).toMatch(/\.startup-mark\s*\{[^}]*position: relative;[^}]*width: 120px;[^}]*height: 120px;\s*\}/);
     // 宝石的两层叠加：轮廓与星光都在图宽 50.8%、图高 58.2%（120 里的 61、70），1.45 秒起闪 0.6 秒
@@ -444,7 +445,6 @@ describe("设计基线 · 启动壳", () => {
     expect(head).toMatch(
       /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.startup-gem,\s*\.startup-spark\s*\{\s*opacity: 0;/,
     );
-    expect(designDoc).toMatch(/那是程序坞里应用图标的动效（`src-tauri\/src\/dock_icon\.rs`，macOS），窗口里的图标不摆/);
     expect(designDoc).toMatch(/中心在图宽 50\.8%、图高 58\.2%/);
   });
 
