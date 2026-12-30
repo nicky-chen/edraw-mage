@@ -66,14 +66,25 @@ pnpm install --frozen-lockfile
 
 欢迎提交 Issue 和 Pull Request。报告问题时请附上操作系统、桌面或 Web 模式、画布模式和复现步骤。图形显示有差异时，一份去掉敏感内容的最小示例最有帮助。
 
-| 命令                | 用途                                                                        |
-| ------------------- | --------------------------------------------------------------------------- |
-| `pnpm dev:renderer` | 只启动 Vite 前端，地址为 <http://127.0.0.1:1420>。完整编辑需要 Rust 后端。  |
-| `pnpm bindings:gen` | 修改 Rust 接口类型后，重新生成 [TypeScript 类型](src/lib/types/bindings/)。 |
-| `pnpm i18n:sync`    | 同步简体中文、繁体中文和英文界面词条。                                      |
-| `pnpm verify`       | 检查 Rust 和前端代码、单元测试、模块依赖与生成类型。                        |
-| `pnpm smoke`        | 在真实浏览器中验证交互和导出，需要 Chrome、SQLite CLI、Poppler 和 librsvg。 |
-| `pnpm build`        | 打包桌面应用，默认输出到 `target/release/bundle/`。                         |
+| 命令                | 用途                                                                         |
+| ------------------- | ---------------------------------------------------------------------------- |
+| `pnpm dev:renderer` | 只启动 Vite 前端，地址为 <http://127.0.0.1:1420>。完整编辑需要 Rust 后端。   |
+| `pnpm bindings:gen` | 修改 Rust 接口类型后，重新生成 [TypeScript 类型](src/lib/types/bindings/)。  |
+| `pnpm i18n:sync`    | 同步简体中文、繁体中文和英文界面词条。                                       |
+| `pnpm verify`       | 检查 Rust 和前端代码、单元测试、模块依赖与生成类型。                         |
+| `pnpm smoke`        | 在真实浏览器中验证交互和导出，需要 Chrome、SQLite CLI、Poppler 和 librsvg。  |
+| `pnpm build`        | 打包桌面应用，默认输出到 `target/release/bundle/`。                          |
+| `pnpm release`      | 给当前提交打版本标签并推送，GitHub Actions 随后构建安装包并发布到 Releases。 |
+
+### 发布新版本
+
+版本号记在 `src-tauri/Cargo.toml`，发版从推送标签开始：
+
+1. `pnpm release --version 0.2.0` 把 `Cargo.toml`、`package.json`、`Cargo.lock` 的版本号一起改好，跑完 `pnpm verify` 后提交，并推送带发行说明的标签 `v0.2.0`。
+2. GitHub Actions 再跑一遍验证，构建 macOS（Apple 芯片与 Intel）和 Windows 安装包，发布到 [Releases](https://github.com/nicky-chen/edraw-mage/releases)，附带 `SHA256SUMS.txt`。
+3. 想先看产物再公开，在 Actions 页面对同一个标签选「Run workflow」并勾选草稿。
+
+发行说明按上一个标签以来的提交记录分组生成，也可以用 `pnpm release --notes "…"` 整段指定。先看计划用 `pnpm release --dry-run`。
 
 - [项目约定](AGENTS.md) · [界面设计](DESIGN.md) · [画布与渲染](RENDERING.md) · [富文本方案](RICHTEXT.md) · [开发进度](REMAINING.md)
 - [Agent 与记忆系统实施计划](AI_AGENT_MEMORY_PLAN.md) · [模板对话样稿](docs/ai-template-chat-preview.html) · [AI 设置样稿](docs/ai-settings-preview.html)。两份 HTML 样稿可在本地打开，使用模拟数据，不连接模型。

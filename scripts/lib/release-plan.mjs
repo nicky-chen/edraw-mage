@@ -1,0 +1,365 @@
+/**
+ * 发版的纯决策与文本生成：本地 `scripts/release.mjs`（预检、打标签）与 CI 里的 `release publish`
+ * 共用，回归测试在 release-plan.test.mjs。这里只做字符串与结构判定，不碰 git 与文件系统。
+ *
+ * 版本号的唯一真源是 src-tauri/Cargo.toml 的 [package].version：tauri.conf.json 不写 version，
+ * Tauri 打包与 app_info 都回退到它。package.json 与 Cargo.lock 里的是镜像，`release bump` 三处一起改。
+ */
+
+/** 三处版本号所在的文件；Cargo.lock 里认的包名写在 LOCK_PACKAGE。 */
+export const VERSION_FILES = {
+  cargoToml: "src-tauri/Cargo.toml",
+  packageJson: "package.json",
+  cargoLock: "Cargo.lock",
+};
+export const LOCK_PACKAGE = "edraw-mage";
+
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+
+/** "0.2.0" / "0.2.0-rc.1" → { major, minor, patch, prerelease: string[] }；不是 X.Y.Z 返回 null。 */
+export function parseVersion(text) {
+  if (typeof text !== "string") return null;
+  const m = text.trim().match(SEMVER);
+  if (!m) return null;
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    prerelease: m[4] ? m[4].split(".") : [],
+  };
+}
+
+/** semver 优先级：a 低于 b 返回 -1，相等 0，更高 1（带预发布标识的低于同号正式版）。 */
+export function compareVersions(a, b) {
+  const pa = parseVersion(a);
+  const pb = parseVersion(b);
+  if (!pa || !pb) return 0;
+  for (const key of ["major", "minor", "patch"]) {
+    if (pa[key] !== pb[key]) return pa[key] < pb[key] ? -1 : 1;
+  }
+  const x = pa.prerelease;
+  const y = pb.prerelease;
+  if (!x.length || !y.length) return x.length === y.length ? 0 : x.length ? -1 : 1;
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const xn = /^\d+$/.test(x[i]);
+    const yn = /^\d+$/.test(y[i]);
+    if (xn && yn && x[i] !== y[i]) return Number(x[i]) < Number(y[i]) ? -1 : 1;
+    // 数字段低于字母段；同形再按字典序
+    if (xn !== yn) return xn ? -1 : 1;
+    if (!xn && x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  }
+  return x.length === y.length ? 0 : x.length < y.length ? -1 : 1;
+}
+
+// ---------- 从三份文件里读版本号 / 改版本号 ----------
+
+/** `[name]` 段正文的起止下标（到下一个行首 `[` 为止）；找不到返回 null。 */
+function tomlSectionRange(source, name) {
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `[${name}]`);
+  if (start === -1) return null;
+  let end = lines.findIndex((line, i) => i > start && /^\s*\[/.test(line));
+  if (end === -1) end = lines.length;
+  const offset = (count) => lines.slice(0, count).reduce((n, line) => n + line.length + 1, 0);
+  return { start: offset(start + 1), end: offset(end) };
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const VERSION_LINE = /^version\s*=\s*"([^"]*)"/m;
+const lockEntry = (name) =>
+  new RegExp(`^name\\s*=\\s*"${escapeRegExp(name)}"[ \\t]*\\r?\\nversion\\s*=\\s*"([^"]*)"`, "m");
+
+/** 只允许恰好一处命中时替换；零处或多处都抛错，调用方据此保证「不改到一半」。 */
+function replaceOnce(source, pattern, replacement, what) {
+  const count =
+    source.match(new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, "") + "g"))?.length ?? 0;
+  if (count !== 1) throw new Error(`${what}：应恰好一处，找到 ${count} 处`);
+  return source.replace(pattern, replacement);
+}
+
+export function cargoTomlVersion(source) {
+  const range = tomlSectionRange(source, "package");
+  return range ? (source.slice(range.start, range.end).match(VERSION_LINE)?.[1] ?? null) : null;
+}
+
+export function withCargoTomlVersion(source, version) {
+  const range = tomlSectionRange(source, "package");
+  if (!range) throw new Error("src-tauri/Cargo.toml 找不到 [package] 段");
+  const body = replaceOnce(
+    source.slice(range.start, range.end),
+    VERSION_LINE,
+    `version = "${version}"`,
+    "src-tauri/Cargo.toml 的 [package].version",
+  );
+  return source.slice(0, range.start) + body + source.slice(range.end);
+}
+
+export function packageJsonVersion(source) {
+  try {
+    const version = JSON.parse(source).version;
+    return typeof version === "string" ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+export function withPackageJsonVersion(source, version) {
+  const current = packageJsonVersion(source);
+  if (!current) throw new Error("package.json 没有 version 字段或不是合法 JSON");
+  return replaceOnce(
+    source,
+    new RegExp(`"version"\\s*:\\s*"${escapeRegExp(current)}"`),
+    `"version": "${version}"`,
+    "package.json 的 version",
+  );
+}
+
+export function cargoLockVersion(source, name = LOCK_PACKAGE) {
+  return lockEntry(name).exec(source)?.[1] ?? null;
+}
+
+export function withCargoLockVersion(source, version, name = LOCK_PACKAGE) {
+  return replaceOnce(
+    source,
+    lockEntry(name),
+    () => `name = "${name}"\nversion = "${version}"`,
+    `Cargo.lock 里 ${name} 的 version`,
+  );
+}
+
+/** 三处版本号各自读到什么、哪里不对（不是 X.Y.Z，或互不一致）。 */
+export function inspectVersions(sources, name = LOCK_PACKAGE) {
+  const versions = {
+    [VERSION_FILES.cargoToml]: cargoTomlVersion(sources.cargoToml),
+    [VERSION_FILES.packageJson]: packageJsonVersion(sources.packageJson),
+    [VERSION_FILES.cargoLock]: cargoLockVersion(sources.cargoLock, name),
+  };
+  const errors = [];
+  for (const [file, version] of Object.entries(versions)) {
+    if (!parseVersion(version)) {
+      errors.push(`${file} 的版本号不是 X.Y.Z（可带 -预发布）：${version ?? "找不到"}`);
+    }
+  }
+  if (new Set(Object.values(versions)).size > 1) {
+    const list = Object.entries(versions)
+      .map(([file, version]) => `${file}=${version}`)
+      .join("，");
+    errors.push(`三处版本号不一致：${list}；用 pnpm release bump <版本> 一起改`);
+  }
+  return { versions, errors };
+}
+
+/** 把三份源码的版本号一起改成 version；任何一处对不上就抛错，调用方在成功后才落盘。 */
+export function withVersions(sources, version, name = LOCK_PACKAGE) {
+  return {
+    cargoToml: withCargoTomlVersion(sources.cargoToml, version),
+    packageJson: withPackageJsonVersion(sources.packageJson, version),
+    cargoLock: withCargoLockVersion(sources.cargoLock, version, name),
+  };
+}
+
+// ---------- 标签 ----------
+
+export const TAG_PATTERN = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/;
+
+export function tagName(version) {
+  const parsed = parseVersion(version);
+  if (!parsed) throw new Error(`不是合法版本号：${version}`);
+  const pre = parsed.prerelease.length ? `-${parsed.prerelease.join(".")}` : "";
+  return `v${parsed.major}.${parsed.minor}.${parsed.patch}${pre}`;
+}
+
+/** "v0.2.0-rc.1" → "0.2.0-rc.1"；不是 vX.Y.Z 标签返回 null。 */
+export function tagVersion(tag) {
+  return TAG_PATTERN.exec(tag ?? "")?.[1] ?? null;
+}
+
+export function isPrerelease(tag) {
+  return (parseVersion(tagVersion(tag))?.prerelease.length ?? 0) > 0;
+}
+
+export function releaseTitle(tag, productName) {
+  return `${productName} ${tag}${isPrerelease(tag) ? "（预发布）" : ""}`;
+}
+
+/** 一组 v* 标签里版本最高的那个（不合法的忽略）；没有返回 null。 */
+export function latestTag(tags) {
+  return tags
+    .filter((tag) => tagVersion(tag))
+    .reduce(
+      (best, tag) => (!best || compareVersions(tagVersion(tag), tagVersion(best)) > 0 ? tag : best),
+      null,
+    );
+}
+
+/** 远端地址 → "owner/repo"（GitHub 的 HTTPS 与 SSH 两种写法）；不是 GitHub 返回 null。 */
+export function githubSlug(remote) {
+  const text = (remote ?? "").trim();
+  const ssh = /^git@github\.com:([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(text);
+  const https = /^https?:\/\/github\.com\/([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(text);
+  const match = ssh ?? https;
+  return match ? `${match[1]}/${match[2]}` : null;
+}
+
+// ---------- 发行说明 ----------
+
+const COMMIT_TYPES = [
+  "feat",
+  "fix",
+  "perf",
+  "docs",
+  "test",
+  "chore",
+  "refactor",
+  "style",
+  "build",
+  "ci",
+  "revert",
+];
+const COMMIT = new RegExp(`^(${COMMIT_TYPES.join("|")})(?:\\(([^)]*)\\))?(!)?:\\s*(.+)$`, "i");
+/** 分组的顺序就是出现在说明里的顺序；feat!/fix! 这类带感叹号的归「破坏性变更」。 */
+const SECTIONS = [
+  ["breaking", "破坏性变更"],
+  ["feat", "新增"],
+  ["fix", "修复"],
+  ["perf", "性能"],
+  ["docs", "文档"],
+  ["other", "其他"],
+];
+/** 提交类型里进自己分组的几种；test / chore / refactor 等其余都归「其他」。 */
+const SECTIONED_TYPES = new Set(["feat", "fix", "perf", "docs"]);
+/** `release --version` 自己提交的「chore: 发布 vX.Y.Z」不进说明。 */
+const RELEASE_COMMIT = /^chore(?:\([^)]*\))?!?:\s*(?:发布|release)\s+v\d/i;
+
+export function classifyCommit(subject) {
+  const text = subject.trim();
+  const m = COMMIT.exec(text);
+  if (!m) return { section: "other", description: text };
+  const description = m[4].trim();
+  const type = m[1].toLowerCase();
+  return {
+    section: m[3] ? "breaking" : SECTIONED_TYPES.has(type) ? type : "other",
+    description: m[2] ? `${m[2]}：${description}` : description,
+  };
+}
+
+/**
+ * 按提交标题生成分组的发行说明（Markdown）。subjects 是 git log --format=%s 的输出，
+ * 顺序不限；超过 max 条只列前 max 条并注明余下的数量。
+ */
+export function releaseNotes({ previousTag = null, subjects = [], compareUrl = null, max = 300 }) {
+  const listed = subjects.map((s) => s.trim()).filter((s) => s && !RELEASE_COMMIT.test(s));
+  const groups = new Map(SECTIONS.map(([key]) => [key, []]));
+  for (const subject of listed.slice(0, max)) {
+    const { section, description } = classifyCommit(subject);
+    groups.get(section).push(description);
+  }
+  const overflow = listed.length - Math.min(listed.length, max);
+  const compare = compareUrl ? `（[完整对比](${compareUrl})）` : "";
+  const parts = [
+    previousTag ? `自 ${previousTag} 以来的变更${compare}。` : `首个发行版本${compare}。`,
+  ];
+  for (const [key, title] of SECTIONS) {
+    const items = groups.get(key);
+    if (items.length) parts.push(`### ${title}\n\n${items.map((item) => `- ${item}`).join("\n")}`);
+  }
+  if (!listed.length) parts.push("这一版没有可归类的提交。");
+  if (overflow > 0) parts.push(`另有 ${overflow} 条更早的提交没有列出。`);
+  return parts.join("\n\n") + "\n";
+}
+
+/** 注释标签的正文：首行「发布 vX.Y.Z」，空一行，接发行说明。 */
+export function tagMessage(tag, notes) {
+  return `发布 ${tag}\n\n${notes.trim()}\n`;
+}
+
+/** 从注释标签的正文取回发行说明（去掉首行的「发布 vX.Y.Z」）。 */
+export function notesFromTag(contents, tag) {
+  const lines = contents.trim().split("\n");
+  if (lines[0]?.trim() === `发布 ${tag}`) lines.shift();
+  return lines.join("\n").trim();
+}
+
+// ---------- 产物核对与发布命令 ----------
+
+/** SHA256SUMS.txt 的内容：每行「哈希  文件名」，按文件名的码点排序（各平台结果一致；格式与 shasum -c 相同）。 */
+export function checksumLines(entries) {
+  const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const lines = sorted.map((entry) => `${entry.sha256}  ${entry.name}`);
+  return lines.length ? lines.join("\n") + "\n" : "";
+}
+
+/** 每个平台在 dist 里对应的产物目录、安装包后缀与对外叫法。目录名就是各构建 job 上传的 artifact 名。 */
+export const PLATFORMS = {
+  "macos-aarch64": {
+    artifact: "desktop-macos-aarch64",
+    suffix: ".dmg",
+    label: "macOS（Apple 芯片）",
+  },
+  "macos-x86_64": { artifact: "desktop-macos-x86_64", suffix: ".dmg", label: "macOS（Intel）" },
+  "windows-x64": { artifact: "desktop-windows-x64", suffix: "-setup.exe", label: "Windows x64" },
+};
+
+/**
+ * 逐个平台核对产物目录：恰好一个带版本号的安装包，跨平台不重名。
+ * dirs 是「产物目录名 → 目录里的文件名」；缺一个平台就不放行——那个平台的用户这次会拿不到包。
+ */
+export function collectAssets(dirs, { platforms = Object.keys(PLATFORMS), version }) {
+  const files = [];
+  const errors = [];
+  for (const platform of platforms) {
+    const spec = PLATFORMS[platform];
+    if (!spec) {
+      errors.push(`未知平台：${platform}`);
+      continue;
+    }
+    const names = (dirs[spec.artifact] ?? []).filter(
+      (name) => name.endsWith(spec.suffix) && name.includes(version),
+    );
+    if (names.length !== 1) {
+      const missing = dirs[spec.artifact] ? "" : "（目录不存在）";
+      errors.push(
+        `${spec.label}（dist/${spec.artifact}/）：应恰好一个 *${spec.suffix} 且文件名含 ${version} 的安装包，找到 ${names.length} 个${missing}`,
+      );
+    } else {
+      files.push({ platform, dir: spec.artifact, name: names[0] });
+    }
+  }
+  const owner = new Map();
+  for (const file of files) {
+    const other = owner.get(file.name);
+    if (other) {
+      errors.push(`${file.name} 与${PLATFORMS[other].label}的安装包重名`);
+    } else {
+      owner.set(file.name, file.platform);
+    }
+  }
+  return { files, errors };
+}
+
+/** `gh release create` 的参数表；CI 执行的与 --dry-run 打印的是同一份。 */
+export function publishCommand({
+  tag,
+  title,
+  files,
+  notesFile,
+  draft = false,
+  prerelease = false,
+  repo = null,
+}) {
+  const args = [
+    "release",
+    "create",
+    tag,
+    ...files,
+    "--title",
+    title,
+    "--notes-file",
+    notesFile,
+    "--verify-tag",
+  ];
+  if (draft) args.push("--draft");
+  if (prerelease) args.push("--prerelease");
+  if (repo) args.push("--repo", repo);
+  return args;
+}

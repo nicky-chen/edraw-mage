@@ -1,0 +1,113 @@
+# 发版：推 vX.Y.Z 标签 → 门禁 → 构建 macOS（Apple 芯片 + Intel）与 Windows → 建 GitHub Release。
+# 本地入口是 `pnpm release`（预检、verify、打注释标签并推送，见 scripts/release.mjs）；要补跑就在 Actions
+# 页面对同一个标签用 workflow_dispatch（可先出草稿）。Windows 的构建步骤只有 windows.yml 这一份，这里经
+# workflow_call 调用它；产物名（desktop-<平台>）与 scripts/lib/release-plan.mjs 的 PLATFORMS 对应。
+name: Release
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "先建成草稿：不通知、不进「最新版」，在 GitHub 上核对产物后再手动发布"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+# 同一个标签只跑一条：后来的排队，不互相取消
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: 门禁（pnpm verify）
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: 只接受 vX.Y.Z 标签
+        run: |
+          if [[ ! "${GITHUB_REF}" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::发版要推 vX.Y.Z 标签（当前是 ${GITHUB_REF}）；本地用 pnpm release"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      # 与本地提交前跑的是同一个门禁：fmt、clippy、cargo test、typecheck、lint、单测、架构依赖、knip、绑定
+      - run: pnpm verify
+
+  macos:
+    name: macOS ${{ matrix.label }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: aarch64
+            label: Apple 芯片
+          - target: x86_64-apple-darwin
+            arch: x86_64
+            label: Intel
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: pnpm install --frozen-lockfile
+      # 没有 Apple 开发者证书：不签名、不公证。CI 环境下 Tauri 生成不带 Finder 排版的普通 DMG。
+      - run: pnpm tauri build --target ${{ matrix.target }} -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-${{ matrix.arch }}
+          path: target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64
+    needs: verify
+    # PR 上的 Windows CI 与这里是同一份：构建 NSIS、装一遍再打开文档、cargo test
+    uses: ./.github/workflows/windows.yml
+
+  release:
+    name: GitHub Release
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 发行说明取自注释标签的正文，还要找上一个标签做对比：要完整历史
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: dist
+      # 三个平台的安装包都在才往下走 → 写 SHA256SUMS.txt → gh release create（预发布标签自动标 --prerelease）
+      - run: node scripts/release.mjs publish --dir dist --draft "${{ inputs.draft }}"
+        env:
+          GH_TOKEN: ${{ github.token }}

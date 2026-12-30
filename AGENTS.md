@@ -150,6 +150,7 @@ scripts/
   i18n-sync.mjs + lib/i18n-logic.mjs                   语言包同步；判定规则与测试同源
   convert-drawio-stencils.mjs + lib/stencil-pack.mjs   drawio 符号库 → 符号包（解码、取几何、单位框路径）
   ref/extract-reference.mjs                            参考提取
+  release.mjs + lib/release-plan.mjs                   发版：预检 · 打标签 · CI 侧核对产物与建 Release（纯决策与测试在 lib）
 根目录另有 DESIGN.md（设计契约）与 knip.json（闲置代码检查）。
 design/ref/             参考软件的截图、界面树、提取产物（仅本地，已 gitignore）
 design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore；见「符号库与 drawio 转换」）
@@ -219,11 +220,20 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 | 符号包 / 转换脚本                                                 | `pnpm exec vitest run scripts/lib/stencil-pack.test.mjs` + `cargo test --lib stencil`；转出来的包用 `--check-stencils` 过一遍；动了装载或渲染再起联调桥（带 `--stencils`）在真实浏览器里走一遍插入 / 点选 / 替换 / 撤销                                                                                       |
 | 画布交互 / 视口 / 手势 / 右键菜单 / 系统剪贴板                    | 起联调桥在真实浏览器里冒烟（jsdom 没有布局、也测不出指针捕获与「松开先到」）；系统剪贴板互通依赖浏览器的异步剪贴板 API，jsdom 里没有、内嵌内核里可能既不返回也不报错（`lib/systemClipboard.ts` 靠时限退回应用内剪贴板，互通本身要在真实浏览器里看）；符号引用这类要落库的内容，再带 `--db` 重启一次确认能恢复 |
 | 文档（`AGENTS.md` / `README.md`）                                 | `pnpm exec prettier --check README.md AGENTS.md`（Markdown 不在 `pnpm lint` 与 `pnpm format:check` 的范围内）。`README.md` 要干净；`AGENTS.md` 只允许剩 gromang 受管块里的空行差别——那几段由工具维护，不要为了格式手改                                                                                        |
+| 发版脚本 / 工作流                                                 | `pnpm exec vitest run scripts/lib/release-plan.test.mjs` + `pnpm release --dry-run`（预检与计划）+ `node scripts/release.mjs publish --dir <产物目录> --tag v<版本> --dry-run`（核对产物、拼 `gh` 命令）；改了工作流要真推一个标签把 Actions 跑一遍                                                           |
 
 ### 阶段收尾与提交前
 
 - `pnpm verify` 一键全量：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --lib`、`pnpm typecheck`、`pnpm lint`、`pnpm test:unit`、`pnpm architecture:check`、`pnpm knip`、绑定与 Rust 定义一一对应且已提交。全绿才能提交。
 - 提交说明用中文，形如 `feat: …` / `fix: …` / `chore: …`；推送走 HTTPS（本机 SSH 对 GitHub 被拒）。
+
+### 发布
+
+- **发版只走标签**：`pnpm release`（`scripts/release.mjs`）做预检（在 `main` 上、没有未提交的改动、本地与 `origin/main` 一致、标签不存在且比已有标签新、三处版本号一致）→ `pnpm verify` → 给当前提交打注释标签 `v<版本>` 并推送，`.github/workflows/release.yml` 接手：macOS 上再跑一遍 `pnpm verify` 当门禁 → 构建 macOS（Apple 芯片 + Intel）与 Windows 安装包 → `release publish` 核对产物、写 `SHA256SUMS.txt`、建 GitHub Release（`vX.Y.Z-rc.1` 这类预发布标签自动标成 pre-release）。不要手敲 `pnpm tauri build` 往 Release 上传，也不要手建标签：发行说明写在标签注释里，手工 `git tag -a` 得自己写，轻量标签只能按提交记录生成。
+- **版本号只有一个真源**：`src-tauri/Cargo.toml` 的 `[package].version`（`tauri.conf.json` 不写 version，Tauri 打包与 `app_info` 都回退到它）；`package.json` 与 `Cargo.lock` 里的是镜像，`pnpm release bump <版本>` 三处一起改，`pnpm release --version <版本>` 是「改版本 → verify → 提交 → 打标签 → 推送」一步到位，`scripts/lib/release-plan.test.mjs` 钉着三处一致。`pnpm release --dry-run` 只打印计划。
+- **发行说明按提交记录分组生成**（`scripts/lib/release-plan.mjs` 的 `releaseNotes`：feat → 新增、fix → 修复、perf → 性能、docs → 文档、带 `!` 的 → 破坏性变更、其余 → 其他），所以提交说明按上面的约定写，说明就自动成形；`--notes` 整段覆盖，`--since` 指定起算的标签。
+- **缺平台就红灯**：`release publish` 按 `--platforms` 逐个核对产物目录（`desktop-macos-aarch64` / `desktop-macos-x86_64` / `desktop-windows-x64`），少一个安装包就失败、不建 Release——缺平台等于那个平台的用户这次拿不到包。
+- **Windows 的构建步骤只有一份**：`windows.yml` 既是 PR 上的 CI，也经 `workflow_call` 被 `release.yml` 调用；改 Windows 的构建只改它。artifact 名与 `PLATFORMS` 表对应，改名两头一起改。
 
 ## 素材与版权
 
@@ -247,11 +257,11 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - 跨会话经验（偏好/约定）优先 memory_recall/memory_store（gromang 全局记忆）
 
 ### 本项目已沉淀记忆（最近 5 条，全量用 memory_recall 带 project 查）
-- edraw-mage 的页面在 SQLite 里不是整份 JSON：`pages` 表按列存每类页面级数据（`content` 是元素数组，`collapsed_groups` / `steps` / `frame` / `layers` …
-- edraw-mage 多人并行改前端时，只要 zh.json 新增了词条而 en.json / zh-TW.json 还没 `pnpm i18n:sync`，`virtual:editor-locales` 就会在模块加载时抛「语言包词条缺…
-- edraw-mage 里把返回 void 的编辑器动作（如 useImageActions 的 insertImage）改成返回 Promise 后，测试里 `act(() => flow.insertImage())` 这种把返回值直接交…
-- edraw-mage 里 jsdom 卸载仍处于焦点的内容可编辑元素时会派发 blur，CanvasStage 的 TextEditor 的 onBlur 会照常 commit 并 onEditingChange(null)——在 App.…
-- edraw-mage 在 vitest 里用 jsdom 真跑离线网页的内联脚本（src/lib/exportBook.test.ts）有三个坑：jsdom 把 file:// 源当不可比来源、history.replaceState 抛 …
+- edraw-mage 的 GitHub 仓库 nicky-chen/edraw-mage 于 2026-12-30 由私有改为公开：Actions 分钟数不再计费、Release 可对外下载；发版走「pnpm release 推 vX.Y.…
+- edraw-mage 的冒烟脚本用鼠标拖动时，页面在视口里按自己的缩放画着（如 4/3），屏幕像素 ≠ 文档单位：要拖 N 个文档单位，先取 canvas 的 getScreenCTM().a 当比例，位移乘上它再断言场景里的位移；断言位移…
+- edraw-mage 的冒烟脚本里，经联调桥直接调命令（如 arrange 翻转、image_replace、selection_set）不会通知页面，页面手里的场景是旧的；再点一个「已选中」的元素不走拾取往返、场景不会更新——要依赖界面状…
+- edraw-mage 的 commands/mod.rs commit_change_record 只对 Delete|Cut 计算撤销后的选中集 targets：新增「只清内容」类 HistoryKind（如 TableClear）时若要…
+- edraw-mage 的 HistoryKind::of/pages_moved 只在页面前后快照完全相同时判成 PageMove：跨分节移动页面（section_id 变了）会落到 Edit，必须经 commit_change_with_…
 
 （受管块：gromang 自动维护，手改会被覆盖）
 <!-- gromang:project-memory:end -->

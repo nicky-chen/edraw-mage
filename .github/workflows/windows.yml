@@ -1,6 +1,8 @@
 name: Windows x64
+# PR 上的 Windows CI；release.yml 经 workflow_call 复用这一份构建（改 Windows 的构建步骤只改这里）。
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - "src/**"

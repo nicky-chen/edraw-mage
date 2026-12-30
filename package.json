@@ -9,6 +9,7 @@
     "dev:renderer": "vite",
     "dev:webui": "pnpm build:renderer && cargo run -p edraw-mage -- --webui --stencils design/stencils",
     "build": "tauri build",
+    "release": "node scripts/release.mjs",
     "build:renderer": "pnpm typecheck && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
