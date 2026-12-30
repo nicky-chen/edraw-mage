@@ -1331,7 +1331,8 @@
     "back": "返回",
     "retry": "重試",
     "catalogFailed": "範本目錄載入失敗，暫時顯示預設內容。",
-    "openTemplateFailed": "範本開啟失敗：{{reason}}"
+    "openTemplateFailed": "範本開啟失敗：{{reason}}",
+    "checkUpdate": "檢查更新"
   },
   "settings": {
     "title": "選項",

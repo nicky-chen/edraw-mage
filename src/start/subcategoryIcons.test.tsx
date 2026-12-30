@@ -165,6 +165,7 @@ describe("首页渲染的是映射里的图标", () => {
   const callbacks = {
     onNew: vi.fn(),
     onOpenSettings: vi.fn(),
+    onCheckUpdate: vi.fn(),
     onOpenTemplate: vi.fn<(template: string) => Promise<void>>(),
     onHelpCenter: vi.fn(),
     onOpen: vi.fn(),

@@ -574,6 +574,23 @@ describe("应用外壳", () => {
     expect(screen.queryByText("字体和段落")).not.toBeInTheDocument();
   });
 
+  it("首页左栏的「检查更新」直接打开「关于」；标题栏标识的提示带得上「关于」两个字", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+    const dialog = await screen.findByRole("dialog", { name: "关于句芒图示" });
+    // 浏览器里没有更新器：对话框只给发布页入口，不放检查按钮
+    expect(within(dialog).getByRole("button", { name: "发布页与发行说明" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "检查更新" })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 标题栏左上角的标识也打开「关于」；提示里带得上「关于」，光有版本号看不出这里点得动
+    const brand = screen.getByRole("button", { name: "关于句芒图示" });
+    expect(brand).toHaveAttribute("title", expect.stringContaining("关于句芒图示"));
+    fireEvent.click(brand);
+    expect(await screen.findByRole("dialog", { name: "关于句芒图示" })).toBeInTheDocument();
+  });
+
   it("右上「设置」打开选项对话框，切换语言立即生效并记住偏好", async () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));

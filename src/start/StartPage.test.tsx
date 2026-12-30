@@ -106,6 +106,7 @@ describe("首页", () => {
     onNew: vi.fn(),
     onOpen: vi.fn(),
     onOpenSettings: vi.fn(),
+    onCheckUpdate: vi.fn(),
     onOpenTemplate: vi.fn<(template: string) => Promise<void>>(),
     onHelpCenter: vi.fn(),
   };
@@ -617,5 +618,12 @@ describe("首页", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "选项" }));
     expect(callbacks.onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("左栏有「检查更新」：点一下交给外壳（打开「关于」并发起检查），首页自己不碰更新器", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+    expect(callbacks.onCheckUpdate).toHaveBeenCalledTimes(1);
+    expect(callbacks.onOpenSettings).not.toHaveBeenCalled();
   });
 });

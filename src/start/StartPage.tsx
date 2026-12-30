@@ -321,6 +321,8 @@ export interface StartPageProps {
   /** 新建空白文档。 */
   onNew: (preset?:string) => void;
   onOpenSettings: () => void;
+  /** 检查更新：由外壳打开「关于」并让更新器开始检查（首页不 import 更新器，只转发）。 */
+  onCheckUpdate: () => void;
   /** 打开内置模板：成功后由外壳切到编辑器；失败时 reject，消息可直接展示。 */
   onOpenTemplate: (template: string) => Promise<void>;
   /** 帮助中心：打开操作指南所在的视图。 */
@@ -337,6 +339,7 @@ export interface StartPageProps {
 export function StartPage({
   onNew,
   onOpenSettings,
+  onCheckUpdate,
   onOpenTemplate,
   onHelpCenter,
   onOpen,
@@ -668,6 +671,15 @@ export function StartPage({
         >
           <Icon name="options" size={16} className="text-muted-foreground" />
           {t("start.options")}
+        </button>
+        <button
+          type="button"
+          data-check-update=""
+          onClick={onCheckUpdate}
+          className="flex h-10 w-full items-center gap-2.5 rounded-md px-3 text-left text-xs text-foreground hover:bg-background/60"
+        >
+          <Icon name="update" size={16} className="text-muted-foreground" />
+          {t("start.checkUpdate")}
         </button>
       </aside>
 

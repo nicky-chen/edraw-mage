@@ -392,6 +392,12 @@ export default function App() {
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const openAbout = useCallback(() => setAboutOpen(true), []);
   const closeAbout = useCallback(() => setAboutOpen(false), []);
+  /** 首页左栏的「检查更新」：打开「关于」顺手发起检查；浏览器联调桥里 check 是空操作，对话框照常打开。 */
+  const { check: checkForUpdate } = updater;
+  const checkUpdate = useCallback(() => {
+    setAboutOpen(true);
+    void checkForUpdate();
+  }, [checkForUpdate]);
   const createFromTemplate = session.createFromTemplate;
   /** 从首页的模板卡片新建文档：场景到位后才切到编辑器；打不开就抛回首页就地提示（人还停在首页）。 */
   const openFromTemplate = useCallback(
@@ -504,6 +510,7 @@ export default function App() {
                 );
               }}
               onOpenSettings={openSettings}
+              onCheckUpdate={checkUpdate}
               onOpenTemplate={openFromTemplate}
               onHelpCenter={openHelpCenter}
               onOpen={openOpenDialog}

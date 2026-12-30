@@ -146,11 +146,12 @@ export function TitleBar({
         <div data-tauri-drag-region="" className="w-traffic-lights shrink-0 self-stretch" />
       )}
       <div data-tauri-drag-region="" className="flex h-full shrink-0 items-center pr-4">
-        {/* 标识本身不带拖拽属性：按下去就是点击（打开「关于」），拖窗口用它周围的空白 */}
+        {/* 标识本身不带拖拽属性：按下去就是点击（打开「关于」，里面有检查更新），拖窗口用它周围的空白。
+            提示里带上「关于」：光有版本号看不出这里点得动。 */}
         <button
           type="button"
           data-title-brand=""
-          title={versionTip}
+          title={versionTip ? `${t("about.title")} · ${versionTip}` : t("about.title")}
           aria-label={t("about.title")}
           onClick={onAbout}
           className="flex h-full items-center gap-1.5 rounded-md px-1 hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

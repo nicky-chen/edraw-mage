@@ -1331,7 +1331,8 @@
     "back": "Back",
     "retry": "Retry",
     "catalogFailed": "Couldn’t load the template catalog. Showing the default content for now.",
-    "openTemplateFailed": "Couldn’t open the template: {{reason}}"
+    "openTemplateFailed": "Couldn’t open the template: {{reason}}",
+    "checkUpdate": "Check for updates"
   },
   "settings": {
     "title": "Options",
