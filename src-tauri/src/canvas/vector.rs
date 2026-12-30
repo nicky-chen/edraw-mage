@@ -628,11 +628,11 @@ mod tests {
             decorate(&mut scene, &req, &batch).unwrap();
             let bytes = gpu.paint(&req, &scene, None).unwrap();
             let mut interior = 0;
-            for (i, pixel) in bytes.chunks_exact(4).enumerate() {
+            for (i, pixel) in bytes.as_chunks::<4>().0.iter().enumerate() {
                 let x = (i % 80) as f64 - left;
                 let y = (i / 80) as f64 - top;
                 if !(0.0..50.).contains(&x) || !(0.0..30.).contains(&y) {
-                    assert_eq!(pixel, [236, 235, 241, 255], "页外 {x} {y}");
+                    assert_eq!(*pixel, [236, 235, 241, 255], "页外 {x} {y}");
                 } else if pixel[..3] == rgb {
                     interior += 1;
                 }

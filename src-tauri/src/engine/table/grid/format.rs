@@ -179,13 +179,13 @@ impl Grid {
             // 相邻单元格各自描边，隐藏公共边时也要清掉邻格的另一笔。
             let hidden = outside & !mask;
             if hidden & TOP != 0 && r > 0 {
-                for k in c..=last {
-                    clear.push((self.slots[r - 1][k], BOTTOM));
+                for &cell in &self.slots[r - 1][c..=last] {
+                    clear.push((cell, BOTTOM));
                 }
             }
             if hidden & BOTTOM != 0 && b + 1 < self.heights.len() {
-                for k in c..=last {
-                    clear.push((self.slots[b + 1][k], TOP));
+                for &cell in &self.slots[b + 1][c..=last] {
+                    clear.push((cell, TOP));
                 }
             }
             if hidden & LEFT != 0 && c > 0 {

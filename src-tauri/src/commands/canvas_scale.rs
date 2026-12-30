@@ -373,7 +373,15 @@ fn dense_routes_and_effects() {
     let start = Instant::now();
     let pixels = draw(items.clone());
     let cold = start.elapsed();
-    assert!(pixels.chunks_exact(4).filter(|p| p[3] > 0).count() > 400000);
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] > 0)
+            .count()
+            > 400000
+    );
     let start = Instant::now();
     let again = draw(items.clone());
     let warm = start.elapsed();

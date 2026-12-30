@@ -160,7 +160,7 @@ pub fn embed_image(mime: &str, bytes: &[u8]) -> Option<EmbeddedImage> {
     let (width, height, rgba) = decode_rgba(mime, bytes)?;
     let mut samples = Vec::with_capacity(rgba.len() / 4 * 3);
     let mut mask = Vec::with_capacity(rgba.len() / 4);
-    for pixel in rgba.chunks_exact(4) {
+    for pixel in rgba.as_chunks::<4>().0 {
         samples.extend_from_slice(&pixel[..3]);
         mask.push(pixel[3]);
     }

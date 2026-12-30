@@ -301,7 +301,9 @@ mod tests {
             let first = render(&req, vec![item.clone()]);
             let ink = |pixels: &[u8]| {
                 pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .enumerate()
                     .filter(|(_, p)| p[3] > 96)
                     .map(|(n, _)| n)
@@ -323,7 +325,9 @@ mod tests {
         cover.fill = Some("#ffffff".into());
         let covered = render(&req, vec![item, cover]);
         assert!(covered
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[3] == 0 || p[..3] == [255; 3]));
     }
 

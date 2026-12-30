@@ -462,18 +462,17 @@ pub fn edit(page: &Page, ids: &[String], action: TaskAction) -> Option<ops::Chan
             }
             let axis = Axis::of(page, task)?;
             let (mut start, _) = axis.range(shape)?;
-            let end;
-            match action {
+            let end = match action {
                 TaskAction::Start { value } => {
                     start = parse_date(&value)?;
-                    end = start.checked_add(Duration::days(i64::from(view.duration) - 1))?;
+                    start.checked_add(Duration::days(i64::from(view.duration) - 1))?
                 }
-                TaskAction::End { value } => end = parse_date(&value)?,
+                TaskAction::End { value } => parse_date(&value)?,
                 TaskAction::Duration { days } if (1..=view.max_days).contains(&days) => {
-                    end = start.checked_add(Duration::days(i64::from(days) - 1))?
+                    start.checked_add(Duration::days(i64::from(days) - 1))?
                 }
                 _ => return None,
-            }
+            };
             if start < axis.first || end < start || end > axis.last {
                 return None;
             }
