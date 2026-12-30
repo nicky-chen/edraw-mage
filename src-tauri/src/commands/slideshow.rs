@@ -449,7 +449,6 @@ mod tests {
             .is_empty());
         // Windows 不许删还开着的文件：先丢掉装着连接的状态，再清临时目录
         drop(state);
-        std::fs::remove_dir_all(path.parent().and_then(|p| p.parent()).expect("root"))
-            .expect("cleanup");
+        crate::database::remove_temp_dir(path.parent().and_then(|p| p.parent()).expect("root"));
     }
 }

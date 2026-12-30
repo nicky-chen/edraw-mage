@@ -1,7 +1,7 @@
 use rusqlite::params;
 use std::path::{Path, PathBuf};
 
-use super::{schema, AssetRecord, Database, DB_FILE_NAME, SOURCE_BLANK};
+use super::{remove_temp_dir, schema, AssetRecord, Database, DB_FILE_NAME, SOURCE_BLANK};
 use crate::engine::model::{
     AppliedTheme, BackgroundFit, BackgroundImage, DefaultLayer, Document, Element, ElementBase,
     ImageElement, Layer, LineJumpStyle, Page, PageSize, ShapeElement, ShapeKind,
@@ -199,7 +199,7 @@ fn file_database_persists_across_reopen_and_uses_wal() {
 
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn database_from_a_newer_app_is_rejected() {
     assert_eq!(err.code(), "database");
     assert!(err.to_string().contains("请先升级应用"), "{err}");
 
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -388,7 +388,7 @@ fn scratchpad_tags_and_sections_survive_a_file_reopen() {
         assert_eq!(scratch[0].data, "[{\"type\":\"shape\"}]");
     }
     let root = temp_root(&path);
-    drop(std::fs::remove_dir_all(root));
+    remove_temp_dir(&root);
 }
 
 #[test]
@@ -425,7 +425,7 @@ fn an_older_database_without_tab_columns_opens_with_everything_open() {
 
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 // ---- 图片资源 ----
@@ -488,7 +488,7 @@ fn an_older_database_file_gets_the_assets_table_on_open() {
 
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -520,7 +520,7 @@ fn image_bytes_survive_in_a_file_database_across_reopen() {
 
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -825,7 +825,7 @@ fn pages_from_before_line_jump_read_back_as_no_style() {
 
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -889,7 +889,7 @@ fn an_older_database_without_theme_columns_opens_and_records_themes() {
 
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -1027,7 +1027,7 @@ fn page_only_edits_and_background_assets_survive_reopen_and_cleanup() {
     db.save_document(&doc).unwrap();
     assert_eq!(db.prune_unreferenced_assets().unwrap(), 1);
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).unwrap();
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -1146,7 +1146,7 @@ fn an_older_database_without_style_rules_opens_and_saves_rules() {
 
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -1241,7 +1241,7 @@ fn drill_subgroups_are_stored_per_page_and_an_older_database_gets_the_column() {
     assert_eq!(stored, None);
     // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
     drop(db);
-    std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
+    remove_temp_dir(&temp_root(&path));
 }
 
 #[test]
@@ -1260,4 +1260,16 @@ fn a_scratchpad_entry_keeps_the_assets_it_references_alive() {
     assert!(db.remove_scratch(&scratch_id).expect("remove"));
     assert_eq!(db.prune_unreferenced_assets().expect("prune"), 1);
     assert_eq!(db.load_asset("a").expect("load"), None);
+}
+
+#[test]
+fn remove_temp_dir_removes_the_directory_and_tolerates_a_missing_one() {
+    let root =
+        std::env::temp_dir().join(format!("edraw-mage-rm-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(root.join("data")).expect("mkdir");
+    std::fs::write(root.join("data").join(DB_FILE_NAME), b"db").expect("write");
+    remove_temp_dir(&root);
+    assert!(!root.exists());
+    // 已经不在了：安静返回，不报错也不重试
+    remove_temp_dir(&root);
 }

@@ -37,6 +37,37 @@ pub(crate) use dao::AssetRecord;
 /// 联调桥由 `--db <path>` 指定（不指定就用内存库）。
 pub const DB_FILE_NAME: &str = "edraw-mage.db";
 
+/// 测试收尾：删掉放临时库的目录。自己手里的 `Database` / `EngineState` 得先丢掉——Windows 不许删还开着的文件；
+/// 都关掉之后别的进程（杀毒、搜索索引）也可能还扫着刚写过的库文件，照样报「文件被占用」（Os code 32）：
+/// 隔一会儿再试几次，仍不行就列出剩下的文件喊一声，不让断言因此红（macOS 上一次就成）。
+#[cfg(test)]
+pub(crate) fn remove_temp_dir(root: &Path) {
+    let mut last = None;
+    for _ in 0..20 {
+        match std::fs::remove_dir_all(root) {
+            Ok(()) => return,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+            Err(err) => {
+                last = Some(err);
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
+    }
+    let left: Vec<String> = std::fs::read_dir(root)
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    eprintln!(
+        "临时目录没删掉（{}），剩下的：{left:?}；{}",
+        last.map(|e| e.to_string()).unwrap_or_default(),
+        root.display()
+    );
+}
+
 pub struct Database {
     conn: Connection,
 }
