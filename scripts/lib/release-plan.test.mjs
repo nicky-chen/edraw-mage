@@ -562,11 +562,18 @@ describe("真实仓库", () => {
   });
 
   // 对着一个按 Tauri 命名规则摆好的产物目录跑真实 CLI：核对、算校验和、拼清单与 gh 命令，什么都不写。
+  // CI 的门禁 job 是按标签检出的，环境里本来就有 GITHUB_REF_NAME：去掉它，标签只认 --tag
+  const env = { ...process.env };
+  delete env.GITHUB_REF_NAME;
   const publish = (args) =>
     spawnSync(process.execPath, ["scripts/release.mjs", "publish", "--dry-run", ...args], {
       cwd: root,
       encoding: "utf8",
+      env,
     });
+  /** 打印出来的那条 gh release create 命令：带没带 --draft / --prerelease 只看它（说明文字里什么词都可能有——
+   *  CI 上看不到注释标签时说明是按提交记录生成的，提交标题里就带着「--draft ""」） */
+  const ghLine = (stdout) => stdout.split("\n").find((line) => line.startsWith("$ gh "));
   /** 每个 artifact 目录里的文件：安装包、更新包、更新包的 .sig（内容是「untrusted comment…」开头的 minisign 签名）。 */
   const fixture = (version, extra = {}) => {
     const dir = mkdtempSync(path.join(tmpdir(), "edraw-release-"));
@@ -661,8 +668,9 @@ describe("真实仓库", () => {
     const repo = process.env.GITHUB_REPOSITORY || githubSlug(origin.stdout.trim());
     expect(res.stdout).toContain(`--repo ${repo}`);
     expect(res.stdout).toContain(`https://github.com/${repo}/releases/download/v${version}/`);
-    expect(res.stdout).not.toContain("--draft");
-    expect(res.stdout).not.toContain("--prerelease");
+    expect(ghLine(res.stdout)).toContain("gh release create");
+    expect(ghLine(res.stdout)).not.toContain("--draft");
+    expect(ghLine(res.stdout)).not.toContain("--prerelease");
     expect(res.stdout).toContain("--dry-run：没有写文件");
     expect(existsSync(path.join(dir, "SHA256SUMS.txt"))).toBe(false);
     expect(existsSync(path.join(dir, "latest.json"))).toBe(false);
@@ -675,15 +683,15 @@ describe("真实仓库", () => {
     const formal = publish(["--dir", dir, "--tag", `v${version}`, "--draft", ""]);
     expect(formal.status).toBe(0);
     expect(formal.stderr).toBe("");
-    expect(formal.stdout).not.toContain("--draft");
-    expect(formal.stdout).not.toContain("（草稿）");
+    expect(formal.stdout).toContain(`标题    句芒图示 v${version}\n`);
+    expect(ghLine(formal.stdout)).not.toContain("--draft");
     const draft = publish(["--dir", dir, "--tag", `v${version}`, "--draft", "true"]);
     expect(draft.status).toBe(0);
-    expect(draft.stdout).toContain("（草稿）");
-    expect(draft.stdout).toContain(" --draft ");
+    expect(draft.stdout).toContain(`标题    句芒图示 v${version}（草稿）`);
+    expect(ghLine(draft.stdout)).toContain(" --draft ");
   });
 
-  it("预发布标签的清单叫 latest-rc.json，并带 --prerelease", () => {
+  it("预发布标签要与 Cargo.toml 的版本（带 -rc）对得上，对不上就退出 1", () => {
     const version = cargoTomlVersion(read("src-tauri/Cargo.toml"));
     // 预发布标签要和 Cargo.toml 的版本对得上：临时把 Cargo.toml 的版本读出来拼一个 -rc.1
     const { dir } = fixture(version);
