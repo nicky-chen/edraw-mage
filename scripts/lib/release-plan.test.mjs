@@ -524,6 +524,25 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["--notes"])).toThrow("--notes 后面要跟一个值");
     expect(() => parseArgs(["--notes", "--dry-run"])).toThrow("--notes 后面要跟一个值");
   });
+
+  it('开关后面跟 true / false / 空串就按它来（CI 的 --draft "${{ inputs.draft }}" 在标签推送时是空串）', () => {
+    const base = ["publish", "--dir", "dist", "--tag", "v0.1.0"];
+    // 空串算 false，也不再落成多余的位置参数：正式发版不能被静默建成草稿
+    expect(parseArgs([...base, "--draft", ""])).toMatchObject({
+      command: "publish",
+      positional: [],
+      draft: false,
+    });
+    expect(parseArgs([...base, "--draft", "false"]).draft).toBe(false);
+    expect(parseArgs([...base, "--draft", "true"]).draft).toBe(true);
+    expect(parseArgs([...base, "--draft"]).draft).toBe(true);
+    expect(parseArgs(["--yes", "", "--dry-run"]).yes).toBe(false);
+    // 后面不是布尔值的仍是别的东西：开关照旧为真
+    expect(parseArgs(["bump", "--dry-run", "0.2.0"])).toMatchObject({
+      dryRun: true,
+      positional: ["0.2.0"],
+    });
+  });
 });
 
 describe("真实仓库", () => {
@@ -648,6 +667,20 @@ describe("真实仓库", () => {
     expect(existsSync(path.join(dir, "SHA256SUMS.txt"))).toBe(false);
     expect(existsSync(path.join(dir, "latest.json"))).toBe(false);
     expect(existsSync(path.join(dir, "upload"))).toBe(false);
+  });
+
+  it('CI 的命令行原样跑一遍：--draft ""（标签推送）不是草稿，--draft "true"（手动勾了草稿）才是', () => {
+    const version = cargoTomlVersion(read("src-tauri/Cargo.toml"));
+    const { dir } = fixture(version);
+    const formal = publish(["--dir", dir, "--tag", `v${version}`, "--draft", ""]);
+    expect(formal.status).toBe(0);
+    expect(formal.stderr).toBe("");
+    expect(formal.stdout).not.toContain("--draft");
+    expect(formal.stdout).not.toContain("（草稿）");
+    const draft = publish(["--dir", dir, "--tag", `v${version}`, "--draft", "true"]);
+    expect(draft.status).toBe(0);
+    expect(draft.stdout).toContain("（草稿）");
+    expect(draft.stdout).toContain(" --draft ");
   });
 
   it("预发布标签的清单叫 latest-rc.json，并带 --prerelease", () => {

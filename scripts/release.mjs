@@ -144,7 +144,15 @@ export function parseArgs(argv) {
       if (value === undefined || value.startsWith("--")) throw new Error(`${arg} 后面要跟一个值`);
       flags[values[arg]] = value;
     } else if (switches[arg]) {
-      flags[switches[arg]] = true;
+      // 开关后面跟 true / false 就按它来：CI 里写的是 --draft "${{ inputs.draft }}"，标签推送时它是空串
+      // （只按开关算会把正式发版静默建成草稿），空串算 false
+      const next = argv[i + 1];
+      if (next !== undefined && /^(true|false)?$/.test(next)) {
+        flags[switches[arg]] = next === "true";
+        i++;
+      } else {
+        flags[switches[arg]] = true;
+      }
     } else if (arg.startsWith("--")) {
       throw new Error(`未知参数：${arg}`);
     } else {
