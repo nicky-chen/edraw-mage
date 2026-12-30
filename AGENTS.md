@@ -202,7 +202,7 @@ design/stencils/        drawio 转换出的符号包（仅本地，已 gitignore
 - 验证结果必须真实跑过并在回复中报告，不允许只陈述「应该没问题」。
 - **能单测的逻辑不留在组件里**：右键菜单的模型（`editor/contextMenus.ts`）、视口与标尺的换算（`editor/layout.ts`）、可用条件（`lib/selectionCaps.ts`）、样式选项的换算（`lib/styleOptions.ts`）、系统剪贴板的读写（`lib/systemClipboard.ts`）都是纯函数加单测。画布交互（指针、手势、右键、剪贴板互通）在 jsdom 里测不全：组件测试盖能盖的部分，其余起联调桥在真实浏览器里冒烟。
 - **整体 mock `@/lib/ipc` 的测试要补 `docList`**：多文档启动时外壳会取文档列表（`App.tsx` 启动时 `refreshDocs`），只 mock 用到的几个函数会让 `docList is not a function` 直接把整棵界面带崩；`App.test.tsx` / `EditorShortcuts.test.tsx` 都补了这一项。
-- **Rust 测试有两个只在 Windows CI 上红的坑**（macOS 本地全绿）：用临时文件数据库的测试，删临时目录前先 `drop` 掉开过它的 `Database` / `EngineState`——Windows 不许删还开着的文件（`Os code 32`）；`lib.rs` 里 mock IPC 的请求来源取 `webview.url()`，不要写死 `tauri://localhost`——那是 macOS / Linux 的应用来源，Windows 是 `http://tauri.localhost`，写死会被判成远程来源、被 ACL 拒掉（`not allowed. Plugin not found`）。拿不到 Windows 机器时 `gh workflow run windows.yml --ref main` 单跑一遍（约 20 分钟）。
+- **Rust 测试有两个只在 Windows CI 上红的坑**（macOS 本地全绿）：用临时文件数据库的测试，删临时目录前先 `drop` 掉开过它的 `Database` / `EngineState`，清理走 `database::remove_temp_dir`（带重试：Windows 不许删还开着的文件——`Os code 32`，连接都关了之后杀毒 / 索引也可能还扫着刚写过的库）；`lib.rs` 里 mock IPC 的请求来源取 `webview.url()`，不要写死 `tauri://localhost`——那是 macOS / Linux 的应用来源，Windows 是 `http://tauri.localhost`，写死会被判成远程来源、被 ACL 拒掉（`not allowed. Plugin not found`）。拿不到 Windows 机器时 `gh workflow run windows.yml --ref main` 单跑一遍（约 20 分钟）。
 - **新增模板子分类要补图标**：首页模板目录的图标按 `engine/templates/registry.rs` 解析（`src/start/subcategoryIcons.test.tsx`），新子分类要在 `src/start/subcategoryIcons.ts` 登记一张图，漏了测试会拦下。
 
 - 背景图、图片导出与浏览器冒烟运行 `pnpm smoke`（Chrome、sqlite3、Poppler 和 librsvg），临时库实测 `asset_upload`、`page.set_background_image`、撤销重做、SVG 和 PDF 像素。
