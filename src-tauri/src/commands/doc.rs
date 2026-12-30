@@ -1106,6 +1106,8 @@ mod tests {
         close(&mut state, &first_id);
         let mut state = EngineState::new(crate::database::Database::open(&path).expect("file db"));
         assert_eq!(handle_doc_restore(&mut state).expect("restore"), None);
+        // Windows 不许删还开着的文件：先丢掉装着连接的状态，再清临时目录
+        drop(state);
         std::fs::remove_dir_all(path.parent().and_then(|p| p.parent()).expect("root"))
             .expect("cleanup");
     }

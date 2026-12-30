@@ -95,6 +95,8 @@ fn temp_db_path() -> PathBuf {
 }
 
 /// `temp_db_path()` 对应的唯一临时根目录（`data/` 的上一层），测试结束时整个删掉。
+/// 删之前先 `drop` 掉手里开过这个库的 `Database` / `EngineState`：Windows 不许删还开着的文件
+/// （macOS 上删得掉，所以漏掉只会在 Windows 的 CI 上红）。
 fn temp_root(path: &Path) -> PathBuf {
     path.parent()
         .and_then(Path::parent)
@@ -195,6 +197,8 @@ fn file_database_persists_across_reopen_and_uses_wal() {
         "WAL 是库级属性，重开后应保持"
     );
 
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 
@@ -419,6 +423,8 @@ fn an_older_database_without_tab_columns_opens_with_everything_open() {
         Some("old".into())
     );
 
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 
@@ -480,6 +486,8 @@ fn an_older_database_file_gets_the_assets_table_on_open() {
     db.insert_document(&doc, SOURCE_BLANK).expect("insert");
     assert_eq!(db.load_document(&doc.id).expect("load"), Some(doc));
 
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 
@@ -510,6 +518,8 @@ fn image_bytes_survive_in_a_file_database_across_reopen() {
     assert_eq!(db.load_document(&doc.id).expect("load"), Some(doc));
     assert_eq!(db.load_asset("a1").expect("load"), Some(asset("a1")));
 
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 
@@ -813,6 +823,8 @@ fn pages_from_before_line_jump_read_back_as_no_style() {
     let back = db.load_document("old").expect("load").expect("document");
     assert_eq!(back, doc);
 
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 
@@ -875,6 +887,8 @@ fn an_older_database_without_theme_columns_opens_and_records_themes() {
         .expect("重开后主题还在");
     assert_eq!((theme.id.as_str(), theme.scheme), ("rose", 1));
 
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 
@@ -1130,6 +1144,8 @@ fn an_older_database_without_style_rules_opens_and_saves_rules() {
     let back = db.load_document("old").expect("load").expect("document");
     assert_eq!(back, doc);
 
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 
@@ -1223,6 +1239,8 @@ fn drill_subgroups_are_stored_per_page_and_an_older_database_gets_the_column() {
         })
         .expect("column");
     assert_eq!(stored, None);
+    // Windows 不许删还开着的文件：先把手里的连接丢掉，再清临时目录
+    drop(db);
     std::fs::remove_dir_all(temp_root(&path)).expect("cleanup");
 }
 

@@ -353,6 +353,8 @@ mod tests {
             db.load_slideshows("old").expect("load"),
             vec![plan("s1", "汇报", &["p1", "p1"])]
         );
+        // Windows 不许删还开着的文件：先丢掉连接，再清临时目录
+        drop(db);
 
         std::fs::remove_dir_all(path.parent().and_then(|p| p.parent()).expect("temp root"))
             .expect("cleanup");

@@ -531,12 +531,14 @@ mod tests {
         WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     };
 
-    fn request(cmd: &str, body: Value) -> InvokeRequest {
+    /// IPC 请求要落在窗口自己的来源上：macOS / Linux 是 `tauri://localhost`，Windows 是 `http://tauri.localhost`。
+    /// 写死前者的话 Windows 会把它当成远程来源，mock 应用没有 capability，命令全被 ACL 拒掉。
+    fn request(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> InvokeRequest {
         InvokeRequest {
             cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
+            url: webview.url().expect("webview url"),
             body: InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: test::INVOKE_KEY.to_string(),
@@ -557,7 +559,7 @@ mod tests {
     }
 
     fn invoke(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Value {
-        test::get_ipc_response(webview, request(cmd, body))
+        test::get_ipc_response(webview, request(webview, cmd, body))
             .expect("ipc response")
             .deserialize::<Value>()
             .expect("deserialize")
@@ -1188,7 +1190,7 @@ mod tests {
                     body["req"]["id"] = json!(id);
                 }
             }
-            let res = test::get_ipc_response(&webview, request(name, body));
+            let res = test::get_ipc_response(&webview, request(&webview, name, body));
             assert!(res.is_ok(), "命令 {name} 未注册或调用失败: {res:?}");
             if *name == "scratch_add" {
                 let InvokeResponseBody::Json(json) = res.as_ref().expect("上面已断言成功")
@@ -1314,7 +1316,7 @@ mod tests {
     fn unregistered_command_is_rejected_by_ipc() {
         // 反向用例：证明上面那条「逐个命令调通」的断言不是空转。
         let (_app, webview) = app_with_webview();
-        let res = test::get_ipc_response(&webview, request("no_such_command", json!({})));
+        let res = test::get_ipc_response(&webview, request(&webview, "no_such_command", json!({})));
         assert!(res.is_err(), "未注册的命令应当被拒绝");
     }
 
@@ -1323,7 +1325,7 @@ mod tests {
         let (_app, webview) = app_with_webview();
         let err = test::get_ipc_response(
             &webview,
-            request("scene_get", json!({ "req": { "zoom": 1.0 } })),
+            request(&webview, "scene_get", json!({ "req": { "zoom": 1.0 } })),
         )
         .expect_err("no document yet");
         assert_eq!(err["code"], "not_found");
